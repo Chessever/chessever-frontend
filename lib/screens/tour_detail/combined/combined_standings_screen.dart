@@ -7,7 +7,6 @@ import 'package:chessever2/screens/standings/player_standing_section_select.dart
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_standings.dart';
 import 'package:chessever2/screens/tour_detail/combined/standings_category_scope.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/widgets/round_header_widget.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -16,6 +15,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/share_standings.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -322,9 +322,7 @@ class _SectionHeader extends ConsumerWidget {
     return ColoredBox(
       color: context.colors.background,
       child: Padding(
-        // The header's own shadow falls 2 below it; the padding keeps it
-        // whole instead of slicing it at the row that passes under.
-        padding: EdgeInsets.only(top: 4.sp, bottom: 6.sp),
+        padding: EdgeInsets.symmetric(vertical: 4.sp),
         child: CardContextMenu(
           enabled: !section.hasError,
           actions: (menuContext) => [
@@ -347,15 +345,11 @@ class _SectionHeader extends ConsumerWidget {
               ),
             ),
           ],
-          child: Semantics(
-            header: true,
-            child: TournamentRoundHeader(
-              title: label,
-              detail: section.hasError ? null : _count,
-              isExpanded: !isCollapsed,
-              onToggle: _fold,
-              dense: true,
-            ),
+          child: GamesSectionHeader(
+            title: label,
+            detail: section.hasError ? null : _count,
+            isExpanded: !isCollapsed,
+            onToggle: _fold,
           ),
         ),
       ),

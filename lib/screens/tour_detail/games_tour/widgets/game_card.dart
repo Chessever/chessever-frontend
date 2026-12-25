@@ -102,17 +102,13 @@ class GameCard extends ConsumerWidget {
   }) {
     final body = SizedBox(
       width: double.infinity,
-      child: Stack(
-        children: [
-          _GameCardContent(
-            matchComparison: matchComparison,
-            allowStockfishFallback: allowStockfishFallback,
-            footerDetail: footerDetail,
-            finishedFooter: finishedFooter,
-            showPieceColorMarks: showPieceColorMarks,
-          ),
-          if (isPinned) PinIconOverlay(right: 8.sp, top: 2.sp),
-        ],
+      child: _GameCardContent(
+        matchComparison: matchComparison,
+        allowStockfishFallback: allowStockfishFallback,
+        footerDetail: footerDetail,
+        finishedFooter: finishedFooter,
+        showPieceColorMarks: showPieceColorMarks,
+        isPinned: isPinned,
       ),
     );
 
@@ -193,7 +189,7 @@ class GameCardFrame extends StatelessWidget {
   /// A player's name on the strip.
   static TextStyle nameStyle(BuildContext context) =>
       AppTypography.textXsMedium.copyWith(
-        color: context.isLightTheme ? context.colors.textPrimary : kBlackColor,
+        color: context.colors.textPrimary,
       );
 
   /// A player's title and rating under the name.
@@ -202,7 +198,7 @@ class GameCardFrame extends StatelessWidget {
         color:
             context.isLightTheme
                 ? context.colors.textSecondary
-                : context.colors.surface,
+                : context.colors.textPrimaryMuted,
       );
 
   /// The last move in the footer.
@@ -233,29 +229,25 @@ class GameCardFrame extends StatelessWidget {
       math.max(footerHeight, _lineHeight(context, footerStyle(context)) + 4.sp);
 
   /// The row's player strip around [child]: its height, inset, surface,
-  /// top corners and (on paper) the divider under it. [GameCard] draws its
+  /// top corners and the divider under it. [GameCard] draws its
   /// players in this very strip.
   static Widget playerStrip(BuildContext context, {required Widget child}) {
-    final isLight = context.isLightTheme;
     return Container(
       // Two text lines must remain inside the strip at accessibility sizes.
       height: stripHeightOf(context),
       padding: EdgeInsets.symmetric(horizontal: 16.sp),
       decoration: BoxDecoration(
-        color: isLight ? context.colors.surface : context.colors.textPrimaryMuted,
+        color: context.colors.surface,
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(12.br),
           topRight: Radius.circular(12.br),
         ),
-        border:
-            isLight
-                ? Border(
-                  bottom: BorderSide(
-                    color: context.colors.divider.withValues(alpha: 0.6),
-                    width: 1,
-                  ),
-                )
-                : null,
+        border: Border(
+          bottom: BorderSide(
+            color: context.colors.divider.withValues(alpha: 0.6),
+            width: 1,
+          ),
+        ),
       ),
       child: child,
     );
@@ -344,8 +336,10 @@ class _GameCardContent extends ConsumerWidget {
     this.footerDetail,
     this.finishedFooter,
     this.showPieceColorMarks = false,
+    this.isPinned = false,
   });
 
+  final bool isPinned;
   final MatchWithComparison matchComparison;
   final bool showClock;
   final bool allowStockfishFallback;
@@ -367,6 +361,7 @@ class _GameCardContent extends ConsumerWidget {
           showClock: showClock,
           footerDetail: footerDetail,
           finishedFooter: finishedFooter,
+          isPinned: isPinned,
         ),
       ],
     );
@@ -457,16 +452,23 @@ class _TopSection extends ConsumerWidget {
     // The left player is White unless the card is flipped.
     final player1IsWhite =
         matchComparison.comparison != MatchComparison.oppositeOrder;
-    // Light theme: use a flat white surface card for the chip strip and let
-    // the divider separate it from the bottom row. Dark theme keeps the
-    // historical translucent-text-as-bg trick that the user signed off on.
+    final status = matchComparison.game.effectiveGameStatus;
+    final decisive =
+        status == GameStatus.whiteWins || status == GameStatus.blackWins;
+    // The winner's name leads a decided game, unless the event hides results.
+    final whiteWon = decisive && !_hidesSpoilers(ref, matchComparison.game)
+        ? status == GameStatus.whiteWins
+        : null;
+    // The strip is a surface in both themes, with a divider over the clocks.
     return GameCardFrame.playerStrip(
       context,
       child: Row(
         children: [
           Expanded(
+            flex: 3,
             child: _GamesRound(
               player: player1,
+              won: whiteWon == null ? null : whiteWon == player1IsWhite,
               tourId: matchComparison.game.tourId,
               pieceColor:
                   showPieceColorMarks
@@ -475,14 +477,18 @@ class _TopSection extends ConsumerWidget {
             ),
           ),
           Expanded(
+            flex: 2,
             child: _CenterContent(
               matchWithComparison: matchComparison,
               allowStockfishFallback: allowStockfishFallback,
             ),
           ),
           Expanded(
+            flex: 3,
             child: _GamesRound(
               player: player2,
+              won: whiteWon == null ? null : whiteWon != player1IsWhite,
+              atEnd: true,
               tourId: matchComparison.game.tourId,
               pieceColor:
                   showPieceColorMarks
@@ -495,6 +501,21 @@ class _TopSection extends ConsumerWidget {
     );
   }
 }
+
+/// Whether this event hides its results (No Spoilers).
+///
+/// `.select()` narrows a card's rebuilds to the one derived flag. Only
+/// broadcast games consult it: archive sources (gamebase, TWIC, saved) put an
+/// event *name* in tourId, which never matches a stored key, so the read only
+/// cost a sqlite hit per distinct event and left the result blank for a frame
+/// before popping in.
+bool _hidesSpoilers(WidgetRef ref, GamesTourModel game) =>
+    game.source == GameSource.supabase &&
+    ref.watch(
+      eventNoSpoilersProvider(
+        game.tourId,
+      ).select((state) => state.isLoading || state.enabled),
+    );
 
 class _CenterContent extends ConsumerWidget {
   const _CenterContent({
@@ -517,26 +538,9 @@ class _CenterContent extends ConsumerWidget {
       ),
     );
 
-    // Status text sits on the chip strip — light theme = white surface so we
-    // need a dark ink, dark theme = translucent-light bg so the original
-    // kBlackColor / surface tokens read fine.
+    // The strip follows the theme: white in light, a dark surface in dark.
     final isLight = context.isLightTheme;
-    // .select() narrows this card's rebuilds to the one derived flag it needs:
-    // it no longer rebuilds when unrelated fields of EventNoSpoilersState churn.
-    // (Riverpod best practice — minimize rebuild surface on a widget that
-    // renders in every game-card list, including deep navigation stacks.)
-    //
-    // Only broadcast games consult it: archive sources (gamebase, TWIC, saved)
-    // put an event *name* in tourId, which never matches a stored key, so the
-    // read only cost a sqlite hit per distinct event and left the result blank
-    // for a frame before popping in.
-    final hideSpoilers =
-        matchWithComparison.game.source == GameSource.supabase &&
-        ref.watch(
-          eventNoSpoilersProvider(
-            matchWithComparison.game.tourId,
-          ).select((state) => state.isLoading || state.enabled),
-        );
+    final hideSpoilers = _hidesSpoilers(ref, matchWithComparison.game);
 
     // If game is not ongoing, show result text unless this event is spoiler-free.
     if (effectiveStatus != GameStatus.ongoing) {
@@ -548,7 +552,7 @@ class _CenterContent extends ConsumerWidget {
       return Center(
         child: StatusText(
           status: _displayTextSupporter(matchWithComparison),
-          color: isLight ? context.colors.textPrimary : kBlackColor,
+          color: context.colors.textPrimary,
         ),
       );
     }
@@ -559,7 +563,9 @@ class _CenterContent extends ConsumerWidget {
         child: StatusText(
           status: 'VS',
           color:
-              isLight ? context.colors.textSecondary : context.colors.surface,
+              isLight
+                  ? context.colors.textSecondary
+                  : context.colors.textPrimaryMuted,
         ),
       );
     }
@@ -604,8 +610,11 @@ class _BottomSection extends ConsumerWidget {
     this.showClock = true,
     this.footerDetail,
     this.finishedFooter,
+    this.isPinned = false,
   });
 
+  /// Marked in this strip, before its words, where no name can run into it.
+  final bool isPinned;
   final MatchWithComparison matchComparison;
   final bool showClock;
   final String? footerDetail;
@@ -617,8 +626,12 @@ class _BottomSection extends ConsumerWidget {
       child: _LastMoveNotation(
         lastMove: matchComparison.game.lastMove,
         fen: matchComparison.game.fen,
+        isPinned: isPinned,
       ),
     );
+    final pin = [
+      if (isPinned) ...[const PinMark(), SizedBox(width: 6.w)],
+    ];
 
     final game = matchComparison.game;
     // A finished game's last move is not information by itself: a list that
@@ -634,7 +647,10 @@ class _BottomSection extends ConsumerWidget {
     if (style != null && finishedGame) {
       final finished = FinishedGameFooter.maybe(game, style: style);
       if (finished != null) {
-        return GameCardFrame.footerStrip(context, child: finished);
+        return GameCardFrame.footerStrip(
+          context,
+          child: Row(children: [...pin, Expanded(child: finished)]),
+        );
       }
       if (style.hideWhenMissing) return const SizedBox.shrink();
     }
@@ -658,7 +674,8 @@ class _BottomSection extends ConsumerWidget {
         context,
         child: Row(
           children: [
-            if (!hasNotation && detail.isNotEmpty)
+            if (!hasNotation && detail.isNotEmpty) ...[
+              ...pin,
               Expanded(
                 child: Center(
                   child: Text(
@@ -672,8 +689,8 @@ class _BottomSection extends ConsumerWidget {
                     overflow: TextOverflow.fade,
                   ),
                 ),
-              )
-            else
+              ),
+            ] else
               lastMoveWidget,
           ],
         ),
@@ -681,9 +698,10 @@ class _BottomSection extends ConsumerWidget {
     }
 
     final desiredClockWidth = _gameCardClockColumnWidth(context);
-    Widget clock(Side side, double width) => SizedBox(
+    Widget clock(Side side, double width, {bool atEnd = false}) => SizedBox(
       width: width,
       child: _TimerWidget(
+        atEnd: atEnd,
         turn: game.activePlayer == side,
         time:
             side == Side.white ? game.whiteTimeDisplay : game.blackTimeDisplay,
@@ -710,7 +728,7 @@ class _BottomSection extends ConsumerWidget {
             children: [
               clock(leftSide, clockWidth),
               lastMoveWidget,
-              clock(leftSide.opposite, clockWidth),
+              clock(leftSide.opposite, clockWidth, atEnd: true),
             ],
           );
         },
@@ -902,7 +920,19 @@ class FinishedGameFooter extends StatelessWidget {
 }
 
 class _GamesRound extends ConsumerWidget {
-  const _GamesRound({required this.player, this.tourId, this.pieceColor});
+  const _GamesRound({
+    required this.player,
+    this.tourId,
+    this.pieceColor,
+    this.won,
+    this.atEnd = false,
+  });
+
+  /// The right-hand player, set against the card's right edge.
+  final bool atEnd;
+
+  /// Whether this side won; null while undecided, drawn or hidden.
+  final bool? won;
 
   final PlayerCard player;
 
@@ -920,13 +950,13 @@ class _GamesRound extends ConsumerWidget {
             ? player.countryCode
             : player.federation;
 
-    // Light theme: chip strip is a white surface, so name uses textPrimary
-    // and rating uses textSecondary for hierarchy. Dark theme: chip strip is
-    // a translucent-light bg, original kBlackColor / surface tokens read OK.
+    // The strip follows the theme, so the inks do too: the name full, the
+    // rating a step quieter.
     final isLight = context.isLightTheme;
-    final nameColor = isLight ? context.colors.textPrimary : kBlackColor;
-    final ratingColor =
-        isLight ? context.colors.textSecondary : context.colors.surface;
+    final nameColor = context.colors.textPrimary;
+    final ratingColor = isLight
+        ? context.colors.textSecondary
+        : context.colors.textPrimaryMuted;
     final pair = watchConsultationPair(ref, player, tourId);
     if (pair != null) {
       return _PairRound(
@@ -935,25 +965,40 @@ class _GamesRound extends ConsumerWidget {
         nameColor: nameColor,
         metaColor: ratingColor,
         pieceColor: pieceColor,
+        won: won,
+        atEnd: atEnd,
       );
     }
     final name = Text(
-      ref.read(stringUtilsProvider).getTrimmedString(player.name),
+      ref
+          .read(stringUtilsProvider)
+          .getTrimmedString(
+            player.name,
+            textScale: MediaQuery.textScalerOf(context).scale(13) / 13,
+          ),
       maxLines: 1,
       softWrap: false,
       // Fixed size; a name still too wide fades at its end, never "…".
       overflow: TextOverflow.fade,
-      style: AppTypography.textXsMedium.copyWith(color: nameColor),
+      style: AppTypography.textXsMedium.copyWith(
+        fontSize: 13.f,
+        letterSpacing: 0,
+        color: won == false ? context.colors.textPrimaryMuted : nameColor,
+        fontWeight: won == true ? FontWeight.w700 : null,
+      ),
     );
     final color = pieceColor;
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: atEnd
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (color == null)
           name
         else
           Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
               PieceColorMark(side: color, edgeColor: nameColor),
               SizedBox(width: 4.w),
@@ -961,6 +1006,7 @@ class _GamesRound extends ConsumerWidget {
             ],
           ),
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
             BackfilledFederationFlag(
               federation: federationForFlag,
@@ -1001,6 +1047,8 @@ class _PairRound extends StatelessWidget {
     required this.nameColor,
     required this.metaColor,
     this.pieceColor,
+    this.won,
+    this.atEnd = false,
   });
 
   final ConsultationPair pair;
@@ -1009,12 +1057,19 @@ class _PairRound extends StatelessWidget {
   final Color metaColor;
   final Side? pieceColor;
 
+  /// Drawn as [_GamesRound] draws one player's.
+  final bool? won;
+  final bool atEnd;
+
   Widget _line(
     BuildContext context,
     List<ConsultationPairMember> members, {
     String trailing = '',
   }) {
-    final nameStyle = AppTypography.textXsMedium.copyWith(color: nameColor);
+    final nameStyle = AppTypography.textXsMedium.copyWith(
+      color: won == false ? context.colors.textPrimaryMuted : nameColor,
+      fontWeight: won == true ? FontWeight.w700 : null,
+    );
     final metaStyle = AppTypography.textXsMedium.copyWith(color: metaColor);
     return ConsultationPairLine(
       pair: ConsultationPair(side: pair.side, members: members),
@@ -1041,13 +1096,16 @@ class _PairRound extends StatelessWidget {
       label: [pair.fullLabel, if (rating > 0) '$rating'].join(' '),
       excludeSemantics: true,
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: atEnd
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (color == null)
             first
           else
             Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 PieceColorMark(side: color, edgeColor: nameColor),
                 SizedBox(width: 4.w),
@@ -1073,7 +1131,8 @@ class PieceColorMark extends StatelessWidget {
 
   final Side side;
 
-  /// Edges the White square (the name's ink) so it holds on a light strip.
+  /// Edges the square (the name's ink), so White holds on a light strip and
+  /// Black on a dark one.
   final Color edgeColor;
 
   @override
@@ -1087,9 +1146,7 @@ class PieceColorMark extends StatelessWidget {
         decoration: BoxDecoration(
           color: isWhite ? Colors.white : Colors.black,
           borderRadius: BorderRadius.circular(2.sp),
-          border: isWhite
-              ? Border.all(color: edgeColor.withValues(alpha: 0.55))
-              : null,
+          border: Border.all(color: edgeColor.withValues(alpha: 0.55)),
         ),
       ),
     );
@@ -1107,7 +1164,10 @@ class StatusText extends StatelessWidget {
     return Text(
       status,
       textAlign: TextAlign.center,
-      style: AppTypography.textXsMedium.copyWith(color: color),
+      style: AppTypography.textXsMedium.copyWith(
+        color: color,
+        fontWeight: FontWeight.w700,
+      ),
     );
   }
 }
@@ -1118,7 +1178,11 @@ class _TimerWidget extends StatelessWidget {
     required this.time,
     required this.gamesTourModel,
     required this.isWhitePlayer,
+    required this.atEnd,
   });
+
+  /// The right-hand clock, under the right-hand name's edge.
+  final bool atEnd;
 
   final bool turn;
   final String time;
@@ -1151,53 +1215,58 @@ class _TimerWidget extends StatelessWidget {
             ? gamesTourModel.whiteClockSeconds
             : gamesTourModel.blackClockSeconds;
 
-    if (gamesTourModel.source != GameSource.supabase &&
-        clockSeconds == null &&
-        clockCentiseconds == 0) {
+    // No clock was published: the slot stays empty, never "--:--".
+    if (clockSeconds == null && clockCentiseconds == 0) {
       return const SizedBox.shrink();
     }
 
-    return Center(
-      child: Container(
-        padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-        decoration: BoxDecoration(
-          color:
-              shouldHighlightClock
-                  ? kPrimaryColor.withValues(alpha: 0.1)
-                  : Colors.transparent,
-          borderRadius: BorderRadius.circular(4.br),
-          border:
-              shouldHighlightClock
-                  ? Border.all(
-                    color: context.colors.accentText.withValues(alpha: 0.4),
-                    width: 0.7,
-                  )
-                  : null,
-        ),
-        // Full size always: the column is sized for the widest clock
-        // (_gameCardClockColumnWidth), so nothing shrinks to fit. Only when
-        // half the strip is narrower than that (a narrow card at a large
-        // text size) can a clock run out of room; it then fades on one
-        // line, like the names, never wrapping or shrinking.
-        child: DefaultTextStyle.merge(
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.fade,
-          child: AtomicCountdownText(
-            clockSeconds:
-                clockSeconds, // Primary source: time in seconds from last_clock fields
-            clockCentiseconds:
-                clockCentiseconds, // Fallback source: raw database clock
-            lastMoveTime: gamesTourModel.lastMoveTime,
-            isActive:
-                isClockRunning, // Clock frozen if game is effectively finished
-            style: AppTypography.textXsMedium.copyWith(
-              color:
-                  isGameFinished
-                      ? context.colors.textPrimary
-                      : (shouldHighlightClock
-                          ? context.colors.accentText
-                          : context.colors.textPrimaryMuted),
+    // The digits stand on their name's edge; the frame of a running clock
+    // hangs just outside it.
+    return Transform.translate(
+      offset: Offset(atEnd ? 6.w : -6.w, 0),
+      child: Align(
+        alignment: atEnd ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+          decoration: BoxDecoration(
+            color:
+                shouldHighlightClock
+                    ? kPrimaryColor.withValues(alpha: 0.1)
+                    : Colors.transparent,
+            borderRadius: BorderRadius.circular(4.br),
+            border:
+                shouldHighlightClock
+                    ? Border.all(
+                      color: context.colors.accentText.withValues(alpha: 0.4),
+                      width: 0.7,
+                    )
+                    : null,
+          ),
+          // Full size always: the column is sized for the widest clock
+          // (_gameCardClockColumnWidth), so nothing shrinks to fit. Only when
+          // half the strip is narrower than that (a narrow card at a large
+          // text size) can a clock run out of room; it then fades on one
+          // line, like the names, never wrapping or shrinking.
+          child: DefaultTextStyle.merge(
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.fade,
+            child: AtomicCountdownText(
+              clockSeconds:
+                  clockSeconds, // Primary source: time in seconds from last_clock fields
+              clockCentiseconds:
+                  clockCentiseconds, // Fallback source: raw database clock
+              lastMoveTime: gamesTourModel.lastMoveTime,
+              isActive:
+                  isClockRunning, // Clock frozen if game is effectively finished
+              style: AppTypography.textXsMedium.copyWith(
+                color:
+                    isGameFinished
+                        ? context.colors.textPrimary
+                        : (shouldHighlightClock
+                            ? context.colors.accentText
+                            : context.colors.textPrimaryMuted),
+              ),
             ),
           ),
         ),
@@ -1207,7 +1276,13 @@ class _TimerWidget extends StatelessWidget {
 }
 
 class _LastMoveNotation extends StatelessWidget {
-  const _LastMoveNotation({required this.lastMove, required this.fen});
+  const _LastMoveNotation({
+    required this.lastMove,
+    required this.fen,
+    this.isPinned = false,
+  });
+
+  final bool isPinned;
 
   final String? lastMove;
   final String? fen;
@@ -1381,21 +1456,27 @@ class _LastMoveNotation extends StatelessWidget {
       fen: fen,
     );
 
-    if (displayText == null || displayText.isEmpty) {
-      return const SizedBox.shrink();
+    final move = displayText == null || displayText.isEmpty
+        ? null
+        : Text(
+            displayText,
+            style: AppTypography.textXsMedium.copyWith(
+              color: context.colors.textPrimary,
+            ),
+            textAlign: TextAlign.center,
+            softWrap: false,
+            overflow: TextOverflow.fade,
+            maxLines: 1,
+          );
+    if (!isPinned) {
+      return move == null ? const SizedBox.shrink() : Center(child: move);
     }
-
-    return Center(
-      child: Text(
-        displayText,
-        style: AppTypography.textXsMedium.copyWith(
-          color: context.colors.textPrimary,
-        ),
-        textAlign: TextAlign.center,
-        softWrap: false,
-        overflow: TextOverflow.fade,
-        maxLines: 1,
-      ),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        const PinMark(),
+        if (move != null) ...[SizedBox(width: 5.w), Flexible(child: move)],
+      ],
     );
   }
 }

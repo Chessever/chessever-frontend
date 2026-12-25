@@ -24,7 +24,9 @@ import 'package:chessever2/widgets/event_card/event_context_menu.dart';
 import 'package:chessever2/widgets/event_card/event_image_provider.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:chessever2/widgets/heroine/no_padding_fade_shuttle_builder.dart';
+import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
+import 'package:chessever2/widgets/whole_narrow_picture.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:flutter/gestures.dart' show LongPressDownDetails;
@@ -77,17 +79,20 @@ class EventCard extends ConsumerWidget {
     super.key,
   });
 
-  /// Image cards keep enough room for their two-line title, metadata and
-  /// countdown at the reader's text size. Orientation alone is not a height
-  /// budget: a near-square foldable can be landscape with narrow columns.
+  /// A tablet card's height: the picture whole (2:1, as covers are drawn),
+  /// then room for a two-line title, the metadata and the countdown at the
+  /// reader's text size.
   static double gridMainAxisExtent(BuildContext context, double cardWidth) {
     final scaler = MediaQuery.textScalerOf(context);
     final titleHeight = scaler.scale(15.sp) * 1.3 * 2;
     final metadataHeight = math.max(44.0, scaler.scale(12.f) * 1.3);
-    final countdownHeight = scaler.scale(11.sp) * 1.4 + 3.h;
-    final contentHeight =
-        24.sp + titleHeight + 6.h + metadataHeight + countdownHeight + 16.sp;
-    return math.max(cardWidth / 1.4, contentHeight);
+    final countdownHeight = scaler.scale(11.sp) * 1.4 + 9.sp;
+    return cardWidth / 2 +
+        20.sp +
+        titleHeight +
+        2.h +
+        metadataHeight +
+        countdownHeight;
   }
 
   @override
@@ -104,7 +109,7 @@ class EventCard extends ConsumerWidget {
         HapticFeedbackService.cardTap();
         onTap!();
       },
-      child: _EventCardMenuTrigger(
+      child: EventMenuTrigger(
         model: tourEventCardModel,
         spaceDraft: spaceDraft,
         onOpen: onTap!,
@@ -164,100 +169,86 @@ class EventCard extends ConsumerWidget {
     );
   }
 
-  /// Tablet grid layout: Image as background with text overlay
+  /// Tablet grid layout: the picture whole on top, the words under it.
+  /// Covers carry the event's name themselves, so words laid over one could
+  /// not be read against it.
   Widget _buildTabletGridCard(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.surface,
+        color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(12.br),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // Background image
-          _TabletEventBackground(
-            event: tourEventCardModel,
-            heroTagSuffix: heroTagSuffix,
-          ),
-          // Gradient overlay for text readability
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [
-                    Colors.transparent,
-                    Colors.black.withValues(alpha: 0.3),
-                    Colors.black.withValues(alpha: 0.85),
-                  ],
-                  stops: const [0.0, 0.4, 1.0],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
+      foregroundDecoration: context.isLightTheme
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(12.br),
+              border: Border.all(
+                color: context.colors.divider.withValues(alpha: 0.4),
               ),
+            )
+          : null,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          AspectRatio(
+            aspectRatio: 2,
+            child: _TabletEventBackground(
+              event: tourEventCardModel,
+              heroTagSuffix: heroTagSuffix,
             ),
           ),
-          // Content overlay
-          Positioned(
-            left: 12.sp,
-            right: 12.sp,
-            bottom: 12.sp,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  tourEventCardModel.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.textSmMedium.copyWith(
-                    color: Colors.white,
-                    fontSize: 15.sp,
-                    height: 1.3,
-                    shadows: [
-                      Shadow(
-                        color: Colors.black.withValues(alpha: 0.5),
-                        blurRadius: 4,
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(12.sp, 10.sp, 12.sp, 10.sp),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tourEventCardModel.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: context.colors.textPrimary,
+                      fontSize: 15.sp,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.1,
+                      height: 1.3,
+                    ),
+                  ),
+                  SizedBox(height: 2.h),
+                  // Event details row
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _MetaLine(
+                          dates: _compactDates(tourEventCardModel),
+                          timeControlSpan: _timeControlSpan(
+                            AppTypography.textXsMedium.copyWith(
+                              color: context.colors.textPrimaryMuted,
+                            ),
+                          ),
+                          showLocation: false,
+                          location: null,
+                          showElo: tourEventCardModel.maxAvgElo > 0,
+                          elo: tourEventCardModel.maxAvgElo,
+                        ),
                       ),
+                      // Right-side action (favorite star by default).
+                      trailingWidget ??
+                          _StarWidget(
+                            tourEventCardModel: tourEventCardModel,
+                            showHeartIndicator: showHeartIndicator,
+                            favoritePlayersSource: favoritePlayersSource,
+                            spaceDraft: spaceDraft,
+                          ),
                     ],
                   ),
-                ),
-                SizedBox(height: 6.h),
-                // Event details row
-                Row(
-                  children: [
-                    Expanded(
-                      child: _MetaLine(
-                        dates: _compactDates(tourEventCardModel),
-                        timeControlSpan: _timeControlSpan(
-                          AppTypography.textXsMedium.copyWith(
-                            color: Colors.white.withValues(alpha: 0.9),
-                          ),
-                          overImage: true,
-                        ),
-                        showLocation: false,
-                        location: null,
-                        showElo: tourEventCardModel.maxAvgElo > 0,
-                        elo: tourEventCardModel.maxAvgElo,
-                        onLight: true,
-                      ),
-                    ),
-                    // Right-side action (favorite star by default).
-                    trailingWidget ??
-                        _StarWidget(
-                          tourEventCardModel: tourEventCardModel,
-                          showHeartIndicator: showHeartIndicator,
-                          favoritePlayersSource: favoritePlayersSource,
-                          spaceDraft: spaceDraft,
-                        ),
-                  ],
-                ),
-                _NextRoundLine(
-                  eventId: tourEventCardModel.id,
-                  category: tourEventCardModel.tourEventCategory,
-                  onLight: true,
-                ),
-              ],
+                  _NextRoundLine(
+                    eventId: tourEventCardModel.id,
+                    category: tourEventCardModel.tourEventCategory,
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -271,7 +262,7 @@ class EventCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.surface,
+        color: context.colors.eventCard,
         borderRadius: BorderRadius.circular(8.br),
         // Light theme adds a faint border + subtle drop shadow so the white
         // card pops off the light-grey scaffold (matches the settings-page
@@ -318,6 +309,8 @@ class EventCard extends ConsumerWidget {
                     // same 14 on a phone, and on a tablet the compact
                     // card keeps the phone's title-to-meta proportion.
                     fontSize: 14.f,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.1,
                     height: 1.2,
                   ),
                 ),
@@ -376,12 +369,7 @@ class EventCard extends ConsumerWidget {
 
   /// Inline time-control glyph for the [_MetaLine] [Text.rich] — lets the
   /// icon participate in ellipsizing so meta always fits one line.
-  /// [overImage] marks the tablet card, whose meta sits on a black photo
-  /// scrim in both themes and so keeps the original (dark-stage) art.
-  InlineSpan _timeControlSpan(
-    TextStyle fallbackStyle, {
-    bool overImage = false,
-  }) {
+  InlineSpan _timeControlSpan(TextStyle fallbackStyle) {
     final assetPath = TimeControlGlyph.assetForLabel(
       tourEventCardModel.timeControl,
     );
@@ -395,11 +383,7 @@ class EventCard extends ConsumerWidget {
 
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
-      child: TimeControlGlyph(
-        assetPath,
-        size: 14.sp,
-        onDark: overImage ? true : null,
-      ),
+      child: TimeControlGlyph(assetPath, size: 14.sp),
     );
   }
 }
@@ -420,8 +404,9 @@ class EventCard extends ConsumerWidget {
 /// never rests, so scrolling a list costs no lookups. Tour ids are kept for
 /// the life of this card; No Spoilers states are read live at every open, so
 /// the label is never stale.
-class _EventCardMenuTrigger extends ConsumerStatefulWidget {
-  const _EventCardMenuTrigger({
+class EventMenuTrigger extends ConsumerStatefulWidget {
+  const EventMenuTrigger({
+    super.key,
     required this.model,
     this.spaceDraft,
     required this.onOpen,
@@ -438,8 +423,8 @@ class _EventCardMenuTrigger extends ConsumerStatefulWidget {
   final Widget child;
 
   @override
-  ConsumerState<_EventCardMenuTrigger> createState() =>
-      _EventCardMenuTriggerState();
+  ConsumerState<EventMenuTrigger> createState() =>
+      EventMenuTriggerState();
 }
 
 /// How long a finger must rest before the tour lookup starts: past any
@@ -448,7 +433,7 @@ class _EventCardMenuTrigger extends ConsumerStatefulWidget {
 /// menu opens.
 const Duration _kWarmAfter = Duration(milliseconds: 280);
 
-class _EventCardMenuTriggerState extends ConsumerState<_EventCardMenuTrigger> {
+class EventMenuTriggerState extends ConsumerState<EventMenuTrigger> {
   Timer? _warmTimer;
 
   /// The menu's copy of the card is lifted: the card itself steps out of
@@ -469,7 +454,7 @@ class _EventCardMenuTriggerState extends ConsumerState<_EventCardMenuTrigger> {
   List<String>? _knownTourIds;
 
   @override
-  void didUpdateWidget(covariant _EventCardMenuTrigger oldWidget) {
+  void didUpdateWidget(covariant EventMenuTrigger oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A recycled list slot can now hold a different event. An answer still in
     // flight for the old one is ignored when it lands (see [_loadTourIds]).
@@ -580,7 +565,6 @@ class _MetaLine extends StatelessWidget {
     required this.location,
     required this.showElo,
     required this.elo,
-    this.onLight = false,
   });
 
   final String dates;
@@ -589,22 +573,11 @@ class _MetaLine extends StatelessWidget {
   final String? location;
   final bool showElo;
   final int elo;
-  final bool onLight;
 
   @override
   Widget build(BuildContext context) {
-    // `onLight` is misnamed — it really means "rendered over the dark image
-    // gradient on the tablet card," so the text always needs to be a light
-    // ink with a soft shadow regardless of theme.
-    final baseColor = onLight
-        ? Colors.white.withValues(alpha: 0.9)
-        : context.colors.textPrimaryMuted;
-    final style = AppTypography.textXsMedium.copyWith(
-      color: baseColor,
-      shadows: onLight
-          ? [Shadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 3)]
-          : null,
-    );
+    final baseColor = context.colors.textPrimaryMuted;
+    final style = AppTypography.textXsMedium.copyWith(color: baseColor);
 
     // When Elo is shown, pin it outside the flexible/ellipsizing prefix so
     // long multi-month date strings cannot eat the trailing digits.
@@ -711,9 +684,10 @@ class _MetaLine extends StatelessWidget {
     return WidgetSpan(
       alignment: PlaceholderAlignment.middle,
       child: Container(
+        // Narrow, so a phone shows both dates whole.
         margin: EdgeInsets.symmetric(horizontal: 4.w),
-        height: 6.h,
-        width: 6.w,
+        height: 3.sp,
+        width: 3.sp,
         decoration: BoxDecoration(shape: BoxShape.circle, color: color),
       ),
     );
@@ -730,15 +704,20 @@ class _EventImage extends ConsumerWidget {
   /// Fixed phone image sizing avoids LayoutBuilder/intrinsic sizing conflicts
   /// inside scrolling lists while keeping the image visually dominant.
   static double phoneImageWidth(BuildContext context) {
-    double baseWidth = 108.w;
+    double baseWidth = 120.w;
     if (MediaQuery.sizeOf(context).width < 360) {
-      baseWidth = baseWidth.clamp(70.0, 90.0);
+      baseWidth = baseWidth.clamp(84.0, 108.0);
     }
+    // A tablet sets this card in half its width: the words keep the larger
+    // share.
+    if (ResponsiveHelper.isTablet) baseWidth = 88.w;
     return baseWidth;
   }
 
   static double phoneImageHeight(BuildContext context) {
-    return phoneImageWidth(context) * 4 / 5;
+    // Covers are drawn twice as wide as they are high; a squarer box cut the
+    // event's name off both ends.
+    return phoneImageWidth(context) / 2;
   }
 
   @override
@@ -796,6 +775,7 @@ class _EventImage extends ConsumerWidget {
               return RetryingNetworkImage(
                 imageUrl: imageData.imageUrl!,
                 memCacheWidth: cacheWidth,
+                imageBuilder: _wholePicture(cacheWidth),
                 // The shimmer repaints every frame while the thumbnail loads;
                 // its own layer keeps that from re-recording the whole card.
                 placeholder: (context) => RepaintBoundary(
@@ -892,6 +872,8 @@ class _FlagEventImage extends StatelessWidget {
     final imageWidth = _EventImage.phoneImageWidth(context);
     final imageHeight = _EventImage.phoneImageHeight(context);
     final cover = coverUrl;
+    final coverWidth = (imageWidth * MediaQuery.devicePixelRatioOf(context))
+        .toInt();
 
     return SizedBox(
       width: imageWidth,
@@ -921,9 +903,8 @@ class _FlagEventImage extends StatelessWidget {
             if (cover != null)
               RetryingNetworkImage(
                 imageUrl: cover,
-                memCacheWidth:
-                    (imageWidth * MediaQuery.devicePixelRatioOf(context))
-                        .toInt(),
+                memCacheWidth: coverWidth,
+                imageBuilder: _wholePicture(coverWidth),
                 errorWidget: (context) => const SizedBox.shrink(),
               ),
           ],
@@ -932,6 +913,16 @@ class _FlagEventImage extends StatelessWidget {
     );
   }
 }
+
+/// A square logo or tall poster whole in the 2:1 box, a wide cover filling it.
+/// [cacheWidth] is the size the loader decoded: asking for the same one shares
+/// it instead of decoding the full picture again.
+Widget Function(BuildContext, ImageProvider) _wholePicture([
+  int? cacheWidth,
+]) =>
+    (context, image) => WholeNarrowPicture(
+      image: ResizeImage.resizeIfNeeded(cacheWidth, null, image),
+    );
 
 /// Dark ground under a flag (phone thumbnail and tablet background): the
 /// shipped dark-mode colours, unchanged.
@@ -1058,6 +1049,7 @@ class _TabletEventBackground extends ConsumerWidget {
           flag,
           RetryingNetworkImage(
             imageUrl: cover,
+            imageBuilder: _wholePicture(),
             errorWidget: (context) => const SizedBox.shrink(),
           ),
         ],
@@ -1076,6 +1068,7 @@ class _TabletEventBackground extends ConsumerWidget {
           return RetryingNetworkImage(
             imageUrl: imageData.imageUrl!,
             memCacheWidth: cacheWidth,
+            imageBuilder: _wholePicture(cacheWidth),
             placeholder: (context) => _buildLoadingBackground(context),
             errorWidget: (context) => _buildFlagBackground(
               imageData.fallbackCountryCode,
@@ -1145,40 +1138,6 @@ class _TabletEventBackground extends ConsumerWidget {
   // never read a round number in its URL as one (Trello: 3+0 Thursday).
   String? _extractCountryCode(WidgetRef ref, String? location) =>
       eventLocationCountryCode(ref.read(locationServiceProvider), location);
-}
-
-/// "LIVE" label shown on the third line of the card while an event is
-/// actively running — replaces the next-round countdown for live events.
-class _LiveLabel extends StatelessWidget {
-  const _LiveLabel({required this.onLight});
-
-  final bool onLight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(top: 3.h),
-      child: Text(
-        'LIVE',
-        style: AppTypography.textXxsMedium.copyWith(
-          // Over the dark image keep raw brand cyan; on the theme surface use
-          // the contrast-safe accent ink (identical to cyan in dark mode).
-          color: onLight ? kPrimaryColor : context.colors.accentText,
-          fontSize: onLight ? 11.sp : 11.f,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 0.6,
-          shadows: onLight
-              ? [
-                  Shadow(
-                    color: Colors.black.withValues(alpha: 0.5),
-                    blurRadius: 3,
-                  ),
-                ]
-              : null,
-        ),
-      ),
-    );
-  }
 }
 
 class _StarWidget extends ConsumerWidget {
@@ -1357,15 +1316,10 @@ class _NextRoundLine extends ConsumerWidget {
   const _NextRoundLine({
     required this.eventId,
     required this.category,
-    this.onLight = false,
   });
 
   final String eventId;
   final TourEventCategory category;
-
-  /// True when rendering over the tablet image background (bumps contrast
-  /// with a soft shadow and higher-alpha text).
-  final bool onLight;
 
   static const Duration _countdownThreshold = Duration(hours: 24);
 
@@ -1390,7 +1344,10 @@ class _NextRoundLine extends ConsumerWidget {
           ),
         );
     if (isLiveNow) {
-      return _LiveLabel(onLight: onLight);
+      return Padding(
+        padding: EdgeInsets.only(top: 5.h),
+        child: const LiveTag(),
+      );
     }
 
     final nextRoundAsync = ref.watch(eventNextRoundProvider(eventId));
@@ -1431,57 +1388,33 @@ class _NextRoundLine extends ConsumerWidget {
     final roundName = (nextRound?.name ?? 'Round 1').trim();
     final showName = roundName.isNotEmpty;
 
-    // Tablet image background path always needs light ink; the rest of the
-    // card uses theme-aware muted text.
-    final baseColor = onLight
-        ? Colors.white.withValues(alpha: 0.9)
-        : context.colors.textPrimaryMuted;
-
     final textStyle = AppTypography.textXxsMedium.copyWith(
-      color: baseColor,
-      fontSize: onLight ? 11.sp : 11.f,
+      color: context.colors.textPrimaryMuted,
+      fontSize: 11.f,
       letterSpacing: 0.1,
-      shadows: onLight
-          ? [Shadow(color: Colors.black.withValues(alpha: 0.5), blurRadius: 3)]
-          : null,
     );
 
     return Padding(
       padding: EdgeInsets.only(top: 3.h),
-      child: showName
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.baseline,
-              textBaseline: TextBaseline.alphabetic,
-              children: [
-                Flexible(
-                  child: Text(
-                    roundName,
-                    style: textStyle.copyWith(fontWeight: FontWeight.w600),
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                Text('  ·  ', style: textStyle),
-                // Gives way too on a narrow card (a trailing save toggle),
-                // instead of pushing past the card's edge.
-                Flexible(
-                  child: Text(
-                    label,
-                    style: textStyle,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            )
-          : Text(
-              label,
-              style: textStyle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
+      // One line of words: the round, then when it is played.
+      child: Text.rich(
+        TextSpan(
+          style: textStyle,
+          children: [
+            if (showName) ...[
+              TextSpan(
+                text: roundName,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const TextSpan(text: '  ·  '),
+            ],
+            TextSpan(text: label),
+          ],
+        ),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+      ),
     );
   }
 
@@ -1490,7 +1423,8 @@ class _NextRoundLine extends ConsumerWidget {
       final remaining = startsAt.difference(DateTime.now());
       return 'starts in ${_formatCountdown(remaining)}';
     }
-    return 'starts ${_formatAbsolute(startsAt)}';
+    // A day and a time after a round's name need no "starts".
+    return _formatAbsolute(startsAt);
   }
 
   /// Countdown formatter. Shows at most two units so the line stays scannable:

@@ -194,33 +194,17 @@ class MenuDivider extends StatelessWidget {
   }
 }
 
-class PinIconOverlay extends StatelessWidget {
-  const PinIconOverlay({
-    super.key,
-    this.left,
-    this.right,
-    this.top,
-    this.bottom,
-  });
-
-  final double? left;
-  final double? right;
-  final double? top;
-  final double? bottom;
+/// The mark of a pinned game.
+class PinMark extends StatelessWidget {
+  const PinMark({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Positioned(
-      left: left,
-      right: right,
-      top: top,
-      bottom: bottom,
-      child: SvgPicture.asset(
-        SvgAsset.pin,
-        colorFilter: const ColorFilter.mode(kpinColor, BlendMode.srcIn),
-        height: 12.h,
-        width: 12.w,
-      ),
+    return SvgPicture.asset(
+      SvgAsset.pin,
+      colorFilter: const ColorFilter.mode(kpinColor, BlendMode.srcIn),
+      height: 12.h,
+      width: 12.w,
     );
   }
 }

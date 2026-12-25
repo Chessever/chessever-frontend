@@ -37,7 +37,6 @@ import 'package:chessever2/screens/my_space/widgets/space_database.dart'
     show spacePlateArtBox;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/widgets/round_header_widget.dart';
 import 'package:chessever2/screens/tour_detail/widget/text_dropdown_widget.dart';
 import 'package:chessever2/screens/tour_detail/about_tour_screen.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
@@ -69,6 +68,7 @@ import 'package:chessever2/widgets/quick_list_toggles.dart';
 // import 'package:chessever2/widgets/game_tree/build_tree_button.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart'
     show PremiumCollectionPlayerAccess;
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -2744,8 +2744,8 @@ class _GamesPageState extends ConsumerState<_GamesPage>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TournamentRoundHeader(
-                  multiline: true,
+                GamesSectionHeader(
+                  titleMaxLines: 2,
                   key: ValueKey(
                     _query.sort == 'default'
                         ? 'collection_round_${section?.id}'

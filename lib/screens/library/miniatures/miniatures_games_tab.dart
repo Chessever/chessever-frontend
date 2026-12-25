@@ -27,6 +27,7 @@ import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -511,10 +512,10 @@ class _MiniaturesGamesTabState extends ConsumerState<MiniaturesGamesTab>
   }) {
     if (entry is _MiniatureDateHeaderEntry) {
       return Padding(
-        padding: EdgeInsets.only(bottom: 12.h),
+        padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
         child: MiniaturesDateShareHeader(
           date: entry.dateKey == _unknownDateKey ? null : entry.dateKey,
-          dateLabel: miniatureDateHeaderLabel(TimeUtils.gameDayOfKey(entry.dateKey, now: widget.now)),
+          dateLabel: TimeUtils.gameDayOfKey(entry.dateKey, now: widget.now),
           isExpanded: entry.isExpanded,
           onToggle: () => _toggleDateSection(entry.dateKey),
         ),

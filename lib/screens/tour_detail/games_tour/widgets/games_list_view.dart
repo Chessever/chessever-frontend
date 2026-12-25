@@ -28,6 +28,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/widgets/positioned_list_scrollbar.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
@@ -207,7 +208,7 @@ class GamesListView extends ConsumerWidget {
                   padding: EdgeInsets.only(
                     bottom: roundHeaderBuilder != null && isRoundExpanded
                         ? 2.sp
-                        : 16.sp,
+                        : GamesSectionHeader.gap,
                   ),
                   child:
                       roundHeaderBuilder?.call(
@@ -249,19 +250,14 @@ class GamesListView extends ConsumerWidget {
                           ),
                         ),
                         child: Padding(
-                          // Same columns as the dense round card above it
-                          // (TournamentRoundHeader): the label starts where
-                          // the round title starts (12sp + accent bar + gap)
-                          // and the chevron sits in the card's chevron column.
-                          padding: EdgeInsets.fromLTRB(
-                            12.sp,
-                            10.sp,
-                            12.sp,
-                            8.sp,
-                          ),
+                          // Same columns as the heading above it
+                          // (GamesSectionHeader): the label starts where the
+                          // round title starts (2sp + accent bar + gap) and
+                          // the chevron sits in the heading's chevron column.
+                          padding: EdgeInsets.fromLTRB(2.sp, 10.sp, 2.sp, 8.sp),
                           child: Row(
                             children: [
-                              SizedBox(width: 4.w + 10.w),
+                              SizedBox(width: 4.w + 12.w),
                               Expanded(
                                 child: Text(
                                   lookup.label,
@@ -280,7 +276,7 @@ class GamesListView extends ConsumerWidget {
                                   lookup.isExpanded
                                       ? Icons.keyboard_arrow_up_rounded
                                       : Icons.keyboard_arrow_down_rounded,
-                                  size: 18.sp,
+                                  size: 20.sp,
                                   color: context.textInk(0.5),
                                 ),
                               ],

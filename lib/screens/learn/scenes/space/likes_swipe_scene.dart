@@ -4,11 +4,11 @@ import 'package:chessever2/screens/learn/learn_classic_games.dart';
 import 'package:chessever2/screens/learn/scenes/space/space_scene_kit.dart';
 import 'package:chessever2/screens/learn/stage/learn_stage.dart';
 import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
-import 'package:chessever2/screens/my_likes/widgets/date_section_header.dart';
 import 'package:chessever2/screens/my_likes/widgets/my_likes_game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 
 /// Likes, the real list: the three classics liked today, each the real
@@ -227,10 +227,10 @@ class _LikesStageState extends State<_LikesStage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: EdgeInsets.only(bottom: 12.h),
-                child: DateSectionHeader(
+                padding: EdgeInsets.only(bottom: 12.h + 4.sp),
+                child: GamesSectionHeader(
                   key: _ring[LearnLikesSwipeScene._header],
-                  dateLabel: 'Today',
+                  title: 'Today',
                   gameCount: removed ? likes.length - 1 : likes.length,
                   isExpanded: true,
                   onToggle: () {},

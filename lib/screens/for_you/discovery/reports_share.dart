@@ -1,4 +1,3 @@
-import 'package:chessever2/widgets/game_date_header.dart';
 import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dart';
 import 'package:chessever2/screens/for_you/discovery/models/reports_link.dart';
 import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
@@ -6,6 +5,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
@@ -93,8 +93,8 @@ class ReportsDateShareHeader extends StatelessWidget {
   final VoidCallback? onToggle;
 
   @override
-  Widget build(BuildContext context) => GameDateHeader(
-    dateLabel: dateLabel,
+  Widget build(BuildContext context) => GamesSectionHeader(
+    title: dateLabel,
     isExpanded: isExpanded,
     onToggle: onToggle,
     onLongPress: date == null
