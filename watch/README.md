@@ -25,3 +25,12 @@ JDK 21 or newer and Android platform 36.
 listing, so their version codes must never meet. `wear/app/build.gradle.kts`
 starts the watch's with 9 (`900000000` + the phone's build number). Play never
 lets a code go down again, so the owner confirms this before anything is uploaded.
+
+## Before a store release, with the owner's yes
+
+- Register at Apple: the extension's ID `com.chessever.app.watchkitapp.widgets`
+  and the group `group.com.chessever.app.watch`, for the watch app and its
+  extension. Nothing is registered yet; the Simulator does not need it.
+- Confirm the Play version codes (above).
+- A tester with a real Apple Watch and one with a real Wear OS watch: double
+  tap, vibration, battery, wrist movement, live moves without the phone.

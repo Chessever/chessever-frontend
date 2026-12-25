@@ -22,7 +22,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // `adb shell am start ... --es feed http://10.0.2.2:8099 --es follow 44599790`, debug builds only.
         val test = intent.extras?.takeIf { BuildConfig.DEBUG }
-        val model = WatchModel(this, test?.getString("feed"), test?.getString("follow"))
+        if (BuildConfig.DEBUG) FaceStore(this).test(test?.getString("feed"), test?.getString("follow"))
+        val model = WatchModel(this)
         val forcedDown = test?.getString("down") != null
         lifecycle.addObserver(AmbientLifecycleObserver(this, object : AmbientLifecycleObserver.AmbientLifecycleCallback {
             override fun onEnterAmbient(ambientDetails: AmbientLifecycleObserver.AmbientDetails) { wristDown = true }
@@ -34,7 +35,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             CompositionLocalProvider(LocalWristDown provides (wristDown || forcedDown), LocalBoardLook provides model.look) {
-                ChessEverWatch(model, open = test?.getString("open")?.toIntOrNull())
+                ChessEverWatch(model, open = test?.getString("open")?.toIntOrNull(), game = intent.getStringExtra("game"))
             }
         }
     }

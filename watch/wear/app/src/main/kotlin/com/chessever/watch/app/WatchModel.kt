@@ -25,10 +25,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 /** Everything the screens share. */
-class WatchModel(private val context: Context, testFeed: String?, testFollow: String?) {
-    private val feed = Feed(testFeed ?: Feed.PRODUCTION, if (testFeed != null) "stub" else BuildConfig.SUPABASE_ANON_KEY, ::send)
-    // The followed players and the board arrive from the phone with the phone link.
-    val followed = testFollow?.split(",")?.mapNotNull { it.toIntOrNull() }.orEmpty()
+class WatchModel(private val context: Context) {
+    private val store = FaceStore(context)
+    private val feed = store.feed
+    val followed = store.followed
     val look = BoardLook()
     private val live = LiveGames(feed, onSignal = ::tap)
     val state get() = live.current
@@ -45,7 +45,11 @@ class WatchModel(private val context: Context, testFeed: String?, testFollow: St
         private set
 
     /** Runs while the screen is up. */
-    suspend fun listen() = live.run(followed)
+    suspend fun listen() = try { live.run(followed) } finally {
+        // The wrist is going down: leave tile and face with what was just seen.
+        state.value.games.firstOrNull()?.takeIf { followed.isNotEmpty() }?.let { store.lastGame = it.id }
+        store.askAgain()
+    }
 
     private fun position(fen: String) = fen.split(" ").take(4).joinToString(" ")
     fun evaluation(fen: String) = evaluations[position(fen)]
@@ -99,7 +103,7 @@ class WatchModel(private val context: Context, testFeed: String?, testFollow: St
 }
 
 /** One HTTPS request; cancelling closes a request the server is holding. */
-private suspend fun send(request: Request): String = withContext(Dispatchers.IO) {
+internal suspend fun send(request: Request): String = withContext(Dispatchers.IO) {
     val connection = URL(request.url).openConnection() as HttpURLConnection
     suspendCancellableCoroutine { done ->
         done.invokeOnCancellation { connection.disconnect() }

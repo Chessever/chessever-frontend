@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.rotary.onRotaryScrollEvent
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -87,20 +88,20 @@ import kotlinx.coroutines.launch
 private const val EMPTY = "8/8/8/8/8/8/8/8 w - - 0 1"
 
 @Composable
-fun ChessEverWatch(model: WatchModel, open: Int? = null) {
+fun ChessEverWatch(model: WatchModel, open: Int? = null, game: String? = null) {
     val live by model.state.collectAsState()
     // The most important game starts in the middle, with one above and one below it.
     val state = live.copy(games = if (live.games.size > 2) listOf(live.games[1], live.games[0]) + live.games.drop(2) else live.games)
-    var shown by remember { mutableStateOf<String?>(null) }
+    var shown by remember { mutableStateOf(game) }
     LaunchedEffect(state.games.isEmpty()) { if (open != null && shown == null) shown = live.games.getOrNull(open)?.id }
     CompositionLocalProvider(LocalOffline provides state.isOffline) {
-        val game = shown
-        if (game == null || state.games.none { it.id == game }) {
+        val current = shown
+        if (current == null || state.games.none { it.id == current }) {
             if (state.games.isEmpty()) QuietDay(model, state.hasLoaded, state.isOffline) else Home(model, state.games, state.isOffline) { shown = it }
         } else {
             BackHandler { shown = null }
             BasicSwipeToDismissBox(onDismissed = { shown = null }, modifier = Modifier.fillMaxSize().background(Color.Black)) { behind ->
-                if (behind) Home(model, state.games, state.isOffline) {} else GamePager(model, state.games, game)
+                if (behind) Home(model, state.games, state.isOffline) {} else GamePager(model, state.games, current)
             }
         }
     }
@@ -113,12 +114,13 @@ private fun Home(model: WatchModel, games: List<GameRow>, offline: Boolean, open
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         ScalingLazyColumn(
             Modifier.fillMaxSize(), list,
-            contentPadding = PaddingValues(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(5.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterVertically),
             // One game always sits in the middle; its neighbours shrink until they fit the curve of the glass.
             scalingParams = ScalingLazyColumnDefaults.scalingParams(
-                edgeScale = 0.36f, edgeAlpha = 0.5f, minTransitionArea = 0.6f, maxTransitionArea = 0.6f, scaleInterpolator = LinearEasing,
+                edgeScale = if (games.size > 2) 0.36f else 0.75f, edgeAlpha = 0.5f, minTransitionArea = 0.6f, maxTransitionArea = 0.6f, scaleInterpolator = LinearEasing,
             ),
-            autoCentering = AutoCenteringParams(itemIndex = 0),
+            // One or two games stand in the middle together, with nothing empty above them.
+            autoCentering = if (games.size > 2) AutoCenteringParams(itemIndex = 0) else null,
             flingBehavior = ScalingLazyColumnDefaults.snapFlingBehavior(list),
             rotaryScrollableBehavior = RotaryScrollableDefaults.snapBehavior(list),
         ) {
@@ -146,24 +148,26 @@ private fun GameRowItem(model: WatchModel, game: GameRow, open: () -> Unit) {
     val fen = game.fen ?: EMPTY
     val evaluation = model.evaluation(fen)
     LaunchedEffect(fen) { launch { model.evaluate(fen) }; model.catchUp(game) }
-    Row(Modifier.fillMaxWidth().height(62.dp).clickable(onClick = open), verticalAlignment = Alignment.CenterVertically) {
-        BoardView(fen, game.lastMove, Modifier.size(62.dp))
-        EvalBar(evaluation, Modifier.padding(horizontal = 3.dp).size(3.dp, 62.dp))
-        Column(Modifier.padding(start = 4.dp).fillMaxHeight(), Arrangement.SpaceBetween) {
-            PlayerLine(model, game, Side.BLACK)
+    // Rows shrink with the glass, so a small watch shows the same three games.
+    val k = (LocalConfiguration.current.screenWidthDp / 227f).coerceAtMost(1f)
+    Row(Modifier.fillMaxWidth().height(62.dp * k).clickable(onClick = open), verticalAlignment = Alignment.CenterVertically) {
+        BoardView(fen, game.lastMove, Modifier.size(62.dp * k))
+        EvalBar(evaluation, Modifier.padding(horizontal = 3.dp).size(3.dp, 62.dp * k))
+        Column(Modifier.padding(start = 3.dp).fillMaxHeight(), Arrangement.SpaceBetween) {
+            PlayerLine(model, game, Side.BLACK, k)
             Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
-                Text(model.lastMove(game).orEmpty(), style = inter(11.sp, color = Quiet), maxLines = 1)
-                Text(if (game.isFinished) "" else evaluation?.label.orEmpty(), style = inter(11.sp, color = Quiet), maxLines = 1)
+                Text(model.lastMove(game).orEmpty(), style = inter(11.sp * k, color = Quiet), maxLines = 1)
+                Text(if (game.isFinished) "" else evaluation?.label.orEmpty(), style = inter(11.sp * k, color = Quiet), maxLines = 1)
             }
-            PlayerLine(model, game, Side.WHITE)
+            PlayerLine(model, game, Side.WHITE, k)
         }
     }
 }
 
 @Composable
-private fun PlayerLine(model: WatchModel, game: GameRow, side: Side) = Row(verticalAlignment = Alignment.CenterVertically) {
-    PlayerName(game, side, model.followed, 13.sp, Modifier.weight(1f))
-    PlayerClock(game, side, 12.5.sp, Modifier.padding(start = 4.dp))
+private fun PlayerLine(model: WatchModel, game: GameRow, side: Side, k: Float) = Row(verticalAlignment = Alignment.CenterVertically) {
+    PlayerName(game, side, model.followed, 13.sp * k, Modifier.weight(1f))
+    PlayerClock(game, side, 12.5.sp * k, Modifier.padding(start = 4.dp))
 }
 
 /** The live games side by side: swipe for the next one. */
@@ -318,7 +322,7 @@ private fun QuietDay(model: WatchModel, loaded: Boolean, offline: Boolean) {
         }
         Column(Modifier.fillMaxSize().padding(top = 20.dp, bottom = 14.dp), Arrangement.spacedBy(3.dp), Alignment.CenterHorizontally) {
             if (round != null && start != null) {
-                FadingText("${round.event}, ${day(start)}", inter(12.sp, color = Quiet), Modifier.padding(horizontal = 40.dp))
+                FadingText("${round.event}, ${day(start)}", inter(12.sp, color = Quiet), Modifier.padding(horizontal = 30.dp))
                 val soon = Duration.between(Instant.now(), start).seconds < 3700
                 Text(countdown(Duration.between(now(if (soon && !LocalWristDown.current) 1 else 60), start).seconds.toInt()), style = inter(24.sp, FontWeight.Bold, bright))
             }

@@ -4,7 +4,7 @@
 Replays the first three games of watch/fixtures/rules.json, a move in each
 every few seconds, through the same reads and held requests as production:
 
-  python3 -I watch/tools/stub_server.py [seconds per move] [first move] [quiet]
+  python3 -I watch/tools/stub_server.py [seconds per move] [first move] [quiet] [games=N]
 
 `quiet` has no live game, only the next round and finished ones; it listens
 on port 8098, so both can run side by side.
@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 PACE = float(sys.argv[1]) if len(sys.argv) > 1 else 4
 FIRST = int(sys.argv[2]) if len(sys.argv) > 2 else 39
 QUIET = "quiet" in sys.argv
+COUNT = next((int(a[6:]) for a in sys.argv if a.startswith("games=")), 3)
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/rules.json").read_text())
 FEDERATIONS = {"44599790": "TUR", "2093596": "USA", "13413937": "AZE", "13409301": "AZE", "12521213": "IRI", "35093487": "IND"}
 moved = threading.Condition()
@@ -65,7 +66,7 @@ class Game:
         }
 
 
-GAMES = [Game(i, g["pgn"], g["positions"]) for i, g in enumerate(FIXTURE["games"][:3])]
+GAMES = [Game(i, g["pgn"], g["positions"]) for i, g in enumerate(FIXTURE["games"][:COUNT])]
 
 
 def play():

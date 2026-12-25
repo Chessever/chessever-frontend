@@ -93,4 +93,24 @@ class LiveTest {
         assertEquals(Signal.LOST, signal(white, g("8/7p b", "1-0"), setOf(2)))
         assertEquals("https://chessever.com/games/abc?fen=8%2F8%20w", gameLink("abc", "8/8 w"))
     }
+
+    @Test fun theFaceShowsTheGameThenItsResultThenTheNextRound() = runTest {
+        val now = timestamp("2026-12-25T15:00:00Z")!!
+        val round = """[{"name":"Round 5","starts_at":"2026-12-25T19:00:00+00:00","tours":{"name":"Open"}}]"""
+        suspend fun load(last: String?, vararg answers: Pair<String, String>) = FaceState.load(Server("settings" to ROUNDS, *answers).feed, listOf(1), emptyList(), last, now)
+        val during = load(null, "ov." to "[${game("a", "50:00")}]")
+        assertEquals("a" to now.epochSecond + 900, during.game?.id to during.refresh)
+        assertEquals("1", load("a", "ov." to "[]", "id=in" to "[${game("a", "55:00", status = "1-0")}]").game?.score(Side.WHITE))
+        val later = load(null, "ov." to "[]", "rounds" to round)
+        assertEquals("Round 5" to "4h 0m", later.round?.name to later.countdownText(now))
+    }
+
+    @Test fun theFaceNeverPretendsToKnowAFastClock() {
+        fun clocks(white: Double, black: Double) = json.decodeFromString<GameRow>(game("a", "00:00")).copy(lastClockWhite = white, lastClockBlack = black)
+        assertEquals("1h 12", FaceState.clock(clocks(4330.0, 900.0), Side.WHITE))
+        assertEquals("<1 min", FaceState.clock(clocks(4330.0, 40.0), Side.BLACK))
+        assertNull(FaceState.clock(clocks(170.0, 180.0), Side.WHITE))
+        val moved = timestamp("2026-12-25T14:00:00Z")!!
+        assertTrue(!FaceState.isStale(clocks(4330.0, 900.0), moved.plusSeconds(600)) && FaceState.isStale(clocks(4330.0, 900.0), moved.plusSeconds(1500)))
+    }
 }
