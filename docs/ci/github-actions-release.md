@@ -43,6 +43,9 @@ changes, so no patch can name that version. To make people take it, raise
 Actions -> **Mobile release** -> Run workflow, on `stable`.
 
 GitHub Actions is the production mobile build service. Do not trigger Codemagic.
+GitHub cancels a job that finds no free Mac within 15 minutes ("not acquired by
+Runner"): nothing was built, so re-run the failed job, and keep other `xcode-27`
+jobs (Watch companion check, iOS patches) out of its way.
 By default a run uploads to **TestFlight** and **Google Play internal testing**
 and submits nothing for review. Submitting for review is a deliberate choice
 (`store: review`), usually made instead in the store consoles by promoting a
