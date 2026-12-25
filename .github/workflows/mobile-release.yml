@@ -333,7 +333,9 @@ jobs:
     # Xcode 26.x, and App Store Connect requires the iOS 27 SDK (ITMS-90725).
     runs-on: xcode-27
     # The Apple Watch app adds the flutter-watchos toolchain and a second build.
-    timeout-minutes: ${{ inputs.watch && 60 || 30 }}
+    # A review also waits for Apple to process the build: on 2026-12-25 that
+    # took 7 minutes and the job was cut off at 30, seconds after submitting.
+    timeout-minutes: ${{ inputs.store == 'review' && 100 || inputs.watch && 60 || 30 }}
     environment: release
     outputs:
       xcode: ${{ steps.xcode.outputs.version }}
@@ -552,7 +554,7 @@ jobs:
           fi
 
       - name: Upload to TestFlight, or submit for App Store review (manual release)
-        timeout-minutes: 10
+        timeout-minutes: ${{ inputs.store == 'review' && 45 || 10 }}
         if: inputs.store != 'build-only'
         env:
           STORE: ${{ inputs.store }}

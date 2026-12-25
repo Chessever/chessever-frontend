@@ -176,6 +176,24 @@ class PatchNumberTest(unittest.TestCase):
     def listing(self, patches):
         return json.dumps({'status': 'success', 'data': {'patches': patches}})
 
+    def test_a_slow_ios_patch_stops_unless_allowed(self):
+        def report(share):
+            return ('{"type": "link_debug"}\nnot json\n'
+                    f'{{"type": "link_success", "link_percentage": {share}}}\n')
+        for share, allowed, level, fine in (
+                (97.31, False, 'notice', True), (90.0, False, 'notice', True),
+                (89.97, False, 'error', False), (80.5, False, 'error', False),
+                (80.5, True, 'warning', True)):
+            message, ok = sps.shared_code_message(sps.shared_code(report(share)), allowed)
+            self.assertTrue(message.startswith(f'::{level}::'), message)
+            self.assertEqual(ok, fine)
+        self.assertIn('89.9%', sps.shared_code_message(89.97, False)[0])
+        self.assertIsNone(sps.shared_code('{"type": "link_failure"}'))
+
+    def test_shorebird_gets_the_same_ios_limit(self):
+        with open(os.path.join(os.path.dirname(__file__), 'mobile_flutter_build.sh')) as script:
+            self.assertIn(f'--min-link-percentage={sps.MIN_SHARED_CODE}', script.read())
+
     def test_newest_live_patch_for_the_platform_and_track(self):
         listing = self.listing([
             {'number': 1, 'platform': 'ios', 'channel': 'stable', 'is_rolled_back': False},
