@@ -84,7 +84,7 @@ class FriendRewards extends HookConsumerWidget {
         ],
         ListTile(
           leading: const Icon(Icons.emoji_events_outlined),
-          title: const Text('Gamification points'),
+          title: const Text('ChessEver points'),
           subtitle: Text("${data['balance']} points"),
           trailing: const Icon(Icons.chevron_right),
           onTap: () => open('points'),
