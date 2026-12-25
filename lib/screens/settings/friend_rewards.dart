@@ -55,8 +55,8 @@ Future<void> openFriendPage(
 }
 
 /// The reader's points on the Profile pages, in the [row] that page's own
-/// rows are drawn with. The referral link and its details are in Settings, on
-/// the page behind Username.
+/// rows are drawn with. The referral link is under Username and invites
+/// in My Profile.
 class FriendRewards extends HookConsumerWidget {
   const FriendRewards({
     super.key,

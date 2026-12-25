@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/settings/chess_username.dart';
 import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/providers/auth_state_provider.dart';
@@ -100,6 +101,7 @@ class MyProfileScreen extends ConsumerWidget {
                             ),
                           ),
                         SizedBox(height: 20.w),
+                        const _UsernameRow(),
                         const _PlanRow(),
                         FriendRewards(
                           row: (title, points, onTap) => Padding(
@@ -323,6 +325,29 @@ class _PlanRow extends ConsumerWidget {
           );
         }
       },
+    );
+  }
+}
+
+class _UsernameRow extends ConsumerWidget {
+  const _UsernameRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final owner = ref.watch(chessUsernameOwnerProvider);
+    if (owner == null) return const SizedBox.shrink();
+    final name = ref.watch(chessUsernameProvider(owner)).valueOrNull?.username;
+    final invites = watchFriendDashboard(ref, owner) != null;
+    final line = name == null ? 'Your public name and link' : '@$name';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: _ProfileRow(
+        title: chessUsernamePageTitle(invites: invites),
+        subtitle: invites ? '$line · 100 points per friend' : line,
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ChessUsernamePage()),
+        ),
+      ),
     );
   }
 }

@@ -58,39 +58,8 @@ final chessUsernameProvider = FutureProvider.autoDispose
       );
     });
 
-String _pageTitle({required bool invites}) =>
+String chessUsernamePageTitle({required bool invites}) =>
     invites ? 'Username and invites' : 'Username';
-
-/// Settings' way to the reader's public profile: a row like the ones under
-/// it, with the username as its second line. It keeps its place and height
-/// while the username is loading or could not be loaded. An account that has
-/// referrals reads here that they are behind it.
-class ChessUsernameRow extends ConsumerWidget {
-  const ChessUsernameRow({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final owner = ref.watch(chessUsernameOwnerProvider);
-    if (owner == null) return const SizedBox.shrink();
-    final name = ref.watch(chessUsernameProvider(owner)).valueOrNull?.username;
-    final invites = watchFriendDashboard(ref, owner) != null;
-    final line = name == null ? 'Your public name and link' : '@$name';
-    return Padding(
-      padding: EdgeInsets.only(bottom: 14.h),
-      child: SettingsNavRow(
-        icon: Icons.person_outline_rounded,
-        title: _pageTitle(invites: invites),
-        subtitle: invites ? '$line · 100 points per friend' : line,
-        onTap: () {
-          HapticFeedbackService.navigation();
-          Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const ChessUsernamePage()),
-          );
-        },
-      ),
-    );
-  }
-}
 
 /// The reader's public username and everything done with it: change it, see
 /// the profile, pass its link on. An account in the referral pilot also
@@ -105,7 +74,7 @@ class ChessUsernamePage extends HookConsumerWidget {
     final username = owner == null
         ? null
         : ref.watch(chessUsernameProvider(owner));
-    // Opening the page is a fresh try after one that failed in Settings.
+    // Opening the page is a fresh try after one that failed in My Profile.
     useEffect(() {
       if (owner != null && (username?.hasError ?? false)) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -162,7 +131,7 @@ class ChessUsernamePage extends HookConsumerWidget {
           child: PageBackButton(),
         ),
         title: Text(
-          _pageTitle(invites: rewards != null),
+          chessUsernamePageTitle(invites: rewards != null),
           style: AppTypography.textLgMedium.copyWith(
             color: colors.textPrimary,
             fontSize: 16.f,
