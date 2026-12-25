@@ -7,6 +7,11 @@ class PngAsset {
   static const newAppLogo = 'assets/pngs/new_app_logo.webp';
   // The ChessEver mark on a transparent ground: cyan squares, black king.
   static const chesseverMark = 'assets/pngs/chessever-mark.png';
+  // The wordmark alone, white on a transparent ground.
+  static const chesseverWordmark = 'assets/pngs/chessever-wordmark.png';
+  // The referral contest's hill, one pixel per art pixel: scale it with
+  // FilterQuality.none.
+  static const contestHill = 'assets/pngs/contest_hill.png';
   static const botvinnikIcon = 'assets/pngs/botvinnik_icon.png';
   static const blitzIcon = 'assets/pngs/blitz.png';
   static const classicalIcon = 'assets/pngs/classical.png';
