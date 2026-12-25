@@ -85,6 +85,41 @@ class ControlTest(unittest.TestCase):
         self.assertIn('ios', self.calls[1])
         self.assertEqual(self.calls[2], rule)
 
+    def test_rolling_a_staging_patch_back_writes_no_rule_for_the_public(self):
+        self.assertEqual(self.run_action(
+            'rollback', '--releases', '40.10.0+4260', '--patch', '1', '--platform', 'android',
+            patches=[self.patch(1, 'android', 'staging')]), 0)
+        self.assertEqual([c[:2] for c in self.calls], [('patches', 'rollback')])
+
+    def test_promote_moves_only_the_patch_testers_have(self):
+        go = ('promote', '--releases', '40.10.0+4260', '--patch', '2')
+        staged = [self.patch(2, 'ios', 'staging'), self.patch(2, 'android', 'staging')]
+        gentle = {'platform': 'android', 'required_patch': None, 'mode': 'gentle'}
+        for argv, patches, rows in (
+                (go, [], []),
+                (go, staged[:1], []),
+                (go, [*staged, self.patch(3, 'ios', 'staging')], []),
+                (go, [self.patch(2, 'ios'), self.patch(2, 'android')], []),
+                (go, [*staged, self.patch(3, 'ios')], []),
+                (go, staged, [{**gentle, 'release_version': '40.10.0+4260'}]),
+                (go, staged, [{**gentle, 'release_version': '4231-'}]),
+                (('promote', '--patch', '2'), staged, []),
+                ((*go, '--percentage', '0'), staged, [])):
+            self.assertEqual(self.run_action(*argv, patches=patches, rows=rows), 1)
+            self.assertEqual(self.calls, [])
+        other = [{**gentle, 'release_version': '40.9.1+4232'}]
+        self.assertEqual(self.run_action(*go, '--dry-run', patches=staged, rows=other), 0)
+        self.assertEqual(self.calls, [])
+
+    def test_promote_fails_when_shorebird_does_not_list_it_on_stable(self):
+        staged = [self.patch(1, 'android', 'staging')]
+        self.assertEqual(self.run_action(
+            'promote', '--releases', '40.10.0+4260', '--patch', '1', '--platform', 'android',
+            '--percentage', '10', patches=staged), 1)
+        self.assertEqual(self.calls, [(
+            'patches', 'promote', '--release-version', '40.10.0+4260', '--patch-number', '1',
+            '--platforms', 'android', '--track', 'stable', '--rollout', '10')])
+
     def test_a_token_the_database_refuses_stops_everything(self):
         def refuse(path, body=None):
             error = control.ControlError('refused')
