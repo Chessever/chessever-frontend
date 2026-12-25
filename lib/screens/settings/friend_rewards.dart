@@ -98,11 +98,7 @@ class FriendRewards extends HookConsumerWidget {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(
-                      Icons.toll_rounded,
-                      color: context.colors.titleAccent,
-                      size: 20,
-                    ),
+                    const Text('🪙', style: TextStyle(fontSize: 19, height: 1)),
                     const SizedBox(width: 4),
                     Text(
                       '$balance',
