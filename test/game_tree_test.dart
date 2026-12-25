@@ -65,6 +65,7 @@ void main() {
       black: 'Me',
       result: '1-0',
       moves: '1.e4 c5 2.Nf3 O-O',
+      date: '2026.08.01',
       site: 'https://lichess.org/g3',
     ),
     // Same URL as g1: dropped.
@@ -200,6 +201,16 @@ void main() {
     expect(all.map((m) => m.uci), containsAll(['e2e4', 'd2d4']));
     expect(all.first.uci, 'e2e4');
     expect(all.first.total, 2);
+    expect(all.first.lastPlayed, DateTime.utc(2026, 9, 1));
+    // A filtered move is dated by the games the filter keeps.
+    final black = store.tree.movesForFen(
+      kInitialFEN,
+      filters: const PlayerOpeningTreeFilterCriteria(color: 'black'),
+    );
+    expect(
+      black.firstWhere((m) => m.uci == 'e2e4').lastPlayed,
+      DateTime.utc(2026, 8, 1),
+    );
     // A move played once links straight to its game.
     final d4 = all.firstWhere((m) => m.uci == 'd2d4');
     expect(d4.gameId, startsWith('prep:p1:'));
