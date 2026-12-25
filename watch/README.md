@@ -16,3 +16,12 @@ makes `scripts/embed_watch_companion.sh` embed this one.
 **No WebSocket, no sockets.** A real watch blocks them for apps like ours and the
 Simulator does not ([Apple TN3135](https://developer.apple.com/documentation/technotes/tn3135-low-level-networking-on-watchos)),
 so a socket looks fine here and never connects on a wrist. Use URLSession HTTPS.
+
+`wear/` is the Wear OS app (Kotlin, Compose): `core` is the twin of `ChessEverCore`
+and is tested with `gradle :core:test`, `app` holds the screens. It builds with
+JDK 21 or newer and Android platform 36.
+
+**Open question before the first Play upload:** phone and watch share one Play
+listing, so their version codes must never meet. `wear/app/build.gradle.kts`
+starts the watch's with 9 (`900000000` + the phone's build number). Play never
+lets a code go down again, so the owner confirms this before anything is uploaded.
