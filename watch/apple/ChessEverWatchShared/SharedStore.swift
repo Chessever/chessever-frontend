@@ -18,6 +18,12 @@ enum SharedStore {
         set { defaults.set(newValue, forKey: "game") }
     }
 
+    /// What a face showed last: better than nothing when the network is away.
+    static var lastState: FaceState? {
+        get { defaults.data(forKey: "state").flatMap { try? JSONDecoder().decode(FaceState.self, from: $0) } }
+        set { defaults.set(try? JSONEncoder().encode(newValue), forKey: "state") }
+    }
+
     /// Test server and followed players of a debug start; the widget gets no
     /// launch arguments of its own.
     static var test: (feed: String, follow: String)? {

@@ -44,7 +44,7 @@ struct FaceCard: View {
         case .nothing:
             VStack(alignment: .leading, spacing: 2) {
                 Text("ChessEver").font(.inter(15, .bold))
-                Text("Follow players on your iPhone").font(.inter(12)).foregroundStyle(.secondary)
+                Text(entry.followed.isEmpty ? "Follow players on your iPhone" : "No connection yet").font(.inter(12)).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

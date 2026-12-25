@@ -225,6 +225,10 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     let after = try await load([("settings", live), ("ov.", json([])), ("id=in", json([over]))], last: shown)
     guard case .game(let ended, _) = after.content else { Issue.record("no result"); return }
     #expect(ended.score(.white) == "1")
+    // Kept for the time without a network.
+    let kept = try JSONDecoder().decode(FaceState.self, from: JSONEncoder().encode(during))
+    guard case .game(let again, _) = kept.content else { Issue.record("lost"); return }
+    #expect(again.lastMoveTime == shown.lastMoveTime && again.player(.white)?.fideId == shown.player(.white)?.fideId)
     let later = try await load([("settings", live), ("ov.", json([])), ("rounds", round)], last: nil)
     guard case .round(let next) = later.content else { Issue.record("no round"); return }
     #expect(next.name == "Round 5" && later.refresh == now + 4 * 3600)

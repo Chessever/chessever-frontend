@@ -840,9 +840,12 @@ void _initializePostStartupServices(WidgetRef ref) {
         // The companion outlives this gate: a tap before the router is
         // attached is buffered, and the live router's ref is used, not
         // this one, which a remounted gate may have disposed.
-        openGame: (id) => DeepLinkService.instance.ingestNotificationData({
+        openGame: (id, fen) => DeepLinkService.instance.ingestNotificationData({
           'type': 'game_started',
           'game_id': id,
+          // The board opens at the move the watch was showing.
+          if (fen != null)
+            'url': '${Uri.https('chessever.com', '/games/$id', {'fen': fen})}',
         }),
       ),
     );

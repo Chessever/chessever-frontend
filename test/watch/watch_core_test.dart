@@ -28,6 +28,37 @@ Map<String, Object?> fixtureGame(String id, {String round = 'round1'}) => {
 };
 
 void main() {
+  test(
+    'the snapshot carries the board and the order of the Favorites screen',
+    () {
+      final players = [
+        {'player_name': 'New', 'rating': 2500, 'created_at': '2026-12-02'},
+        {'player_name': 'Unrated', 'rating': null, 'created_at': '2026-12-09'},
+        {'player_name': 'Top', 'rating': 2780, 'created_at': '2026-01-01'},
+        {'player_name': 'Newer', 'rating': 2500, 'created_at': '2026-12-03'},
+      ];
+      WatchAccount.sortAsFavoritesScreen(players);
+      expect(players.map((p) => p['player_name']), [
+        'Top',
+        'Newer',
+        'New',
+        'Unrated',
+      ]);
+      const known = WatchAccount(
+        revision: 2,
+        boardThemeIndex: 9,
+        pieceStyleIndex: 0,
+      );
+      expect(known.toJson(), containsPair('boardThemeIndex', 9));
+      expect(known.toJson(), containsPair('pieceStyleIndex', 0));
+      // Watches keep their default until the phone knows its settings.
+      expect(
+        const WatchAccount(revision: 1).toJson().keys,
+        isNot(contains('boardThemeIndex')),
+      );
+    },
+  );
+
   test('public event reads use only production Current and paginate', () async {
     final requests = <http.Request>[];
     final repository = WatchRepository(

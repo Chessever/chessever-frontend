@@ -102,8 +102,8 @@ public struct Feed: Sendable {
         return replayPositions(pgn: found.first?.pgn)
     }
 
-    public struct NextRound: Decodable, Equatable, Sendable {
-        struct Tour: Decodable, Equatable, Sendable {
+    public struct NextRound: Codable, Equatable, Sendable {
+        struct Tour: Codable, Equatable, Sendable {
             let name: String?, group_broadcast_id: String?, avg_elo: Double?, is_mirror: Bool?
         }
         public let name: String

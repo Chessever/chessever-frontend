@@ -12,9 +12,25 @@ class WatchAccount {
     this.playerNames = const [],
     this.preferences = const {},
     this.publicApiKey = '',
+    this.boardThemeIndex,
+    this.pieceStyleIndex,
   });
 
   static const kind = 'chessever.account.v1';
+
+  /// The order of the Favorites screen's own list: the rating saved with each
+  /// favorite, highest first, then the newest (FavoritesListTab).
+  static void sortAsFavoritesScreen(List<Map<String, dynamic>> players) {
+    int rating(Map<String, dynamic> player) =>
+        (player['rating'] as num?)?.toInt() ?? 0;
+    players.sort((a, b) {
+      final byRating = rating(b).compareTo(rating(a));
+      return byRating != 0
+          ? byRating
+          : '${b['created_at']}'.compareTo('${a['created_at']}');
+    });
+  }
+
   final int revision;
   final String? userId;
   final String name;
@@ -23,6 +39,11 @@ class WatchAccount {
   final List<String> playerNames;
   final Map<String, bool> preferences;
   final String publicApiKey;
+
+  /// The board and pieces chosen on the phone; null until its settings are
+  /// known. Watches that do not know these keys ignore them.
+  final int? boardThemeIndex;
+  final int? pieceStyleIndex;
   bool get signedIn => userId != null;
 
   factory WatchAccount.fromJson(Map<String, dynamic> json) {
@@ -57,6 +78,8 @@ class WatchAccount {
     'playerNames': signedIn ? playerNames : <String>[],
     'preferences': signedIn ? preferences : <String, bool>{},
     'publicApiKey': publicApiKey,
+    'boardThemeIndex': ?boardThemeIndex,
+    'pieceStyleIndex': ?pieceStyleIndex,
   };
 
   bool followsPlayer(String? fideId, String playerName) =>

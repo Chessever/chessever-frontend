@@ -20,6 +20,14 @@
             </intent-filter>
         </activity>
         <service
+            android:name=".PhoneLink"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/chessever" />
+            </intent-filter>
+        </service>
+        <service
             android:name=".FaceTile"
             android:exported="true"
             android:label="Live game"

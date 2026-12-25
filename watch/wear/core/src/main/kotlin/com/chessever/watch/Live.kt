@@ -285,7 +285,7 @@ class LiveGames(
                 // A game that ended while the wrist was down shows its result instead of vanishing.
                 val gone = state.value.games.filter { old -> !old.isFinished && found.none { it.id == old.id } }
                 val ended = feed.games(gone.map { it.id }).filter { it.isFinished }
-                state.value = State(ended + found, hasLoaded = true)
+                state.value = State(found + ended, hasLoaded = true)
                 // Nothing to listen to: the next look at the wrist asks again.
                 if (found.isEmpty()) return
                 source.changes(found.map { it.id }).collect { change ->

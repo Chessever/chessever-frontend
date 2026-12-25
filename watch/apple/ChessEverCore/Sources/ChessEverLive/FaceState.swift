@@ -4,8 +4,8 @@ import Foundation
 /// What a watch face or Smart Stack card has to say right now, and when it is
 /// worth asking again. The system grants about 75 refreshes a day, so a face
 /// asks often only while a followed game is on.
-public struct FaceState: Sendable {
-    public enum Content: Sendable {
+public struct FaceState: Codable, Sendable {
+    public enum Content: Codable, Sendable {
         /// A game being played, or one of today that has just ended.
         case game(GameRow, Evaluation?)
         case round(Feed.NextRound)

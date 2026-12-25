@@ -131,6 +131,9 @@
         // Ensure okhttp is present for Amplitude's Android core (R8 was missing HttpUrl)
         implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
+        // The Wear OS app gets the followed players through Google's data layer (WatchBridge)
+        implementation("com.google.android.gms:play-services-wearable:19.0.0")
+
         // Core library desugaring dependency
         coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 

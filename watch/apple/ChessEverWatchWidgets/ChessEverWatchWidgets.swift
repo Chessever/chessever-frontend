@@ -82,9 +82,10 @@ private struct Provider: TimelineProvider {
             if let id = SharedStore.lastGameId { last = try? await feed.games([id]).first }
             let state = try await FaceState.load(feed, followed: followed, events: SharedStore.account?.eventIds ?? [], last: last)
             if case .game(let game, _) = state.content { SharedStore.lastGameId = game.id }
+            SharedStore.lastState = state
             return (FaceEntry(date: .now, content: state.content, followed: Set(followed)), state.refresh)
         } catch {
-            return (FaceEntry(date: .now, content: .nothing, followed: Set(followed)), .now + 15 * 60)
+            return (FaceEntry(date: .now, content: SharedStore.lastState?.content ?? .nothing, followed: Set(followed)), .now + 15 * 60)
         }
     }
 }

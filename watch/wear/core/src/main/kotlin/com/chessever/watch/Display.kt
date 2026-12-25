@@ -106,3 +106,6 @@ fun countdown(seconds: Int): String {
 
 /** The surname, as a watch has room for. A name without a comma stays whole. */
 fun surname(name: String) = name.substringBefore(',').trim()
+
+/** For a watch-face slot with room for [letters]: the surname, or its first three letters as on a scoreboard. */
+fun slotName(name: String, letters: Int = 7) = surname(name).let { if (it.length <= letters) it else it.take(3).uppercase() }

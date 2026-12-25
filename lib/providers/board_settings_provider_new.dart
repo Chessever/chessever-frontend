@@ -5,6 +5,7 @@ import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/pip_mode_provider.dart';
 import 'package:chessever2/repository/board_settings/models/board_settings_model.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/services/watch_companion_service.dart';
 import 'package:chessever2/utils/board_customization_utils.dart';
 import 'package:chessever2/utils/chessground_image_cache.dart';
 import 'package:chessever2/utils/unsaved_columns.dart';
@@ -199,6 +200,15 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
       ref.invalidateSelf();
     });
     ref.onDispose(subscription.cancel);
+    listenSelf((_, next) {
+      final board = next.valueOrNull;
+      if (board != null) {
+        WatchCompanionService.instance.setBoard(
+          board.boardThemeIndex,
+          board.pieceStyleIndex,
+        );
+      }
+    });
     // Back in the app is when a change made offline can usually be sent.
     ref.listen(appResumedSignalProvider, (_, _) => _sendUnsaved());
     return await _loadSettings();

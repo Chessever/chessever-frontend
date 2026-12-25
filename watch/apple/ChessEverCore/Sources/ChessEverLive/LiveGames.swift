@@ -38,7 +38,7 @@ public final class LiveGames {
                 // instead of vanishing.
                 let gone = games.filter { old in !old.isFinished && !found.contains { $0.id == old.id } }
                 let ended = try await feed.games(gone.map(\.id)).filter(\.isFinished)
-                games = ended + found
+                games = found + ended
                 hasLoaded = true
                 isCurrent = true
                 isOffline = false

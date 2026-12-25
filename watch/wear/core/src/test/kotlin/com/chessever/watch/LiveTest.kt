@@ -105,6 +105,11 @@ class LiveTest {
         assertEquals("Round 5" to "4h 0m", later.round?.name to later.countdownText(now))
     }
 
+    @Test fun aSlotSaysWhoseGameItIs() {
+        assertEquals("NIE", slotName("Niemann, Hans Moke", letters = 5))
+        assertEquals(listOf("Niemann", "ERD", "SUL"), listOf("Niemann, Hans Moke", "Erdogmus, Yagiz Kaan", "Suleymanli, Aydin").map { slotName(it) })
+    }
+
     @Test fun theFaceNeverPretendsToKnowAFastClock() {
         fun clocks(white: Double, black: Double) = json.decodeFromString<GameRow>(game("a", "00:00")).copy(lastClockWhite = white, lastClockBlack = black)
         assertEquals("1h 12", FaceState.clock(clocks(4330.0, 900.0), Side.WHITE))

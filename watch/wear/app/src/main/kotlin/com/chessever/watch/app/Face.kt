@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -14,6 +15,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
+import android.util.Log
 import androidx.core.content.edit
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.DimensionBuilders.expand
@@ -38,19 +40,24 @@ import androidx.wear.watchface.complications.data.TimeDifferenceStyle
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.wear.watchface.complications.datasource.ComplicationRequest
 import androidx.wear.watchface.complications.datasource.SuspendingComplicationDataSourceService
+import com.chessever.watch.Account
 import com.chessever.watch.FaceState
 import com.chessever.watch.Feed
 import com.chessever.watch.GameRow
 import com.chessever.watch.Side
+import com.chessever.watch.slotName
 import com.chessever.watch.surname
 import com.google.common.util.concurrent.ListenableFuture
 import java.io.ByteArrayOutputStream
 import java.time.Instant
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 
 /** What app, tile and watch face share. */
@@ -58,9 +65,29 @@ class FaceStore(private val context: Context) {
     private val prefs = context.getSharedPreferences("face", Context.MODE_PRIVATE)
     private val testFeed get() = prefs.getString("feed", null)?.takeIf { BuildConfig.DEBUG }
 
-    val feed get() = Feed(testFeed ?: Feed.PRODUCTION, if (testFeed != null) "stub" else BuildConfig.SUPABASE_ANON_KEY, ::send)
-    // The followed players and the board arrive from the phone with the phone link.
-    val followed get() = prefs.getString("follow", null)?.split(",")?.mapNotNull { it.toIntOrNull() }.orEmpty()
+    /** The phone's last snapshot, for the next start and for days without the phone. */
+    val account get() = prefs.getString("account", null)?.let(Account::decode)
+
+    /** The key comes with the snapshot or, before the first one, from the build. */
+    val feed get() = Feed(testFeed ?: Feed.PRODUCTION, if (testFeed != null) "stub" else account?.publicApiKey?.ifEmpty { null } ?: BuildConfig.SUPABASE_ANON_KEY, ::send)
+    val followed get() = prefs.getString("follow", null)?.takeIf { testFeed != null }?.split(",")?.mapNotNull { it.toIntOrNull() } ?: account?.followed.orEmpty()
+    val events get() = account?.eventIds.orEmpty()
+
+    /** Snapshots may arrive twice or late; only a newer one counts. */
+    fun take(new: Account) {
+        if (new.revision <= (account?.revision ?: 0)) return
+        prefs.edit { putString("account", Json.encodeToString(Account.serializer(), new)) }
+        askAgain()
+    }
+
+    /** Tile and watch face often ask at the same moment: one read answers both. */
+    companion object { private val loading = Mutex() }
+
+    fun onAccount(changed: () -> Unit): () -> Unit {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == "account") changed() }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var lastGame: String?
         get() = prefs.getString("game", null)
         set(value) = prefs.edit { putString("game", value) }
@@ -68,17 +95,20 @@ class FaceStore(private val context: Context) {
     fun test(feed: String?, follow: String?) = prefs.edit { putString("feed", feed); putString("follow", follow) }
 
     /** The last answer until something can have changed; an old one when the network is away. */
-    suspend fun state(): FaceState {
+    suspend fun state(): FaceState? = loading.withLock {
         val kept = prefs.getString("state", null)?.let { runCatching { Json.decodeFromString<FaceState>(it) }.getOrNull() }
-        if (kept != null && Instant.now().epochSecond < kept.refresh) return kept
-        val new = runCatching { FaceState.load(feed, followed, emptyList(), lastGame) }.getOrNull() ?: return kept ?: FaceState()
-        prefs.edit { putString("state", Json.encodeToString(FaceState.serializer(), new)) }
+        if (kept != null && !prefs.getBoolean("due", false) && Instant.now().epochSecond < kept.refresh) return kept
+        val new = try { FaceState.load(feed, followed, events, lastGame) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+            if (BuildConfig.DEBUG) Log.w("ChessEverFace", "no answer", e)
+            return kept
+        }
+        prefs.edit { putString("state", Json.encodeToString(FaceState.serializer(), new)); putBoolean("due", false) }
         new.game?.let { lastGame = it.id }
         return new
     }
 
     fun askAgain() {
-        prefs.edit { remove("state") }
+        prefs.edit { putBoolean("due", true) }
         TileService.getUpdater(context).requestUpdate(FaceTile::class.java)
         ComplicationDataSourceUpdateRequester.create(context, ComponentName(context, FaceComplication::class.java)).requestUpdateAll()
     }
@@ -92,16 +122,17 @@ class FaceArt(private val context: Context, private val glass: Int) {
         typeface = font(bold); textSize = size * unit; this.color = color; this.alpha = (alpha * 255).toInt(); fontFeatureSettings = "tnum"
     }
 
-    fun draw(state: FaceState, followed: List<Int>, now: Instant): Bitmap = Bitmap.createBitmap(glass, glass, Bitmap.Config.ARGB_8888).also { bitmap ->
+    fun draw(state: FaceState?, followed: List<Int>, now: Instant): Bitmap = Bitmap.createBitmap(glass, glass, Bitmap.Config.ARGB_8888).also { bitmap ->
         val canvas = Canvas(bitmap)
         val middle = glass / 2f
         BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_foreground)?.let {
             val half = 20 * unit
             canvas.drawBitmap(it, null, RectF(middle - half, 30 * unit - half, middle + half, 30 * unit + half), Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        val game = state.game
-        val round = state.round
+        val game = state?.game
+        val round = state?.round
         when {
+            state == null -> centered(canvas, "No connection yet", 118f, paint(15f, true))
             game != null -> game(canvas, state, game, state.top(followed), now)
             round != null -> {
                 centered(canvas, round.event, 96f, paint(17f, true))
@@ -183,7 +214,7 @@ class FaceTile : TileService() {
 
     override fun onTileRequest(request: RequestBuilders.TileRequest): ListenableFuture<TileBuilders.Tile> = scope.future {
         val store = FaceStore(this@FaceTile)
-        val state = store.state()
+        val state = store.state() ?: FaceState()
         val open = ActionBuilders.LaunchAction.Builder().setAndroidActivity(
             ActionBuilders.AndroidActivity.Builder().setPackageName(packageName).setClassName(MainActivity::class.java.name)
                 .apply { state.game?.takeIf { it.isPlaying }?.let { addKeyToExtraMapping("game", ActionBuilders.stringExtra(it.id)) } }.build(),
@@ -220,7 +251,7 @@ class FaceComplication : SuspendingComplicationDataSourceService() {
 
     override suspend fun onComplicationRequest(request: ComplicationRequest): ComplicationData? {
         val store = FaceStore(this)
-        val state = store.state()
+        val state = store.state() ?: FaceState()
         val game = state.game
         val top = state.top(store.followed)
         val short = game?.let { it.score(top) ?: state.evaluation?.label ?: "–" }
@@ -239,10 +270,14 @@ class FaceComplication : SuspendingComplicationDataSourceService() {
             else -> PlainComplicationText.Builder("–").build()
         }
         val game = state.game
+        // Whose game it is: a number alone does not say. Slots without a second line show the icon.
+        // Inside a ring there is room for about five letters.
+        val room = if (type == ComplicationType.RANGED_VALUE) 5 else 7
+        val slot = game?.player(state.top(followed))?.name?.let { PlainComplicationText.Builder(slotName(it, room)).build() }
         val tap = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java).putExtra("game", game?.takeIf { it.isPlaying }?.id), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return when (type) {
-            ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(if (short != null) share else 1f, 0f, 1f, said).setText(text).setMonochromaticImage(icon).setTapAction(tap).build()
-            ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text, said).setMonochromaticImage(icon).setTapAction(tap).build()
+            ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(if (short != null) share else 1f, 0f, 1f, said).setText(text).setTitle(slot).setMonochromaticImage(icon).setTapAction(tap).build()
+            ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(text, said).setTitle(slot).setMonochromaticImage(icon).setTapAction(tap).build()
             ComplicationType.LONG_TEXT -> {
                 val other = game?.player(state.top(followed).opposite)?.name?.let(::surname)
                 val title = name ?: state.round?.let { "${it.event}, ${it.name}" } ?: "ChessEver"

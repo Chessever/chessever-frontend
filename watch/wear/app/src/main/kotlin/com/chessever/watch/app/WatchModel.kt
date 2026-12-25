@@ -29,7 +29,7 @@ class WatchModel(private val context: Context) {
     private val store = FaceStore(context)
     private val feed = store.feed
     val followed = store.followed
-    val look = BoardLook()
+    val look = store.account.let { BoardLook(it?.boardThemeIndex, it?.pieceStyleIndex) }
     private val live = LiveGames(feed, onSignal = ::tap)
     val state get() = live.current
 
@@ -78,7 +78,7 @@ class WatchModel(private val context: Context) {
 
     /** For a day without games. The position stays the same all day. */
     suspend fun loadQuietDay() {
-        quietly { feed.nextRound(emptyList()) }?.let { nextRound = it }
+        quietly { feed.nextRound(store.events) }?.let { nextRound = it }
         val store = context.getSharedPreferences("quiet", Context.MODE_PRIVATE)
         val today = LocalDate.now().toString()
         val kept = store.getString("position", null)?.takeIf { store.getString("day", null) == today }

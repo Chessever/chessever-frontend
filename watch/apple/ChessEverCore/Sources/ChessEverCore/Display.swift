@@ -32,8 +32,8 @@ public enum Evaluation: Hashable, Codable, Sendable {
 }
 
 /// The part of a `games` row the watch needs. Missing values stay missing.
-public struct GameRow: Decodable, Identifiable, Sendable {
-    public struct Player: Decodable, Sendable {
+public struct GameRow: Codable, Identifiable, Sendable {
+    public struct Player: Codable, Sendable {
         public let name: String?
         public let title: String?
         public let rating: Double?
