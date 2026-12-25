@@ -384,7 +384,7 @@ class SmartEventCard extends StatelessWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: colors.eventCard,
+        color: colors.surface,
         borderRadius: BorderRadius.circular(8.br),
         // The event card's own treatment: paper lifts with a hairline and
         // a tight shadow, dark stands on its tone.
