@@ -149,23 +149,6 @@ class _StageHeader extends StatelessWidget {
           ),
           if (showLive) ...[
             const SizedBox(width: 7),
-            Container(
-              width: 6,
-              height: 6,
-              decoration: BoxDecoration(
-                color: colors.accentText,
-                shape: BoxShape.circle,
-                boxShadow: context.isLightTheme
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: colors.brand.withValues(alpha: 0.4),
-                          blurRadius: 5,
-                        ),
-                      ],
-              ),
-            ),
-            const SizedBox(width: 4),
             Text(
               'LIVE',
               style: TextStyle(

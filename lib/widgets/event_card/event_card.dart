@@ -175,7 +175,7 @@ class EventCard extends ConsumerWidget {
   Widget _buildTabletGridCard(BuildContext context, WidgetRef ref) {
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.eventCard,
+        color: context.colors.surface,
         borderRadius: BorderRadius.circular(12.br),
       ),
       foregroundDecoration: context.isLightTheme
@@ -262,7 +262,7 @@ class EventCard extends ConsumerWidget {
 
     return Container(
       decoration: BoxDecoration(
-        color: context.colors.eventCard,
+        color: context.colors.surface,
         borderRadius: BorderRadius.circular(8.br),
         // Light theme adds a faint border + subtle drop shadow so the white
         // card pops off the light-grey scaffold (matches the settings-page
