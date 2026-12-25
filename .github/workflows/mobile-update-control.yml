@@ -1,6 +1,6 @@
 # Remote control for Shorebird patches: see what is live, force a published
-# patch, stop forcing, or roll one back. Builds and publishes nothing (that is
-# mobile-patch.yml). Phones pick a rule up within seconds while open, else at
+# patch, stop forcing, roll one back, or move a tested one from staging to
+# everyone (promote). Builds nothing (that is mobile-patch.yml). Phones pick a rule up within seconds while open, else at
 # the next launch or resume. The CLI version is pinned here, so nothing depends
 # on anyone's computer. Guide: docs/ci/github-actions-release.md ("Update
 # control").
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: "NO gentle or force for the public until one iPhone and one Android have shown the whole flow. status: show everything. force / gentle / silent / clear: set or remove a rule. off / on: global switch. rollback / rollforward / rollout: one patch"
+        description: "NO gentle or force for the public until one iPhone and one Android have shown the whole flow. status: show everything. force / gentle / silent / clear: set or remove a rule. off / on: global switch. rollback / rollforward / rollout: one patch. promote: the patch testers have, from staging to EVERYONE (owner's yes)"
         type: choice
         default: status
         options:
@@ -24,6 +24,7 @@ on:
           - rollback
           - rollforward
           - rollout
+          - promote
       platform:
         type: choice
         default: both
@@ -48,13 +49,17 @@ on:
         type: string
         default: ""
       percentage:
-        description: "With rollout: the share of phones, 1-100. It can only go up"
+        description: "With rollout or promote: the share of phones, 1-100 (promote: empty is 100). It can only go up"
         type: string
         default: ""
       confirm:
         description: "Type ALL to force a range or all releases"
         type: string
         default: ""
+      dry_run:
+        description: "ONLY with promote: check everything, move nothing. Every other action runs for real"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -114,9 +119,11 @@ jobs:
           MESSAGE: ${{ inputs.message }}
           PERCENTAGE: ${{ inputs.percentage }}
           CONFIRM: ${{ inputs.confirm }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           extra=()
           [ "$URGENT" = true ] && extra+=(--urgent)
+          [ "$ACTION" = promote ] && [ "$DRY_RUN" != false ] && extra+=(--dry-run)
           python3 scripts/ci/app_update_control.py "$ACTION" --platform="$PLATFORM" \
             --releases="$RELEASES" --patch="$PATCH" --percentage="$PERCENTAGE" \
             --message="$MESSAGE" --confirm="$CONFIRM" ${extra[@]+"${extra[@]}"}

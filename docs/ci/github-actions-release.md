@@ -22,7 +22,8 @@ The owner's routine since 2026-12-25: a patch first, the store right after.
 2. The owner tests it on a phone (a local install or a `store: testing` build).
 3. With their yes for that patch, it goes to the version the public has as a
    Shorebird patch ([below](#shorebird-patches-mobile-patchyml)), first on the
-   `staging` track, then on `stable`.
+   `staging` track, then, with their yes again, to everyone: **Mobile update
+   control**, `promote`, moves the very patch that was tested.
 4. With their yes for the submission, the same version goes to store review, so
    new installs get it too.
 5. Phones that have the patch see no update dialog: they already run that
@@ -232,11 +233,19 @@ others at the next launch or resume.
 | Take a bad patch back | `rollback` | `releases`: one version, `patch` |
 | Undo that | `rollforward` | the same |
 | Offer a staged patch to more phones | `rollout` | `releases`, `patch`, `percentage` |
+| Give everyone the patch testers have on `staging` | `promote` | `releases`: one version, `patch`, `percentage` (optional), `dry_run` off |
 
 An urgent fix, step by step: the owner's yes, **Mobile patch** (silent), check
 it on a phone, the owner's yes to force it, then `force` that patch number. `force` refuses a number that is not live on
 `stable`. `rollback` removes the force first, rolls the patch back, and leaves
-a rule that moves phones off it quietly; `clear` that rule some days later.
+a rule that moves phones off it quietly; `clear` that rule some days later, and
+before the next patch, which would not be silent otherwise. A patch that is only
+on `staging` or `beta` is rolled back without a rule.
+
+`promote` publishes: it needs the owner's yes like **Mobile patch** does. It
+builds nothing, so it needs no Mac. It only checks until `dry_run` is off, and
+it refuses a number that is not the newest live one on `staging`, and a release
+that a `gentle` or `force` rule still covers.
 
 **What people notice** (40.10.0 and later):
 
