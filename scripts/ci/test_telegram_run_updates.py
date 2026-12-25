@@ -43,6 +43,25 @@ class JobStateTest(unittest.TestCase):
         self.assertEqual(t.run_outcome([job("b", "completed", "cancelled"),
                                         job("c", "completed", "timed_out")]), "failed")
 
+    def test_a_job_cut_off_after_the_store_step_is_delivered(self):
+        store = {"name": "Upload to TestFlight, or submit for App Store review (manual release)",
+                 "status": "completed", "conclusion": "success"}
+        android = job("Android App Bundle", "completed", "success")
+        for conclusion in ("cancelled", "timed_out"):
+            ios = job("iOS IPA", "completed", conclusion, steps=[store])
+            self.assertIn("✅ iOS IPA · the store has it", t.render_job(ios, NOW))
+            self.assertEqual(t.run_outcome([android, ios]), "succeeded")
+        for steps in ([], [{**store, "conclusion": "cancelled"}]):
+            ios = job("iOS IPA", "completed", "cancelled", steps=steps)
+            self.assertEqual(t.run_outcome([android, ios]), "cancelled")
+        broken = job("iOS IPA", "completed", "timed_out", steps=[
+            store, {"name": "Keep dSYMs", "conclusion": "failure"}])
+        self.assertEqual(t.run_outcome([android, broken]), "failed")
+
+    def test_the_first_minute_is_no_html_tag(self):
+        fresh = job("b", "in_progress", started="2026-10-31T12:29:40Z")
+        self.assertEqual(t.render_job(fresh, NOW), "⏳ b · &lt;1m")
+
     def test_durations(self):
         done = job("a", "completed", "success", completed="2026-10-31T12:21:14Z")
         self.assertTrue(t.render_job(done, NOW).endswith("21m 14s"))
