@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,7 +28,10 @@ final _rewards = FutureProvider.autoDispose
     });
 
 class FriendRewards extends HookConsumerWidget {
-  const FriendRewards({super.key, this.profile = false});
+  const FriendRewards({super.key, this.profile = false}) : _inline = false;
+  const FriendRewards.menu({super.key}) : profile = true, _inline = true;
+
+  final bool _inline;
   final bool profile;
 
   @override
@@ -57,6 +61,48 @@ class FriendRewards extends HookConsumerWidget {
     final data = ref.watch(query).valueOrNull;
     if (data == null || data['available'] == false) {
       return const SizedBox.shrink();
+    }
+    if (_inline) {
+      final balance = data['balance'];
+      return Semantics(
+        container: true,
+        button: true,
+        label: '$balance ChessEver points, view history',
+        excludeSemantics: true,
+        onTap: () => open('points'),
+        child: InkWell(
+          onTap: () => open('points'),
+          borderRadius: BorderRadius.circular(16),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.toll_rounded,
+                      color: context.colors.titleAccent,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$balance',
+                      style: TextStyle(
+                        color: context.colors.textPrimary,
+                        fontWeight: FontWeight.w600,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
     final link = "https://chessever.com/r/${data['code']}";
     return Column(

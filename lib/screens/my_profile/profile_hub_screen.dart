@@ -215,7 +215,6 @@ class ProfileHubScreen extends HookConsumerWidget {
                     const _ReaderHeader(),
                     SizedBox(height: 20.h),
                     const _PlanSlab(),
-                    const FriendRewards(profile: true),
                     SizedBox(height: 28.h),
                     _Run(children: places),
                     SizedBox(height: 28.h),
@@ -254,7 +253,7 @@ Widget _iconMark(BuildContext context, IconData icon) => Icon(
 );
 
 /// The reader: their avatar (a tap changes it), their name and how they are
-/// signed in. The rest of the row opens My Profile.
+/// signed in. The coin opens points history, the name opens My Profile.
 class _ReaderHeader extends ConsumerWidget {
   const _ReaderHeader();
 
@@ -300,30 +299,47 @@ class _ReaderHeader extends ConsumerWidget {
                   ),
                 );
               },
-              // The label says the name and the line under it once.
-              child: ExcludeSemantics(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 64),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: wallText(
-                                22,
-                                28,
-                                FontWeight.w700,
-                                colors.textPrimary,
-                              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 64),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          // Keep the points button accessible separately from the profile.
+                          LayoutBuilder(
+                            builder: (context, constraints) => Row(
+                              children: [
+                                Flexible(
+                                  child: ExcludeSemantics(
+                                    child: Text(
+                                      name,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: wallText(
+                                        22,
+                                        28,
+                                        FontWeight.w700,
+                                        colors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (!identity.isGuest)
+                                  ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                      maxWidth: constraints.maxWidth * .45,
+                                    ),
+                                    child: const FriendRewards.menu(),
+                                  ),
+                              ],
                             ),
-                            SizedBox(height: 2.h),
-                            Text(
+                          ),
+                          SizedBox(height: 2.h),
+                          ExcludeSemantics(
+                            child: Text(
                               detail,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -334,16 +350,16 @@ class _ReaderHeader extends ConsumerWidget {
                                 colors.textSecondary,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 22,
-                        color: colors.iconSecondary,
-                      ),
-                    ],
-                  ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      size: 22,
+                      color: colors.iconSecondary,
+                    ),
+                  ],
                 ),
               ),
             ),
