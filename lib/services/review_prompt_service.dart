@@ -5,6 +5,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/services/app_package_info.dart';
+import 'package:chessever2/services/code_version.dart';
 import 'package:chessever2/services/telegram_notification_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/review_prompt/direct_feedback_dialog.dart';
@@ -102,7 +103,7 @@ class ReviewPromptService {
       sender: sender,
       appVersion: packageInfo == null
           ? null
-          : '${packageInfo.version} (${packageInfo.buildNumber})',
+          : _versionFor(packageInfo),
       platform: Platform.operatingSystem,
       pictureBytes: result.picture?.bytes,
       pictureFileName: result.picture?.fileName,
@@ -359,7 +360,7 @@ class ReviewPromptService {
         feedback: feedback,
         source: trigger.name,
         userId: userId,
-        appVersion: '${packageInfo.version} (${packageInfo.buildNumber})',
+        appVersion: _versionFor(packageInfo),
         platform: Platform.operatingSystem,
       );
       debugPrint('[Feedback] Telegram notification sent');
@@ -385,3 +386,7 @@ class ReviewPromptService {
     );
   }
 }
+
+/// "40.12.0 (Build 4258 of 40.10.0)": what the sender runs, and on what.
+String _versionFor(PackageInfo info) =>
+    '${runningVersion(info.version) ?? info.version} (${buildLine(info)})';

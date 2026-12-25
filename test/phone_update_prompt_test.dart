@@ -175,6 +175,7 @@ void main() {
             routeObserver: observer,
             reminder: reminder,
             enabled: enabled,
+            code: '0.0.0',
             policySource: policy,
             launchDelay: launchDelay,
             child: patchPolicy == null
@@ -1021,6 +1022,7 @@ void main() {
               routeObserver: observer,
               reminder: reminder,
               enabled: true,
+              code: '0.0.0',
               policySource: failing,
               child: child!,
             );
