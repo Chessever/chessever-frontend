@@ -186,20 +186,28 @@ class GameCardFrame extends StatelessWidget {
   final Widget? footer;
   final int startFlex;
 
+  /// Names and results on the player strip, which is light in both themes:
+  /// paper, or a strong grey in dark mode.
+  static Color ink(BuildContext context) =>
+      context.isLightTheme ? context.colors.textPrimary : kBlackColor;
+
+  /// Title and rating on that strip.
+  static Color detailInk(BuildContext context) => context.isLightTheme
+      ? context.colors.textSecondary
+      : context.colors.surface;
+
+  /// The name of the player who lost.
+  static Color beatenInk(BuildContext context) => context.isLightTheme
+      ? context.colors.textPrimaryMuted
+      : context.colors.surface;
+
   /// A player's name on the strip.
   static TextStyle nameStyle(BuildContext context) =>
-      AppTypography.textXsMedium.copyWith(
-        color: context.colors.textPrimary,
-      );
+      AppTypography.textXsMedium.copyWith(color: ink(context));
 
   /// A player's title and rating under the name.
   static TextStyle detailStyle(BuildContext context) =>
-      AppTypography.textXsMedium.copyWith(
-        color:
-            context.isLightTheme
-                ? context.colors.textSecondary
-                : context.colors.textPrimaryMuted,
-      );
+      AppTypography.textXsMedium.copyWith(color: detailInk(context));
 
   /// The last move in the footer.
   static TextStyle footerStyle(BuildContext context) =>
@@ -229,7 +237,7 @@ class GameCardFrame extends StatelessWidget {
       math.max(footerHeight, _lineHeight(context, footerStyle(context)) + 4.sp);
 
   /// The row's player strip around [child]: its height, inset, surface,
-  /// top corners and the divider under it. [GameCard] draws its
+  /// top corners and, on paper, the divider under it. [GameCard] draws its
   /// players in this very strip.
   static Widget playerStrip(BuildContext context, {required Widget child}) {
     return Container(
@@ -237,17 +245,21 @@ class GameCardFrame extends StatelessWidget {
       height: stripHeightOf(context),
       padding: EdgeInsets.symmetric(horizontal: 16.sp),
       decoration: BoxDecoration(
-        color: context.colors.surface,
+        color: context.isLightTheme
+            ? context.colors.surface
+            : context.colors.textPrimaryMuted,
         borderRadius: BorderRadius.only(
           topLeft: Radius.circular(12.br),
           topRight: Radius.circular(12.br),
         ),
-        border: Border(
-          bottom: BorderSide(
-            color: context.colors.divider.withValues(alpha: 0.6),
-            width: 1,
-          ),
-        ),
+        border: context.isLightTheme
+            ? Border(
+                bottom: BorderSide(
+                  color: context.colors.divider.withValues(alpha: 0.6),
+                  width: 1,
+                ),
+              )
+            : null,
       ),
       child: child,
     );
@@ -459,7 +471,6 @@ class _TopSection extends ConsumerWidget {
     final whiteWon = decisive && !_hidesSpoilers(ref, matchComparison.game)
         ? status == GameStatus.whiteWins
         : null;
-    // The strip is a surface in both themes, with a divider over the clocks.
     return GameCardFrame.playerStrip(
       context,
       child: Row(
@@ -538,8 +549,6 @@ class _CenterContent extends ConsumerWidget {
       ),
     );
 
-    // The strip follows the theme: white in light, a dark surface in dark.
-    final isLight = context.isLightTheme;
     final hideSpoilers = _hidesSpoilers(ref, matchWithComparison.game);
 
     // If game is not ongoing, show result text unless this event is spoiler-free.
@@ -552,7 +561,7 @@ class _CenterContent extends ConsumerWidget {
       return Center(
         child: StatusText(
           status: _displayTextSupporter(matchWithComparison),
-          color: context.colors.textPrimary,
+          color: GameCardFrame.ink(context),
         ),
       );
     }
@@ -562,10 +571,7 @@ class _CenterContent extends ConsumerWidget {
       return Center(
         child: StatusText(
           status: 'VS',
-          color:
-              isLight
-                  ? context.colors.textSecondary
-                  : context.colors.textPrimaryMuted,
+          color: GameCardFrame.detailInk(context),
         ),
       );
     }
@@ -950,13 +956,8 @@ class _GamesRound extends ConsumerWidget {
             ? player.countryCode
             : player.federation;
 
-    // The strip follows the theme, so the inks do too: the name full, the
-    // rating a step quieter.
-    final isLight = context.isLightTheme;
-    final nameColor = context.colors.textPrimary;
-    final ratingColor = isLight
-        ? context.colors.textSecondary
-        : context.colors.textPrimaryMuted;
+    final nameColor = GameCardFrame.ink(context);
+    final ratingColor = GameCardFrame.detailInk(context);
     final pair = watchConsultationPair(ref, player, tourId);
     if (pair != null) {
       return _PairRound(
@@ -983,7 +984,7 @@ class _GamesRound extends ConsumerWidget {
       style: AppTypography.textXsMedium.copyWith(
         fontSize: 13.f,
         letterSpacing: 0,
-        color: won == false ? context.colors.textPrimaryMuted : nameColor,
+        color: won == false ? GameCardFrame.beatenInk(context) : nameColor,
         fontWeight: won == true ? FontWeight.w700 : null,
       ),
     );
@@ -1067,7 +1068,7 @@ class _PairRound extends StatelessWidget {
     String trailing = '',
   }) {
     final nameStyle = AppTypography.textXsMedium.copyWith(
-      color: won == false ? context.colors.textPrimaryMuted : nameColor,
+      color: won == false ? GameCardFrame.beatenInk(context) : nameColor,
       fontWeight: won == true ? FontWeight.w700 : null,
     );
     final metaStyle = AppTypography.textXsMedium.copyWith(color: metaColor);
@@ -1245,12 +1246,13 @@ class _TimerWidget extends StatelessWidget {
           // Full size always: the column is sized for the widest clock
           // (_gameCardClockColumnWidth), so nothing shrinks to fit. Only when
           // half the strip is narrower than that (a narrow card at a large
-          // text size) can a clock run out of room; it then fades on one
-          // line, like the names, never wrapping or shrinking.
+          // text size) can a clock run out of room; it is then cut on one
+          // line. Never a fade: the pill is a hair lower than the line, and
+          // that darkened the foot of every digit.
           child: DefaultTextStyle.merge(
             maxLines: 1,
             softWrap: false,
-            overflow: TextOverflow.fade,
+            overflow: TextOverflow.clip,
             child: AtomicCountdownText(
               clockSeconds:
                   clockSeconds, // Primary source: time in seconds from last_clock fields
