@@ -28,6 +28,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -334,7 +335,7 @@ class _GameCardWrapperProvider {
         sortTourCategoriesForDisplay([
           for (final tour in eventTours)
             TourModel(tour: tour, roundStatus: RoundStatus.ongoing),
-        ]),
+        ], liveTourIds: _ref.read(liveTourIdProvider).valueOrNull ?? const []),
       );
       final tourIds = categories.tourIds;
       if (!categories.canCombine || !tourIds.contains(tourId)) return null;
