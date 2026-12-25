@@ -233,7 +233,7 @@ class ChessUsernamePage extends HookConsumerWidget {
                       SizedBox(height: 14.h),
                       SettingsNavRow(
                         icon: Icons.emoji_events_outlined,
-                        title: 'Gamification points',
+                        title: 'ChessEver points',
                         subtitle: "${rewards['balance']} points",
                         onTap: () =>
                             openFriendPage(context, ref, owner, 'points'),
