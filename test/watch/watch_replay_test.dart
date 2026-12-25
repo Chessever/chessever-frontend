@@ -1,7 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
+import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/watch/core/watch_eval.dart';
 import 'package:chessever2/watch/core/watch_replay.dart';
 import 'package:chessever2/watch/core/watch_repository.dart';
+import 'package:chessever2/watch/ui/watch_game_page.dart' show watchClock;
+import 'package:chessever2/watch/ui/watch_live_clock.dart';
+import 'package:dartchess/dartchess.dart' show PgnComment, PgnGame;
 import 'package:flutter_watchos/flutter_watchos.dart'
     show WatchAlwaysOn, WatchCrown, WatchOSNativeBindings;
 import 'package:flutter_test/flutter_test.dart';
@@ -50,6 +55,68 @@ void main() {
       expect(watchReplayPositions('No published moves'), isEmpty);
     },
   );
+
+  // The native watch apps replay these same games in Swift and Kotlin, so a
+  // change to the rules here must be carried over there.
+  test('the phone agrees with the rules shared with the native watches', () {
+    final file = File('watch/fixtures/rules.json');
+    final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    final before = jsonEncode(json);
+    List<Map<String, dynamic>> cases(String key) =>
+        (json[key] as List).cast<Map<String, dynamic>>();
+    for (final game in cases('games')) {
+      final pgn = game['pgn'] as String;
+      final comments = [
+        for (final move in PgnGame.parsePgn(pgn).moves.mainline())
+          (move.comments ?? const []).map(PgnComment.fromPgn).toList(),
+      ];
+      game['positions'] = [
+        for (final (i, p) in watchReplayPositions(pgn).indexed)
+          {
+            'fen': p.fen,
+            'label': p.label,
+            'uci': p.lastMove,
+            if (i > 0)
+              for (final c in comments[i - 1]) ...{
+                if (c.clock != null) 'clock': c.clock!.inMilliseconds / 1000,
+                if (c.eval?.pawns != null)
+                  'cp': (c.eval!.pawns! * 100).round(),
+                if (c.eval?.mate != null) 'mate': c.eval!.mate,
+              },
+          },
+      ];
+    }
+    final now = DateTime.parse(json['now'] as String);
+    for (final c in cases('clocks')) {
+      final row = Games.fromJson(c['row'] as Map<String, dynamic>);
+      c['white'] = watchRemainingSeconds(row, white: true, now: now);
+      c['black'] = watchRemainingSeconds(row, white: false, now: now);
+    }
+    for (final c in cases('clockTexts')) {
+      c['text'] = watchClock(c['seconds'] as int);
+    }
+    for (final c in cases('evalLabels')) {
+      c['label'] = WatchEval(cp: c['cp'], mate: c['mate']).label;
+    }
+    final dial = json['dial'] as Map<String, dynamic>;
+    final turning = WatchReplayDial();
+    var index = dial['start'] as int;
+    dial['stops'] = [
+      for (final turn in dial['turns'] as List)
+        index = turning.turn(
+          (turn as num).toDouble(),
+          index: index,
+          last: dial['last'] as int,
+        ),
+    ];
+    if (Platform.environment['UPDATE_WATCH_RULES'] == '1') {
+      file.writeAsStringSync(
+        '${const JsonEncoder.withIndent(' ').convert(json)}\n',
+      );
+    } else {
+      expect(jsonEncode(json) == before, isTrue, reason: 'see "about" there');
+    }
+  });
 
   test(
     'dial accumulates detents, clamps and reverses immediately at limits',

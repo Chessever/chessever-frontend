@@ -28,7 +28,18 @@ if [[ "${PLATFORM_NAME:-}" == "iphonesimulator" ]]; then
 else
   watch_configuration="Release-watchos"
 fi
-watch_source="${SRCROOT}/../build/watchos/${watch_configuration}/Runner.app"
+# CHESSEVER_WATCH_BUILD=native embeds the SwiftUI app of
+# scripts/build_native_watch.sh instead of the Flutter one.
+if [[ "${CHESSEVER_WATCH_BUILD:-}" == "native" ]]; then
+  native_configuration="Release-watchos"
+  if [[ "${PLATFORM_NAME:-}" == "iphonesimulator" ]]; then
+    native_configuration="Debug-watchsimulator"
+  fi
+  watch_source="${SRCROOT}/../build/native-watch/${native_configuration}/ChessEverWatch.app"
+else
+  watch_source="${SRCROOT}/../build/watchos/${watch_configuration}/Runner.app"
+fi
+watch_app=$(basename "$watch_source")
 watch_destination="${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Watch"
 
 if [[ ! -d "$watch_source" ]]; then
@@ -59,6 +70,6 @@ fi
 
 mkdir -p "$watch_destination"
 # ditto replaces the existing bundle's contents without nesting Runner.app.
-rm -rf "${watch_destination}/Runner.app"
-ditto "$watch_source" "${watch_destination}/Runner.app"
+rm -rf "${watch_destination}/Runner.app" "${watch_destination}/ChessEverWatch.app"
+ditto "$watch_source" "${watch_destination}/${watch_app}"
 echo "Embedded ChessEver watch companion $watch_name+$watch_number."

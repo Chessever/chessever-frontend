@@ -1,0 +1,4047 @@
+{
+ "about": "Shared by Dart, Swift and Kotlin. Expected values come from the phone's Dart code: UPDATE_WATCH_RULES=1 flutter test test/watch/watch_replay_test.dart rewrites them. Games: public broadcast PGNs and hand-made cases.",
+ "games": [
+  {
+   "pgn": "[Event \"Round 2: Erdogmus, Yagiz Kaan - Niemann, Hans Moke\"]\n[Site \"https://lichess.org/broadcast/vugar-gashimov-memorial-2026-blitz/round-2/HGz7Pjn3/zSOeZggN\"]\n[Date \"2026.12.21\"]\n[Round \"2.3\"]\n[White \"Erdogmus, Yagiz Kaan\"]\n[Black \"Niemann, Hans Moke\"]\n[Result \"1-0\"]\n[WhiteElo \"2579\"]\n[WhiteTitle \"GM\"]\n[WhiteFideId \"44599790\"]\n[BlackElo \"2712\"]\n[BlackTitle \"GM\"]\n[BlackFideId \"2093596\"]\n[TimeControl \"3+2\"]\n[Variant \"Standard\"]\n[ECO \"A45\"]\n[Opening \"Trompowsky Attack\"]\n[UTCDate \"2026.12.21\"]\n[UTCTime \"10:21:06\"]\n[BroadcastName \"Vugar Gashimov Memorial 2026 | Blitz\"]\n[BroadcastURL \"https://lichess.org/broadcast/vugar-gashimov-memorial-2026-blitz/round-2/HGz7Pjn3\"]\n[GameURL \"https://lichess.org/broadcast/vugar-gashimov-memorial-2026-blitz/round-2/HGz7Pjn3/zSOeZggN\"]\n\n1. d4 { [%eval 0.15] [%clk 0:03:03] } 1... Nf6 { [%eval 0.15] [%clk 0:03:03] } 2. Bg5 { [%eval 0.0] [%clk 0:03:04] } 2... d5 { [%eval 0.0] [%clk 0:03:01] } 3. Nd2 { [%eval 0.0] [%clk 0:03:04] } 3... g6 { [%eval 0.12] [%clk 0:02:28] } 4. e3 { [%eval 0.06] [%clk 0:03:02] } 4... Bg7 { [%eval 0.12] [%clk 0:02:28] } 5. c3 { [%eval 0.09] [%clk 0:03:03] } 5... O-O { [%eval 0.15] [%clk 0:02:27] } 6. Ngf3 { [%eval 0.07] [%clk 0:03:04] } 6... b6 { [%eval 0.16] [%clk 0:02:26] } 7. h3 { [%eval 0.18] [%clk 0:03:04] } 7... Bb7 { [%eval 0.13] [%clk 0:02:25] } 8. a4 { [%eval 0.04] [%clk 0:02:55] } 8... c5 { [%eval 0.07] [%clk 0:02:19] } 9. Be2 { [%eval 0.0] [%clk 0:02:45] } 9... Nc6 { [%eval -0.01] [%clk 0:02:10] } 10. O-O { [%eval 0.1] [%clk 0:02:41] } 10... Re8 { [%eval 0.12] [%clk 0:02:09] } 11. Nb3 { [%eval -0.01] [%clk 0:01:52] } 11... Ne4 { [%eval 0.0] [%clk 0:02:07] } 12. Bh4 { [%eval -0.16] [%clk 0:01:39] } 12... Qd6 { [%eval 0.09] [%clk 0:01:43] } 13. a5 { [%eval 0.02] [%clk 0:01:22] } 13... e5?! { [%eval 0.8] } { Inaccuracy. Bf6 was best. } { [%clk 0:01:25] } 14. a6 { [%eval 0.76] [%clk 0:01:00] } 14... Bc8 { [%eval 0.68] [%clk 0:01:26] } 15. Bb5?! { [%eval -0.05] } { Inaccuracy. dxe5 was best. } { [%clk 0:01:01] } 15... Bd7 { [%eval 0.16] [%clk 0:01:08] } 16. dxc5 { [%eval 0.12] [%clk 0:00:59] } 16... Nxc5 { [%eval 0.55] [%clk 0:01:06] } 17. Bg3?! { [%eval -0.38] } { Inaccuracy. Nxc5 was best. } { [%clk 0:00:51] } 17... Rad8 { [%eval 0.07] [%clk 0:00:50] } 18. Nxc5 { [%eval 0.04] [%clk 0:00:35] } 18... bxc5 { [%eval 0.13] [%clk 0:00:49] } 19. Qa4 { [%eval 0.06] [%clk 0:00:32] } 19... Nb8 { [%eval 0.05] [%clk 0:00:33] } 20. Rfd1 { [%eval 0.17] [%clk 0:00:32] } 20... Qb6?? { [%eval 2.89] } { Blunder. Qe6 was best. } { [%clk 0:00:28] } 21. Bxd7 { [%eval 2.7] [%clk 0:00:27] } 21... Rxd7? { [%eval 4.95] } { Mistake. Nxd7 was best. } { [%clk 0:00:15] } 22. Rxd5 { [%eval 4.9] [%clk 0:00:28] } 22... Qxb2?! { [%eval 7.12] } { Inaccuracy. Qe6 was best. } { [%clk 0:00:11] } 23. Rd2 { [%eval 5.47] [%clk 0:00:11] } 23... Rxd2?! { [%eval 7.43] } { Inaccuracy. Qxc3 was best. } { [%clk 0:00:10] } 24. Qxe8+ { [%eval 7.24] [%clk 0:00:12] } 24... Bf8 { [%eval 6.48] [%clk 0:00:11] } 25. Nxd2 { [%eval 6.39] [%clk 0:00:09] } 25... Qxa1+ { [%eval 6.6] [%clk 0:00:12] } 26. Kh2 { [%eval 6.37] [%clk 0:00:10] } 26... Nxa6?! { [%eval 8.89] } { Inaccuracy. Qxa6 was best. } { [%clk 0:00:05] } 27. Bxe5 { [%eval 8.86] [%clk 0:00:08] } 27... Qa2? { [%eval #6] } { Checkmate is now unavoidable. Nc7 was best. } { [%clk 0:00:00] } 1-0",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. d4",
+     "uci": "d2d4",
+     "clock": 183.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 1 2",
+     "label": "1… Nf6",
+     "uci": "g8f6",
+     "clock": 183.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/6B1/3P4/8/PPP1PPPP/RN1QKBNR b KQkq - 2 2",
+     "label": "2. Bg5",
+     "uci": "c1g5",
+     "clock": 184.0,
+     "cp": 0
+    },
+    {
+     "fen": "rnbqkb1r/ppp1pppp/5n2/3p2B1/3P4/8/PPP1PPPP/RN1QKBNR w KQkq - 0 3",
+     "label": "2… d5",
+     "uci": "d7d5",
+     "clock": 181.0,
+     "cp": 0
+    },
+    {
+     "fen": "rnbqkb1r/ppp1pppp/5n2/3p2B1/3P4/8/PPPNPPPP/R2QKBNR b KQkq - 1 3",
+     "label": "3. Nd2",
+     "uci": "b1d2",
+     "clock": 184.0,
+     "cp": 0
+    },
+    {
+     "fen": "rnbqkb1r/ppp1pp1p/5np1/3p2B1/3P4/8/PPPNPPPP/R2QKBNR w KQkq - 0 4",
+     "label": "3… g6",
+     "uci": "g7g6",
+     "clock": 148.0,
+     "cp": 12
+    },
+    {
+     "fen": "rnbqkb1r/ppp1pp1p/5np1/3p2B1/3P4/4P3/PPPN1PPP/R2QKBNR b KQkq - 0 4",
+     "label": "4. e3",
+     "uci": "e2e3",
+     "clock": 182.0,
+     "cp": 6
+    },
+    {
+     "fen": "rnbqk2r/ppp1ppbp/5np1/3p2B1/3P4/4P3/PPPN1PPP/R2QKBNR w KQkq - 1 5",
+     "label": "4… Bg7",
+     "uci": "f8g7",
+     "clock": 148.0,
+     "cp": 12
+    },
+    {
+     "fen": "rnbqk2r/ppp1ppbp/5np1/3p2B1/3P4/2P1P3/PP1N1PPP/R2QKBNR b KQkq - 0 5",
+     "label": "5. c3",
+     "uci": "c2c3",
+     "clock": 183.0,
+     "cp": 9
+    },
+    {
+     "fen": "rnbq1rk1/ppp1ppbp/5np1/3p2B1/3P4/2P1P3/PP1N1PPP/R2QKBNR w KQ - 1 6",
+     "label": "5… O-O",
+     "uci": "e8h8",
+     "clock": 147.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbq1rk1/ppp1ppbp/5np1/3p2B1/3P4/2P1PN2/PP1N1PPP/R2QKB1R b KQ - 2 6",
+     "label": "6. Ngf3",
+     "uci": "g1f3",
+     "clock": 184.0,
+     "cp": 7
+    },
+    {
+     "fen": "rnbq1rk1/p1p1ppbp/1p3np1/3p2B1/3P4/2P1PN2/PP1N1PPP/R2QKB1R w KQ - 0 7",
+     "label": "6… b6",
+     "uci": "b7b6",
+     "clock": 146.0,
+     "cp": 16
+    },
+    {
+     "fen": "rnbq1rk1/p1p1ppbp/1p3np1/3p2B1/3P4/2P1PN1P/PP1N1PP1/R2QKB1R b KQ - 0 7",
+     "label": "7. h3",
+     "uci": "h2h3",
+     "clock": 184.0,
+     "cp": 18
+    },
+    {
+     "fen": "rn1q1rk1/pbp1ppbp/1p3np1/3p2B1/3P4/2P1PN1P/PP1N1PP1/R2QKB1R w KQ - 1 8",
+     "label": "7… Bb7",
+     "uci": "c8b7",
+     "clock": 145.0,
+     "cp": 13
+    },
+    {
+     "fen": "rn1q1rk1/pbp1ppbp/1p3np1/3p2B1/P2P4/2P1PN1P/1P1N1PP1/R2QKB1R b KQ - 0 8",
+     "label": "8. a4",
+     "uci": "a2a4",
+     "clock": 175.0,
+     "cp": 4
+    },
+    {
+     "fen": "rn1q1rk1/pb2ppbp/1p3np1/2pp2B1/P2P4/2P1PN1P/1P1N1PP1/R2QKB1R w KQ - 0 9",
+     "label": "8… c5",
+     "uci": "c7c5",
+     "clock": 139.0,
+     "cp": 7
+    },
+    {
+     "fen": "rn1q1rk1/pb2ppbp/1p3np1/2pp2B1/P2P4/2P1PN1P/1P1NBPP1/R2QK2R b KQ - 1 9",
+     "label": "9. Be2",
+     "uci": "f1e2",
+     "clock": 165.0,
+     "cp": 0
+    },
+    {
+     "fen": "r2q1rk1/pb2ppbp/1pn2np1/2pp2B1/P2P4/2P1PN1P/1P1NBPP1/R2QK2R w KQ - 2 10",
+     "label": "9… Nc6",
+     "uci": "b8c6",
+     "clock": 130.0,
+     "cp": -1
+    },
+    {
+     "fen": "r2q1rk1/pb2ppbp/1pn2np1/2pp2B1/P2P4/2P1PN1P/1P1NBPP1/R2Q1RK1 b - - 3 10",
+     "label": "10. O-O",
+     "uci": "e1h1",
+     "clock": 161.0,
+     "cp": 10
+    },
+    {
+     "fen": "r2qr1k1/pb2ppbp/1pn2np1/2pp2B1/P2P4/2P1PN1P/1P1NBPP1/R2Q1RK1 w - - 4 11",
+     "label": "10… Re8",
+     "uci": "f8e8",
+     "clock": 129.0,
+     "cp": 12
+    },
+    {
+     "fen": "r2qr1k1/pb2ppbp/1pn2np1/2pp2B1/P2P4/1NP1PN1P/1P2BPP1/R2Q1RK1 b - - 5 11",
+     "label": "11. Nb3",
+     "uci": "d2b3",
+     "clock": 112.0,
+     "cp": -1
+    },
+    {
+     "fen": "r2qr1k1/pb2ppbp/1pn3p1/2pp2B1/P2Pn3/1NP1PN1P/1P2BPP1/R2Q1RK1 w - - 6 12",
+     "label": "11… Ne4",
+     "uci": "f6e4",
+     "clock": 127.0,
+     "cp": 0
+    },
+    {
+     "fen": "r2qr1k1/pb2ppbp/1pn3p1/2pp4/P2Pn2B/1NP1PN1P/1P2BPP1/R2Q1RK1 b - - 7 12",
+     "label": "12. Bh4",
+     "uci": "g5h4",
+     "clock": 99.0,
+     "cp": -16
+    },
+    {
+     "fen": "r3r1k1/pb2ppbp/1pnq2p1/2pp4/P2Pn2B/1NP1PN1P/1P2BPP1/R2Q1RK1 w - - 8 13",
+     "label": "12… Qd6",
+     "uci": "d8d6",
+     "clock": 103.0,
+     "cp": 9
+    },
+    {
+     "fen": "r3r1k1/pb2ppbp/1pnq2p1/P1pp4/3Pn2B/1NP1PN1P/1P2BPP1/R2Q1RK1 b - - 0 13",
+     "label": "13. a5",
+     "uci": "a4a5",
+     "clock": 82.0,
+     "cp": 2
+    },
+    {
+     "fen": "r3r1k1/pb3pbp/1pnq2p1/P1ppp3/3Pn2B/1NP1PN1P/1P2BPP1/R2Q1RK1 w - - 0 14",
+     "label": "13… e5",
+     "uci": "e7e5",
+     "cp": 80,
+     "clock": 85.0
+    },
+    {
+     "fen": "r3r1k1/pb3pbp/Ppnq2p1/2ppp3/3Pn2B/1NP1PN1P/1P2BPP1/R2Q1RK1 b - - 0 14",
+     "label": "14. a6",
+     "uci": "a5a6",
+     "clock": 60.0,
+     "cp": 76
+    },
+    {
+     "fen": "r1b1r1k1/p4pbp/Ppnq2p1/2ppp3/3Pn2B/1NP1PN1P/1P2BPP1/R2Q1RK1 w - - 1 15",
+     "label": "14… Bc8",
+     "uci": "b7c8",
+     "clock": 86.0,
+     "cp": 68
+    },
+    {
+     "fen": "r1b1r1k1/p4pbp/Ppnq2p1/1Bppp3/3Pn2B/1NP1PN1P/1P3PP1/R2Q1RK1 b - - 2 15",
+     "label": "15. Bb5",
+     "uci": "e2b5",
+     "cp": -5,
+     "clock": 61.0
+    },
+    {
+     "fen": "r3r1k1/p2b1pbp/Ppnq2p1/1Bppp3/3Pn2B/1NP1PN1P/1P3PP1/R2Q1RK1 w - - 3 16",
+     "label": "15… Bd7",
+     "uci": "c8d7",
+     "clock": 68.0,
+     "cp": 16
+    },
+    {
+     "fen": "r3r1k1/p2b1pbp/Ppnq2p1/1BPpp3/4n2B/1NP1PN1P/1P3PP1/R2Q1RK1 b - - 0 16",
+     "label": "16. dxc5",
+     "uci": "d4c5",
+     "clock": 59.0,
+     "cp": 12
+    },
+    {
+     "fen": "r3r1k1/p2b1pbp/Ppnq2p1/1Bnpp3/7B/1NP1PN1P/1P3PP1/R2Q1RK1 w - - 0 17",
+     "label": "16… Nxc5",
+     "uci": "e4c5",
+     "clock": 66.0,
+     "cp": 55
+    },
+    {
+     "fen": "r3r1k1/p2b1pbp/Ppnq2p1/1Bnpp3/8/1NP1PNBP/1P3PP1/R2Q1RK1 b - - 1 17",
+     "label": "17. Bg3",
+     "uci": "h4g3",
+     "cp": -38,
+     "clock": 51.0
+    },
+    {
+     "fen": "3rr1k1/p2b1pbp/Ppnq2p1/1Bnpp3/8/1NP1PNBP/1P3PP1/R2Q1RK1 w - - 2 18",
+     "label": "17… Rad8",
+     "uci": "a8d8",
+     "clock": 50.0,
+     "cp": 7
+    },
+    {
+     "fen": "3rr1k1/p2b1pbp/Ppnq2p1/1BNpp3/8/2P1PNBP/1P3PP1/R2Q1RK1 b - - 0 18",
+     "label": "18. Nxc5",
+     "uci": "b3c5",
+     "clock": 35.0,
+     "cp": 4
+    },
+    {
+     "fen": "3rr1k1/p2b1pbp/P1nq2p1/1Bppp3/8/2P1PNBP/1P3PP1/R2Q1RK1 w - - 0 19",
+     "label": "18… bxc5",
+     "uci": "b6c5",
+     "clock": 49.0,
+     "cp": 13
+    },
+    {
+     "fen": "3rr1k1/p2b1pbp/P1nq2p1/1Bppp3/Q7/2P1PNBP/1P3PP1/R4RK1 b - - 1 19",
+     "label": "19. Qa4",
+     "uci": "d1a4",
+     "clock": 32.0,
+     "cp": 6
+    },
+    {
+     "fen": "1n1rr1k1/p2b1pbp/P2q2p1/1Bppp3/Q7/2P1PNBP/1P3PP1/R4RK1 w - - 2 20",
+     "label": "19… Nb8",
+     "uci": "c6b8",
+     "clock": 33.0,
+     "cp": 5
+    },
+    {
+     "fen": "1n1rr1k1/p2b1pbp/P2q2p1/1Bppp3/Q7/2P1PNBP/1P3PP1/R2R2K1 b - - 3 20",
+     "label": "20. Rfd1",
+     "uci": "f1d1",
+     "clock": 32.0,
+     "cp": 17
+    },
+    {
+     "fen": "1n1rr1k1/p2b1pbp/Pq4p1/1Bppp3/Q7/2P1PNBP/1P3PP1/R2R2K1 w - - 4 21",
+     "label": "20… Qb6",
+     "uci": "d6b6",
+     "cp": 289,
+     "clock": 28.0
+    },
+    {
+     "fen": "1n1rr1k1/p2B1pbp/Pq4p1/2ppp3/Q7/2P1PNBP/1P3PP1/R2R2K1 b - - 0 21",
+     "label": "21. Bxd7",
+     "uci": "b5d7",
+     "clock": 27.0,
+     "cp": 270
+    },
+    {
+     "fen": "1n2r1k1/p2r1pbp/Pq4p1/2ppp3/Q7/2P1PNBP/1P3PP1/R2R2K1 w - - 0 22",
+     "label": "21… Rxd7",
+     "uci": "d8d7",
+     "cp": 495,
+     "clock": 15.0
+    },
+    {
+     "fen": "1n2r1k1/p2r1pbp/Pq4p1/2pRp3/Q7/2P1PNBP/1P3PP1/R5K1 b - - 0 22",
+     "label": "22. Rxd5",
+     "uci": "d1d5",
+     "clock": 28.0,
+     "cp": 490
+    },
+    {
+     "fen": "1n2r1k1/p2r1pbp/P5p1/2pRp3/Q7/2P1PNBP/1q3PP1/R5K1 w - - 0 23",
+     "label": "22… Qxb2",
+     "uci": "b6b2",
+     "cp": 712,
+     "clock": 11.0
+    },
+    {
+     "fen": "1n2r1k1/p2r1pbp/P5p1/2p1p3/Q7/2P1PNBP/1q1R1PP1/R5K1 b - - 1 23",
+     "label": "23. Rd2",
+     "uci": "d5d2",
+     "clock": 11.0,
+     "cp": 547
+    },
+    {
+     "fen": "1n2r1k1/p4pbp/P5p1/2p1p3/Q7/2P1PNBP/1q1r1PP1/R5K1 w - - 0 24",
+     "label": "23… Rxd2",
+     "uci": "d7d2",
+     "cp": 743,
+     "clock": 10.0
+    },
+    {
+     "fen": "1n2Q1k1/p4pbp/P5p1/2p1p3/8/2P1PNBP/1q1r1PP1/R5K1 b - - 0 24",
+     "label": "24. Qxe8+",
+     "uci": "a4e8",
+     "clock": 12.0,
+     "cp": 724
+    },
+    {
+     "fen": "1n2Qbk1/p4p1p/P5p1/2p1p3/8/2P1PNBP/1q1r1PP1/R5K1 w - - 1 25",
+     "label": "24… Bf8",
+     "uci": "g7f8",
+     "clock": 11.0,
+     "cp": 648
+    },
+    {
+     "fen": "1n2Qbk1/p4p1p/P5p1/2p1p3/8/2P1P1BP/1q1N1PP1/R5K1 b - - 0 25",
+     "label": "25. Nxd2",
+     "uci": "f3d2",
+     "clock": 9.0,
+     "cp": 639
+    },
+    {
+     "fen": "1n2Qbk1/p4p1p/P5p1/2p1p3/8/2P1P1BP/3N1PP1/q5K1 w - - 0 26",
+     "label": "25… Qxa1+",
+     "uci": "b2a1",
+     "clock": 12.0,
+     "cp": 660
+    },
+    {
+     "fen": "1n2Qbk1/p4p1p/P5p1/2p1p3/8/2P1P1BP/3N1PPK/q7 b - - 1 26",
+     "label": "26. Kh2",
+     "uci": "g1h2",
+     "clock": 10.0,
+     "cp": 637
+    },
+    {
+     "fen": "4Qbk1/p4p1p/n5p1/2p1p3/8/2P1P1BP/3N1PPK/q7 w - - 0 27",
+     "label": "26… Nxa6",
+     "uci": "b8a6",
+     "cp": 889,
+     "clock": 5.0
+    },
+    {
+     "fen": "4Qbk1/p4p1p/n5p1/2p1B3/8/2P1P2P/3N1PPK/q7 b - - 0 27",
+     "label": "27. Bxe5",
+     "uci": "g3e5",
+     "clock": 8.0,
+     "cp": 886
+    },
+    {
+     "fen": "4Qbk1/p4p1p/n5p1/2p1B3/8/2P1P2P/q2N1PPK/8 w - - 1 28",
+     "label": "27… Qa2",
+     "uci": "a1a2",
+     "mate": 6,
+     "clock": 0.0
+    }
+   ]
+  },
+  {
+   "pgn": "[Event \"Round 4: Ritzerveld, Noah - Xu, Alex Z\"]\n[Site \"https://lichess.org/broadcast/chessfestival-groningen-2026-open-a/round-4/fSycjqPX/hlc79b23\"]\n[Date \"2026.12.21\"]\n[Round \"4.8\"]\n[White \"Ritzerveld, Noah\"]\n[Black \"Xu, Alex Z\"]\n[Result \"0-1\"]\n[WhiteElo \"2389\"]\n[WhiteTitle \"FM\"]\n[WhiteFideId \"1085760\"]\n[BlackElo \"2103\"]\n[BlackFideId \"40114775\"]\n[TimeControl \"90+30\"]\n[Variant \"Standard\"]\n[ECO \"B90\"]\n[Opening \"Sicilian Defense: Najdorf Variation, English Attack\"]\n[UTCDate \"2026.12.21\"]\n[UTCTime \"14:18:53\"]\n[BroadcastName \"Chessfestival Groningen 2026 | Open A\"]\n[BroadcastURL \"https://lichess.org/broadcast/chessfestival-groningen-2026-open-a/round-4/fSycjqPX\"]\n[GameURL \"https://lichess.org/broadcast/chessfestival-groningen-2026-open-a/round-4/fSycjqPX/hlc79b23\"]\n\n1. e4 { [%eval 0.18] [%clk 1:30:58] } 1... c5 { [%eval 0.32] [%clk 1:30:57] } 2. Nf3 { [%eval 0.2] [%clk 1:31:24] } 2... d6 { [%eval 0.31] [%clk 1:31:23] } 3. d4 { [%eval 0.22] [%clk 1:31:51] } 3... cxd4 { [%eval 0.19] [%clk 1:31:48] } 4. Nxd4 { [%eval 0.18] [%clk 1:32:16] } 4... Nf6 { [%eval 0.31] [%clk 1:32:13] } 5. Nc3 { [%eval 0.32] [%clk 1:32:38] } 5... a6 { [%eval 0.25] [%clk 1:32:38] } 6. Be3 { [%eval 0.25] [%clk 1:32:40] } 6... e5 { [%eval 0.15] [%clk 1:33:02] } 7. Nb3 { [%eval 0.21] [%clk 1:33:06] } 7... Be6 { [%eval 0.2] [%clk 1:33:27] } 8. f3 { [%eval 0.29] [%clk 1:32:49] } 8... h5 { [%eval 0.32] [%clk 1:33:35] } 9. Nd5 { [%eval 0.38] [%clk 1:32:50] } 9... Nxd5 { [%eval 0.49] [%clk 1:33:44] } 10. exd5 { [%eval 0.49] [%clk 1:33:14] } 10... Bf5 { [%eval 0.39] [%clk 1:34:09] } 11. Bd3 { [%eval 0.35] [%clk 1:32:05] } 11... Bxd3 { [%eval 0.41] [%clk 1:34:11] } 12. Qxd3 { [%eval 0.33] [%clk 1:32:30] } 12... Nd7 { [%eval 0.41] [%clk 1:34:29] } 13. O-O-O { [%eval 0.37] [%clk 1:30:59] } 13... Be7 { [%eval 0.41] [%clk 1:34:02] } 14. Kb1 { [%eval 0.36] [%clk 1:30:24] } 14... Bg5 { [%eval 0.3] [%clk 1:33:22] } 15. Bf2 { [%eval 0.32] [%clk 1:29:29] } 15... Rc8 { [%eval 0.34] [%clk 1:31:12] } 16. h4 { [%eval 0.42] [%clk 1:17:27] } 16... Bh6 { [%eval 0.32] [%clk 1:31:04] } 17. Nd2 { [%eval 0.0] [%clk 1:14:57] } 17... Nf6 { [%eval -0.02] [%clk 1:14:11] } 18. c4 { [%eval 0.0] [%clk 1:11:31] } 18... O-O { [%eval 0.0] [%clk 1:14:11] } 19. Rhg1 { [%eval -0.41] [%clk 0:58:17] } 19... Re8 { [%eval -0.03] [%clk 0:56:23] } 20. Ne4 { [%eval -0.03] [%clk 0:49:33] } 20... Nxe4 { [%eval 0.0] [%clk 0:47:50] } 21. Qxe4 { [%eval 0.0] [%clk 0:49:24] } 21... b5 { [%eval 0.0] [%clk 0:42:43] } 22. c5 { [%eval 0.0] [%clk 0:43:37] } 22... dxc5 { [%eval 0.0] [%clk 0:39:17] } 23. g4 { [%eval 0.0] [%clk 0:38:05] } 23... hxg4 { [%eval 0.0] [%clk 0:38:40] } 24. fxg4 { [%eval 0.0] [%clk 0:37:05] } 24... Bf4 { [%eval 0.0] [%clk 0:36:57] } 25. g5 { [%eval 0.0] [%clk 0:34:38] } 25... Qd6 { [%eval 0.0] [%clk 0:26:29] } 26. g6 { [%eval 0.0] [%clk 0:34:18] } 26... f6 { [%eval 0.0] [%clk 0:25:28] } 27. Qf5?? { [%eval -2.03] } { Blunder. Be1 was best. } { [%clk 0:30:40] } 27... c4 { [%eval -1.76] [%clk 0:24:06] } 28. Qh5?! { [%eval -2.89] } { Inaccuracy. Be1 was best. } { [%clk 0:25:49] } 28... Bh6 { [%eval -2.59] [%clk 0:23:55] } 29. Be1 { [%eval -2.53] [%clk 0:20:36] } 29... e4? { [%eval -0.99] } { Mistake. b4 was best. } { [%clk 0:21:27] } 30. Bg3? { [%eval -2.76] } { Mistake. a3 was best. } { [%clk 0:19:41] } 30... Qb4?? { [%eval 0.11] } { Blunder. Qc5 was best. } { [%clk 0:19:42] } 31. d6 { [%eval 0.0] [%clk 0:18:28] } 31... c3 { [%eval 0.0] [%clk 0:10:56] } 32. Rg2 { [%eval 0.0] [%clk 0:17:12] } 32... cxb2 { [%eval 0.0] [%clk 0:04:02] } 33. Rxb2 { [%eval -0.2] [%clk 0:15:02] } 33... Qc3 { [%eval 0.0] [%clk 0:03:51] } 34. Qd5+ { [%eval 0.0] [%clk 0:12:05] } 34... Kh8 { [%eval 0.0] [%clk 0:04:04] } 35. a3?? { [%eval -3.01] } { Blunder. Rb3 was best. } { [%clk 0:11:48] } 35... Qxg3 { [%eval -2.89] [%clk 0:02:31] } 36. d7 { [%eval -2.84] [%clk 0:11:10] } 36... Qxg6 { [%eval -2.78] [%clk 0:02:27] } 37. h5 { [%eval -2.89] [%clk 0:04:36] } 37... Qh7?? { [%eval 0.0] } { Blunder. Qg4 was best. } { [%clk 0:00:59] } 38. Qc6 { [%eval -0.1] [%clk 0:02:44] } 38... Qg8 { [%eval -0.2] [%clk 0:00:40] } 39. Qxa6?? { [%eval -8.11] } { Blunder. dxc8=R was best. } { [%clk 0:02:28] } 39... Red8 { [%eval -8.02] [%clk 0:00:47] } 40. dxc8=Q? { [%eval #-2] } { Checkmate is now unavoidable. Qd6 was best. } { [%clk 0:02:39] } 40... Rxd1+ { [%eval #-1] [%clk 0:01:05] } 41. Kc2 { [%eval #-1] [%clk 0:02:36] } 41... Rc1# { [%eval #0] [%clk 0:01:30] } 0-1",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. e4",
+     "uci": "e2e4",
+     "clock": 5458.0,
+     "cp": 18
+    },
+    {
+     "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+     "label": "1… c5",
+     "uci": "c7c5",
+     "clock": 5457.0,
+     "cp": 32
+    },
+    {
+     "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+     "label": "2. Nf3",
+     "uci": "g1f3",
+     "clock": 5484.0,
+     "cp": 20
+    },
+    {
+     "fen": "rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3",
+     "label": "2… d6",
+     "uci": "d7d6",
+     "clock": 5483.0,
+     "cp": 31
+    },
+    {
+     "fen": "rnbqkbnr/pp2pppp/3p4/2p5/3PP3/5N2/PPP2PPP/RNBQKB1R b KQkq - 0 3",
+     "label": "3. d4",
+     "uci": "d2d4",
+     "clock": 5511.0,
+     "cp": 22
+    },
+    {
+     "fen": "rnbqkbnr/pp2pppp/3p4/8/3pP3/5N2/PPP2PPP/RNBQKB1R w KQkq - 0 4",
+     "label": "3… cxd4",
+     "uci": "c5d4",
+     "clock": 5508.0,
+     "cp": 19
+    },
+    {
+     "fen": "rnbqkbnr/pp2pppp/3p4/8/3NP3/8/PPP2PPP/RNBQKB1R b KQkq - 0 4",
+     "label": "4. Nxd4",
+     "uci": "f3d4",
+     "clock": 5536.0,
+     "cp": 18
+    },
+    {
+     "fen": "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/8/PPP2PPP/RNBQKB1R w KQkq - 1 5",
+     "label": "4… Nf6",
+     "uci": "g8f6",
+     "clock": 5533.0,
+     "cp": 31
+    },
+    {
+     "fen": "rnbqkb1r/pp2pppp/3p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R b KQkq - 2 5",
+     "label": "5. Nc3",
+     "uci": "b1c3",
+     "clock": 5558.0,
+     "cp": 32
+    },
+    {
+     "fen": "rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N5/PPP2PPP/R1BQKB1R w KQkq - 0 6",
+     "label": "5… a6",
+     "uci": "a7a6",
+     "clock": 5558.0,
+     "cp": 25
+    },
+    {
+     "fen": "rnbqkb1r/1p2pppp/p2p1n2/8/3NP3/2N1B3/PPP2PPP/R2QKB1R b KQkq - 1 6",
+     "label": "6. Be3",
+     "uci": "c1e3",
+     "clock": 5560.0,
+     "cp": 25
+    },
+    {
+     "fen": "rnbqkb1r/1p3ppp/p2p1n2/4p3/3NP3/2N1B3/PPP2PPP/R2QKB1R w KQkq - 0 7",
+     "label": "6… e5",
+     "uci": "e7e5",
+     "clock": 5582.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbqkb1r/1p3ppp/p2p1n2/4p3/4P3/1NN1B3/PPP2PPP/R2QKB1R b KQkq - 1 7",
+     "label": "7. Nb3",
+     "uci": "d4b3",
+     "clock": 5586.0,
+     "cp": 21
+    },
+    {
+     "fen": "rn1qkb1r/1p3ppp/p2pbn2/4p3/4P3/1NN1B3/PPP2PPP/R2QKB1R w KQkq - 2 8",
+     "label": "7… Be6",
+     "uci": "c8e6",
+     "clock": 5607.0,
+     "cp": 20
+    },
+    {
+     "fen": "rn1qkb1r/1p3ppp/p2pbn2/4p3/4P3/1NN1BP2/PPP3PP/R2QKB1R b KQkq - 0 8",
+     "label": "8. f3",
+     "uci": "f2f3",
+     "clock": 5569.0,
+     "cp": 29
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2pbn2/4p2p/4P3/1NN1BP2/PPP3PP/R2QKB1R w KQkq - 0 9",
+     "label": "8… h5",
+     "uci": "h7h5",
+     "clock": 5615.0,
+     "cp": 32
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2pbn2/3Np2p/4P3/1N2BP2/PPP3PP/R2QKB1R b KQkq - 1 9",
+     "label": "9. Nd5",
+     "uci": "c3d5",
+     "clock": 5570.0,
+     "cp": 38
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2pb3/3np2p/4P3/1N2BP2/PPP3PP/R2QKB1R w KQkq - 0 10",
+     "label": "9… Nxd5",
+     "uci": "f6d5",
+     "clock": 5624.0,
+     "cp": 49
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2pb3/3Pp2p/8/1N2BP2/PPP3PP/R2QKB1R b KQkq - 0 10",
+     "label": "10. exd5",
+     "uci": "e4d5",
+     "clock": 5594.0,
+     "cp": 49
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2p4/3Ppb1p/8/1N2BP2/PPP3PP/R2QKB1R w KQkq - 1 11",
+     "label": "10… Bf5",
+     "uci": "e6f5",
+     "clock": 5649.0,
+     "cp": 39
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2p4/3Ppb1p/8/1N1BBP2/PPP3PP/R2QK2R b KQkq - 2 11",
+     "label": "11. Bd3",
+     "uci": "f1d3",
+     "clock": 5525.0,
+     "cp": 35
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2p4/3Pp2p/8/1N1bBP2/PPP3PP/R2QK2R w KQkq - 0 12",
+     "label": "11… Bxd3",
+     "uci": "f5d3",
+     "clock": 5651.0,
+     "cp": 41
+    },
+    {
+     "fen": "rn1qkb1r/1p3pp1/p2p4/3Pp2p/8/1N1QBP2/PPP3PP/R3K2R b KQkq - 0 12",
+     "label": "12. Qxd3",
+     "uci": "d1d3",
+     "clock": 5550.0,
+     "cp": 33
+    },
+    {
+     "fen": "r2qkb1r/1p1n1pp1/p2p4/3Pp2p/8/1N1QBP2/PPP3PP/R3K2R w KQkq - 1 13",
+     "label": "12… Nd7",
+     "uci": "b8d7",
+     "clock": 5669.0,
+     "cp": 41
+    },
+    {
+     "fen": "r2qkb1r/1p1n1pp1/p2p4/3Pp2p/8/1N1QBP2/PPP3PP/2KR3R b kq - 2 13",
+     "label": "13. O-O-O",
+     "uci": "e1a1",
+     "clock": 5459.0,
+     "cp": 37
+    },
+    {
+     "fen": "r2qk2r/1p1nbpp1/p2p4/3Pp2p/8/1N1QBP2/PPP3PP/2KR3R w kq - 3 14",
+     "label": "13… Be7",
+     "uci": "f8e7",
+     "clock": 5642.0,
+     "cp": 41
+    },
+    {
+     "fen": "r2qk2r/1p1nbpp1/p2p4/3Pp2p/8/1N1QBP2/PPP3PP/1K1R3R b kq - 4 14",
+     "label": "14. Kb1",
+     "uci": "c1b1",
+     "clock": 5424.0,
+     "cp": 36
+    },
+    {
+     "fen": "r2qk2r/1p1n1pp1/p2p4/3Pp1bp/8/1N1QBP2/PPP3PP/1K1R3R w kq - 5 15",
+     "label": "14… Bg5",
+     "uci": "e7g5",
+     "clock": 5602.0,
+     "cp": 30
+    },
+    {
+     "fen": "r2qk2r/1p1n1pp1/p2p4/3Pp1bp/8/1N1Q1P2/PPP2BPP/1K1R3R b kq - 6 15",
+     "label": "15. Bf2",
+     "uci": "e3f2",
+     "clock": 5369.0,
+     "cp": 32
+    },
+    {
+     "fen": "2rqk2r/1p1n1pp1/p2p4/3Pp1bp/8/1N1Q1P2/PPP2BPP/1K1R3R w k - 7 16",
+     "label": "15… Rc8",
+     "uci": "a8c8",
+     "clock": 5472.0,
+     "cp": 34
+    },
+    {
+     "fen": "2rqk2r/1p1n1pp1/p2p4/3Pp1bp/7P/1N1Q1P2/PPP2BP1/1K1R3R b k - 0 16",
+     "label": "16. h4",
+     "uci": "h2h4",
+     "clock": 4647.0,
+     "cp": 42
+    },
+    {
+     "fen": "2rqk2r/1p1n1pp1/p2p3b/3Pp2p/7P/1N1Q1P2/PPP2BP1/1K1R3R w k - 1 17",
+     "label": "16… Bh6",
+     "uci": "g5h6",
+     "clock": 5464.0,
+     "cp": 32
+    },
+    {
+     "fen": "2rqk2r/1p1n1pp1/p2p3b/3Pp2p/7P/3Q1P2/PPPN1BP1/1K1R3R b k - 2 17",
+     "label": "17. Nd2",
+     "uci": "b3d2",
+     "clock": 4497.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqk2r/1p3pp1/p2p1n1b/3Pp2p/7P/3Q1P2/PPPN1BP1/1K1R3R w k - 3 18",
+     "label": "17… Nf6",
+     "uci": "d7f6",
+     "clock": 4451.0,
+     "cp": -2
+    },
+    {
+     "fen": "2rqk2r/1p3pp1/p2p1n1b/3Pp2p/2P4P/3Q1P2/PP1N1BP1/1K1R3R b k - 0 18",
+     "label": "18. c4",
+     "uci": "c2c4",
+     "clock": 4291.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rq1rk1/1p3pp1/p2p1n1b/3Pp2p/2P4P/3Q1P2/PP1N1BP1/1K1R3R w - - 1 19",
+     "label": "18… O-O",
+     "uci": "e8h8",
+     "clock": 4451.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rq1rk1/1p3pp1/p2p1n1b/3Pp2p/2P4P/3Q1P2/PP1N1BP1/1K1R2R1 b - - 2 19",
+     "label": "19. Rhg1",
+     "uci": "h1g1",
+     "clock": 3497.0,
+     "cp": -41
+    },
+    {
+     "fen": "2rqr1k1/1p3pp1/p2p1n1b/3Pp2p/2P4P/3Q1P2/PP1N1BP1/1K1R2R1 w - - 3 20",
+     "label": "19… Re8",
+     "uci": "f8e8",
+     "clock": 3383.0,
+     "cp": -3
+    },
+    {
+     "fen": "2rqr1k1/1p3pp1/p2p1n1b/3Pp2p/2P1N2P/3Q1P2/PP3BP1/1K1R2R1 b - - 4 20",
+     "label": "20. Ne4",
+     "uci": "d2e4",
+     "clock": 2973.0,
+     "cp": -3
+    },
+    {
+     "fen": "2rqr1k1/1p3pp1/p2p3b/3Pp2p/2P1n2P/3Q1P2/PP3BP1/1K1R2R1 w - - 0 21",
+     "label": "20… Nxe4",
+     "uci": "f6e4",
+     "clock": 2870.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/1p3pp1/p2p3b/3Pp2p/2P1Q2P/5P2/PP3BP1/1K1R2R1 b - - 0 21",
+     "label": "21. Qxe4",
+     "uci": "d3e4",
+     "clock": 2964.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p2p3b/1p1Pp2p/2P1Q2P/5P2/PP3BP1/1K1R2R1 w - - 0 22",
+     "label": "21… b5",
+     "uci": "b7b5",
+     "clock": 2563.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p2p3b/1pPPp2p/4Q2P/5P2/PP3BP1/1K1R2R1 b - - 0 22",
+     "label": "22. c5",
+     "uci": "c4c5",
+     "clock": 2617.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p6b/1ppPp2p/4Q2P/5P2/PP3BP1/1K1R2R1 w - - 0 23",
+     "label": "22… dxc5",
+     "uci": "d6c5",
+     "clock": 2357.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p6b/1ppPp2p/4Q1PP/5P2/PP3B2/1K1R2R1 b - - 0 23",
+     "label": "23. g4",
+     "uci": "g2g4",
+     "clock": 2285.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p6b/1ppPp3/4Q1pP/5P2/PP3B2/1K1R2R1 w - - 0 24",
+     "label": "23… hxg4",
+     "uci": "h5g4",
+     "clock": 2320.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p6b/1ppPp3/4Q1PP/8/PP3B2/1K1R2R1 b - - 0 24",
+     "label": "24. fxg4",
+     "uci": "f3g4",
+     "clock": 2225.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p7/1ppPp3/4QbPP/8/PP3B2/1K1R2R1 w - - 1 25",
+     "label": "24… Bf4",
+     "uci": "h6f4",
+     "clock": 2217.0,
+     "cp": 0
+    },
+    {
+     "fen": "2rqr1k1/5pp1/p7/1ppPp1P1/4Qb1P/8/PP3B2/1K1R2R1 b - - 0 25",
+     "label": "25. g5",
+     "uci": "g4g5",
+     "clock": 2078.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/5pp1/p2q4/1ppPp1P1/4Qb1P/8/PP3B2/1K1R2R1 w - - 1 26",
+     "label": "25… Qd6",
+     "uci": "d8d6",
+     "clock": 1589.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/5pp1/p2q2P1/1ppPp3/4Qb1P/8/PP3B2/1K1R2R1 b - - 0 26",
+     "label": "26. g6",
+     "uci": "g5g6",
+     "clock": 2058.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pP1/1ppPp3/4Qb1P/8/PP3B2/1K1R2R1 w - - 0 27",
+     "label": "26… f6",
+     "uci": "f7f6",
+     "clock": 1528.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pP1/1ppPpQ2/5b1P/8/PP3B2/1K1R2R1 b - - 1 27",
+     "label": "27. Qf5",
+     "uci": "e4f5",
+     "cp": -203,
+     "clock": 1840.0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pP1/1p1PpQ2/2p2b1P/8/PP3B2/1K1R2R1 w - - 0 28",
+     "label": "27… c4",
+     "uci": "c5c4",
+     "clock": 1446.0,
+     "cp": -176
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pP1/1p1Pp2Q/2p2b1P/8/PP3B2/1K1R2R1 b - - 1 28",
+     "label": "28. Qh5",
+     "uci": "f5h5",
+     "cp": -289,
+     "clock": 1549.0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pPb/1p1Pp2Q/2p4P/8/PP3B2/1K1R2R1 w - - 2 29",
+     "label": "28… Bh6",
+     "uci": "f4h6",
+     "clock": 1435.0,
+     "cp": -259
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pPb/1p1Pp2Q/2p4P/8/PP6/1K1RB1R1 b - - 3 29",
+     "label": "29. Be1",
+     "uci": "f2e1",
+     "clock": 1236.0,
+     "cp": -253
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pPb/1p1P3Q/2p1p2P/8/PP6/1K1RB1R1 w - - 0 30",
+     "label": "29… e4",
+     "uci": "e5e4",
+     "cp": -99,
+     "clock": 1287.0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2q1pPb/1p1P3Q/2p1p2P/6B1/PP6/1K1R2R1 b - - 1 30",
+     "label": "30. Bg3",
+     "uci": "e1g3",
+     "cp": -276,
+     "clock": 1181.0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p4pPb/1p1P3Q/1qp1p2P/6B1/PP6/1K1R2R1 w - - 2 31",
+     "label": "30… Qb4",
+     "uci": "d6b4",
+     "cp": 11,
+     "clock": 1182.0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2P1pPb/1p5Q/1qp1p2P/6B1/PP6/1K1R2R1 b - - 0 31",
+     "label": "31. d6",
+     "uci": "d5d6",
+     "clock": 1108.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2P1pPb/1p5Q/1q2p2P/2p3B1/PP6/1K1R2R1 w - - 0 32",
+     "label": "31… c3",
+     "uci": "c4c3",
+     "clock": 656.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2P1pPb/1p5Q/1q2p2P/2p3B1/PP4R1/1K1R4 b - - 1 32",
+     "label": "32. Rg2",
+     "uci": "g1g2",
+     "clock": 1032.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2P1pPb/1p5Q/1q2p2P/6B1/Pp4R1/1K1R4 w - - 0 33",
+     "label": "32… cxb2",
+     "uci": "c3b2",
+     "clock": 242.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2P1pPb/1p5Q/1q2p2P/6B1/PR6/1K1R4 b - - 0 33",
+     "label": "33. Rxb2",
+     "uci": "g2b2",
+     "clock": 902.0,
+     "cp": -20
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2P1pPb/1p5Q/4p2P/2q3B1/PR6/1K1R4 w - - 1 34",
+     "label": "33… Qc3",
+     "uci": "b4c3",
+     "clock": 231.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/6p1/p2P1pPb/1p1Q4/4p2P/2q3B1/PR6/1K1R4 b - - 2 34",
+     "label": "34. Qd5+",
+     "uci": "h5d5",
+     "clock": 725.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r2k/6p1/p2P1pPb/1p1Q4/4p2P/2q3B1/PR6/1K1R4 w - - 3 35",
+     "label": "34… Kh8",
+     "uci": "g8h8",
+     "clock": 244.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r2k/6p1/p2P1pPb/1p1Q4/4p2P/P1q3B1/1R6/1K1R4 b - - 0 35",
+     "label": "35. a3",
+     "uci": "a2a3",
+     "cp": -301,
+     "clock": 708.0
+    },
+    {
+     "fen": "2r1r2k/6p1/p2P1pPb/1p1Q4/4p2P/P5q1/1R6/1K1R4 w - - 0 36",
+     "label": "35… Qxg3",
+     "uci": "c3g3",
+     "clock": 151.0,
+     "cp": -289
+    },
+    {
+     "fen": "2r1r2k/3P2p1/p4pPb/1p1Q4/4p2P/P5q1/1R6/1K1R4 b - - 0 36",
+     "label": "36. d7",
+     "uci": "d6d7",
+     "clock": 670.0,
+     "cp": -284
+    },
+    {
+     "fen": "2r1r2k/3P2p1/p4pqb/1p1Q4/4p2P/P7/1R6/1K1R4 w - - 0 37",
+     "label": "36… Qxg6",
+     "uci": "g3g6",
+     "clock": 147.0,
+     "cp": -278
+    },
+    {
+     "fen": "2r1r2k/3P2p1/p4pqb/1p1Q3P/4p3/P7/1R6/1K1R4 b - - 0 37",
+     "label": "37. h5",
+     "uci": "h4h5",
+     "clock": 276.0,
+     "cp": -289
+    },
+    {
+     "fen": "2r1r2k/3P2pq/p4p1b/1p1Q3P/4p3/P7/1R6/1K1R4 w - - 1 38",
+     "label": "37… Qh7",
+     "uci": "g6h7",
+     "cp": 0,
+     "clock": 59.0
+    },
+    {
+     "fen": "2r1r2k/3P2pq/p1Q2p1b/1p5P/4p3/P7/1R6/1K1R4 b - - 2 38",
+     "label": "38. Qc6",
+     "uci": "d5c6",
+     "clock": 164.0,
+     "cp": -10
+    },
+    {
+     "fen": "2r1r1qk/3P2p1/p1Q2p1b/1p5P/4p3/P7/1R6/1K1R4 w - - 3 39",
+     "label": "38… Qg8",
+     "uci": "h7g8",
+     "clock": 40.0,
+     "cp": -20
+    },
+    {
+     "fen": "2r1r1qk/3P2p1/Q4p1b/1p5P/4p3/P7/1R6/1K1R4 b - - 0 39",
+     "label": "39. Qxa6",
+     "uci": "c6a6",
+     "cp": -811,
+     "clock": 148.0
+    },
+    {
+     "fen": "2rr2qk/3P2p1/Q4p1b/1p5P/4p3/P7/1R6/1K1R4 w - - 1 40",
+     "label": "39… Red8",
+     "uci": "e8d8",
+     "clock": 47.0,
+     "cp": -802
+    },
+    {
+     "fen": "2Qr2qk/6p1/Q4p1b/1p5P/4p3/P7/1R6/1K1R4 b - - 0 40",
+     "label": "40. dxc8=Q",
+     "uci": "d7c8q",
+     "mate": -2,
+     "clock": 159.0
+    },
+    {
+     "fen": "2Q3qk/6p1/Q4p1b/1p5P/4p3/P7/1R6/1K1r4 w - - 0 41",
+     "label": "40… Rxd1+",
+     "uci": "d8d1",
+     "clock": 65.0,
+     "mate": -1
+    },
+    {
+     "fen": "2Q3qk/6p1/Q4p1b/1p5P/4p3/P7/1RK5/3r4 b - - 1 41",
+     "label": "41. Kc2",
+     "uci": "b1c2",
+     "clock": 156.0,
+     "mate": -1
+    },
+    {
+     "fen": "2Q3qk/6p1/Q4p1b/1p5P/4p3/P7/1RK5/2r5 w - - 2 42",
+     "label": "41… Rc1#",
+     "uci": "d1c1",
+     "clock": 90.0,
+     "mate": 0
+    }
+   ]
+  },
+  {
+   "pgn": "[Event \"Round 5: Rajbharath, Harjith - Safin Safarullakhan\"]\n[Site \"https://lichess.org/broadcast/chessfestival-groningen-2026-open-a/round-5/hOn9Pgng/NyYRbY9u\"]\n[Date \"2026.12.21\"]\n[Round \"5.44\"]\n[White \"Rajbharath, Harjith\"]\n[Black \"Safin Safarullakhan\"]\n[Result \"1-0\"]\n[WhiteElo \"2092\"]\n[WhiteFideId \"21052921\"]\n[BlackElo \"2171\"]\n[BlackTitle \"FM\"]\n[BlackFideId \"33379475\"]\n[TimeControl \"90+30\"]\n[Variant \"Standard\"]\n[ECO \"E12\"]\n[Opening \"Queen's Indian Defense: Miles Variation\"]\n[UTCDate \"2026.12.21\"]\n[UTCTime \"20:09:39\"]\n[BroadcastName \"Chessfestival Groningen 2026 | Open A\"]\n[BroadcastURL \"https://lichess.org/broadcast/chessfestival-groningen-2026-open-a/round-5/hOn9Pgng\"]\n[GameURL \"https://lichess.org/broadcast/chessfestival-groningen-2026-open-a/round-5/hOn9Pgng/NyYRbY9u\"]\n\n1. d4 { [%eval 0.15] [%clk 1:30:55] } 1... Nf6 { [%eval 0.15] [%clk 1:30:54] } 2. c4 { [%eval 0.16] [%clk 1:31:21] } 2... e6 { [%eval 0.14] [%clk 1:31:19] } 3. Nf3 { [%eval 0.11] [%clk 1:31:47] } 3... b6 { [%eval 0.23] [%clk 1:31:44] } 4. Bf4 { [%eval 0.05] [%clk 1:32:07] } 4... Bb7 { [%eval 0.21] [%clk 1:30:49] } 5. e3 { [%eval 0.12] [%clk 1:32:25] } 5... Be7 { [%eval 0.2] [%clk 1:30:03] } 6. Nc3 { [%eval 0.18] [%clk 1:32:45] } 6... O-O { [%eval 0.22] [%clk 1:18:36] } 7. Bd3 { [%eval 0.23] [%clk 1:32:38] } 7... c5 { [%eval 0.72] [%clk 1:06:15] } 8. d5 { [%eval 1.23] [%clk 1:31:39] } 8... exd5 { [%eval 1.28] [%clk 1:05:37] } 9. cxd5 { [%eval 1.29] [%clk 1:31:54] } 9... d6 { [%eval 1.31] [%clk 1:05:59] } 10. h4?! { [%eval 0.38] } { Inaccuracy. e4 was best. } { [%clk 1:26:03] } 10... Na6?! { [%eval 1.1] } { Inaccuracy. b5 was best. } { [%clk 0:57:11] } 11. e4 { [%eval 1.13] [%clk 1:16:47] } 11... Nb4 { [%eval 1.44] [%clk 0:46:01] } 12. Bb1 { [%eval 1.31] [%clk 1:15:42] } 12... Re8 { [%eval 1.36] [%clk 0:45:02] } 13. Kf1?! { [%eval 0.78] } { Inaccuracy. O-O was best. } { [%clk 1:07:09] } 13... Bc8 { [%eval 1.16] [%clk 0:36:28] } 14. a3 { [%eval 0.91] [%clk 1:03:08] } 14... Na6 { [%eval 1.09] [%clk 0:36:33] } 15. Qc2?! { [%eval 0.51] } { Inaccuracy. h5 was best. } { [%clk 0:56:02] } 15... h5?! { [%eval 1.51] } { Inaccuracy. Nb8 was best. } { [%clk 0:15:33] } 16. Ng5?! { [%eval 0.74] } { Inaccuracy. Bg5 was best. } { [%clk 0:47:29] } 16... Bf8 { [%eval 0.72] [%clk 0:10:08] } 17. Ba2 { [%eval 0.67] [%clk 0:46:31] } 17... Nb8? { [%eval 2.42] } { Mistake. Nc7 was best. } { [%clk 0:06:46] } 18. e5 { [%eval 2.63] [%clk 0:37:18] } 18... dxe5 { [%eval 2.38] [%clk 0:06:51] } 19. Nce4?? { [%eval -1.25] } { Blunder. d6 was best. } { [%clk 0:34:03] } 19... g6?? { [%eval 6.86] } { Blunder. Bf5 was best. } { [%clk 0:02:54] } 20. d6 { [%eval 7.08] [%clk 0:32:38] } 20... Ba6+ { [%eval 8.19] [%clk 0:00:40] } 21. Kg1 { [%eval 8.17] [%clk 0:32:49] } 21... c4 { [%eval 9.18] [%clk 0:00:37] } 22. Bxc4 { [%eval 9.03] [%clk 0:32:28] } 22... exf4 { [%eval 9.23] [%clk 0:00:35] } 23. Bxf7+ { [%eval 9.44] [%clk 0:28:17] } 23... Kg7 { [%eval 9.62] [%clk 0:00:39] } 24. Bxe8 { [%eval 8.78] [%clk 0:25:23] } 24... Qxe8 { [%eval 8.62] [%clk 0:00:41] } 25. Nxf6 { [%eval 8.52] [%clk 0:25:20] } 25... Qe5? { [%eval #9] } { Checkmate is now unavoidable. Qc6 was best. } { [%clk 0:00:34] } 26. Qc7+?! { [%eval 11.94] } { Lost forced checkmate sequence. Nxh5+ was best. } { [%clk 0:25:20] } 26... Be7 { [%eval 11.7] [%clk 0:00:45] } 27. dxe7 { [%eval 11.65] [%clk 0:25:20] } 27... Qxc7 { [%eval 11.28] [%clk 0:00:56] } 28. e8=N+ { [%eval 11.36] [%clk 0:25:29] } 28... Kf8 { [%eval 11.56] [%clk 0:01:11] } 29. Ne6+ { [%eval 11.21] [%clk 0:25:47] } 29... Kf7 { [%eval 11.17] [%clk 0:01:21] } 30. N6xc7 { [%eval 10.37] [%clk 0:26:11] } 30... Bb7 { [%eval 11.43] [%clk 0:01:30] } 31. Nxa8 { [%eval 11.32] [%clk 0:26:23] } 31... Bxa8 { [%eval 10.62] [%clk 0:01:53] } 32. Rc1 { [%eval 9.69] [%clk 0:26:46] } 32... Bc6 { [%eval 9.23] [%clk 0:02:19] } 33. Rxc6 { [%eval 9.51] [%clk 0:27:11] } 33... Nxc6 { [%eval 9.23] [%clk 0:02:45] } 34. Kh2 { [%eval 9.21] [%clk 0:27:35] } 34... Ne5 { [%eval 9.23] [%clk 0:03:04] } 35. Rc1 { [%eval 8.98] [%clk 0:27:46] } 35... Kf8? { [%eval #11] } { Checkmate is now unavoidable. Nd3 was best. } { [%clk 0:03:19] } 36. Rc7 { [%eval #10] [%clk 0:27:51] } 36... f3 { [%eval 17.53] [%clk 0:03:31] } 37. Nd7+ { [%eval 16.31] [%clk 0:28:12] } 37... Nxd7?! { [%eval #15] } { Checkmate is now unavoidable. Kf7 was best. } { [%clk 0:03:53] } 38. Rxd7 { [%eval #17] [%clk 0:28:37] } 38... Kxe8 { [%eval #17] [%clk 0:04:16] } 39. Rxa7 { [%eval #18] [%clk 0:29:02] } 39... Kd8 { [%eval #16] [%clk 0:04:35] } 40. gxf3 { [%eval #15] [%clk 0:29:26] } 1-0",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. d4",
+     "uci": "d2d4",
+     "clock": 5455.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 1 2",
+     "label": "1… Nf6",
+     "uci": "g8f6",
+     "clock": 5454.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2",
+     "label": "2. c4",
+     "uci": "c2c4",
+     "clock": 5481.0,
+     "cp": 16
+    },
+    {
+     "fen": "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3",
+     "label": "2… e6",
+     "uci": "e7e6",
+     "clock": 5479.0,
+     "cp": 14
+    },
+    {
+     "fen": "rnbqkb1r/pppp1ppp/4pn2/8/2PP4/5N2/PP2PPPP/RNBQKB1R b KQkq - 1 3",
+     "label": "3. Nf3",
+     "uci": "g1f3",
+     "clock": 5507.0,
+     "cp": 11
+    },
+    {
+     "fen": "rnbqkb1r/p1pp1ppp/1p2pn2/8/2PP4/5N2/PP2PPPP/RNBQKB1R w KQkq - 0 4",
+     "label": "3… b6",
+     "uci": "b7b6",
+     "clock": 5504.0,
+     "cp": 23
+    },
+    {
+     "fen": "rnbqkb1r/p1pp1ppp/1p2pn2/8/2PP1B2/5N2/PP2PPPP/RN1QKB1R b KQkq - 1 4",
+     "label": "4. Bf4",
+     "uci": "c1f4",
+     "clock": 5527.0,
+     "cp": 5
+    },
+    {
+     "fen": "rn1qkb1r/pbpp1ppp/1p2pn2/8/2PP1B2/5N2/PP2PPPP/RN1QKB1R w KQkq - 2 5",
+     "label": "4… Bb7",
+     "uci": "c8b7",
+     "clock": 5449.0,
+     "cp": 21
+    },
+    {
+     "fen": "rn1qkb1r/pbpp1ppp/1p2pn2/8/2PP1B2/4PN2/PP3PPP/RN1QKB1R b KQkq - 0 5",
+     "label": "5. e3",
+     "uci": "e2e3",
+     "clock": 5545.0,
+     "cp": 12
+    },
+    {
+     "fen": "rn1qk2r/pbppbppp/1p2pn2/8/2PP1B2/4PN2/PP3PPP/RN1QKB1R w KQkq - 1 6",
+     "label": "5… Be7",
+     "uci": "f8e7",
+     "clock": 5403.0,
+     "cp": 20
+    },
+    {
+     "fen": "rn1qk2r/pbppbppp/1p2pn2/8/2PP1B2/2N1PN2/PP3PPP/R2QKB1R b KQkq - 2 6",
+     "label": "6. Nc3",
+     "uci": "b1c3",
+     "clock": 5565.0,
+     "cp": 18
+    },
+    {
+     "fen": "rn1q1rk1/pbppbppp/1p2pn2/8/2PP1B2/2N1PN2/PP3PPP/R2QKB1R w KQ - 3 7",
+     "label": "6… O-O",
+     "uci": "e8h8",
+     "clock": 4716.0,
+     "cp": 22
+    },
+    {
+     "fen": "rn1q1rk1/pbppbppp/1p2pn2/8/2PP1B2/2NBPN2/PP3PPP/R2QK2R b KQ - 4 7",
+     "label": "7. Bd3",
+     "uci": "f1d3",
+     "clock": 5558.0,
+     "cp": 23
+    },
+    {
+     "fen": "rn1q1rk1/pb1pbppp/1p2pn2/2p5/2PP1B2/2NBPN2/PP3PPP/R2QK2R w KQ - 0 8",
+     "label": "7… c5",
+     "uci": "c7c5",
+     "clock": 3975.0,
+     "cp": 72
+    },
+    {
+     "fen": "rn1q1rk1/pb1pbppp/1p2pn2/2pP4/2P2B2/2NBPN2/PP3PPP/R2QK2R b KQ - 0 8",
+     "label": "8. d5",
+     "uci": "d4d5",
+     "clock": 5499.0,
+     "cp": 123
+    },
+    {
+     "fen": "rn1q1rk1/pb1pbppp/1p3n2/2pp4/2P2B2/2NBPN2/PP3PPP/R2QK2R w KQ - 0 9",
+     "label": "8… exd5",
+     "uci": "e6d5",
+     "clock": 3937.0,
+     "cp": 128
+    },
+    {
+     "fen": "rn1q1rk1/pb1pbppp/1p3n2/2pP4/5B2/2NBPN2/PP3PPP/R2QK2R b KQ - 0 9",
+     "label": "9. cxd5",
+     "uci": "c4d5",
+     "clock": 5514.0,
+     "cp": 129
+    },
+    {
+     "fen": "rn1q1rk1/pb2bppp/1p1p1n2/2pP4/5B2/2NBPN2/PP3PPP/R2QK2R w KQ - 0 10",
+     "label": "9… d6",
+     "uci": "d7d6",
+     "clock": 3959.0,
+     "cp": 131
+    },
+    {
+     "fen": "rn1q1rk1/pb2bppp/1p1p1n2/2pP4/5B1P/2NBPN2/PP3PP1/R2QK2R b KQ - 0 10",
+     "label": "10. h4",
+     "uci": "h2h4",
+     "cp": 38,
+     "clock": 5163.0
+    },
+    {
+     "fen": "r2q1rk1/pb2bppp/np1p1n2/2pP4/5B1P/2NBPN2/PP3PP1/R2QK2R w KQ - 1 11",
+     "label": "10… Na6",
+     "uci": "b8a6",
+     "cp": 110,
+     "clock": 3431.0
+    },
+    {
+     "fen": "r2q1rk1/pb2bppp/np1p1n2/2pP4/4PB1P/2NB1N2/PP3PP1/R2QK2R b KQ - 0 11",
+     "label": "11. e4",
+     "uci": "e3e4",
+     "clock": 4607.0,
+     "cp": 113
+    },
+    {
+     "fen": "r2q1rk1/pb2bppp/1p1p1n2/2pP4/1n2PB1P/2NB1N2/PP3PP1/R2QK2R w KQ - 1 12",
+     "label": "11… Nb4",
+     "uci": "a6b4",
+     "clock": 2761.0,
+     "cp": 144
+    },
+    {
+     "fen": "r2q1rk1/pb2bppp/1p1p1n2/2pP4/1n2PB1P/2N2N2/PP3PP1/RB1QK2R b KQ - 2 12",
+     "label": "12. Bb1",
+     "uci": "d3b1",
+     "clock": 4542.0,
+     "cp": 131
+    },
+    {
+     "fen": "r2qr1k1/pb2bppp/1p1p1n2/2pP4/1n2PB1P/2N2N2/PP3PP1/RB1QK2R w KQ - 3 13",
+     "label": "12… Re8",
+     "uci": "f8e8",
+     "clock": 2702.0,
+     "cp": 136
+    },
+    {
+     "fen": "r2qr1k1/pb2bppp/1p1p1n2/2pP4/1n2PB1P/2N2N2/PP3PP1/RB1Q1K1R b - - 4 13",
+     "label": "13. Kf1",
+     "uci": "e1f1",
+     "cp": 78,
+     "clock": 4029.0
+    },
+    {
+     "fen": "r1bqr1k1/p3bppp/1p1p1n2/2pP4/1n2PB1P/2N2N2/PP3PP1/RB1Q1K1R w - - 5 14",
+     "label": "13… Bc8",
+     "uci": "b7c8",
+     "clock": 2188.0,
+     "cp": 116
+    },
+    {
+     "fen": "r1bqr1k1/p3bppp/1p1p1n2/2pP4/1n2PB1P/P1N2N2/1P3PP1/RB1Q1K1R b - - 0 14",
+     "label": "14. a3",
+     "uci": "a2a3",
+     "clock": 3788.0,
+     "cp": 91
+    },
+    {
+     "fen": "r1bqr1k1/p3bppp/np1p1n2/2pP4/4PB1P/P1N2N2/1P3PP1/RB1Q1K1R w - - 1 15",
+     "label": "14… Na6",
+     "uci": "b4a6",
+     "clock": 2193.0,
+     "cp": 109
+    },
+    {
+     "fen": "r1bqr1k1/p3bppp/np1p1n2/2pP4/4PB1P/P1N2N2/1PQ2PP1/RB3K1R b - - 2 15",
+     "label": "15. Qc2",
+     "uci": "d1c2",
+     "cp": 51,
+     "clock": 3362.0
+    },
+    {
+     "fen": "r1bqr1k1/p3bpp1/np1p1n2/2pP3p/4PB1P/P1N2N2/1PQ2PP1/RB3K1R w - - 0 16",
+     "label": "15… h5",
+     "uci": "h7h5",
+     "cp": 151,
+     "clock": 933.0
+    },
+    {
+     "fen": "r1bqr1k1/p3bpp1/np1p1n2/2pP2Np/4PB1P/P1N5/1PQ2PP1/RB3K1R b - - 1 16",
+     "label": "16. Ng5",
+     "uci": "f3g5",
+     "cp": 74,
+     "clock": 2849.0
+    },
+    {
+     "fen": "r1bqrbk1/p4pp1/np1p1n2/2pP2Np/4PB1P/P1N5/1PQ2PP1/RB3K1R w - - 2 17",
+     "label": "16… Bf8",
+     "uci": "e7f8",
+     "clock": 608.0,
+     "cp": 72
+    },
+    {
+     "fen": "r1bqrbk1/p4pp1/np1p1n2/2pP2Np/4PB1P/P1N5/BPQ2PP1/R4K1R b - - 3 17",
+     "label": "17. Ba2",
+     "uci": "b1a2",
+     "clock": 2791.0,
+     "cp": 67
+    },
+    {
+     "fen": "rnbqrbk1/p4pp1/1p1p1n2/2pP2Np/4PB1P/P1N5/BPQ2PP1/R4K1R w - - 4 18",
+     "label": "17… Nb8",
+     "uci": "a6b8",
+     "cp": 242,
+     "clock": 406.0
+    },
+    {
+     "fen": "rnbqrbk1/p4pp1/1p1p1n2/2pPP1Np/5B1P/P1N5/BPQ2PP1/R4K1R b - - 0 18",
+     "label": "18. e5",
+     "uci": "e4e5",
+     "clock": 2238.0,
+     "cp": 263
+    },
+    {
+     "fen": "rnbqrbk1/p4pp1/1p3n2/2pPp1Np/5B1P/P1N5/BPQ2PP1/R4K1R w - - 0 19",
+     "label": "18… dxe5",
+     "uci": "d6e5",
+     "clock": 411.0,
+     "cp": 238
+    },
+    {
+     "fen": "rnbqrbk1/p4pp1/1p3n2/2pPp1Np/4NB1P/P7/BPQ2PP1/R4K1R b - - 1 19",
+     "label": "19. Nce4",
+     "uci": "c3e4",
+     "cp": -125,
+     "clock": 2043.0
+    },
+    {
+     "fen": "rnbqrbk1/p4p2/1p3np1/2pPp1Np/4NB1P/P7/BPQ2PP1/R4K1R w - - 0 20",
+     "label": "19… g6",
+     "uci": "g7g6",
+     "cp": 686,
+     "clock": 174.0
+    },
+    {
+     "fen": "rnbqrbk1/p4p2/1p1P1np1/2p1p1Np/4NB1P/P7/BPQ2PP1/R4K1R b - - 0 20",
+     "label": "20. d6",
+     "uci": "d5d6",
+     "clock": 1958.0,
+     "cp": 708
+    },
+    {
+     "fen": "rn1qrbk1/p4p2/bp1P1np1/2p1p1Np/4NB1P/P7/BPQ2PP1/R4K1R w - - 1 21",
+     "label": "20… Ba6+",
+     "uci": "c8a6",
+     "clock": 40.0,
+     "cp": 819
+    },
+    {
+     "fen": "rn1qrbk1/p4p2/bp1P1np1/2p1p1Np/4NB1P/P7/BPQ2PP1/R5KR b - - 2 21",
+     "label": "21. Kg1",
+     "uci": "f1g1",
+     "clock": 1969.0,
+     "cp": 817
+    },
+    {
+     "fen": "rn1qrbk1/p4p2/bp1P1np1/4p1Np/2p1NB1P/P7/BPQ2PP1/R5KR w - - 0 22",
+     "label": "21… c4",
+     "uci": "c5c4",
+     "clock": 37.0,
+     "cp": 918
+    },
+    {
+     "fen": "rn1qrbk1/p4p2/bp1P1np1/4p1Np/2B1NB1P/P7/1PQ2PP1/R5KR b - - 0 22",
+     "label": "22. Bxc4",
+     "uci": "a2c4",
+     "clock": 1948.0,
+     "cp": 903
+    },
+    {
+     "fen": "rn1qrbk1/p4p2/bp1P1np1/6Np/2B1Np1P/P7/1PQ2PP1/R5KR w - - 0 23",
+     "label": "22… exf4",
+     "uci": "e5f4",
+     "clock": 35.0,
+     "cp": 923
+    },
+    {
+     "fen": "rn1qrbk1/p4B2/bp1P1np1/6Np/4Np1P/P7/1PQ2PP1/R5KR b - - 0 23",
+     "label": "23. Bxf7+",
+     "uci": "c4f7",
+     "clock": 1697.0,
+     "cp": 944
+    },
+    {
+     "fen": "rn1qrb2/p4Bk1/bp1P1np1/6Np/4Np1P/P7/1PQ2PP1/R5KR w - - 1 24",
+     "label": "23… Kg7",
+     "uci": "g8g7",
+     "clock": 39.0,
+     "cp": 962
+    },
+    {
+     "fen": "rn1qBb2/p5k1/bp1P1np1/6Np/4Np1P/P7/1PQ2PP1/R5KR b - - 0 24",
+     "label": "24. Bxe8",
+     "uci": "f7e8",
+     "clock": 1523.0,
+     "cp": 878
+    },
+    {
+     "fen": "rn2qb2/p5k1/bp1P1np1/6Np/4Np1P/P7/1PQ2PP1/R5KR w - - 0 25",
+     "label": "24… Qxe8",
+     "uci": "d8e8",
+     "clock": 41.0,
+     "cp": 862
+    },
+    {
+     "fen": "rn2qb2/p5k1/bp1P1Np1/6Np/5p1P/P7/1PQ2PP1/R5KR b - - 0 25",
+     "label": "25. Nxf6",
+     "uci": "e4f6",
+     "clock": 1520.0,
+     "cp": 852
+    },
+    {
+     "fen": "rn3b2/p5k1/bp1P1Np1/4q1Np/5p1P/P7/1PQ2PP1/R5KR w - - 1 26",
+     "label": "25… Qe5",
+     "uci": "e8e5",
+     "mate": 9,
+     "clock": 34.0
+    },
+    {
+     "fen": "rn3b2/p1Q3k1/bp1P1Np1/4q1Np/5p1P/P7/1P3PP1/R5KR b - - 2 26",
+     "label": "26. Qc7+",
+     "uci": "c2c7",
+     "cp": 1194,
+     "clock": 1520.0
+    },
+    {
+     "fen": "rn6/p1Q1b1k1/bp1P1Np1/4q1Np/5p1P/P7/1P3PP1/R5KR w - - 3 27",
+     "label": "26… Be7",
+     "uci": "f8e7",
+     "clock": 45.0,
+     "cp": 1170
+    },
+    {
+     "fen": "rn6/p1Q1P1k1/bp3Np1/4q1Np/5p1P/P7/1P3PP1/R5KR b - - 0 27",
+     "label": "27. dxe7",
+     "uci": "d6e7",
+     "clock": 1520.0,
+     "cp": 1165
+    },
+    {
+     "fen": "rn6/p1q1P1k1/bp3Np1/6Np/5p1P/P7/1P3PP1/R5KR w - - 0 28",
+     "label": "27… Qxc7",
+     "uci": "e5c7",
+     "clock": 56.0,
+     "cp": 1128
+    },
+    {
+     "fen": "rn2N3/p1q3k1/bp3Np1/6Np/5p1P/P7/1P3PP1/R5KR b - - 0 28",
+     "label": "28. e8=N+",
+     "uci": "e7e8n",
+     "clock": 1529.0,
+     "cp": 1136
+    },
+    {
+     "fen": "rn2Nk2/p1q5/bp3Np1/6Np/5p1P/P7/1P3PP1/R5KR w - - 1 29",
+     "label": "28… Kf8",
+     "uci": "g7f8",
+     "clock": 71.0,
+     "cp": 1156
+    },
+    {
+     "fen": "rn2Nk2/p1q5/bp2NNp1/7p/5p1P/P7/1P3PP1/R5KR b - - 2 29",
+     "label": "29. Ne6+",
+     "uci": "g5e6",
+     "clock": 1547.0,
+     "cp": 1121
+    },
+    {
+     "fen": "rn2N3/p1q2k2/bp2NNp1/7p/5p1P/P7/1P3PP1/R5KR w - - 3 30",
+     "label": "29… Kf7",
+     "uci": "f8f7",
+     "clock": 81.0,
+     "cp": 1117
+    },
+    {
+     "fen": "rn2N3/p1N2k2/bp3Np1/7p/5p1P/P7/1P3PP1/R5KR b - - 0 30",
+     "label": "30. N6xc7",
+     "uci": "e6c7",
+     "clock": 1571.0,
+     "cp": 1037
+    },
+    {
+     "fen": "rn2N3/pbN2k2/1p3Np1/7p/5p1P/P7/1P3PP1/R5KR w - - 1 31",
+     "label": "30… Bb7",
+     "uci": "a6b7",
+     "clock": 90.0,
+     "cp": 1143
+    },
+    {
+     "fen": "Nn2N3/pb3k2/1p3Np1/7p/5p1P/P7/1P3PP1/R5KR b - - 0 31",
+     "label": "31. Nxa8",
+     "uci": "c7a8",
+     "clock": 1583.0,
+     "cp": 1132
+    },
+    {
+     "fen": "bn2N3/p4k2/1p3Np1/7p/5p1P/P7/1P3PP1/R5KR w - - 0 32",
+     "label": "31… Bxa8",
+     "uci": "b7a8",
+     "clock": 113.0,
+     "cp": 1062
+    },
+    {
+     "fen": "bn2N3/p4k2/1p3Np1/7p/5p1P/P7/1P3PP1/2R3KR b - - 1 32",
+     "label": "32. Rc1",
+     "uci": "a1c1",
+     "clock": 1606.0,
+     "cp": 969
+    },
+    {
+     "fen": "1n2N3/p4k2/1pb2Np1/7p/5p1P/P7/1P3PP1/2R3KR w - - 2 33",
+     "label": "32… Bc6",
+     "uci": "a8c6",
+     "clock": 139.0,
+     "cp": 923
+    },
+    {
+     "fen": "1n2N3/p4k2/1pR2Np1/7p/5p1P/P7/1P3PP1/6KR b - - 0 33",
+     "label": "33. Rxc6",
+     "uci": "c1c6",
+     "clock": 1631.0,
+     "cp": 951
+    },
+    {
+     "fen": "4N3/p4k2/1pn2Np1/7p/5p1P/P7/1P3PP1/6KR w - - 0 34",
+     "label": "33… Nxc6",
+     "uci": "b8c6",
+     "clock": 165.0,
+     "cp": 923
+    },
+    {
+     "fen": "4N3/p4k2/1pn2Np1/7p/5p1P/P7/1P3PPK/7R b - - 1 34",
+     "label": "34. Kh2",
+     "uci": "g1h2",
+     "clock": 1655.0,
+     "cp": 921
+    },
+    {
+     "fen": "4N3/p4k2/1p3Np1/4n2p/5p1P/P7/1P3PPK/7R w - - 2 35",
+     "label": "34… Ne5",
+     "uci": "c6e5",
+     "clock": 184.0,
+     "cp": 923
+    },
+    {
+     "fen": "4N3/p4k2/1p3Np1/4n2p/5p1P/P7/1P3PPK/2R5 b - - 3 35",
+     "label": "35. Rc1",
+     "uci": "h1c1",
+     "clock": 1666.0,
+     "cp": 898
+    },
+    {
+     "fen": "4Nk2/p7/1p3Np1/4n2p/5p1P/P7/1P3PPK/2R5 w - - 4 36",
+     "label": "35… Kf8",
+     "uci": "f7f8",
+     "mate": 11,
+     "clock": 199.0
+    },
+    {
+     "fen": "4Nk2/p1R5/1p3Np1/4n2p/5p1P/P7/1P3PPK/8 b - - 5 36",
+     "label": "36. Rc7",
+     "uci": "c1c7",
+     "clock": 1671.0,
+     "mate": 10
+    },
+    {
+     "fen": "4Nk2/p1R5/1p3Np1/4n2p/7P/P4p2/1P3PPK/8 w - - 0 37",
+     "label": "36… f3",
+     "uci": "f4f3",
+     "clock": 211.0,
+     "cp": 1753
+    },
+    {
+     "fen": "4Nk2/p1RN4/1p4p1/4n2p/7P/P4p2/1P3PPK/8 b - - 1 37",
+     "label": "37. Nd7+",
+     "uci": "f6d7",
+     "clock": 1692.0,
+     "cp": 1631
+    },
+    {
+     "fen": "4Nk2/p1Rn4/1p4p1/7p/7P/P4p2/1P3PPK/8 w - - 0 38",
+     "label": "37… Nxd7",
+     "uci": "e5d7",
+     "mate": 15,
+     "clock": 233.0
+    },
+    {
+     "fen": "4Nk2/p2R4/1p4p1/7p/7P/P4p2/1P3PPK/8 b - - 0 38",
+     "label": "38. Rxd7",
+     "uci": "c7d7",
+     "clock": 1717.0,
+     "mate": 17
+    },
+    {
+     "fen": "4k3/p2R4/1p4p1/7p/7P/P4p2/1P3PPK/8 w - - 0 39",
+     "label": "38… Kxe8",
+     "uci": "f8e8",
+     "clock": 256.0,
+     "mate": 17
+    },
+    {
+     "fen": "4k3/R7/1p4p1/7p/7P/P4p2/1P3PPK/8 b - - 0 39",
+     "label": "39. Rxa7",
+     "uci": "d7a7",
+     "clock": 1742.0,
+     "mate": 18
+    },
+    {
+     "fen": "3k4/R7/1p4p1/7p/7P/P4p2/1P3PPK/8 w - - 1 40",
+     "label": "39… Kd8",
+     "uci": "e8d8",
+     "clock": 275.0,
+     "mate": 16
+    },
+    {
+     "fen": "3k4/R7/1p4p1/7p/7P/P4P2/1P3P1K/8 b - - 0 40",
+     "label": "40. gxf3",
+     "uci": "g2f3",
+     "clock": 1766.0,
+     "mate": 15
+    }
+   ]
+  },
+  {
+   "pgn": "[Event \"Round 2: Tabatabaei, M. Amin - Sadhwani, Raunak\"]\n[Site \"https://lichess.org/broadcast/vugar-gashimov-memorial-2026-blitz/round-2/HGz7Pjn3/e2W6ArGq\"]\n[Date \"2026.12.17\"]\n[Round \"2.1\"]\n[White \"Tabatabaei, M. Amin\"]\n[Black \"Sadhwani, Raunak\"]\n[Result \"0-1\"]\n[WhiteElo \"2611\"]\n[WhiteTitle \"GM\"]\n[WhiteFideId \"12521213\"]\n[BlackElo \"2678\"]\n[BlackTitle \"GM\"]\n[BlackFideId \"35093487\"]\n[TimeControl \"3+2\"]\n[Variant \"Standard\"]\n[ECO \"E71\"]\n[Opening \"King's Indian Defense: Makogonov Variation\"]\n[UTCDate \"2026.12.17\"]\n[UTCTime \"18:25:30\"]\n[BroadcastName \"Vugar Gashimov Memorial 2026 | Blitz\"]\n[BroadcastURL \"https://lichess.org/broadcast/vugar-gashimov-memorial-2026-blitz/round-2/HGz7Pjn3\"]\n[GameURL \"https://lichess.org/broadcast/vugar-gashimov-memorial-2026-blitz/round-2/HGz7Pjn3/e2W6ArGq\"]\n\n1. d4 { [%eval 0.15] [%clk 0:03:04] } 1... Nf6 { [%eval 0.15] [%clk 0:03:03] } 2. c4 { [%eval 0.16] [%clk 0:03:05] } 2... g6 { [%eval 0.28] [%clk 0:03:04] } 3. Nc3 { [%eval 0.18] [%clk 0:03:06] } 3... Bg7 { [%eval 0.46] [%clk 0:03:06] } 4. e4 { [%eval 0.4] [%clk 0:03:08] } 4... d6 { [%eval 0.55] [%clk 0:03:07] } 5. h3 { [%eval 0.54] [%clk 0:03:08] } 5... O-O { [%eval 0.48] [%clk 0:03:05] } 6. Bg5 { [%eval 0.17] [%clk 0:03:09] } 6... a5 { [%eval 0.57] [%clk 0:03:01] } 7. Nf3 { [%eval 0.54] [%clk 0:03:09] } 7... Na6 { [%eval 0.48] [%clk 0:02:58] } 8. Be2 { [%eval 0.45] [%clk 0:03:05] } 8... e5 { [%eval 0.48] [%clk 0:02:44] } 9. d5 { [%eval 0.53] [%clk 0:03:06] } 9... Nc5 { [%eval 0.49] [%clk 0:02:39] } 10. Nd2 { [%eval 0.53] [%clk 0:03:06] } 10... c6 { [%eval 0.75] [%clk 0:02:33] } 11. O-O { [%eval 0.75] [%clk 0:03:04] } 11... Bd7 { [%eval 0.64] [%clk 0:02:27] } 12. b3 { [%eval 0.66] [%clk 0:02:57] } 12... Qe7 { [%eval 0.98] [%clk 0:02:27] } 13. a3 { [%eval 0.92] [%clk 0:02:54] } 13... Na6 { [%eval 0.9] [%clk 0:02:13] } 14. Na4 { [%eval 0.92] [%clk 0:02:40] } 14... cxd5 { [%eval 1.36] [%clk 0:02:08] } 15. cxd5 { [%eval 1.32] [%clk 0:02:40] } 15... Bxa4 { [%eval 1.31] [%clk 0:01:59] } 16. bxa4?! { [%eval 0.42] } { Inaccuracy. Bxa6 was best. } { [%clk 0:02:40] } 16... Nc5 { [%eval 0.6] [%clk 0:02:00] } 17. Bf3 { [%eval 0.17] [%clk 0:02:12] } 17... Qd7 { [%eval 0.16] [%clk 0:01:44] } 18. Nc4 { [%eval 0.0] [%clk 0:01:57] } 18... Ra6 { [%eval 0.01] [%clk 0:01:28] } 19. Qe2 { [%eval -0.34] [%clk 0:01:18] } 19... Nxa4 { [%eval -0.1] [%clk 0:01:18] } 20. Rfc1 { [%eval -0.07] [%clk 0:01:19] } 20... b5 { [%eval -0.09] [%clk 0:01:14] } 21. Nd2 { [%eval -0.08] [%clk 0:01:15] } 21... Rb8 { [%eval -0.03] [%clk 0:00:42] } 22. Rab1 { [%eval -0.17] [%clk 0:01:16] } 22... Raa8 { [%eval 0.09] [%clk 0:00:38] } 23. Rc6 { [%eval 0.08] [%clk 0:01:16] } 23... b4 { [%eval 0.04] [%clk 0:00:37] } 24. axb4 { [%eval 0.02] [%clk 0:01:10] } 24... axb4 { [%eval 0.04] [%clk 0:00:39] } 25. Qc4 { [%eval 0.08] [%clk 0:01:06] } 25... h6 { [%eval 0.59] [%clk 0:00:20] } 26. Be3 { [%eval 0.69] [%clk 0:01:03] } 26... Qb7 { [%eval 0.68] [%clk 0:00:19] } 27. Rxd6 { [%eval 0.22] [%clk 0:01:01] } 27... Nc3 { [%eval 0.26] [%clk 0:00:19] } 28. Rb3 { [%eval 0.1] [%clk 0:00:49] } 28... Qb5 { [%eval 0.06] [%clk 0:00:09] } 29. Rxc3?? { [%eval -2.12] } { Blunder. Rc6 was best. } { [%clk 0:00:29] } 29... bxc3 { [%eval -1.96] [%clk 0:00:08] } 30. Rd8+?? { [%eval -5.01] } { Blunder. Qxc3 was best. } { [%clk 0:00:31] } 30... Rxd8?? { [%eval 0.29] } { Blunder. Kh7 was best. } { [%clk 0:00:06] } 31. Qxb5 { [%eval 0.21] [%clk 0:00:33] } 31... cxd2 { [%eval 0.27] [%clk 0:00:06] } 32. Bxd2 { [%eval 0.25] [%clk 0:00:34] } 32... Rab8 { [%eval 0.67] [%clk 0:00:04] } 33. Qd3 { [%eval 0.53] [%clk 0:00:29] } 33... Ne8 { [%eval 0.51] [%clk 0:00:04] } 34. h4 { [%eval 0.54] [%clk 0:00:30] } 34... h5?! { [%eval 1.42] } { Inaccuracy. Nd6 was best. } { [%clk 0:00:04] } 35. Bg5 { [%eval 0.91] [%clk 0:00:28] } 35... Bf6?! { [%eval 1.88] } { Inaccuracy. Nf6 was best. } { [%clk 0:00:06] } 36. Bxf6? { [%eval 0.24] } { Mistake. Qd2 was best. } { [%clk 0:00:14] } 36... Nxf6 { [%eval 0.09] [%clk 0:00:07] } 37. Qc3 { [%eval 0.0] [%clk 0:00:16] } 37... Re8 { [%eval 0.0] [%clk 0:00:07] } 38. g3 { [%eval 0.0] [%clk 0:00:16] } 38... Rbc8 { [%eval 0.0] [%clk 0:00:08] } 39. Qd2 { [%eval 0.0] [%clk 0:00:17] } 39... Kg7 { [%eval 0.0] [%clk 0:00:09] } 40. Kg2 { [%eval 0.0] [%clk 0:00:18] } 40... Rcd8 { [%eval 0.0] [%clk 0:00:09] } 41. Qe3 { [%eval 0.0] [%clk 0:00:16] } 41... Re7 { [%eval 0.0] [%clk 0:00:09] } 42. Be2 { [%eval 0.0] [%clk 0:00:17] } 42... Ne8?? { [%eval 1.94] } { Blunder. Rb7 was best. } { [%clk 0:00:10] } 43. g4 { [%eval 1.03] [%clk 0:00:17] } 43... hxg4 { [%eval 1.67] [%clk 0:00:09] } 44. Bxg4? { [%eval 0.21] } { Mistake. h5 was best. } { [%clk 0:00:18] } 44... Nf6 { [%eval 0.2] [%clk 0:00:09] } 45. Qg5 { [%eval 0.14] [%clk 0:00:17] } 45... Ree8 { [%eval 0.64] [%clk 0:00:06] } 46. Bf3 { [%eval 0.64] [%clk 0:00:13] } 46... Nh7 { [%eval 0.66] [%clk 0:00:07] } 47. Qg3 { [%eval 0.73] [%clk 0:00:14] } 47... Kh8 { [%eval 0.74] [%clk 0:00:06] } 48. Kh2 { [%eval 0.55] [%clk 0:00:12] } 48... Rd6 { [%eval 0.67] [%clk 0:00:06] } 49. Qg4 { [%eval 0.27] [%clk 0:00:05] } 49... Nf6 { [%eval 0.38] [%clk 0:00:06] } 50. Qg5 { [%eval 0.32] [%clk 0:00:06] } 50... Nh7 { [%eval 0.18] [%clk 0:00:05] } 51. Qe3 { [%eval 0.25] [%clk 0:00:06] } 51... Kg7 { [%eval 0.18] [%clk 0:00:04] } 52. Kg3 { [%eval 0.22] [%clk 0:00:05] } 52... Nf6 { [%eval 0.39] [%clk 0:00:04] } 53. Qg5 { [%eval 0.05] [%clk 0:00:07] } 53... Nh7 { [%eval 0.29] [%clk 0:00:05] } 54. Qc1 { [%eval 0.3] [%clk 0:00:08] } 54... Nf6 { [%eval 0.57] [%clk 0:00:05] } 55. Qc5 { [%eval 0.23] [%clk 0:00:10] } 55... Rdd8 { [%eval 0.07] [%clk 0:00:05] } 56. Qe3 { [%eval 0.02] [%clk 0:00:09] } 56... Rd6 { [%eval 0.33] [%clk 0:00:05] } 57. Qc5 { [%eval 0.14] [%clk 0:00:10] } 57... Rd7 { [%eval 0.19] [%clk 0:00:06] } 58. Qa3 { [%eval 0.2] [%clk 0:00:10] } 58... Rb7 { [%eval 0.12] [%clk 0:00:06] } 59. Qe3 { [%eval 0.09] [%clk 0:00:11] } 59... Rb4 { [%eval 0.11] [%clk 0:00:07] } 60. h5 { [%eval 0.0] [%clk 0:00:11] } 60... Rd4?? { [%eval 1.71] } { Blunder. Rh8 was best. } { [%clk 0:00:05] } 61. h6+?? { [%eval 0.0] } { Blunder. Kg2 was best. } { [%clk 0:00:08] } 61... Kh7 { [%eval 0.0] [%clk 0:00:06] } 62. Qg5 { [%eval 0.0] [%clk 0:00:07] } 62... Ng8 { [%eval 0.0] [%clk 0:00:08] } 63. Kg2 { [%eval 0.0] [%clk 0:00:04] } 63... Nxh6 { [%eval 0.0] [%clk 0:00:05] } 64. Qf6 { [%eval 0.0] [%clk 0:00:06] } 64... Kg8 { [%eval 0.0] [%clk 0:00:05] } 65. Be2 { [%eval -0.19] [%clk 0:00:04] } 65... Rxe4 { [%eval -0.42] [%clk 0:00:03] } 66. Bb5? { [%eval -2.15] } { Mistake. d6 was best. } { [%clk 0:00:06] } 66... Rb8? { [%eval -0.57] } { Mistake. Ra8 was best. } { [%clk 0:00:05] } 67. d6 { [%eval -0.72] [%clk 0:00:05] } 67... Rxb5 { [%eval -0.59] [%clk 0:00:04] } 68. d7 { [%eval -0.75] [%clk 0:00:06] } 68... Rd5 { [%eval -0.82] [%clk 0:00:04] } 69. d8=Q+ { [%eval -0.81] } 69... Rxd8 { [%eval -0.73] [%clk 0:00:05] } 70. Qxd8+ { [%eval -0.68] [%clk 0:00:08] } 70... Kg7 { [%eval -0.96] [%clk 0:00:07] } 71. Qc7 { [%eval -0.6] [%clk 0:00:07] } 71... Nf5 { [%eval -0.64] [%clk 0:00:08] } 72. Kf1?? { [%eval -3.7] } { Blunder. f3 was best. } { [%clk 0:00:08] } 72... Nd4 { [%eval -3.38] [%clk 0:00:06] } 73. Kg2 { [%eval -3.78] [%clk 0:00:09] } 73... Ne6 { [%eval -3.69] [%clk 0:00:07] } 74. Qd6 { [%eval -3.58] [%clk 0:00:10] } 74... Kf6 { [%eval -3.37] [%clk 0:00:06] } 75. Qa6 { [%eval -3.58] [%clk 0:00:11] } 75... Rg4+ { [%eval -3.94] [%clk 0:00:06] } 76. Kf3 { [%eval -3.46] [%clk 0:00:12] } 76... Rf4+ { [%eval -3.47] [%clk 0:00:08] } 77. Kg2 { [%eval -3.58] [%clk 0:00:14] } 77... Kf5 { [%eval -3.74] [%clk 0:00:08] } 78. Qb7 { [%eval -3.82] [%clk 0:00:16] } 78... Kg5 { [%eval -3.37] [%clk 0:00:09] } 79. Qb8 { [%eval -3.66] [%clk 0:00:16] } 79... Kf6? { [%eval -1.74] } { Mistake. f6 was best. } { [%clk 0:00:09] } 80. Qd6? { [%eval -3.34] } { Mistake. Qh8+ was best. } { [%clk 0:00:17] } 80... Rd4 { [%eval -3.72] [%clk 0:00:10] } 81. Qb6 { [%eval -3.6] [%clk 0:00:18] } 81... Kf5 { [%eval -3.5] [%clk 0:00:11] } 82. Qb1+ { [%eval -3.73] [%clk 0:00:19] } 82... Kg5 { [%eval -3.36] [%clk 0:00:10] } 83. Qc1+ { [%eval -3.09] [%clk 0:00:21] } 83... Nf4+ { [%eval -2.66] [%clk 0:00:10] } 84. Kg1?? { [%eval -5.6] } { Blunder. Kg3 was best. } { [%clk 0:00:19] } 84... Kf5? { [%eval -2.92] } { Mistake. Rd3 was best. } { [%clk 0:00:10] } 85. Qc7 { [%eval -2.55] [%clk 0:00:19] } 85... f6 { [%eval -2.12] [%clk 0:00:11] } 86. Qc6?? { [%eval -6.12] } { Blunder. f3 was best. } { [%clk 0:00:21] } 86... Rd1+ { [%eval -5.84] [%clk 0:00:10] } 87. Kh2 { [%eval -5.62] [%clk 0:00:23] } 87... Rd2 { [%eval -4.6] [%clk 0:00:11] } 88. Kg3 { [%eval -4.03] [%clk 0:00:24] } 88... Rd3+ { [%eval -3.44] [%clk 0:00:12] } 89. Kh2? { [%eval -6.78] } { Mistake. f3 was best. } { [%clk 0:00:25] } 89... Kg5 { [%eval -5.56] [%clk 0:00:12] } 90. Qc1?! { [%eval -7.37] } { Inaccuracy. Qe4 was best. } { [%clk 0:00:20] } 90... Rh3+ { [%eval -8.37] [%clk 0:00:09] } 91. Kg1 { [%eval -8.01] [%clk 0:00:22] } 91... e4 { [%eval -7.96] [%clk 0:00:10] } 92. Qd2 { [%eval -7.8] [%clk 0:00:10] } 92... f5 { [%eval -7.85] [%clk 0:00:10] } 93. Qc1 { [%eval -9.39] [%clk 0:00:11] } 93... Kg4 { [%eval -9.04] [%clk 0:00:11] } 94. Qd1+ { [%eval -8.98] [%clk 0:00:12] } 94... Rf3 { [%eval -8.95] [%clk 0:00:11] } 95. Qd6 { [%eval -8.59] [%clk 0:00:11] } 95... Nh3+ { [%eval -9.24] [%clk 0:00:08] } 96. Kh1 { [%eval -14.44] [%clk 0:00:11] } 96... Nxf2+ { [%eval -12.21] [%clk 0:00:07] } 97. Kg2 { [%eval -10.61] [%clk 0:00:12] } 97... g5 { [%eval -10.63] [%clk 0:00:08] } 98. Kh2?! { [%eval #-19] } { Checkmate is now unavoidable. Kf1 was best. } { [%clk 0:00:08] } 98... Nh3 { [%eval #-20] [%clk 0:00:07] } 99. Qd1 { [%eval #-16] [%clk 0:00:08] } 99... Nf4 { [%eval #-20] [%clk 0:00:07] } 100. Qg1+ { [%eval #-20] [%clk 0:00:09] } 100... Kh5 { [%eval -14.57] [%clk 0:00:08] } 101. Qa7?! { [%eval #-16] } { Checkmate is now unavoidable. Qb1 was best. } { [%clk 0:00:11] } 101... e3 { [%eval #-16] [%clk 0:00:07] } 102. Qd4 { [%eval #-8] [%clk 0:00:03] } 102... Rh3+ { [%eval #-7] [%clk 0:00:07] } 0-1",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. d4",
+     "uci": "d2d4",
+     "clock": 184.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/8/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 1 2",
+     "label": "1… Nf6",
+     "uci": "g8f6",
+     "clock": 183.0,
+     "cp": 15
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/8/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2",
+     "label": "2. c4",
+     "uci": "c2c4",
+     "clock": 185.0,
+     "cp": 16
+    },
+    {
+     "fen": "rnbqkb1r/pppppp1p/5np1/8/2PP4/8/PP2PPPP/RNBQKBNR w KQkq - 0 3",
+     "label": "2… g6",
+     "uci": "g7g6",
+     "clock": 184.0,
+     "cp": 28
+    },
+    {
+     "fen": "rnbqkb1r/pppppp1p/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR b KQkq - 1 3",
+     "label": "3. Nc3",
+     "uci": "b1c3",
+     "clock": 186.0,
+     "cp": 18
+    },
+    {
+     "fen": "rnbqk2r/ppppppbp/5np1/8/2PP4/2N5/PP2PPPP/R1BQKBNR w KQkq - 2 4",
+     "label": "3… Bg7",
+     "uci": "f8g7",
+     "clock": 186.0,
+     "cp": 46
+    },
+    {
+     "fen": "rnbqk2r/ppppppbp/5np1/8/2PPP3/2N5/PP3PPP/R1BQKBNR b KQkq - 0 4",
+     "label": "4. e4",
+     "uci": "e2e4",
+     "clock": 188.0,
+     "cp": 40
+    },
+    {
+     "fen": "rnbqk2r/ppp1ppbp/3p1np1/8/2PPP3/2N5/PP3PPP/R1BQKBNR w KQkq - 0 5",
+     "label": "4… d6",
+     "uci": "d7d6",
+     "clock": 187.0,
+     "cp": 55
+    },
+    {
+     "fen": "rnbqk2r/ppp1ppbp/3p1np1/8/2PPP3/2N4P/PP3PP1/R1BQKBNR b KQkq - 0 5",
+     "label": "5. h3",
+     "uci": "h2h3",
+     "clock": 188.0,
+     "cp": 54
+    },
+    {
+     "fen": "rnbq1rk1/ppp1ppbp/3p1np1/8/2PPP3/2N4P/PP3PP1/R1BQKBNR w KQ - 1 6",
+     "label": "5… O-O",
+     "uci": "e8h8",
+     "clock": 185.0,
+     "cp": 48
+    },
+    {
+     "fen": "rnbq1rk1/ppp1ppbp/3p1np1/6B1/2PPP3/2N4P/PP3PP1/R2QKBNR b KQ - 2 6",
+     "label": "6. Bg5",
+     "uci": "c1g5",
+     "clock": 189.0,
+     "cp": 17
+    },
+    {
+     "fen": "rnbq1rk1/1pp1ppbp/3p1np1/p5B1/2PPP3/2N4P/PP3PP1/R2QKBNR w KQ - 0 7",
+     "label": "6… a5",
+     "uci": "a7a5",
+     "clock": 181.0,
+     "cp": 57
+    },
+    {
+     "fen": "rnbq1rk1/1pp1ppbp/3p1np1/p5B1/2PPP3/2N2N1P/PP3PP1/R2QKB1R b KQ - 1 7",
+     "label": "7. Nf3",
+     "uci": "g1f3",
+     "clock": 189.0,
+     "cp": 54
+    },
+    {
+     "fen": "r1bq1rk1/1pp1ppbp/n2p1np1/p5B1/2PPP3/2N2N1P/PP3PP1/R2QKB1R w KQ - 2 8",
+     "label": "7… Na6",
+     "uci": "b8a6",
+     "clock": 178.0,
+     "cp": 48
+    },
+    {
+     "fen": "r1bq1rk1/1pp1ppbp/n2p1np1/p5B1/2PPP3/2N2N1P/PP2BPP1/R2QK2R b KQ - 3 8",
+     "label": "8. Be2",
+     "uci": "f1e2",
+     "clock": 185.0,
+     "cp": 45
+    },
+    {
+     "fen": "r1bq1rk1/1pp2pbp/n2p1np1/p3p1B1/2PPP3/2N2N1P/PP2BPP1/R2QK2R w KQ - 0 9",
+     "label": "8… e5",
+     "uci": "e7e5",
+     "clock": 164.0,
+     "cp": 48
+    },
+    {
+     "fen": "r1bq1rk1/1pp2pbp/n2p1np1/p2Pp1B1/2P1P3/2N2N1P/PP2BPP1/R2QK2R b KQ - 0 9",
+     "label": "9. d5",
+     "uci": "d4d5",
+     "clock": 186.0,
+     "cp": 53
+    },
+    {
+     "fen": "r1bq1rk1/1pp2pbp/3p1np1/p1nPp1B1/2P1P3/2N2N1P/PP2BPP1/R2QK2R w KQ - 1 10",
+     "label": "9… Nc5",
+     "uci": "a6c5",
+     "clock": 159.0,
+     "cp": 49
+    },
+    {
+     "fen": "r1bq1rk1/1pp2pbp/3p1np1/p1nPp1B1/2P1P3/2N4P/PP1NBPP1/R2QK2R b KQ - 2 10",
+     "label": "10. Nd2",
+     "uci": "f3d2",
+     "clock": 186.0,
+     "cp": 53
+    },
+    {
+     "fen": "r1bq1rk1/1p3pbp/2pp1np1/p1nPp1B1/2P1P3/2N4P/PP1NBPP1/R2QK2R w KQ - 0 11",
+     "label": "10… c6",
+     "uci": "c7c6",
+     "clock": 153.0,
+     "cp": 75
+    },
+    {
+     "fen": "r1bq1rk1/1p3pbp/2pp1np1/p1nPp1B1/2P1P3/2N4P/PP1NBPP1/R2Q1RK1 b - - 1 11",
+     "label": "11. O-O",
+     "uci": "e1h1",
+     "clock": 184.0,
+     "cp": 75
+    },
+    {
+     "fen": "r2q1rk1/1p1b1pbp/2pp1np1/p1nPp1B1/2P1P3/2N4P/PP1NBPP1/R2Q1RK1 w - - 2 12",
+     "label": "11… Bd7",
+     "uci": "c8d7",
+     "clock": 147.0,
+     "cp": 64
+    },
+    {
+     "fen": "r2q1rk1/1p1b1pbp/2pp1np1/p1nPp1B1/2P1P3/1PN4P/P2NBPP1/R2Q1RK1 b - - 0 12",
+     "label": "12. b3",
+     "uci": "b2b3",
+     "clock": 177.0,
+     "cp": 66
+    },
+    {
+     "fen": "r4rk1/1p1bqpbp/2pp1np1/p1nPp1B1/2P1P3/1PN4P/P2NBPP1/R2Q1RK1 w - - 1 13",
+     "label": "12… Qe7",
+     "uci": "d8e7",
+     "clock": 147.0,
+     "cp": 98
+    },
+    {
+     "fen": "r4rk1/1p1bqpbp/2pp1np1/p1nPp1B1/2P1P3/PPN4P/3NBPP1/R2Q1RK1 b - - 0 13",
+     "label": "13. a3",
+     "uci": "a2a3",
+     "clock": 174.0,
+     "cp": 92
+    },
+    {
+     "fen": "r4rk1/1p1bqpbp/n1pp1np1/p2Pp1B1/2P1P3/PPN4P/3NBPP1/R2Q1RK1 w - - 1 14",
+     "label": "13… Na6",
+     "uci": "c5a6",
+     "clock": 133.0,
+     "cp": 90
+    },
+    {
+     "fen": "r4rk1/1p1bqpbp/n1pp1np1/p2Pp1B1/N1P1P3/PP5P/3NBPP1/R2Q1RK1 b - - 2 14",
+     "label": "14. Na4",
+     "uci": "c3a4",
+     "clock": 160.0,
+     "cp": 92
+    },
+    {
+     "fen": "r4rk1/1p1bqpbp/n2p1np1/p2pp1B1/N1P1P3/PP5P/3NBPP1/R2Q1RK1 w - - 0 15",
+     "label": "14… cxd5",
+     "uci": "c6d5",
+     "clock": 128.0,
+     "cp": 136
+    },
+    {
+     "fen": "r4rk1/1p1bqpbp/n2p1np1/p2Pp1B1/N3P3/PP5P/3NBPP1/R2Q1RK1 b - - 0 15",
+     "label": "15. cxd5",
+     "uci": "c4d5",
+     "clock": 160.0,
+     "cp": 132
+    },
+    {
+     "fen": "r4rk1/1p2qpbp/n2p1np1/p2Pp1B1/b3P3/PP5P/3NBPP1/R2Q1RK1 w - - 0 16",
+     "label": "15… Bxa4",
+     "uci": "d7a4",
+     "clock": 119.0,
+     "cp": 131
+    },
+    {
+     "fen": "r4rk1/1p2qpbp/n2p1np1/p2Pp1B1/P3P3/P6P/3NBPP1/R2Q1RK1 b - - 0 16",
+     "label": "16. bxa4",
+     "uci": "b3a4",
+     "cp": 42,
+     "clock": 160.0
+    },
+    {
+     "fen": "r4rk1/1p2qpbp/3p1np1/p1nPp1B1/P3P3/P6P/3NBPP1/R2Q1RK1 w - - 1 17",
+     "label": "16… Nc5",
+     "uci": "a6c5",
+     "clock": 120.0,
+     "cp": 60
+    },
+    {
+     "fen": "r4rk1/1p2qpbp/3p1np1/p1nPp1B1/P3P3/P4B1P/3N1PP1/R2Q1RK1 b - - 2 17",
+     "label": "17. Bf3",
+     "uci": "e2f3",
+     "clock": 132.0,
+     "cp": 17
+    },
+    {
+     "fen": "r4rk1/1p1q1pbp/3p1np1/p1nPp1B1/P3P3/P4B1P/3N1PP1/R2Q1RK1 w - - 3 18",
+     "label": "17… Qd7",
+     "uci": "e7d7",
+     "clock": 104.0,
+     "cp": 16
+    },
+    {
+     "fen": "r4rk1/1p1q1pbp/3p1np1/p1nPp1B1/P1N1P3/P4B1P/5PP1/R2Q1RK1 b - - 4 18",
+     "label": "18. Nc4",
+     "uci": "d2c4",
+     "clock": 117.0,
+     "cp": 0
+    },
+    {
+     "fen": "5rk1/1p1q1pbp/r2p1np1/p1nPp1B1/P1N1P3/P4B1P/5PP1/R2Q1RK1 w - - 5 19",
+     "label": "18… Ra6",
+     "uci": "a8a6",
+     "clock": 88.0,
+     "cp": 1
+    },
+    {
+     "fen": "5rk1/1p1q1pbp/r2p1np1/p1nPp1B1/P1N1P3/P4B1P/4QPP1/R4RK1 b - - 6 19",
+     "label": "19. Qe2",
+     "uci": "d1e2",
+     "clock": 78.0,
+     "cp": -34
+    },
+    {
+     "fen": "5rk1/1p1q1pbp/r2p1np1/p2Pp1B1/n1N1P3/P4B1P/4QPP1/R4RK1 w - - 0 20",
+     "label": "19… Nxa4",
+     "uci": "c5a4",
+     "clock": 78.0,
+     "cp": -10
+    },
+    {
+     "fen": "5rk1/1p1q1pbp/r2p1np1/p2Pp1B1/n1N1P3/P4B1P/4QPP1/R1R3K1 b - - 1 20",
+     "label": "20. Rfc1",
+     "uci": "f1c1",
+     "clock": 79.0,
+     "cp": -7
+    },
+    {
+     "fen": "5rk1/3q1pbp/r2p1np1/pp1Pp1B1/n1N1P3/P4B1P/4QPP1/R1R3K1 w - - 0 21",
+     "label": "20… b5",
+     "uci": "b7b5",
+     "clock": 74.0,
+     "cp": -9
+    },
+    {
+     "fen": "5rk1/3q1pbp/r2p1np1/pp1Pp1B1/n3P3/P4B1P/3NQPP1/R1R3K1 b - - 1 21",
+     "label": "21. Nd2",
+     "uci": "c4d2",
+     "clock": 75.0,
+     "cp": -8
+    },
+    {
+     "fen": "1r4k1/3q1pbp/r2p1np1/pp1Pp1B1/n3P3/P4B1P/3NQPP1/R1R3K1 w - - 2 22",
+     "label": "21… Rb8",
+     "uci": "f8b8",
+     "clock": 42.0,
+     "cp": -3
+    },
+    {
+     "fen": "1r4k1/3q1pbp/r2p1np1/pp1Pp1B1/n3P3/P4B1P/3NQPP1/1RR3K1 b - - 3 22",
+     "label": "22. Rab1",
+     "uci": "a1b1",
+     "clock": 76.0,
+     "cp": -17
+    },
+    {
+     "fen": "rr4k1/3q1pbp/3p1np1/pp1Pp1B1/n3P3/P4B1P/3NQPP1/1RR3K1 w - - 4 23",
+     "label": "22… Raa8",
+     "uci": "a6a8",
+     "clock": 38.0,
+     "cp": 9
+    },
+    {
+     "fen": "rr4k1/3q1pbp/2Rp1np1/pp1Pp1B1/n3P3/P4B1P/3NQPP1/1R4K1 b - - 5 23",
+     "label": "23. Rc6",
+     "uci": "c1c6",
+     "clock": 76.0,
+     "cp": 8
+    },
+    {
+     "fen": "rr4k1/3q1pbp/2Rp1np1/p2Pp1B1/np2P3/P4B1P/3NQPP1/1R4K1 w - - 0 24",
+     "label": "23… b4",
+     "uci": "b5b4",
+     "clock": 37.0,
+     "cp": 4
+    },
+    {
+     "fen": "rr4k1/3q1pbp/2Rp1np1/p2Pp1B1/nP2P3/5B1P/3NQPP1/1R4K1 b - - 0 24",
+     "label": "24. axb4",
+     "uci": "a3b4",
+     "clock": 70.0,
+     "cp": 2
+    },
+    {
+     "fen": "rr4k1/3q1pbp/2Rp1np1/3Pp1B1/np2P3/5B1P/3NQPP1/1R4K1 w - - 0 25",
+     "label": "24… axb4",
+     "uci": "a5b4",
+     "clock": 39.0,
+     "cp": 4
+    },
+    {
+     "fen": "rr4k1/3q1pbp/2Rp1np1/3Pp1B1/npQ1P3/5B1P/3N1PP1/1R4K1 b - - 1 25",
+     "label": "25. Qc4",
+     "uci": "e2c4",
+     "clock": 66.0,
+     "cp": 8
+    },
+    {
+     "fen": "rr4k1/3q1pb1/2Rp1npp/3Pp1B1/npQ1P3/5B1P/3N1PP1/1R4K1 w - - 0 26",
+     "label": "25… h6",
+     "uci": "h7h6",
+     "clock": 20.0,
+     "cp": 59
+    },
+    {
+     "fen": "rr4k1/3q1pb1/2Rp1npp/3Pp3/npQ1P3/4BB1P/3N1PP1/1R4K1 b - - 1 26",
+     "label": "26. Be3",
+     "uci": "g5e3",
+     "clock": 63.0,
+     "cp": 69
+    },
+    {
+     "fen": "rr4k1/1q3pb1/2Rp1npp/3Pp3/npQ1P3/4BB1P/3N1PP1/1R4K1 w - - 2 27",
+     "label": "26… Qb7",
+     "uci": "d7b7",
+     "clock": 19.0,
+     "cp": 68
+    },
+    {
+     "fen": "rr4k1/1q3pb1/3R1npp/3Pp3/npQ1P3/4BB1P/3N1PP1/1R4K1 b - - 0 27",
+     "label": "27. Rxd6",
+     "uci": "c6d6",
+     "clock": 61.0,
+     "cp": 22
+    },
+    {
+     "fen": "rr4k1/1q3pb1/3R1npp/3Pp3/1pQ1P3/2n1BB1P/3N1PP1/1R4K1 w - - 1 28",
+     "label": "27… Nc3",
+     "uci": "a4c3",
+     "clock": 19.0,
+     "cp": 26
+    },
+    {
+     "fen": "rr4k1/1q3pb1/3R1npp/3Pp3/1pQ1P3/1Rn1BB1P/3N1PP1/6K1 b - - 2 28",
+     "label": "28. Rb3",
+     "uci": "b1b3",
+     "clock": 49.0,
+     "cp": 10
+    },
+    {
+     "fen": "rr4k1/5pb1/3R1npp/1q1Pp3/1pQ1P3/1Rn1BB1P/3N1PP1/6K1 w - - 3 29",
+     "label": "28… Qb5",
+     "uci": "b7b5",
+     "clock": 9.0,
+     "cp": 6
+    },
+    {
+     "fen": "rr4k1/5pb1/3R1npp/1q1Pp3/1pQ1P3/2R1BB1P/3N1PP1/6K1 b - - 0 29",
+     "label": "29. Rxc3",
+     "uci": "b3c3",
+     "cp": -212,
+     "clock": 29.0
+    },
+    {
+     "fen": "rr4k1/5pb1/3R1npp/1q1Pp3/2Q1P3/2p1BB1P/3N1PP1/6K1 w - - 0 30",
+     "label": "29… bxc3",
+     "uci": "b4c3",
+     "clock": 8.0,
+     "cp": -196
+    },
+    {
+     "fen": "rr1R2k1/5pb1/5npp/1q1Pp3/2Q1P3/2p1BB1P/3N1PP1/6K1 b - - 1 30",
+     "label": "30. Rd8+",
+     "uci": "d6d8",
+     "cp": -501,
+     "clock": 31.0
+    },
+    {
+     "fen": "r2r2k1/5pb1/5npp/1q1Pp3/2Q1P3/2p1BB1P/3N1PP1/6K1 w - - 0 31",
+     "label": "30… Rxd8",
+     "uci": "b8d8",
+     "cp": 29,
+     "clock": 6.0
+    },
+    {
+     "fen": "r2r2k1/5pb1/5npp/1Q1Pp3/4P3/2p1BB1P/3N1PP1/6K1 b - - 0 31",
+     "label": "31. Qxb5",
+     "uci": "c4b5",
+     "clock": 33.0,
+     "cp": 21
+    },
+    {
+     "fen": "r2r2k1/5pb1/5npp/1Q1Pp3/4P3/4BB1P/3p1PP1/6K1 w - - 0 32",
+     "label": "31… cxd2",
+     "uci": "c3d2",
+     "clock": 6.0,
+     "cp": 27
+    },
+    {
+     "fen": "r2r2k1/5pb1/5npp/1Q1Pp3/4P3/5B1P/3B1PP1/6K1 b - - 0 32",
+     "label": "32. Bxd2",
+     "uci": "e3d2",
+     "clock": 34.0,
+     "cp": 25
+    },
+    {
+     "fen": "1r1r2k1/5pb1/5npp/1Q1Pp3/4P3/5B1P/3B1PP1/6K1 w - - 1 33",
+     "label": "32… Rab8",
+     "uci": "a8b8",
+     "clock": 4.0,
+     "cp": 67
+    },
+    {
+     "fen": "1r1r2k1/5pb1/5npp/3Pp3/4P3/3Q1B1P/3B1PP1/6K1 b - - 2 33",
+     "label": "33. Qd3",
+     "uci": "b5d3",
+     "clock": 29.0,
+     "cp": 53
+    },
+    {
+     "fen": "1r1rn1k1/5pb1/6pp/3Pp3/4P3/3Q1B1P/3B1PP1/6K1 w - - 3 34",
+     "label": "33… Ne8",
+     "uci": "f6e8",
+     "clock": 4.0,
+     "cp": 51
+    },
+    {
+     "fen": "1r1rn1k1/5pb1/6pp/3Pp3/4P2P/3Q1B2/3B1PP1/6K1 b - - 0 34",
+     "label": "34. h4",
+     "uci": "h3h4",
+     "clock": 30.0,
+     "cp": 54
+    },
+    {
+     "fen": "1r1rn1k1/5pb1/6p1/3Pp2p/4P2P/3Q1B2/3B1PP1/6K1 w - - 0 35",
+     "label": "34… h5",
+     "uci": "h6h5",
+     "cp": 142,
+     "clock": 4.0
+    },
+    {
+     "fen": "1r1rn1k1/5pb1/6p1/3Pp1Bp/4P2P/3Q1B2/5PP1/6K1 b - - 1 35",
+     "label": "35. Bg5",
+     "uci": "d2g5",
+     "clock": 28.0,
+     "cp": 91
+    },
+    {
+     "fen": "1r1rn1k1/5p2/5bp1/3Pp1Bp/4P2P/3Q1B2/5PP1/6K1 w - - 2 36",
+     "label": "35… Bf6",
+     "uci": "g7f6",
+     "cp": 188,
+     "clock": 6.0
+    },
+    {
+     "fen": "1r1rn1k1/5p2/5Bp1/3Pp2p/4P2P/3Q1B2/5PP1/6K1 b - - 0 36",
+     "label": "36. Bxf6",
+     "uci": "g5f6",
+     "cp": 24,
+     "clock": 14.0
+    },
+    {
+     "fen": "1r1r2k1/5p2/5np1/3Pp2p/4P2P/3Q1B2/5PP1/6K1 w - - 0 37",
+     "label": "36… Nxf6",
+     "uci": "e8f6",
+     "clock": 7.0,
+     "cp": 9
+    },
+    {
+     "fen": "1r1r2k1/5p2/5np1/3Pp2p/4P2P/2Q2B2/5PP1/6K1 b - - 1 37",
+     "label": "37. Qc3",
+     "uci": "d3c3",
+     "clock": 16.0,
+     "cp": 0
+    },
+    {
+     "fen": "1r2r1k1/5p2/5np1/3Pp2p/4P2P/2Q2B2/5PP1/6K1 w - - 2 38",
+     "label": "37… Re8",
+     "uci": "d8e8",
+     "clock": 7.0,
+     "cp": 0
+    },
+    {
+     "fen": "1r2r1k1/5p2/5np1/3Pp2p/4P2P/2Q2BP1/5P2/6K1 b - - 0 38",
+     "label": "38. g3",
+     "uci": "g2g3",
+     "clock": 16.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/5p2/5np1/3Pp2p/4P2P/2Q2BP1/5P2/6K1 w - - 1 39",
+     "label": "38… Rbc8",
+     "uci": "b8c8",
+     "clock": 8.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r1k1/5p2/5np1/3Pp2p/4P2P/5BP1/3Q1P2/6K1 b - - 2 39",
+     "label": "39. Qd2",
+     "uci": "c3d2",
+     "clock": 17.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r3/5pk1/5np1/3Pp2p/4P2P/5BP1/3Q1P2/6K1 w - - 3 40",
+     "label": "39… Kg7",
+     "uci": "g8g7",
+     "clock": 9.0,
+     "cp": 0
+    },
+    {
+     "fen": "2r1r3/5pk1/5np1/3Pp2p/4P2P/5BP1/3Q1PK1/8 b - - 4 40",
+     "label": "40. Kg2",
+     "uci": "g1g2",
+     "clock": 18.0,
+     "cp": 0
+    },
+    {
+     "fen": "3rr3/5pk1/5np1/3Pp2p/4P2P/5BP1/3Q1PK1/8 w - - 5 41",
+     "label": "40… Rcd8",
+     "uci": "c8d8",
+     "clock": 9.0,
+     "cp": 0
+    },
+    {
+     "fen": "3rr3/5pk1/5np1/3Pp2p/4P2P/4QBP1/5PK1/8 b - - 6 41",
+     "label": "41. Qe3",
+     "uci": "d2e3",
+     "clock": 16.0,
+     "cp": 0
+    },
+    {
+     "fen": "3r4/4rpk1/5np1/3Pp2p/4P2P/4QBP1/5PK1/8 w - - 7 42",
+     "label": "41… Re7",
+     "uci": "e8e7",
+     "clock": 9.0,
+     "cp": 0
+    },
+    {
+     "fen": "3r4/4rpk1/5np1/3Pp2p/4P2P/4Q1P1/4BPK1/8 b - - 8 42",
+     "label": "42. Be2",
+     "uci": "f3e2",
+     "clock": 17.0,
+     "cp": 0
+    },
+    {
+     "fen": "3rn3/4rpk1/6p1/3Pp2p/4P2P/4Q1P1/4BPK1/8 w - - 9 43",
+     "label": "42… Ne8",
+     "uci": "f6e8",
+     "cp": 194,
+     "clock": 10.0
+    },
+    {
+     "fen": "3rn3/4rpk1/6p1/3Pp2p/4P1PP/4Q3/4BPK1/8 b - - 0 43",
+     "label": "43. g4",
+     "uci": "g3g4",
+     "clock": 17.0,
+     "cp": 103
+    },
+    {
+     "fen": "3rn3/4rpk1/6p1/3Pp3/4P1pP/4Q3/4BPK1/8 w - - 0 44",
+     "label": "43… hxg4",
+     "uci": "h5g4",
+     "clock": 9.0,
+     "cp": 167
+    },
+    {
+     "fen": "3rn3/4rpk1/6p1/3Pp3/4P1BP/4Q3/5PK1/8 b - - 0 44",
+     "label": "44. Bxg4",
+     "uci": "e2g4",
+     "cp": 21,
+     "clock": 18.0
+    },
+    {
+     "fen": "3r4/4rpk1/5np1/3Pp3/4P1BP/4Q3/5PK1/8 w - - 1 45",
+     "label": "44… Nf6",
+     "uci": "e8f6",
+     "clock": 9.0,
+     "cp": 20
+    },
+    {
+     "fen": "3r4/4rpk1/5np1/3Pp1Q1/4P1BP/8/5PK1/8 b - - 2 45",
+     "label": "45. Qg5",
+     "uci": "e3g5",
+     "clock": 17.0,
+     "cp": 14
+    },
+    {
+     "fen": "3rr3/5pk1/5np1/3Pp1Q1/4P1BP/8/5PK1/8 w - - 3 46",
+     "label": "45… Ree8",
+     "uci": "e7e8",
+     "clock": 6.0,
+     "cp": 64
+    },
+    {
+     "fen": "3rr3/5pk1/5np1/3Pp1Q1/4P2P/5B2/5PK1/8 b - - 4 46",
+     "label": "46. Bf3",
+     "uci": "g4f3",
+     "clock": 13.0,
+     "cp": 64
+    },
+    {
+     "fen": "3rr3/5pkn/6p1/3Pp1Q1/4P2P/5B2/5PK1/8 w - - 5 47",
+     "label": "46… Nh7",
+     "uci": "f6h7",
+     "clock": 7.0,
+     "cp": 66
+    },
+    {
+     "fen": "3rr3/5pkn/6p1/3Pp3/4P2P/5BQ1/5PK1/8 b - - 6 47",
+     "label": "47. Qg3",
+     "uci": "g5g3",
+     "clock": 14.0,
+     "cp": 73
+    },
+    {
+     "fen": "3rr2k/5p1n/6p1/3Pp3/4P2P/5BQ1/5PK1/8 w - - 7 48",
+     "label": "47… Kh8",
+     "uci": "g7h8",
+     "clock": 6.0,
+     "cp": 74
+    },
+    {
+     "fen": "3rr2k/5p1n/6p1/3Pp3/4P2P/5BQ1/5P1K/8 b - - 8 48",
+     "label": "48. Kh2",
+     "uci": "g2h2",
+     "clock": 12.0,
+     "cp": 55
+    },
+    {
+     "fen": "4r2k/5p1n/3r2p1/3Pp3/4P2P/5BQ1/5P1K/8 w - - 9 49",
+     "label": "48… Rd6",
+     "uci": "d8d6",
+     "clock": 6.0,
+     "cp": 67
+    },
+    {
+     "fen": "4r2k/5p1n/3r2p1/3Pp3/4P1QP/5B2/5P1K/8 b - - 10 49",
+     "label": "49. Qg4",
+     "uci": "g3g4",
+     "clock": 5.0,
+     "cp": 27
+    },
+    {
+     "fen": "4r2k/5p2/3r1np1/3Pp3/4P1QP/5B2/5P1K/8 w - - 11 50",
+     "label": "49… Nf6",
+     "uci": "h7f6",
+     "clock": 6.0,
+     "cp": 38
+    },
+    {
+     "fen": "4r2k/5p2/3r1np1/3Pp1Q1/4P2P/5B2/5P1K/8 b - - 12 50",
+     "label": "50. Qg5",
+     "uci": "g4g5",
+     "clock": 6.0,
+     "cp": 32
+    },
+    {
+     "fen": "4r2k/5p1n/3r2p1/3Pp1Q1/4P2P/5B2/5P1K/8 w - - 13 51",
+     "label": "50… Nh7",
+     "uci": "f6h7",
+     "clock": 5.0,
+     "cp": 18
+    },
+    {
+     "fen": "4r2k/5p1n/3r2p1/3Pp3/4P2P/4QB2/5P1K/8 b - - 14 51",
+     "label": "51. Qe3",
+     "uci": "g5e3",
+     "clock": 6.0,
+     "cp": 25
+    },
+    {
+     "fen": "4r3/5pkn/3r2p1/3Pp3/4P2P/4QB2/5P1K/8 w - - 15 52",
+     "label": "51… Kg7",
+     "uci": "h8g7",
+     "clock": 4.0,
+     "cp": 18
+    },
+    {
+     "fen": "4r3/5pkn/3r2p1/3Pp3/4P2P/4QBK1/5P2/8 b - - 16 52",
+     "label": "52. Kg3",
+     "uci": "h2g3",
+     "clock": 5.0,
+     "cp": 22
+    },
+    {
+     "fen": "4r3/5pk1/3r1np1/3Pp3/4P2P/4QBK1/5P2/8 w - - 17 53",
+     "label": "52… Nf6",
+     "uci": "h7f6",
+     "clock": 4.0,
+     "cp": 39
+    },
+    {
+     "fen": "4r3/5pk1/3r1np1/3Pp1Q1/4P2P/5BK1/5P2/8 b - - 18 53",
+     "label": "53. Qg5",
+     "uci": "e3g5",
+     "clock": 7.0,
+     "cp": 5
+    },
+    {
+     "fen": "4r3/5pkn/3r2p1/3Pp1Q1/4P2P/5BK1/5P2/8 w - - 19 54",
+     "label": "53… Nh7",
+     "uci": "f6h7",
+     "clock": 5.0,
+     "cp": 29
+    },
+    {
+     "fen": "4r3/5pkn/3r2p1/3Pp3/4P2P/5BK1/5P2/2Q5 b - - 20 54",
+     "label": "54. Qc1",
+     "uci": "g5c1",
+     "clock": 8.0,
+     "cp": 30
+    },
+    {
+     "fen": "4r3/5pk1/3r1np1/3Pp3/4P2P/5BK1/5P2/2Q5 w - - 21 55",
+     "label": "54… Nf6",
+     "uci": "h7f6",
+     "clock": 5.0,
+     "cp": 57
+    },
+    {
+     "fen": "4r3/5pk1/3r1np1/2QPp3/4P2P/5BK1/5P2/8 b - - 22 55",
+     "label": "55. Qc5",
+     "uci": "c1c5",
+     "clock": 10.0,
+     "cp": 23
+    },
+    {
+     "fen": "3rr3/5pk1/5np1/2QPp3/4P2P/5BK1/5P2/8 w - - 23 56",
+     "label": "55… Rdd8",
+     "uci": "d6d8",
+     "clock": 5.0,
+     "cp": 7
+    },
+    {
+     "fen": "3rr3/5pk1/5np1/3Pp3/4P2P/4QBK1/5P2/8 b - - 24 56",
+     "label": "56. Qe3",
+     "uci": "c5e3",
+     "clock": 9.0,
+     "cp": 2
+    },
+    {
+     "fen": "4r3/5pk1/3r1np1/3Pp3/4P2P/4QBK1/5P2/8 w - - 25 57",
+     "label": "56… Rd6",
+     "uci": "d8d6",
+     "clock": 5.0,
+     "cp": 33
+    },
+    {
+     "fen": "4r3/5pk1/3r1np1/2QPp3/4P2P/5BK1/5P2/8 b - - 26 57",
+     "label": "57. Qc5",
+     "uci": "e3c5",
+     "clock": 10.0,
+     "cp": 14
+    },
+    {
+     "fen": "4r3/3r1pk1/5np1/2QPp3/4P2P/5BK1/5P2/8 w - - 27 58",
+     "label": "57… Rd7",
+     "uci": "d6d7",
+     "clock": 6.0,
+     "cp": 19
+    },
+    {
+     "fen": "4r3/3r1pk1/5np1/3Pp3/4P2P/Q4BK1/5P2/8 b - - 28 58",
+     "label": "58. Qa3",
+     "uci": "c5a3",
+     "clock": 10.0,
+     "cp": 20
+    },
+    {
+     "fen": "4r3/1r3pk1/5np1/3Pp3/4P2P/Q4BK1/5P2/8 w - - 29 59",
+     "label": "58… Rb7",
+     "uci": "d7b7",
+     "clock": 6.0,
+     "cp": 12
+    },
+    {
+     "fen": "4r3/1r3pk1/5np1/3Pp3/4P2P/4QBK1/5P2/8 b - - 30 59",
+     "label": "59. Qe3",
+     "uci": "a3e3",
+     "clock": 11.0,
+     "cp": 9
+    },
+    {
+     "fen": "4r3/5pk1/5np1/3Pp3/1r2P2P/4QBK1/5P2/8 w - - 31 60",
+     "label": "59… Rb4",
+     "uci": "b7b4",
+     "clock": 7.0,
+     "cp": 11
+    },
+    {
+     "fen": "4r3/5pk1/5np1/3Pp2P/1r2P3/4QBK1/5P2/8 b - - 0 60",
+     "label": "60. h5",
+     "uci": "h4h5",
+     "clock": 11.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r3/5pk1/5np1/3Pp2P/3rP3/4QBK1/5P2/8 w - - 1 61",
+     "label": "60… Rd4",
+     "uci": "b4d4",
+     "cp": 171,
+     "clock": 5.0
+    },
+    {
+     "fen": "4r3/5pk1/5npP/3Pp3/3rP3/4QBK1/5P2/8 b - - 0 61",
+     "label": "61. h6+",
+     "uci": "h5h6",
+     "cp": 0,
+     "clock": 8.0
+    },
+    {
+     "fen": "4r3/5p1k/5npP/3Pp3/3rP3/4QBK1/5P2/8 w - - 1 62",
+     "label": "61… Kh7",
+     "uci": "g7h7",
+     "clock": 6.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r3/5p1k/5npP/3Pp1Q1/3rP3/5BK1/5P2/8 b - - 2 62",
+     "label": "62. Qg5",
+     "uci": "e3g5",
+     "clock": 7.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r1n1/5p1k/6pP/3Pp1Q1/3rP3/5BK1/5P2/8 w - - 3 63",
+     "label": "62… Ng8",
+     "uci": "f6g8",
+     "clock": 8.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r1n1/5p1k/6pP/3Pp1Q1/3rP3/5B2/5PK1/8 b - - 4 63",
+     "label": "63. Kg2",
+     "uci": "g3g2",
+     "clock": 4.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r3/5p1k/6pn/3Pp1Q1/3rP3/5B2/5PK1/8 w - - 0 64",
+     "label": "63… Nxh6",
+     "uci": "g8h6",
+     "clock": 5.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r3/5p1k/5Qpn/3Pp3/3rP3/5B2/5PK1/8 b - - 1 64",
+     "label": "64. Qf6",
+     "uci": "g5f6",
+     "clock": 6.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r1k1/5p2/5Qpn/3Pp3/3rP3/5B2/5PK1/8 w - - 2 65",
+     "label": "64… Kg8",
+     "uci": "h7g8",
+     "clock": 5.0,
+     "cp": 0
+    },
+    {
+     "fen": "4r1k1/5p2/5Qpn/3Pp3/3rP3/8/4BPK1/8 b - - 3 65",
+     "label": "65. Be2",
+     "uci": "f3e2",
+     "clock": 4.0,
+     "cp": -19
+    },
+    {
+     "fen": "4r1k1/5p2/5Qpn/3Pp3/4r3/8/4BPK1/8 w - - 0 66",
+     "label": "65… Rxe4",
+     "uci": "d4e4",
+     "clock": 3.0,
+     "cp": -42
+    },
+    {
+     "fen": "4r1k1/5p2/5Qpn/1B1Pp3/4r3/8/5PK1/8 b - - 1 66",
+     "label": "66. Bb5",
+     "uci": "e2b5",
+     "cp": -215,
+     "clock": 6.0
+    },
+    {
+     "fen": "1r4k1/5p2/5Qpn/1B1Pp3/4r3/8/5PK1/8 w - - 2 67",
+     "label": "66… Rb8",
+     "uci": "e8b8",
+     "cp": -57,
+     "clock": 5.0
+    },
+    {
+     "fen": "1r4k1/5p2/3P1Qpn/1B2p3/4r3/8/5PK1/8 b - - 0 67",
+     "label": "67. d6",
+     "uci": "d5d6",
+     "clock": 5.0,
+     "cp": -72
+    },
+    {
+     "fen": "6k1/5p2/3P1Qpn/1r2p3/4r3/8/5PK1/8 w - - 0 68",
+     "label": "67… Rxb5",
+     "uci": "b8b5",
+     "clock": 4.0,
+     "cp": -59
+    },
+    {
+     "fen": "6k1/3P1p2/5Qpn/1r2p3/4r3/8/5PK1/8 b - - 0 68",
+     "label": "68. d7",
+     "uci": "d6d7",
+     "clock": 6.0,
+     "cp": -75
+    },
+    {
+     "fen": "6k1/3P1p2/5Qpn/3rp3/4r3/8/5PK1/8 w - - 1 69",
+     "label": "68… Rd5",
+     "uci": "b5d5",
+     "clock": 4.0,
+     "cp": -82
+    },
+    {
+     "fen": "3Q2k1/5p2/5Qpn/3rp3/4r3/8/5PK1/8 b - - 0 69",
+     "label": "69. d8=Q+",
+     "uci": "d7d8q",
+     "cp": -81
+    },
+    {
+     "fen": "3r2k1/5p2/5Qpn/4p3/4r3/8/5PK1/8 w - - 0 70",
+     "label": "69… Rxd8",
+     "uci": "d5d8",
+     "clock": 5.0,
+     "cp": -73
+    },
+    {
+     "fen": "3Q2k1/5p2/6pn/4p3/4r3/8/5PK1/8 b - - 0 70",
+     "label": "70. Qxd8+",
+     "uci": "f6d8",
+     "clock": 8.0,
+     "cp": -68
+    },
+    {
+     "fen": "3Q4/5pk1/6pn/4p3/4r3/8/5PK1/8 w - - 1 71",
+     "label": "70… Kg7",
+     "uci": "g8g7",
+     "clock": 7.0,
+     "cp": -96
+    },
+    {
+     "fen": "8/2Q2pk1/6pn/4p3/4r3/8/5PK1/8 b - - 2 71",
+     "label": "71. Qc7",
+     "uci": "d8c7",
+     "clock": 7.0,
+     "cp": -60
+    },
+    {
+     "fen": "8/2Q2pk1/6p1/4pn2/4r3/8/5PK1/8 w - - 3 72",
+     "label": "71… Nf5",
+     "uci": "h6f5",
+     "clock": 8.0,
+     "cp": -64
+    },
+    {
+     "fen": "8/2Q2pk1/6p1/4pn2/4r3/8/5P2/5K2 b - - 4 72",
+     "label": "72. Kf1",
+     "uci": "g2f1",
+     "cp": -370,
+     "clock": 8.0
+    },
+    {
+     "fen": "8/2Q2pk1/6p1/4p3/3nr3/8/5P2/5K2 w - - 5 73",
+     "label": "72… Nd4",
+     "uci": "f5d4",
+     "clock": 6.0,
+     "cp": -338
+    },
+    {
+     "fen": "8/2Q2pk1/6p1/4p3/3nr3/8/5PK1/8 b - - 6 73",
+     "label": "73. Kg2",
+     "uci": "f1g2",
+     "clock": 9.0,
+     "cp": -378
+    },
+    {
+     "fen": "8/2Q2pk1/4n1p1/4p3/4r3/8/5PK1/8 w - - 7 74",
+     "label": "73… Ne6",
+     "uci": "d4e6",
+     "clock": 7.0,
+     "cp": -369
+    },
+    {
+     "fen": "8/5pk1/3Qn1p1/4p3/4r3/8/5PK1/8 b - - 8 74",
+     "label": "74. Qd6",
+     "uci": "c7d6",
+     "clock": 10.0,
+     "cp": -358
+    },
+    {
+     "fen": "8/5p2/3Qnkp1/4p3/4r3/8/5PK1/8 w - - 9 75",
+     "label": "74… Kf6",
+     "uci": "g7f6",
+     "clock": 6.0,
+     "cp": -337
+    },
+    {
+     "fen": "8/5p2/Q3nkp1/4p3/4r3/8/5PK1/8 b - - 10 75",
+     "label": "75. Qa6",
+     "uci": "d6a6",
+     "clock": 11.0,
+     "cp": -358
+    },
+    {
+     "fen": "8/5p2/Q3nkp1/4p3/6r1/8/5PK1/8 w - - 11 76",
+     "label": "75… Rg4+",
+     "uci": "e4g4",
+     "clock": 6.0,
+     "cp": -394
+    },
+    {
+     "fen": "8/5p2/Q3nkp1/4p3/6r1/5K2/5P2/8 b - - 12 76",
+     "label": "76. Kf3",
+     "uci": "g2f3",
+     "clock": 12.0,
+     "cp": -346
+    },
+    {
+     "fen": "8/5p2/Q3nkp1/4p3/5r2/5K2/5P2/8 w - - 13 77",
+     "label": "76… Rf4+",
+     "uci": "g4f4",
+     "clock": 8.0,
+     "cp": -347
+    },
+    {
+     "fen": "8/5p2/Q3nkp1/4p3/5r2/8/5PK1/8 b - - 14 77",
+     "label": "77. Kg2",
+     "uci": "f3g2",
+     "clock": 14.0,
+     "cp": -358
+    },
+    {
+     "fen": "8/5p2/Q3n1p1/4pk2/5r2/8/5PK1/8 w - - 15 78",
+     "label": "77… Kf5",
+     "uci": "f6f5",
+     "clock": 8.0,
+     "cp": -374
+    },
+    {
+     "fen": "8/1Q3p2/4n1p1/4pk2/5r2/8/5PK1/8 b - - 16 78",
+     "label": "78. Qb7",
+     "uci": "a6b7",
+     "clock": 16.0,
+     "cp": -382
+    },
+    {
+     "fen": "8/1Q3p2/4n1p1/4p1k1/5r2/8/5PK1/8 w - - 17 79",
+     "label": "78… Kg5",
+     "uci": "f5g5",
+     "clock": 9.0,
+     "cp": -337
+    },
+    {
+     "fen": "1Q6/5p2/4n1p1/4p1k1/5r2/8/5PK1/8 b - - 18 79",
+     "label": "79. Qb8",
+     "uci": "b7b8",
+     "clock": 16.0,
+     "cp": -366
+    },
+    {
+     "fen": "1Q6/5p2/4nkp1/4p3/5r2/8/5PK1/8 w - - 19 80",
+     "label": "79… Kf6",
+     "uci": "g5f6",
+     "cp": -174,
+     "clock": 9.0
+    },
+    {
+     "fen": "8/5p2/3Qnkp1/4p3/5r2/8/5PK1/8 b - - 20 80",
+     "label": "80. Qd6",
+     "uci": "b8d6",
+     "cp": -334,
+     "clock": 17.0
+    },
+    {
+     "fen": "8/5p2/3Qnkp1/4p3/3r4/8/5PK1/8 w - - 21 81",
+     "label": "80… Rd4",
+     "uci": "f4d4",
+     "clock": 10.0,
+     "cp": -372
+    },
+    {
+     "fen": "8/5p2/1Q2nkp1/4p3/3r4/8/5PK1/8 b - - 22 81",
+     "label": "81. Qb6",
+     "uci": "d6b6",
+     "clock": 18.0,
+     "cp": -360
+    },
+    {
+     "fen": "8/5p2/1Q2n1p1/4pk2/3r4/8/5PK1/8 w - - 23 82",
+     "label": "81… Kf5",
+     "uci": "f6f5",
+     "clock": 11.0,
+     "cp": -350
+    },
+    {
+     "fen": "8/5p2/4n1p1/4pk2/3r4/8/5PK1/1Q6 b - - 24 82",
+     "label": "82. Qb1+",
+     "uci": "b6b1",
+     "clock": 19.0,
+     "cp": -373
+    },
+    {
+     "fen": "8/5p2/4n1p1/4p1k1/3r4/8/5PK1/1Q6 w - - 25 83",
+     "label": "82… Kg5",
+     "uci": "f5g5",
+     "clock": 10.0,
+     "cp": -336
+    },
+    {
+     "fen": "8/5p2/4n1p1/4p1k1/3r4/8/5PK1/2Q5 b - - 26 83",
+     "label": "83. Qc1+",
+     "uci": "b1c1",
+     "clock": 21.0,
+     "cp": -309
+    },
+    {
+     "fen": "8/5p2/6p1/4p1k1/3r1n2/8/5PK1/2Q5 w - - 27 84",
+     "label": "83… Nf4+",
+     "uci": "e6f4",
+     "clock": 10.0,
+     "cp": -266
+    },
+    {
+     "fen": "8/5p2/6p1/4p1k1/3r1n2/8/5P2/2Q3K1 b - - 28 84",
+     "label": "84. Kg1",
+     "uci": "g2g1",
+     "cp": -560,
+     "clock": 19.0
+    },
+    {
+     "fen": "8/5p2/6p1/4pk2/3r1n2/8/5P2/2Q3K1 w - - 29 85",
+     "label": "84… Kf5",
+     "uci": "g5f5",
+     "cp": -292,
+     "clock": 10.0
+    },
+    {
+     "fen": "8/2Q2p2/6p1/4pk2/3r1n2/8/5P2/6K1 b - - 30 85",
+     "label": "85. Qc7",
+     "uci": "c1c7",
+     "clock": 19.0,
+     "cp": -255
+    },
+    {
+     "fen": "8/2Q5/5pp1/4pk2/3r1n2/8/5P2/6K1 w - - 0 86",
+     "label": "85… f6",
+     "uci": "f7f6",
+     "clock": 11.0,
+     "cp": -212
+    },
+    {
+     "fen": "8/8/2Q2pp1/4pk2/3r1n2/8/5P2/6K1 b - - 1 86",
+     "label": "86. Qc6",
+     "uci": "c7c6",
+     "cp": -612,
+     "clock": 21.0
+    },
+    {
+     "fen": "8/8/2Q2pp1/4pk2/5n2/8/5P2/3r2K1 w - - 2 87",
+     "label": "86… Rd1+",
+     "uci": "d4d1",
+     "clock": 10.0,
+     "cp": -584
+    },
+    {
+     "fen": "8/8/2Q2pp1/4pk2/5n2/8/5P1K/3r4 b - - 3 87",
+     "label": "87. Kh2",
+     "uci": "g1h2",
+     "clock": 23.0,
+     "cp": -562
+    },
+    {
+     "fen": "8/8/2Q2pp1/4pk2/5n2/8/3r1P1K/8 w - - 4 88",
+     "label": "87… Rd2",
+     "uci": "d1d2",
+     "clock": 11.0,
+     "cp": -460
+    },
+    {
+     "fen": "8/8/2Q2pp1/4pk2/5n2/6K1/3r1P2/8 b - - 5 88",
+     "label": "88. Kg3",
+     "uci": "h2g3",
+     "clock": 24.0,
+     "cp": -403
+    },
+    {
+     "fen": "8/8/2Q2pp1/4pk2/5n2/3r2K1/5P2/8 w - - 6 89",
+     "label": "88… Rd3+",
+     "uci": "d2d3",
+     "clock": 12.0,
+     "cp": -344
+    },
+    {
+     "fen": "8/8/2Q2pp1/4pk2/5n2/3r4/5P1K/8 b - - 7 89",
+     "label": "89. Kh2",
+     "uci": "g3h2",
+     "cp": -678,
+     "clock": 25.0
+    },
+    {
+     "fen": "8/8/2Q2pp1/4p1k1/5n2/3r4/5P1K/8 w - - 8 90",
+     "label": "89… Kg5",
+     "uci": "f5g5",
+     "clock": 12.0,
+     "cp": -556
+    },
+    {
+     "fen": "8/8/5pp1/4p1k1/5n2/3r4/5P1K/2Q5 b - - 9 90",
+     "label": "90. Qc1",
+     "uci": "c6c1",
+     "cp": -737,
+     "clock": 20.0
+    },
+    {
+     "fen": "8/8/5pp1/4p1k1/5n2/7r/5P1K/2Q5 w - - 10 91",
+     "label": "90… Rh3+",
+     "uci": "d3h3",
+     "clock": 9.0,
+     "cp": -837
+    },
+    {
+     "fen": "8/8/5pp1/4p1k1/5n2/7r/5P2/2Q3K1 b - - 11 91",
+     "label": "91. Kg1",
+     "uci": "h2g1",
+     "clock": 22.0,
+     "cp": -801
+    },
+    {
+     "fen": "8/8/5pp1/6k1/4pn2/7r/5P2/2Q3K1 w - - 0 92",
+     "label": "91… e4",
+     "uci": "e5e4",
+     "clock": 10.0,
+     "cp": -796
+    },
+    {
+     "fen": "8/8/5pp1/6k1/4pn2/7r/3Q1P2/6K1 b - - 1 92",
+     "label": "92. Qd2",
+     "uci": "c1d2",
+     "clock": 10.0,
+     "cp": -780
+    },
+    {
+     "fen": "8/8/6p1/5pk1/4pn2/7r/3Q1P2/6K1 w - - 0 93",
+     "label": "92… f5",
+     "uci": "f6f5",
+     "clock": 10.0,
+     "cp": -785
+    },
+    {
+     "fen": "8/8/6p1/5pk1/4pn2/7r/5P2/2Q3K1 b - - 1 93",
+     "label": "93. Qc1",
+     "uci": "d2c1",
+     "clock": 11.0,
+     "cp": -939
+    },
+    {
+     "fen": "8/8/6p1/5p2/4pnk1/7r/5P2/2Q3K1 w - - 2 94",
+     "label": "93… Kg4",
+     "uci": "g5g4",
+     "clock": 11.0,
+     "cp": -904
+    },
+    {
+     "fen": "8/8/6p1/5p2/4pnk1/7r/5P2/3Q2K1 b - - 3 94",
+     "label": "94. Qd1+",
+     "uci": "c1d1",
+     "clock": 12.0,
+     "cp": -898
+    },
+    {
+     "fen": "8/8/6p1/5p2/4pnk1/5r2/5P2/3Q2K1 w - - 4 95",
+     "label": "94… Rf3",
+     "uci": "h3f3",
+     "clock": 11.0,
+     "cp": -895
+    },
+    {
+     "fen": "8/8/3Q2p1/5p2/4pnk1/5r2/5P2/6K1 b - - 5 95",
+     "label": "95. Qd6",
+     "uci": "d1d6",
+     "clock": 11.0,
+     "cp": -859
+    },
+    {
+     "fen": "8/8/3Q2p1/5p2/4p1k1/5r1n/5P2/6K1 w - - 6 96",
+     "label": "95… Nh3+",
+     "uci": "f4h3",
+     "clock": 8.0,
+     "cp": -924
+    },
+    {
+     "fen": "8/8/3Q2p1/5p2/4p1k1/5r1n/5P2/7K b - - 7 96",
+     "label": "96. Kh1",
+     "uci": "g1h1",
+     "clock": 11.0,
+     "cp": -1444
+    },
+    {
+     "fen": "8/8/3Q2p1/5p2/4p1k1/5r2/5n2/7K w - - 0 97",
+     "label": "96… Nxf2+",
+     "uci": "h3f2",
+     "clock": 7.0,
+     "cp": -1221
+    },
+    {
+     "fen": "8/8/3Q2p1/5p2/4p1k1/5r2/5nK1/8 b - - 1 97",
+     "label": "97. Kg2",
+     "uci": "h1g2",
+     "clock": 12.0,
+     "cp": -1061
+    },
+    {
+     "fen": "8/8/3Q4/5pp1/4p1k1/5r2/5nK1/8 w - - 0 98",
+     "label": "97… g5",
+     "uci": "g6g5",
+     "clock": 8.0,
+     "cp": -1063
+    },
+    {
+     "fen": "8/8/3Q4/5pp1/4p1k1/5r2/5n1K/8 b - - 1 98",
+     "label": "98. Kh2",
+     "uci": "g2h2",
+     "mate": -19,
+     "clock": 8.0
+    },
+    {
+     "fen": "8/8/3Q4/5pp1/4p1k1/5r1n/7K/8 w - - 2 99",
+     "label": "98… Nh3",
+     "uci": "f2h3",
+     "clock": 7.0,
+     "mate": -20
+    },
+    {
+     "fen": "8/8/8/5pp1/4p1k1/5r1n/7K/3Q4 b - - 3 99",
+     "label": "99. Qd1",
+     "uci": "d6d1",
+     "clock": 8.0,
+     "mate": -16
+    },
+    {
+     "fen": "8/8/8/5pp1/4pnk1/5r2/7K/3Q4 w - - 4 100",
+     "label": "99… Nf4",
+     "uci": "h3f4",
+     "clock": 7.0,
+     "mate": -20
+    },
+    {
+     "fen": "8/8/8/5pp1/4pnk1/5r2/7K/6Q1 b - - 5 100",
+     "label": "100. Qg1+",
+     "uci": "d1g1",
+     "clock": 9.0,
+     "mate": -20
+    },
+    {
+     "fen": "8/8/8/5ppk/4pn2/5r2/7K/6Q1 w - - 6 101",
+     "label": "100… Kh5",
+     "uci": "g4h5",
+     "clock": 8.0,
+     "cp": -1457
+    },
+    {
+     "fen": "8/Q7/8/5ppk/4pn2/5r2/7K/8 b - - 7 101",
+     "label": "101. Qa7",
+     "uci": "g1a7",
+     "mate": -16,
+     "clock": 11.0
+    },
+    {
+     "fen": "8/Q7/8/5ppk/5n2/4pr2/7K/8 w - - 0 102",
+     "label": "101… e3",
+     "uci": "e4e3",
+     "clock": 7.0,
+     "mate": -16
+    },
+    {
+     "fen": "8/8/8/5ppk/3Q1n2/4pr2/7K/8 b - - 1 102",
+     "label": "102. Qd4",
+     "uci": "a7d4",
+     "clock": 3.0,
+     "mate": -8
+    },
+    {
+     "fen": "8/8/8/5ppk/3Q1n2/4p2r/7K/8 w - - 2 103",
+     "label": "102… Rh3+",
+     "uci": "f3h3",
+     "clock": 7.0,
+     "mate": -7
+    }
+   ]
+  },
+  {
+   "pgn": "1. e4 (1. d4 d5 (1... Nf6 2. c4) 2. c4) e5 {a (b) c} 2. Nf3 $1 Nc6!? *",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. e4",
+     "uci": "e2e4"
+    },
+    {
+     "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+     "label": "1… e5",
+     "uci": "e7e5"
+    },
+    {
+     "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+     "label": "2. Nf3",
+     "uci": "g1f3"
+    },
+    {
+     "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+     "label": "2… Nc6",
+     "uci": "b8c6"
+    }
+   ]
+  },
+  {
+   "pgn": "1. e4 e5 2. e4 *",
+   "positions": []
+  },
+  {
+   "pgn": "",
+   "positions": []
+  },
+  {
+   "pgn": "No published moves",
+   "positions": []
+  },
+  {
+   "pgn": "1. e4 -- 2. d4 *",
+   "positions": []
+  },
+  {
+   "pgn": "1. e4 e5\n% ignored 2. a3\n2. Nf3 ; rest a4\n2... Nc6 *",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. e4",
+     "uci": "e2e4"
+    },
+    {
+     "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+     "label": "1… e5",
+     "uci": "e7e5"
+    },
+    {
+     "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+     "label": "2. Nf3",
+     "uci": "g1f3"
+    },
+    {
+     "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+     "label": "2… Nc6",
+     "uci": "b8c6"
+    }
+   ]
+  },
+  {
+   "pgn": "1.e4 c5 2.e5 d5 3.exd6 *",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. e4",
+     "uci": "e2e4"
+    },
+    {
+     "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+     "label": "1… c5",
+     "uci": "c7c5"
+    },
+    {
+     "fen": "rnbqkbnr/pp1ppppp/8/2p1P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2",
+     "label": "2. e5",
+     "uci": "e4e5"
+    },
+    {
+     "fen": "rnbqkbnr/pp2pppp/8/2ppP3/8/8/PPPP1PPP/RNBQKBNR w KQkq d6 0 3",
+     "label": "2… d5",
+     "uci": "d7d5"
+    },
+    {
+     "fen": "rnbqkbnr/pp2pppp/3P4/2p5/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3",
+     "label": "3. exd6",
+     "uci": "e5d6"
+    }
+   ]
+  },
+  {
+   "pgn": "1. e4 a6 2. e5 f5 3. exf6 *",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. e4",
+     "uci": "e2e4"
+    },
+    {
+     "fen": "rnbqkbnr/1ppppppp/p7/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+     "label": "1… a6",
+     "uci": "a7a6"
+    },
+    {
+     "fen": "rnbqkbnr/1ppppppp/p7/4P3/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 2",
+     "label": "2. e5",
+     "uci": "e4e5"
+    },
+    {
+     "fen": "rnbqkbnr/1pppp1pp/p7/4Pp2/8/8/PPPP1PPP/RNBQKBNR w KQkq f6 0 3",
+     "label": "2… f5",
+     "uci": "f7f5"
+    },
+    {
+     "fen": "rnbqkbnr/1pppp1pp/p4P2/8/8/8/PPPP1PPP/RNBQKBNR b KQkq - 0 3",
+     "label": "3. exf6",
+     "uci": "e5f6"
+    }
+   ]
+  },
+  {
+   "pgn": "1. Nf3 Nf6 2. g3 g6 3. Bg2 Bg7 4. 0-0 0-0 *",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/5N2/PPPPPPPP/RNBQKB1R b KQkq - 1 1",
+     "label": "1. Nf3",
+     "uci": "g1f3"
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/8/8/5N2/PPPPPPPP/RNBQKB1R w KQkq - 2 2",
+     "label": "1… Nf6",
+     "uci": "g8f6"
+    },
+    {
+     "fen": "rnbqkb1r/pppppppp/5n2/8/8/5NP1/PPPPPP1P/RNBQKB1R b KQkq - 0 2",
+     "label": "2. g3",
+     "uci": "g2g3"
+    },
+    {
+     "fen": "rnbqkb1r/pppppp1p/5np1/8/8/5NP1/PPPPPP1P/RNBQKB1R w KQkq - 0 3",
+     "label": "2… g6",
+     "uci": "g7g6"
+    },
+    {
+     "fen": "rnbqkb1r/pppppp1p/5np1/8/8/5NP1/PPPPPPBP/RNBQK2R b KQkq - 1 3",
+     "label": "3. Bg2",
+     "uci": "f1g2"
+    },
+    {
+     "fen": "rnbqk2r/ppppppbp/5np1/8/8/5NP1/PPPPPPBP/RNBQK2R w KQkq - 2 4",
+     "label": "3… Bg7",
+     "uci": "f8g7"
+    },
+    {
+     "fen": "rnbqk2r/ppppppbp/5np1/8/8/5NP1/PPPPPPBP/RNBQ1RK1 b kq - 3 4",
+     "label": "4. O-O",
+     "uci": "e1h1"
+    },
+    {
+     "fen": "rnbq1rk1/ppppppbp/5np1/8/8/5NP1/PPPPPPBP/RNBQ1RK1 w - - 4 5",
+     "label": "4… O-O",
+     "uci": "e8h8"
+    }
+   ]
+  },
+  {
+   "pgn": "1. d4 d5 2. Nc3 Nc6 3. Bf4 Bf5 4. Qd2 Qd7 5. O-O-O O-O-O *",
+   "positions": [
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+     "label": "1. d4",
+     "uci": "d2d4"
+    },
+    {
+     "fen": "rnbqkbnr/ppp1pppp/8/3p4/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2",
+     "label": "1… d5",
+     "uci": "d7d5"
+    },
+    {
+     "fen": "rnbqkbnr/ppp1pppp/8/3p4/3P4/2N5/PPP1PPPP/R1BQKBNR b KQkq - 1 2",
+     "label": "2. Nc3",
+     "uci": "b1c3"
+    },
+    {
+     "fen": "r1bqkbnr/ppp1pppp/2n5/3p4/3P4/2N5/PPP1PPPP/R1BQKBNR w KQkq - 2 3",
+     "label": "2… Nc6",
+     "uci": "b8c6"
+    },
+    {
+     "fen": "r1bqkbnr/ppp1pppp/2n5/3p4/3P1B2/2N5/PPP1PPPP/R2QKBNR b KQkq - 3 3",
+     "label": "3. Bf4",
+     "uci": "c1f4"
+    },
+    {
+     "fen": "r2qkbnr/ppp1pppp/2n5/3p1b2/3P1B2/2N5/PPP1PPPP/R2QKBNR w KQkq - 4 4",
+     "label": "3… Bf5",
+     "uci": "c8f5"
+    },
+    {
+     "fen": "r2qkbnr/ppp1pppp/2n5/3p1b2/3P1B2/2N5/PPPQPPPP/R3KBNR b KQkq - 5 4",
+     "label": "4. Qd2",
+     "uci": "d1d2"
+    },
+    {
+     "fen": "r3kbnr/pppqpppp/2n5/3p1b2/3P1B2/2N5/PPPQPPPP/R3KBNR w KQkq - 6 5",
+     "label": "4… Qd7",
+     "uci": "d8d7"
+    },
+    {
+     "fen": "r3kbnr/pppqpppp/2n5/3p1b2/3P1B2/2N5/PPPQPPPP/2KR1BNR b kq - 7 5",
+     "label": "5. O-O-O",
+     "uci": "e1a1"
+    },
+    {
+     "fen": "2kr1bnr/pppqpppp/2n5/3p1b2/3P1B2/2N5/PPPQPPPP/2KR1BNR w - - 8 6",
+     "label": "5… O-O-O",
+     "uci": "e8a8"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"7k/8/8/8/8/8/8/K7 b - - 0 42\"]\n\n42... Kg7 *",
+   "positions": [
+    {
+     "fen": "7k/8/8/8/8/8/8/K7 b - - 0 42",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "8/6k1/8/8/8/8/8/K7 w - - 1 43",
+     "label": "42… Kg7",
+     "uci": "h8g7"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"8/P6k/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. a8=Q *",
+   "positions": [
+    {
+     "fen": "8/P6k/8/8/8/8/8/K7 w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "Q7/7k/8/8/8/8/8/K7 b - - 0 1",
+     "label": "1. a8=Q",
+     "uci": "a7a8q"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"8/P6k/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. a8=N Kg7 *",
+   "positions": [
+    {
+     "fen": "8/P6k/8/8/8/8/8/K7 w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "N7/7k/8/8/8/8/8/K7 b - - 0 1",
+     "label": "1. a8=N",
+     "uci": "a7a8n"
+    },
+    {
+     "fen": "N7/6k1/8/8/8/8/8/K7 w - - 1 2",
+     "label": "1… Kg7",
+     "uci": "h7g7"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"8/P6k/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. a8 *",
+   "positions": [
+    {
+     "fen": "8/P6k/8/8/8/8/8/K7 w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "P7/7k/8/8/8/8/8/K7 b - - 0 1",
+     "label": "1. a8",
+     "uci": "a7a8"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"8/P6k/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. a8Q *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"1r5k/P7/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. axb8=R+ Kg7 *",
+   "positions": [
+    {
+     "fen": "1r5k/P7/8/8/8/8/8/K7 w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "1R5k/8/8/8/8/8/8/K7 b - - 0 1",
+     "label": "1. axb8=R+",
+     "uci": "a7b8r"
+    },
+    {
+     "fen": "1R6/6k1/8/8/8/8/8/K7 w - - 1 2",
+     "label": "1… Kg7",
+     "uci": "h8g7"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"8/8/8/K2pP2r/8/8/8/7k w - d6 0 1\"]\n\n1. exd6 *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1\"]\n\n1. O-O-O *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/8/8/2KR3R b - - 1 1",
+     "label": "1. O-O-O",
+     "uci": "e1a1"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1\"]\n\n1. O-O Kd7 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/8/8/R4RK1 b - - 1 1",
+     "label": "1. O-O",
+     "uci": "e1h1"
+    },
+    {
+     "fen": "8/3k4/8/8/8/8/8/R4RK1 w - - 2 2",
+     "label": "1… Kd7",
+     "uci": "e8d7"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/5r2/8/8/R3K2R w KQ - 0 1\"]\n\n1. O-O *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/1r6/8/8/R3K2R w KQ - 0 1\"]\n\n1. O-O-O Kf8 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/1r6/8/8/R3K2R w KQ - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/1r6/8/8/2KR3R b - - 1 1",
+     "label": "1. O-O-O",
+     "uci": "e1a1"
+    },
+    {
+     "fen": "5k2/8/8/8/1r6/8/8/2KR3R w - - 2 2",
+     "label": "1… Kf8",
+     "uci": "e8f8"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1\"]\n\n1. Kg1 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/8/8/R4RK1 b - - 1 1",
+     "label": "1. Kg1",
+     "uci": "e1g1"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1\"]\n\n1. Kf2 Kd7 2. Ke1 Kd8 3. O-O *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/N1N1K3 w - - 0 1\"]\n\n1. Nb3 *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/N1N1K3 w - - 0 1\"]\n\n1. Nab3 Kd7 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/8/8/N1N1K3 w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/1N6/8/2N1K3 b - - 1 1",
+     "label": "1. Nab3",
+     "uci": "a1b3"
+    },
+    {
+     "fen": "8/3k4/8/8/8/1N6/8/2N1K3 w - - 2 2",
+     "label": "1… Kd7",
+     "uci": "e8d7"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/N7/8/N3K3 w - - 0 1\"]\n\n1. N1c2 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/N7/8/N3K3 w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/N7/2N5/4K3 b - - 1 1",
+     "label": "1. N1c2",
+     "uci": "a1c2"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/3r4/N3K2N w - - 0 1\"]\n\n1. Kxd2 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/8/3r4/N3K2N w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/8/3K4/N6N b - - 0 1",
+     "label": "1. Kxd2",
+     "uci": "e1d2"
+    }
+   ]
+  },
+  {
+   "pgn": "[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"bqnb1rkr/pp3ppp/3ppn2/2p5/5P2/P2P4/NPP1P1PP/BQ1BNRKR w HFhf - 2 9\"]\n\n9. Bf3 d5 *",
+   "positions": []
+  },
+  {
+   "pgn": "[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"nrk1brnb/pp1ppppp/8/2p5/3P4/1N1Q1N2/PPP1PPPP/1RKB1R1B w FBfb - 2 9\"]\n\n9. dxc5 e5 10. O-O *",
+   "positions": []
+  },
+  {
+   "pgn": "[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/1R2K1R1 w GB - 0 1\"]\n\n1. O-O Kd7 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/8/8/1R2K1R1 w KQ - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/8/8/1R3RK1 b - - 1 1",
+     "label": "1. O-O",
+     "uci": "e1g1"
+    },
+    {
+     "fen": "8/3k4/8/8/8/8/8/1R3RK1 w - - 2 2",
+     "label": "1… Kd7",
+     "uci": "e8d7"
+    }
+   ]
+  },
+  {
+   "pgn": "[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/1R2K1R1 w GB - 0 1\"]\n\n1. O-O-O Kd7 *",
+   "positions": []
+  },
+  {
+   "pgn": "[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/5KR1 w G - 0 1\"]\n\n1. O-O Kd7 *",
+   "positions": [
+    {
+     "fen": "4k3/8/8/8/8/8/8/5KR1 w K - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "4k3/8/8/8/8/8/8/5RK1 b - - 1 1",
+     "label": "1. O-O",
+     "uci": "f1g1"
+    },
+    {
+     "fen": "8/3k4/8/8/8/8/8/5RK1 w - - 2 2",
+     "label": "1… Kd7",
+     "uci": "e8d7"
+    }
+   ]
+  },
+  {
+   "pgn": "[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/RK6 w A - 0 1\"]\n\n1. O-O-O Kd7 *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"8/8/8/8/8/8/8/K7 w - - 0 1\"]\n\n1. Ka2 *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"7k/8/8/8/8/8/8/K6R w KQkq - 0 1\"]\n\n1. Kb1 *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"7k/8/8/8/8/8/8/K7 w - - 0 1 9\"]\n\n1. Kb1 *",
+   "positions": []
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"7k/8/8/3Pp3/8/8/8/K7 w - e6 0 1\"]\n\n1. dxe6 Kg7 *",
+   "positions": [
+    {
+     "fen": "7k/8/8/3Pp3/8/8/8/K7 w - e6 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "7k/8/4P3/8/8/8/8/K7 b - - 0 1",
+     "label": "1. dxe6",
+     "uci": "d5e6"
+    },
+    {
+     "fen": "8/6k1/4P3/8/8/8/8/K7 w - - 1 2",
+     "label": "1… Kg7",
+     "uci": "h8g7"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"7k/8/8/3P4/8/8/8/K7 w - e6 0 1\"]\n\n1. Kb1 *",
+   "positions": [
+    {
+     "fen": "7k/8/8/3P4/8/8/8/K7 w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "7k/8/8/3P4/8/8/8/1K6 b - - 1 1",
+     "label": "1. Kb1",
+     "uci": "a1b1"
+    }
+   ]
+  },
+  {
+   "pgn": "[SetUp \"1\"]\n[FEN \"k7/8/8/8/8/8/8/K6R w - - 0\"]\n\n1. Rh8+ Kb7 *",
+   "positions": [
+    {
+     "fen": "k7/8/8/8/8/8/8/K6R w - - 0 1",
+     "label": "Start position",
+     "uci": null
+    },
+    {
+     "fen": "k6R/8/8/8/8/8/8/K7 b - - 1 1",
+     "label": "1. Rh8+",
+     "uci": "h1h8"
+    },
+    {
+     "fen": "7R/1k6/8/8/8/8/8/K7 w - - 2 2",
+     "label": "1… Kb7",
+     "uci": "a8b7"
+    }
+   ]
+  }
+ ],
+ "now": "2026-12-25T14:42:30Z",
+ "clocks": [
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 2,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 b - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 32,
+   "black": 0
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25 14:41:50.512+00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 0,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:43:30Z",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 32,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": null,
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 32,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "1-0",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 32,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "1/2-1/2",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 32,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "ongoing",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 2,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": null,
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 32,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": null,
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 32,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": null,
+    "last_clock_black": null,
+    "players": []
+   },
+   "white": null,
+   "black": null
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": null,
+    "last_clock_black": null,
+    "players": [
+     {
+      "name": "A, B",
+      "title": "GM",
+      "rating": 2579,
+      "fideId": 1,
+      "fed": "TUR",
+      "clock": 320000
+     },
+     {
+      "name": "C, D",
+      "title": "",
+      "rating": 2712,
+      "fideId": 2,
+      "fed": "USA",
+      "clock": 159950
+     }
+    ]
+   },
+   "white": 3170,
+   "black": 1599
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 10,
+    "last_clock_black": 28,
+    "players": []
+   },
+   "white": 0,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": null,
+    "last_move_time": null,
+    "last_clock_white": 32,
+    "last_clock_black": 28,
+    "players": [
+     {
+      "name": "A, B",
+      "title": "GM",
+      "rating": 2579,
+      "fideId": 1,
+      "fed": "TUR",
+      "clock": 9000
+     },
+     {
+      "name": "C, D",
+      "title": "",
+      "rating": 2712,
+      "fideId": 2,
+      "fed": "USA",
+      "clock": 9000
+     }
+    ]
+   },
+   "white": 32,
+   "black": 28
+  },
+  {
+   "row": {
+    "id": "g",
+    "round_id": "r",
+    "round_slug": "r",
+    "tour_id": "t",
+    "tour_slug": "t",
+    "fen": "8/8/8/8/8/8/8/8 w - - 0 1",
+    "status": "*",
+    "last_move": "e2e4",
+    "last_move_time": "2026-12-25T14:42:00+00:00",
+    "last_clock_white": 0,
+    "last_clock_black": 28,
+    "players": [
+     {
+      "name": "A, B",
+      "title": "GM",
+      "rating": 2579,
+      "fideId": 1,
+      "fed": "TUR",
+      "clock": 500
+     },
+     {
+      "name": "C, D",
+      "title": "",
+      "rating": 2712,
+      "fideId": 2,
+      "fed": "USA",
+      "clock": 500
+     }
+    ]
+   },
+   "white": 0,
+   "black": 28
+  }
+ ],
+ "clockTexts": [
+  {
+   "seconds": -5,
+   "text": "0:00"
+  },
+  {
+   "seconds": 0,
+   "text": "0:00"
+  },
+  {
+   "seconds": 9,
+   "text": "0:09"
+  },
+  {
+   "seconds": 59,
+   "text": "0:59"
+  },
+  {
+   "seconds": 60,
+   "text": "1:00"
+  },
+  {
+   "seconds": 61,
+   "text": "1:01"
+  },
+  {
+   "seconds": 754,
+   "text": "12:34"
+  },
+  {
+   "seconds": 5999,
+   "text": "99:59"
+  },
+  {
+   "seconds": 6245,
+   "text": "104:05"
+  }
+ ],
+ "calmTexts": [
+  {
+   "seconds": 0,
+   "text": "<1 min"
+  },
+  {
+   "seconds": 59,
+   "text": "<1 min"
+  },
+  {
+   "seconds": 60,
+   "text": "1 min"
+  },
+  {
+   "seconds": 754,
+   "text": "12 min"
+  },
+  {
+   "seconds": 6245,
+   "text": "104 min"
+  }
+ ],
+ "evalLabels": [
+  {
+   "cp": 0,
+   "label": "+0.0"
+  },
+  {
+   "cp": 4,
+   "label": "+0.0"
+  },
+  {
+   "cp": -4,
+   "label": "−0.0"
+  },
+  {
+   "cp": 289,
+   "label": "+2.9"
+  },
+  {
+   "cp": -337,
+   "label": "−3.4"
+  },
+  {
+   "cp": 1250,
+   "label": "+12.5"
+  },
+  {
+   "mate": 3,
+   "label": "#3"
+  },
+  {
+   "mate": -2,
+   "label": "#−2"
+  }
+ ],
+ "evalShares": [
+  {
+   "pawns": 0,
+   "share": 0.5
+  },
+  {
+   "pawns": 2.89,
+   "share": 0.7238
+  },
+  {
+   "pawns": -3.37,
+   "share": 0.2454
+  },
+  {
+   "pawns": 20,
+   "share": 0.98
+  },
+  {
+   "pawns": -20,
+   "share": 0.02
+  }
+ ],
+ "dial": {
+  "last": 4,
+  "start": 2,
+  "turns": [
+   0.1,
+   0.15,
+   50,
+   -0.25,
+   -50,
+   0.25,
+   0.6,
+   -0.3,
+   -0.2
+  ],
+  "stops": [
+   2,
+   3,
+   4,
+   3,
+   0,
+   1,
+   3,
+   2,
+   1
+  ]
+ }
+}
