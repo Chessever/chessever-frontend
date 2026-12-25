@@ -660,7 +660,8 @@ class _SignOutRow extends ConsumerWidget {
   }
 }
 
-/// The build, in small print at the foot of the page. Seven taps open the
+/// The version people run and, smaller, the store build and patch under it, at
+/// the foot of the page. Seven taps open the
 /// debug console (the sidebar's old trick, kept for support sessions).
 class _VersionLine extends HookConsumerWidget {
   const _VersionLine();
@@ -669,6 +670,7 @@ class _VersionLine extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final taps = useRef(0);
     final version = ref.watch(appVersionProvider).valueOrNull ?? '';
+    final build = ref.watch(appBuildLineProvider).valueOrNull ?? '';
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -685,8 +687,16 @@ class _VersionLine extends HookConsumerWidget {
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text(
-          version.isEmpty ? 'ChessEver' : 'ChessEver $version',
+        child: Text.rich(
+          TextSpan(
+            text: version.isEmpty ? 'ChessEver' : 'ChessEver $version',
+            children: [
+              TextSpan(
+                text: '\n$build',
+                style: const TextStyle(fontSize: 10),
+              ),
+            ],
+          ),
           textAlign: TextAlign.center,
           style: wallText(
             12,

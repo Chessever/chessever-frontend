@@ -1,3 +1,6 @@
+import 'dart:io';
+
+import 'package:chessever2/services/code_version.dart';
 import 'package:chessever2/services/forced_update_policy.dart';
 import 'package:chessever2/services/phone_store_upgrader.dart';
 import 'package:chessever2/widgets/custom_upgrade_alert.dart';
@@ -6,6 +9,53 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:upgrader/upgrader.dart';
 
 void main() {
+  test('the code names the version pubspec.yaml does', () {
+    final version = RegExp(
+      r'^version:\s*([^+\s]+)',
+      multiLine: true,
+    ).firstMatch(File('pubspec.yaml').readAsStringSync())![1];
+    expect(
+      codeVersion,
+      version,
+      reason:
+          "Bump both: write '$version' in lib/services/code_version.dart too. "
+          'A patched phone tells the store dialog what it runs with it.',
+    );
+  });
+
+  group('runningVersion', () {
+    test('a patch over an older store build runs the newer code', () {
+      expect(runningVersion('40.10.0', code: '40.12.0'), '40.12.0');
+      expect(runningVersion('40.12.0', code: '40.12.0'), '40.12.0');
+      expect(runningVersion('40.12.1', code: '40.12.0'), '40.12.1');
+      expect(runningVersion(null, code: '40.12.0'), isNull);
+    });
+
+    test('support sees the store build and the patch under it', () {
+      final info = PackageInfo(
+        appName: 'ChessEver',
+        packageName: 'test.phone',
+        version: '40.10.0',
+        buildNumber: '4258',
+      );
+      expect(buildLine(info, code: '40.10.0'), 'Build 4258');
+      expect(
+        buildLine(info, patch: 3, code: '40.12.0'),
+        'Build 4258 of 40.10.0, patch 3',
+      );
+    });
+
+    test('a major version that came by patch is not forced again', () {
+      bool major(String? installed) => requiresMajorUpdate(
+        installedVersion: installed,
+        offeredVersion: '41.0.0',
+        policy: ForcedUpdatePolicy.fallback,
+      );
+      expect(major(runningVersion('40.10.0', code: '41.0.0')), isFalse);
+      expect(major(runningVersion('40.10.0', code: '40.12.0')), isTrue);
+    });
+  });
+
   group('requiresMajorUpdate', () {
     bool major(
       String? installed,

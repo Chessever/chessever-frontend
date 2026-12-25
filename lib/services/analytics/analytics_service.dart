@@ -10,6 +10,7 @@ import 'package:amplitude_flutter/autocapture/element_interactions.dart';
 import 'package:amplitude_flutter/events/base_event.dart';
 import 'package:amplitude_flutter/events/identify.dart';
 import 'package:chessever2/services/app_package_info.dart';
+import 'package:chessever2/services/code_version.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -121,6 +122,7 @@ class AnalyticsService {
         'platform': _baseEventProperties['platform'],
         'app_version': _baseEventProperties['app_version'],
         'build_number': _baseEventProperties['build_number'],
+        'code_version': _baseEventProperties['code_version'],
       }),
     );
 
@@ -385,6 +387,8 @@ class AnalyticsService {
     return _normalizeProperties({
       'app_version': appVersion,
       'build_number': buildNumber,
+      // The store build's version above; a patch runs newer code on it.
+      'code_version': codeVersion,
       'platform': platformName,
       'os_version': osVersion,
     });

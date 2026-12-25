@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/services/code_version.dart';
 import 'package:chessever2/services/forced_update_policy.dart';
+import 'package:chessever2/services/pending_patch.dart';
 import 'package:chessever2/services/phone_update_reminder.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -14,6 +16,7 @@ import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:upgrader/upgrader.dart';
 
 /// Custom upgrade messages for localization support
@@ -50,6 +53,11 @@ class CustomUpgraderMessages extends UpgraderMessages {
 /// `minAppVersion`, which [policySource] sets remotely over the store
 /// listing's tag, or a critical flag) or when the store offers a new major
 /// version and the policy enforces those. See [requiresMajorUpdate].
+///
+/// Only the minimum looks at the store build. Everything else looks at what
+/// the reader runs ([runningVersion]): a phone patched to the store's version
+/// is up to date. An offer also waits, up to
+/// [PhoneUpdateReminder.patchWait], for a patch that is on its way.
 class CustomUpgradeAlert extends StatefulWidget {
   final Widget child;
   final Upgrader upgrader;
@@ -67,6 +75,12 @@ class CustomUpgradeAlert extends StatefulWidget {
   /// [ForcedUpdatePolicy.fallback], which never touches Firebase.
   final ForcedUpdatePolicySource? policySource;
 
+  /// This Dart code's version ([codeVersion]); tests set their own.
+  final String code;
+
+  /// [patchBeingReplaced] of this phone; tests answer themselves.
+  final Future<int?> Function()? patchBeingReplaced;
+
   const CustomUpgradeAlert({
     super.key,
     required this.child,
@@ -77,6 +91,8 @@ class CustomUpgradeAlert extends StatefulWidget {
     this.enabled,
     this.policySource,
     this.launchDelay = Duration.zero,
+    this.code = codeVersion,
+    this.patchBeingReplaced,
   });
 
   @override
@@ -107,6 +123,10 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
 
   /// A policy change landed mid-check, after that check read the policy.
   bool _policyRecheck = false;
+
+  /// The patch an offer waited for a newer one on: it goes on waiting for the
+  /// rest of this session, whatever the updater says next.
+  int? _waitedOnPatch;
   int _dialogPolicyRead = 0;
   bool _entryArmed = true;
   Timer? _snoozeTimer;
@@ -196,13 +216,34 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
     applyMinAppVersion(widget.upgrader, policy);
   }
 
+  String? get _running => runningVersion(
+    widget.upgrader.currentInstalledVersion,
+    code: widget.code,
+  );
+
+  /// Whether a patch on its way holds this offer back. Never the minimum: that
+  /// asks for the store build itself.
+  Future<bool> _waitsForPatch() async {
+    if (widget.upgrader.blocked()) return false;
+    final patch =
+        _waitedOnPatch ??
+        await (widget.patchBeingReplaced ??
+            () => patchBeingReplaced(ShorebirdUpdater()))();
+    if (patch == null) return false;
+    final waits = await _reminder.waitForPatch(
+      '${widget.upgrader.currentInstalledVersion}#$patch',
+    );
+    if (waits) _waitedOnPatch = patch;
+    return waits;
+  }
+
   /// Display is still gated on the store offering something newer than the
   /// install ([PhoneUpdateReminder.shouldOffer]), so neither rule can lock
   /// anyone out of the app when there is nothing to install.
   bool _isMandatory(String? offered) =>
       widget.upgrader.blocked() ||
       requiresMajorUpdate(
-        installedVersion: widget.upgrader.currentInstalledVersion,
+        installedVersion: _running,
         offeredVersion: offered,
         policy: _policy,
       );
@@ -299,15 +340,21 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
       final mandatory = _isMandatory(offered);
       final manual = _manualPending;
       final shouldOffer = await _reminder.shouldOffer(
-        installedVersion: widget.upgrader.currentInstalledVersion,
+        installedVersion: versionForOffer(
+          widget.upgrader.currentInstalledVersion,
+          belowMinimum: widget.upgrader.blocked(),
+          code: widget.code,
+        ),
         offeredVersion: offered,
         mandatory: mandatory,
         manual: manual,
       );
+      final waits = shouldOffer && !manual && await _waitsForPatch();
       if (!mounted || generation != _generation || !_safe) return;
       _entryArmed = false;
       _manualPending = false;
       if (!shouldOffer ||
+          waits ||
           offered == null ||
           (!mandatory &&
               !manual &&

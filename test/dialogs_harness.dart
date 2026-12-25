@@ -497,6 +497,7 @@ final List<DialogScene> dialogScenes = [
                   routeObserver: observer,
                   reminder: reminder,
                   enabled: true,
+                  code: '0.0.0',
                   policySource: _Policy(),
                   child: child!,
                 );

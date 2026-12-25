@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/services/code_version.dart';
 import 'package:chessever2/services/phone_update_reminder.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,6 +57,49 @@ void main() {
       expect(await offer(), expected);
     });
   }
+
+  test('a phone patched to the store version gets no offer', () async {
+    await reminder.snooze('40.12.0');
+    final running = runningVersion('40.10.0', code: '40.12.0')!;
+    expect(await offer(installed: running, target: '40.12.0'), isFalse);
+    // Its old snooze is over too: the next version is offered at once.
+    expect(prefs.containsKey(PhoneUpdateReminder.preferencesKey), isFalse);
+    expect(await offer(installed: running, target: '40.12.1'), isTrue);
+  });
+
+  test('a raised minimum still reaches a patched phone', () async {
+    final compared = versionForOffer(
+      '40.10.0',
+      belowMinimum: true,
+      code: '40.12.0',
+    )!;
+    expect(
+      await offer(installed: compared, target: '40.12.0', mandatory: true),
+      isTrue,
+    );
+  });
+
+  test('an offer waits for a patch on its way, but not for ever', () async {
+    const running = '40.10.0#2';
+    expect(await reminder.waitForPatch(running), isTrue);
+    now = clickedAt.add(
+      PhoneUpdateReminder.patchWait - const Duration(minutes: 1),
+    );
+    // Measured from the first time, across restarts.
+    expect(await reminder.waitForPatch(running), isTrue);
+    now = clickedAt.add(PhoneUpdateReminder.patchWait);
+    expect(await reminder.waitForPatch(running), isFalse);
+    // That patch did arrive; another one may be waited for.
+    expect(await reminder.waitForPatch('40.10.0#3'), isTrue);
+  });
+
+  test('a clock set back or no storage never makes an offer wait', () async {
+    await reminder.waitForPatch('40.10.0#2');
+    now = clickedAt.subtract(const Duration(days: 30));
+    expect(await reminder.waitForPatch('40.10.0#2'), isFalse);
+    final forgetful = PhoneUpdateReminder(preferences: () async => null);
+    expect(await forgetful.waitForPatch('40.10.0#2'), isFalse);
+  });
 
   test('a newer optional version cannot defeat the cooldown', () async {
     await reminder.snooze('35.25.4');
