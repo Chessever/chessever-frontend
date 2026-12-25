@@ -1,5 +1,6 @@
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/screens/settings/friend_rewards.dart';
+import 'package:chessever2/screens/settings/widgets/invite_card.dart';
 import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -7,7 +8,6 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,21 +41,30 @@ final chessUsernameOwnerProvider = Provider.autoDispose<String?>((ref) {
   return owner();
 });
 
-final chessUsernameProvider = FutureProvider.autoDispose.family<String, String>(
-  (ref, owner) async {
-    final client = Supabase.instance.client;
-    if (client.auth.currentUser?.id != owner) {
-      throw StateError('Account changed');
-    }
-    final result =
-        await client.rpc('my_chess_username') as Map<String, dynamic>;
-    return result['username'] as String;
-  },
-);
+/// The username and the name shown with it, as everybody sees them.
+typedef PublicName = ({String username, String? displayName});
+
+final chessUsernameProvider = FutureProvider.autoDispose
+    .family<PublicName, String>((ref, owner) async {
+      final client = Supabase.instance.client;
+      if (client.auth.currentUser?.id != owner) {
+        throw StateError('Account changed');
+      }
+      final result =
+          await client.rpc('my_chess_username') as Map<String, dynamic>;
+      return (
+        username: result['username'] as String,
+        displayName: result['displayName'] as String?,
+      );
+    });
+
+String _pageTitle({required bool invites}) =>
+    invites ? 'Username and invites' : 'Username';
 
 /// Settings' way to the reader's public profile: a row like the ones under
 /// it, with the username as its second line. It keeps its place and height
-/// while the username is loading or could not be loaded.
+/// while the username is loading or could not be loaded. An account that has
+/// referrals reads here that they are behind it.
 class ChessUsernameRow extends ConsumerWidget {
   const ChessUsernameRow({super.key});
 
@@ -63,13 +72,15 @@ class ChessUsernameRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final owner = ref.watch(chessUsernameOwnerProvider);
     if (owner == null) return const SizedBox.shrink();
-    final name = ref.watch(chessUsernameProvider(owner)).valueOrNull;
+    final name = ref.watch(chessUsernameProvider(owner)).valueOrNull?.username;
+    final invites = watchFriendDashboard(ref, owner) != null;
+    final line = name == null ? 'Your public name and link' : '@$name';
     return Padding(
       padding: EdgeInsets.only(bottom: 14.h),
       child: SettingsNavRow(
         icon: Icons.person_outline_rounded,
-        title: 'Username',
-        subtitle: name == null ? 'Your public name and link' : '@$name',
+        title: _pageTitle(invites: invites),
+        subtitle: invites ? '$line · 100 points per friend' : line,
         onTap: () {
           HapticFeedbackService.navigation();
           Navigator.of(context).push(
@@ -82,8 +93,8 @@ class ChessUsernameRow extends ConsumerWidget {
 }
 
 /// The reader's public username and everything done with it: change it, see
-/// the profile, pass its link on. An account in the referral pilot also has
-/// its referral link and points here.
+/// the profile, pass its link on. An account in the referral pilot also
+/// invites friends here.
 class ChessUsernamePage extends HookConsumerWidget {
   const ChessUsernamePage({super.key});
 
@@ -103,9 +114,10 @@ class ChessUsernamePage extends HookConsumerWidget {
       }
       return null;
     }, [owner]);
-    final name = username?.valueOrNull;
+    final name = username?.valueOrNull?.username;
     final rewards = owner == null ? null : watchFriendDashboard(ref, owner);
     final profile = Uri.https('chessever.com', '/@$name');
+    final invite = Uri.https('chessever.com', '/r/$name');
 
     Future<void> copy(Uri link, String said) async {
       HapticFeedbackService.selection();
@@ -127,19 +139,16 @@ class ChessUsernamePage extends HookConsumerWidget {
       }
     }
 
-    void share(BuildContext row) {
-      final box = row.findRenderObject() as RenderBox?;
+    void share(BuildContext button, String text) {
+      final box = button.findRenderObject() as RenderBox?;
       Share.share(
-        profile.toString(),
+        text,
         // Where the sheet points on a tablet.
         sharePositionOrigin: box == null || !box.hasSize
             ? const Rect.fromLTWH(0, 0, 1, 1)
             : box.localToGlobal(Offset.zero) & box.size,
       );
     }
-
-    // Without a username yet the rows keep their places and wait.
-    VoidCallback? ready(VoidCallback action) => name == null ? null : action;
 
     final side = ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp);
     return Scaffold(
@@ -153,7 +162,7 @@ class ChessUsernamePage extends HookConsumerWidget {
           child: PageBackButton(),
         ),
         title: Text(
-          'Username',
+          _pageTitle(invites: rewards != null),
           style: AppTypography.textLgMedium.copyWith(
             color: colors.textPrimary,
             fontSize: 16.f,
@@ -179,7 +188,7 @@ class ChessUsernamePage extends HookConsumerWidget {
                   ),
                   children: [
                     _UsernameCard(
-                      name: name,
+                      name: username?.valueOrNull,
                       failed: name == null && (username?.hasError ?? false),
                       onEdit: () => showAlertModal<void>(
                         context: context,
@@ -187,56 +196,35 @@ class ChessUsernamePage extends HookConsumerWidget {
                       ),
                       onRetry: () =>
                           ref.invalidate(chessUsernameProvider(owner)),
-                    ),
-                    SizedBox(height: 24.h),
-                    SettingsNavRow(
-                      icon: Icons.open_in_new_rounded,
-                      title: 'View profile',
-                      onTap: ready(view),
-                    ),
-                    SizedBox(height: 14.h),
-                    SettingsNavRow(
-                      icon: Icons.link_rounded,
-                      title: 'Copy profile link',
-                      opens: false,
-                      onTap: ready(() => copy(profile, 'Profile link copied')),
-                    ),
-                    SizedBox(height: 14.h),
-                    Builder(
-                      builder: (row) => SettingsNavRow(
-                        icon: Icons.ios_share_rounded,
-                        title: 'Share profile link',
-                        opens: false,
-                        onTap: ready(() => share(row)),
-                      ),
+                      onView: view,
+                      onShare: (button) => share(button, '$profile'),
                     ),
                     if (rewards != null) ...[
-                      SizedBox(height: 24.h),
-                      SettingsNavRow(
-                        icon: Icons.person_add_alt_rounded,
-                        title: 'Copy referral link',
-                        opens: false,
-                        onTap: ready(
-                          () => copy(
-                            Uri.https('chessever.com', '/r/$name'),
-                            'Referral link copied',
-                          ),
-                        ),
-                      ),
                       SizedBox(height: 14.h),
-                      SettingsNavRow(
-                        icon: Icons.group_outlined,
-                        title: 'Referral details',
-                        onTap: () =>
+                      // Without a username yet the buttons keep their places
+                      // and wait.
+                      InviteCard(
+                        joined: rewards['joined'] as int,
+                        points: rewards['balance'] as int,
+                        onInvite: name == null
+                            ? null
+                            : (button) => share(
+                                button,
+                                'I use ChessEver to follow live chess '
+                                'tournaments. Join me here: $invite',
+                              ),
+                        onCopy: name == null
+                            ? null
+                            : () => copy(invite, 'Invite link copied'),
+                        onShowCode: name == null
+                            ? null
+                            : () => showInviteCode(
+                                context,
+                                link: invite,
+                                username: name,
+                              ),
+                        onOpenInvites: () =>
                             openFriendPage(context, ref, owner, 'referrals'),
-                      ),
-                      SizedBox(height: 14.h),
-                      SettingsNavRow(
-                        icon: Icons.emoji_events_outlined,
-                        title: 'ChessEver points',
-                        subtitle: "${rewards['balance']} points",
-                        onTap: () =>
-                            openFriendPage(context, ref, owner, 'points'),
                       ),
                     ],
                   ],
@@ -247,24 +235,35 @@ class ChessUsernamePage extends HookConsumerWidget {
   }
 }
 
-/// The username, its Edit button and who can see it.
+/// The username, what can be done with the profile, and who can see it.
 class _UsernameCard extends StatelessWidget {
   const _UsernameCard({
     required this.name,
     required this.failed,
     required this.onEdit,
     required this.onRetry,
+    required this.onView,
+    required this.onShare,
   });
 
-  final String? name;
+  final PublicName? name;
   final bool failed;
   final VoidCallback onEdit;
   final VoidCallback onRetry;
+  final VoidCallback onView;
+  final void Function(BuildContext button) onShare;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final name = this.name;
+    final handle = name?.username;
+    final under = name != null
+        ? name.displayName
+        : failed
+        ? 'Check your connection.'
+        // Holds the line, so nothing moves when the name arrives.
+        : ' ';
     return SettingCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -272,41 +271,72 @@ class _UsernameCard extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  name != null
-                      ? '@$name'
-                      : failed
-                      ? 'Could not load your username.'
-                      : 'Loading…',
-                  style:
-                      (name != null
-                              ? AppTypography.textLgBold
-                              : AppTypography.textSmMedium)
-                          .copyWith(
-                            color: name != null
-                                ? colors.textPrimary
-                                : colors.textSecondary,
-                          ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      handle != null
+                          ? '@$handle'
+                          : failed
+                          ? 'Could not load your username.'
+                          : 'Loading…',
+                      style: handle != null
+                          ? AppTypography.textLgBold.copyWith(
+                              color: colors.textPrimary,
+                              // A long one still fits on a line.
+                              fontSize: handle.length > 18 ? 15.f : null,
+                            )
+                          : AppTypography.textSmMedium.copyWith(
+                              color: failed
+                                  ? colors.textPrimary
+                                  : colors.textSecondary,
+                            ),
+                    ),
+                    if (under != null)
+                      Text(
+                        under,
+                        style: AppTypography.textSmRegular.copyWith(
+                          color: colors.textSecondary,
+                          height: 1.35,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               SizedBox(width: 12.w),
-              FilledButton(
+              TextButton(
                 onPressed: name != null
                     ? onEdit
                     : failed
                     ? onRetry
                     : null,
-                style: mainButtonStyle(
-                  context,
-                  minimumSize: const Size(64, 44),
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.accentText,
+                  disabledForegroundColor: context.textInk(0.4),
+                  minimumSize: const Size(44, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  textStyle: AppTypography.textSmSemiBold,
                 ),
-                child: Text(failed ? 'Retry' : 'Edit'),
+                child: Text(failed && name == null ? 'Retry' : 'Edit'),
               ),
             ],
           ),
-          SizedBox(height: 10.h),
+          SizedBox(height: 14.h),
+          PlateButtonPair(
+            first: (
+              icon: Icons.visibility_outlined,
+              label: 'View profile',
+              onTap: name == null ? null : (_) => onView(),
+            ),
+            second: (
+              icon: Icons.ios_share_rounded,
+              label: 'Share profile',
+              onTap: name == null ? null : onShare,
+            ),
+          ),
+          SizedBox(height: 14.h),
           Text(
-            'Your name and username are public.',
+            'Anyone can see your name and username.',
             style: AppTypography.textXsRegular.copyWith(
               color: colors.textSecondary,
               height: 16 / 12,
@@ -330,18 +360,22 @@ class _UsernameDialog extends HookConsumerWidget {
     final input = useTextEditingController(text: name);
     final saving = useState(false);
     final problem = useState<String?>(null);
+    useListenable(input);
+    final typed = input.text.trim().toLowerCase().replaceFirst(
+      RegExp(r'^@'),
+      '',
+    );
+    final wellFormed = RegExp(r'^[a-z][a-z0-9_]{2,23}$').hasMatch(typed);
+    final canSave = wellFormed && typed != name && !saving.value;
+    final warning =
+        problem.value ??
+        (wellFormed || typed.length < 3
+            ? null
+            : 'Use 3–24 letters (a–z), numbers or underscores. '
+                  'Start with a letter.');
 
     Future<void> save() async {
-      if (saving.value) return;
-      final value = input.text.trim().toLowerCase().replaceFirst(
-        RegExp(r'^@'),
-        '',
-      );
-      if (!RegExp(r'^[a-z][a-z0-9_]{2,23}$').hasMatch(value)) {
-        problem.value =
-            'Use 3–24 letters (a–z), numbers or underscores. Start with a letter.';
-        return;
-      }
+      if (!canSave) return;
       saving.value = true;
       problem.value = null;
       try {
@@ -351,7 +385,7 @@ class _UsernameDialog extends HookConsumerWidget {
         }
         await client.rpc(
           'my_chess_username',
-          params: {'p_username': value, 'p_expected_owner': owner},
+          params: {'p_username': typed, 'p_expected_owner': owner},
         );
         if (!context.mounted) return;
         ref.invalidate(chessUsernameProvider(owner));
@@ -381,10 +415,7 @@ class _UsernameDialog extends HookConsumerWidget {
           color: colors.textPrimary,
           size: 22.sp,
         ),
-        title: 'Username',
-        subtitle: watchFriendDashboard(ref, owner) == null
-            ? null
-            : 'Old referral links keep working.',
+        title: 'Change username',
         children: [
           TextField(
             controller: input,
@@ -393,6 +424,7 @@ class _UsernameDialog extends HookConsumerWidget {
             autocorrect: false,
             enableSuggestions: false,
             textInputAction: TextInputAction.done,
+            onChanged: (_) => problem.value = null,
             onSubmitted: (_) => save(),
             style: AppTypography.textMdMedium.copyWith(
               color: colors.textPrimary,
@@ -403,12 +435,12 @@ class _UsernameDialog extends HookConsumerWidget {
               hint: 'username',
             ).copyWith(prefixText: '@'),
           ),
-          if (problem.value case final text?) ...[
+          if (warning != null) ...[
             SizedBox(height: 10.h),
             Semantics(
               liveRegion: true,
               child: Text(
-                text,
+                warning,
                 style: AppTypography.textXsRegular.copyWith(
                   color: colors.danger,
                   height: 16 / 12,
@@ -416,11 +448,24 @@ class _UsernameDialog extends HookConsumerWidget {
               ),
             ),
           ],
-          SizedBox(height: 24.h),
+          SizedBox(height: 12.h),
+          // The server resolves a profile by its current name only, and an
+          // invite by every name the account ever had.
+          Text(
+            watchFriendDashboard(ref, owner) == null
+                ? 'Old links to your profile will stop working.'
+                : 'Invites you already sent keep working. Old links to your '
+                      'profile will stop working.',
+            style: AppTypography.textXsRegular.copyWith(
+              color: colors.textSecondary,
+              height: 16 / 12,
+            ),
+          ),
+          SizedBox(height: 22.h),
           PrepDialogActions(
             confirmLabel: 'Save',
             busy: saving.value,
-            onConfirm: saving.value ? null : save,
+            onConfirm: canSave ? save : null,
             onCancel: () => Navigator.of(context).maybePop(),
           ),
         ],
