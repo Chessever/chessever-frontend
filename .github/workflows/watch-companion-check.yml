@@ -7,6 +7,8 @@ name: Watch companion check
 on:
   workflow_dispatch:
   push:
+    # A release/<version+build> branch only feeds mobile-patch.yml.
+    branches-ignore: ['release/**']
     paths:
       - lib/watch/**
       - lib/main_watch.dart
