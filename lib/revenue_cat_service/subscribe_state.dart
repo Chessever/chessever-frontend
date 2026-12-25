@@ -909,15 +909,16 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
         // Actual error occurred
         state = state.copyWith(
           isLoading: false,
-          error: result.errorMessage ?? 'Purchase failed',
+          error: result.errorMessage ?? kPurchaseFallbackMessage,
         );
       }
 
       return result;
     } catch (e) {
       debugPrint('❌ Purchase exception: $e');
-      state = state.copyWith(error: e.toString(), isLoading: false);
-      return PurchaseAttemptResult.error(e.toString());
+      final message = classifyPurchaseError(e).userMessage;
+      state = state.copyWith(error: message, isLoading: false);
+      return PurchaseAttemptResult.error(message);
     }
   }
 
@@ -985,15 +986,16 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       } else {
         state = state.copyWith(
           isLoading: false,
-          error: result.errorMessage ?? 'Purchase failed',
+          error: result.errorMessage ?? kPurchaseFallbackMessage,
         );
       }
 
       return result;
     } catch (e) {
       debugPrint('❌ Offer purchase exception: $e');
-      state = state.copyWith(error: e.toString(), isLoading: false);
-      return PurchaseAttemptResult.error(e.toString());
+      final message = classifyPurchaseError(e).userMessage;
+      state = state.copyWith(error: message, isLoading: false);
+      return PurchaseAttemptResult.error(message);
     }
   }
 
@@ -1040,14 +1042,15 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       } else {
         state = state.copyWith(
           isLoading: false,
-          error: result.errorMessage ?? 'Plan change failed',
+          error: result.errorMessage ?? kPurchaseFallbackMessage,
         );
       }
       return result;
     } catch (e) {
       debugPrint('❌ Plan change exception: $e');
-      state = state.copyWith(error: e.toString(), isLoading: false);
-      return PurchaseAttemptResult.error(e.toString());
+      final message = classifyPurchaseError(e).userMessage;
+      state = state.copyWith(error: message, isLoading: false);
+      return PurchaseAttemptResult.error(message);
     }
   }
 
@@ -1062,7 +1065,10 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
       return _ownsAccount(account) && state.isSubscribed;
     } catch (e) {
       debugPrint('❌ Restore purchases error: $e');
-      state = state.copyWith(error: e.toString(), isLoading: false);
+      state = state.copyWith(
+        error: 'Could not restore purchases. Please try again.',
+        isLoading: false,
+      );
       return false;
     }
   }
