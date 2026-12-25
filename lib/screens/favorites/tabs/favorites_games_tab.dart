@@ -12,6 +12,7 @@ import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.da
 import 'package:chessever2/screens/favorites/widgets/collection_inks.dart';
 import 'package:chessever2/screens/favorites/widgets/favorite_player_search_suggestion.dart';
 import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dart';
+import 'package:chessever2/screens/favorites/widgets/no_favorite_players.dart';
 import 'package:chessever2/screens/favorites/widgets/settling_scroll_controller.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
@@ -326,7 +327,10 @@ class FavoritesGamesFabs extends ConsumerWidget {
 }
 
 class FavoritesGamesTab extends ConsumerStatefulWidget {
-  const FavoritesGamesTab({super.key});
+  const FavoritesGamesTab({super.key, this.onBrowsePlayers});
+
+  /// Goes to the Players tab, from the page shown with nobody followed.
+  final VoidCallback? onBrowsePlayers;
 
   @override
   ConsumerState<FavoritesGamesTab> createState() => _FavoritesGamesTabState();
@@ -790,6 +794,18 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
       return const SizedBox.shrink();
     }
 
+    // Nobody followed (or not known yet): the games provider is not watched,
+    // so it is created only once there are players to ask about. Created
+    // earlier it would answer "no games" and show that until its next fetch.
+    final favoritesState = ref.watch(favoritePlayersNotifierProvider);
+    if (favoritesState.valueOrNull?.players.isEmpty ?? true) {
+      return NoFavoritePlayers(
+        title: 'No favorite games yet',
+        message: 'Add players to your favorites and their games show up here.',
+        onBrowsePlayers: widget.onBrowsePlayers,
+      );
+    }
+
     // A filter dialog is a route, so RouteAware marks this tab as covered while
     // the modal is open. Keep both auto-dispose inputs watched during that
     // interval: otherwise Apply writes to a short-lived replacement notifier
@@ -797,7 +813,6 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     // no badge). The expensive widget tree can still stay out of the covered
     // route.
     final state = ref.watch(favoritesCombinedGamesProvider);
-    final favoritesState = ref.watch(favoritePlayersNotifierProvider);
     ref.listen(favoritesCombinedGamesProvider, _onGamesChanged);
     // Live first brings the games in play to the top of the list; the list
     // goes up to them.

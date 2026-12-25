@@ -10,11 +10,11 @@ import 'package:chessever2/screens/favorites/tabs/favorites_games_tab.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_list_tab.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever2/screens/favorites/widgets/collection_inks.dart';
+import 'package:chessever2/screens/favorites/widgets/no_favorite_players.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack, SearchInkFab;
-import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/page_back_row.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
@@ -24,129 +24,19 @@ import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-class FavoritesTabScreen extends ConsumerWidget {
+/// Favorites: the followed players, their games, and every player to follow.
+/// The tabs are there whoever is followed; with nobody yet, Favorites and
+/// Games say so in their own page ([NoFavoritePlayers]).
+class FavoritesTabScreen extends ConsumerStatefulWidget {
   const FavoritesTabScreen({super.key, this.initialMode});
 
   final FavoritesScreenMode? initialMode;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Direct Rankings entry points can open independently of favorites.
-    if (initialMode == FavoritesScreenMode.players) {
-      return _FavoritesPages(initialMode: initialMode);
-    }
-    final favorites = ref.watch(favoritePlayersNotifierProvider);
-    final loaded = favorites.valueOrNull;
-    if (loaded != null && loaded.players.isNotEmpty) {
-      return _FavoritesPages(initialMode: initialMode);
-    }
-
-    inAppMessageRoutes.identify(context, 'favorites');
-    // Spin only until the first answer: a reload (every add or remove
-    // elsewhere invalidates this provider) keeps the setup on screen.
-    final loading =
-        (favorites.isLoading && !favorites.hasValue) ||
-        (loaded?.isLoading ?? false);
-    final failed = favorites.hasError || loaded?.error != null;
-    final colors = context.colors;
-    final text = Theme.of(context).textTheme;
-    return Scaffold(
-      key: e2eKey(E2eIds.favoritesRoot),
-      backgroundColor: colors.background,
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: ResponsiveHelper.contentMaxWidth,
-            ),
-            child: Column(
-              children: [
-                SizedBox(height: 4.h),
-                PageBackRow(
-                  title: PageTitle(
-                    'Favorites',
-                    mark: Icon(
-                      Icons.favorite,
-                      color: context.collectionAlertInk,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Center(
-                    child: loading
-                        ? const CircularProgressIndicator()
-                        : SingleChildScrollView(
-                            padding: const EdgeInsets.all(24),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.favorite_border,
-                                  size: 44,
-                                  color: colors.textSecondary,
-                                ),
-                                const SizedBox(height: 16),
-                                Text(
-                                  failed
-                                      ? 'Couldn’t load favorite players'
-                                      : 'No favorite players selected yet',
-                                  style: text.titleMedium,
-                                  textAlign: TextAlign.center,
-                                ),
-                                if (!failed) ...[
-                                  const SizedBox(height: 8),
-                                  Text(
-                                    'Tap the heart on a player’s profile to add them to your favorites.',
-                                    style: text.bodyMedium?.copyWith(
-                                      color: colors.textSecondary,
-                                    ),
-                                    textAlign: TextAlign.center,
-                                  ),
-                                ],
-                                const SizedBox(height: 16),
-                                FilledButton(
-                                  style: mainButtonStyle(context),
-                                  onPressed: failed
-                                      ? () => ref.invalidate(
-                                          favoritePlayersNotifierProvider,
-                                        )
-                                      : () => Navigator.of(context).push<void>(
-                                          MaterialPageRoute(
-                                            builder: (_) =>
-                                                const _FavoritesPages(
-                                                  playersOnly: true,
-                                                ),
-                                          ),
-                                        ),
-                                  child: Text(
-                                    failed ? 'Retry' : 'Browse players',
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  ConsumerState<FavoritesTabScreen> createState() => _FavoritesTabScreenState();
 }
 
-class _FavoritesPages extends ConsumerStatefulWidget {
-  const _FavoritesPages({this.initialMode, this.playersOnly = false});
-
-  final FavoritesScreenMode? initialMode;
-  final bool playersOnly;
-
-  @override
-  ConsumerState<_FavoritesPages> createState() => _FavoritesPagesState();
-}
-
-class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
+class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
     with SingleTickerProviderStateMixin {
   late PageController _pageController;
   final ScrollToTopBus _scrollToTopBus = ScrollToTopBus();
@@ -171,7 +61,7 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
   FavoritesCombinedGamesNotifier get _games =>
       ref.read(favoritesCombinedGamesProvider.notifier);
 
-  /// [_FavoritesPages.initialMode] until it reaches the mode provider after
+  /// [FavoritesTabScreen.initialMode] until it reaches the mode provider after
   /// the first frame. The title row reads it so a screen opened on another
   /// page never mounts the Games controls, which would start a games fetch.
   FavoritesScreenMode? _pendingInitialMode;
@@ -179,7 +69,6 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
   @override
   void initState() {
     super.initState();
-    if (widget.playersOnly) return;
     final initialMode = widget.initialMode;
     final FavoritesScreenMode mode =
         initialMode ?? ref.read(selectedFavoritesModeProvider);
@@ -200,7 +89,7 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
 
   @override
   void dispose() {
-    if (!widget.playersOnly) _pageController.dispose();
+    _pageController.dispose();
     _scrollToTopBus.dispose();
     _search.dispose();
     _chrome.dispose();
@@ -237,6 +126,14 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
     }
   }
 
+  /// An empty tab's way on: the Players tab beside it.
+  void _browsePlayers() {
+    _search.close();
+    _handleTabSelection(
+      FavoritesScreenMode.values.indexOf(FavoritesScreenMode.players),
+    );
+  }
+
   void _handlePageChanged(int index) {
     try {
       final currentModeIndex = FavoritesScreenMode.values.indexOf(
@@ -264,9 +161,8 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
 
   /// The tab on screen: until the opening page reaches the provider, the
   /// one the screen was opened on.
-  FavoritesScreenMode get _currentMode => widget.playersOnly
-      ? FavoritesScreenMode.players
-      : _pendingInitialMode ?? ref.read(selectedFavoritesModeProvider);
+  FavoritesScreenMode get _currentMode =>
+      _pendingInitialMode ?? ref.read(selectedFavoritesModeProvider);
 
   /// Every keystroke: the followed players filter as typed, on the device.
   void _onSearchChanged(String query) {
@@ -314,13 +210,17 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
   @override
   Widget build(BuildContext context) {
     inAppMessageRoutes.identify(context, 'favorites');
-    final selectedMode = widget.playersOnly
-        ? FavoritesScreenMode.players
-        : ref.watch(selectedFavoritesModeProvider);
+    final selectedMode = ref.watch(selectedFavoritesModeProvider);
     // Until the opening page reaches the provider, the header and the
     // floating buttons follow it: a screen opened on another page never
     // mounts the Games controls, which would start a games fetch.
     final shownMode = _pendingInitialMode ?? selectedMode;
+    // Watched here so the answer outlives a change of tab.
+    final hasFavorites = ref.watch(
+      favoritePlayersNotifierProvider.select(
+        (state) => state.valueOrNull?.players.isNotEmpty ?? false,
+      ),
+    );
 
     return SearchModeHost(
       controller: _search,
@@ -331,7 +231,7 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
       onQuery: _onSearchQuery,
       onClose: _onSearchClosed,
       child: Scaffold(
-        key: widget.playersOnly ? null : e2eKey(E2eIds.favoritesRoot),
+        key: e2eKey(E2eIds.favoritesRoot),
         backgroundColor: context.colors.background,
         // Every tab floats its search in the thumb's reach, and Games Live
         // first above it while a game is in play (Trello #1420). They stay
@@ -339,7 +239,7 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
         // flies back into the search as it closes.
         floatingActionButton: SlidingFabs(
           controller: _chrome,
-          child: _FavoritesFabs(mode: shownMode),
+          child: _FavoritesFabs(mode: shownMode, hasFavorites: hasFavorites),
         ),
         body: Center(
           child: ConstrainedBox(
@@ -359,11 +259,9 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
                       child: SearchModeHeaderSlot(
                         header: Column(
                           children: [
-                            _buildAppBar(context, shownMode),
-                            if (!widget.playersOnly) ...[
-                              SizedBox(height: 8.h),
-                              _buildSegmentedSwitcher(shownMode),
-                            ],
+                            _buildAppBar(context, shownMode, hasFavorites),
+                            SizedBox(height: 8.h),
+                            _buildSegmentedSwitcher(shownMode),
                             SizedBox(height: 4.h),
                           ],
                         ),
@@ -380,37 +278,38 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
                           bus: _scrollToTopBus,
                           // Searching holds the page: the search belongs to the
                           // tab it opened on.
-                          child: widget.playersOnly
-                              ? const FavoritesPlayersTab()
-                              : ListenableBuilder(
-                                  listenable: _search,
-                                  builder: (context, _) => PageView.builder(
-                                    controller: _pageController,
-                                    physics: _search.pagePhysics(),
-                                    itemCount: 3,
-                                    onPageChanged: _handlePageChanged,
-                                    itemBuilder: (context, index) {
-                                      switch (index) {
-                                        case 0:
-                                          return const FavoritesListTab();
-                                        case 1:
-                                          return const FavoritesGamesTab();
-                                        case 2:
-                                          return const FavoritesPlayersTab();
-                                        default:
-                                          return Center(
-                                            child: Text(
-                                              'Invalid page index: $index',
-                                              style: TextStyle(
-                                                color:
-                                                    context.colors.textPrimary,
-                                              ),
-                                            ),
-                                          );
-                                      }
-                                    },
-                                  ),
-                                ),
+                          child: ListenableBuilder(
+                            listenable: _search,
+                            builder: (context, _) => PageView.builder(
+                              controller: _pageController,
+                              physics: _search.pagePhysics(),
+                              itemCount: 3,
+                              onPageChanged: _handlePageChanged,
+                              itemBuilder: (context, index) {
+                                switch (index) {
+                                  case 0:
+                                    return FavoritesListTab(
+                                      onBrowsePlayers: _browsePlayers,
+                                    );
+                                  case 1:
+                                    return FavoritesGamesTab(
+                                      onBrowsePlayers: _browsePlayers,
+                                    );
+                                  case 2:
+                                    return const FavoritesPlayersTab();
+                                  default:
+                                    return Center(
+                                      child: Text(
+                                        'Invalid page index: $index',
+                                        style: TextStyle(
+                                          color: context.colors.textPrimary,
+                                        ),
+                                      ),
+                                    );
+                                }
+                              },
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -457,18 +356,23 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
   /// search opens: only the title (and the board view) give way to the
   /// field. The toolbar's room is kept on every page, so the title never
   /// moves when the page changes.
-  Widget _buildAppBar(BuildContext context, FavoritesScreenMode selectedMode) {
+  ///
+  /// With nobody followed there are no games to view or filter, and the
+  /// toolbar stays away; mounted, it would also start the games fetch before
+  /// the players it asks about have loaded.
+  Widget _buildAppBar(
+    BuildContext context,
+    FavoritesScreenMode selectedMode,
+    bool hasFavorites,
+  ) {
     final isGames = selectedMode == FavoritesScreenMode.games;
-    if (widget.playersOnly) {
-      return const PageBackRow(title: PageTitle('Players'));
-    }
     return PageBackRow(
       title: PageTitle(
         'Favorites',
         mark: Icon(Icons.favorite, color: context.collectionAlertInk),
       ),
       reservedEnd: FavoritesGamesToolbar.width,
-      actions: [if (isGames) const FavoritesGamesToolbar()],
+      actions: [if (isGames && hasFavorites) const FavoritesGamesToolbar()],
     );
   }
 
@@ -505,13 +409,20 @@ class _FavoritesPagesState extends ConsumerState<_FavoritesPages>
 /// Rankings float the search alone, searching their own list, through the
 /// same stack ([InkFabStack]) as every page's buttons. One test id on every
 /// tab's search button, so a flow finds it wherever it is.
+///
+/// With nobody followed, Games and Favorites have nothing to search and float
+/// nothing over their empty page.
 class _FavoritesFabs extends StatelessWidget {
-  const _FavoritesFabs({required this.mode});
+  const _FavoritesFabs({required this.mode, required this.hasFavorites});
 
   final FavoritesScreenMode mode;
+  final bool hasFavorites;
 
   @override
   Widget build(BuildContext context) {
+    if (!hasFavorites && mode != FavoritesScreenMode.players) {
+      return const SizedBox.shrink();
+    }
     return switch (mode) {
       FavoritesScreenMode.games => const FavoritesGamesFabs(),
       FavoritesScreenMode.favorites => InkFabStack(

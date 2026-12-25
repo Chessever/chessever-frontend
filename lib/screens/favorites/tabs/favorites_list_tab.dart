@@ -4,6 +4,7 @@ import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/widgets/favorite_player_search_suggestion.dart';
+import 'package:chessever2/screens/favorites/widgets/no_favorite_players.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
@@ -25,7 +26,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 
@@ -38,7 +38,10 @@ final favoritesListSearchQueryProvider = StateProvider.autoDispose<String>(
 );
 
 class FavoritesListTab extends ConsumerStatefulWidget {
-  const FavoritesListTab({super.key});
+  const FavoritesListTab({super.key, this.onBrowsePlayers});
+
+  /// Goes to the Players tab, from the page shown with nobody followed.
+  final VoidCallback? onBrowsePlayers;
 
   @override
   ConsumerState<FavoritesListTab> createState() => _FavoritesListTabState();
@@ -69,26 +72,28 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     // no field of its own on the list (Trello #1420).
     final query = ref.watch(favoritesListSearchQueryProvider).trim();
 
+    // The players known so far stay listed through a reload or a failed one.
+    final players =
+        ref.watch(favoritePlayersNotifierProvider).valueOrNull?.players ??
+        const <PlayerStandingModel>[];
+    if (players.isEmpty && query.isEmpty) {
+      return NoFavoritePlayers(
+        title: 'No favorite players selected yet',
+        message:
+            'Tap the heart on a player’s profile to add them to your favorites.',
+        onBrowsePlayers: widget.onBrowsePlayers,
+      );
+    }
+
     // No scroll-to-top button (Trello #1420): tapping the tab again already
     // scrolls up.
-    return ref
-        .watch(favoritePlayersNotifierProvider)
-        .when(
-          data: (favoritesState) {
-            final filteredPlayers = ref.read(
-              filteredFavoritePlayersProvider(query),
-            );
-            return _buildContent(
-              filteredPlayers,
-              favoritesState.players,
-              query,
-            );
-          },
-          loading: () => Center(
-            child: CircularProgressIndicator(color: context.colors.textPrimary),
-          ),
-          error: (error, stack) => _buildErrorState(userFacingError(error)),
-        );
+    return _buildContent(
+      players.isEmpty
+          ? players
+          : ref.watch(filteredFavoritePlayersProvider(query)),
+      players,
+      query,
+    );
   }
 
   Widget _buildContent(
@@ -139,25 +144,16 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     String query,
   ) {
     if (players.isEmpty) {
-      if (query.isNotEmpty) {
-        // A Favorites search only ever matches the few players already
-        // followed, so a miss is the clearest signal of who the user wants.
-        // Offer them from the global database instead of a dead end.
-        return SliverToBoxAdapter(
-          child: FavoritePlayerSearchSuggestion(
-            query: query,
-            favorites: allFavorites,
-            surface: FavoritePlayerSearchSurface.favorites,
-            onAdd: _addFavoritePlayer,
-            onOpenPlayer: _openPlayer,
-          ),
-        );
-      }
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: _buildEmptyState(
-          'No favorite players yet',
-          'Tap the heart icon on players to add them to favorites',
+      // A Favorites search only ever matches the few players already
+      // followed, so a miss is the clearest signal of who the user wants.
+      // Offer them from the global database instead of a dead end.
+      return SliverToBoxAdapter(
+        child: FavoritePlayerSearchSuggestion(
+          query: query,
+          favorites: allFavorites,
+          surface: FavoritePlayerSearchSurface.favorites,
+          onAdd: _addFavoritePlayer,
+          onOpenPlayer: _openPlayer,
         ),
       );
     }
@@ -191,75 +187,6 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
             ),
           );
         }, childCount: sortedPlayers.length),
-      ),
-    );
-  }
-
-  Widget _buildEmptyState(String title, String subtitle) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.favorite_outline,
-            size: 48.ic,
-            color: context.textInk(0.5),
-          ),
-          SizedBox(height: 16.h),
-          Text(
-            title,
-            style: AppTypography.textMdMedium.copyWith(
-              color: context.colors.textPrimary.withValues(alpha: 0.7),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.only(top: 8.h),
-            child: Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: AppTypography.textSmRegular.copyWith(
-                color: context.textInk(0.5),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildErrorState(String error) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.error_outline, size: 48.ic, color: context.colors.danger),
-          SizedBox(height: 16.h),
-          Text(
-            'Error loading favorites',
-            style: AppTypography.textMdMedium.copyWith(
-              color: context.colors.textPrimary.withValues(alpha: 0.7),
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.only(top: 8.h),
-            child: Text(
-              error,
-              textAlign: TextAlign.center,
-              style: AppTypography.textSmRegular.copyWith(
-                color: context.textInk(0.5),
-              ),
-            ),
-          ),
-          SizedBox(height: 16.h),
-          ElevatedButton(
-            onPressed: () {
-              ref
-                  .read(favoritePlayersNotifierProvider.notifier)
-                  .refreshFavorites();
-            },
-            child: const Text('Retry'),
-          ),
-        ],
       ),
     );
   }

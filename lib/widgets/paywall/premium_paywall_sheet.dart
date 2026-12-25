@@ -45,6 +45,18 @@ typedef PremiumResume = FutureOr<void> Function();
 const kPremiumUnverifiedMessage =
     "Couldn't check your Premium. Check your connection and try again.";
 
+String? _paywallErrorMessage(String? raw) {
+  final trimmed = raw?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  if (trimmed.startsWith('PlatformException(') ||
+      trimmed.startsWith('Exception:') ||
+      trimmed.startsWith('Bad state:') ||
+      trimmed.contains('StackTrace')) {
+    return kPurchaseFallbackMessage;
+  }
+  return trimmed;
+}
+
 /// Longest identifier the upgrade hand-off forwards to analytics.
 const int _kPaywallIdMaxLength = 64;
 final RegExp _paywallFeatureIdPattern = RegExp(r'^[a-z][a-z0-9_]*$');
@@ -654,9 +666,7 @@ class _PaywallContent extends HookConsumerWidget {
       monthly: monthlyPackage,
       busy: isLoading.value || subscriptionState.isLoading,
       loadingProducts: subscriptionState.isLoadingProducts,
-      error: subscriptionState.error == null
-          ? null
-          : "Something went wrong. Please try again.",
+      error: _paywallErrorMessage(subscriptionState.error),
       productsError: subscriptionState.productsError,
       onSelect: (plan) {
         selectedPlan.value = plan;
