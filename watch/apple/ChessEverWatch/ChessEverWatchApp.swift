@@ -1,10 +1,15 @@
-import ChessEverCore
 import SwiftUI
 
-/// Skeleton: the screens follow once the design is chosen.
+/// The home and live screens follow once the design is chosen.
 @main
 struct ChessEverWatchApp: App {
     var body: some Scene {
-        WindowGroup { Text("ChessEver") }
+        WindowGroup {
+            #if DEBUG
+            if let part = UserDefaults.standard.string(forKey: "part") { PartsPage(part: part) } else { Text("ChessEver") }
+            #else
+            Text("ChessEver")
+            #endif
+        }
     }
 }

@@ -9,12 +9,16 @@ public enum Evaluation: Hashable, Sendable {
     /// White's share of the bar. The same curve as the phone's bar
     /// (`_normalizedEvalToRatio` in evaluation_bar_widget.dart).
     public var whiteShare: Double {
-        let pawns: Double = switch self {
+        let share = 1 / (1 + exp(-min(max(pawns, -20), 20) / 3))
+        return min(max(share, 0.02), 0.98)
+    }
+
+    /// In pawns; a mate counts as ten, as on the phone.
+    public var pawns: Double {
+        switch self {
         case .centipawns(let cp): Double(cp) / 100
         case .mate(let moves): moves > 0 ? 10 : -10
         }
-        let share = 1 / (1 + exp(-min(max(pawns, -20), 20) / 3))
-        return min(max(share, 0.02), 0.98)
     }
 
     /// `+1.3`, `−0.4`, `#3`, `#−2`.
@@ -39,6 +43,7 @@ public struct GameRow: Decodable, Sendable {
         public let clock: Double?
     }
     public let id: String
+    public let roundId: String?
     public let fen: String?
     public let status: String?
     public let players: [Player]?
@@ -49,6 +54,7 @@ public struct GameRow: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, fen, status, players
+        case roundId = "round_id"
         case lastMove = "last_move", lastMoveTime = "last_move_time"
         case lastClockWhite = "last_clock_white", lastClockBlack = "last_clock_black"
     }
@@ -106,24 +112,4 @@ public func clockText(_ seconds: Int) -> String {
 /// would be wrong there.
 public func calmClockText(_ seconds: Int) -> String {
     seconds < 60 ? "<1 min" : "\(seconds / 60) min"
-}
-
-/// Turns the Crown into moves: one step per detent, and an immediate answer
-/// when the direction changes or the game's end is reached.
-public struct ReplayDial: Sendable {
-    public static let detent = 0.25
-    private var travel = 0.0
-    public init() {}
-
-    public mutating func turn(_ delta: Double, index: Int, last: Int) -> Int {
-        guard delta.isFinite else { return index }
-        if (travel > 0 && delta < 0) || (travel < 0 && delta > 0) { travel = 0 }
-        travel += delta
-        let steps = Int((travel / Self.detent).rounded(.towardZero))
-        guard steps != 0 else { return index }
-        travel -= Double(steps) * Self.detent
-        let next = min(max(index + steps, 0), last)
-        if next == 0 || next == last { travel = 0 }
-        return next
-    }
 }

@@ -34,6 +34,50 @@ public func replayPositions(pgn: String?) -> [ReplayPosition] {
     return out
 }
 
+/// Where a slip has just handed the side to move a winning advantage that its
+/// next move kept. Read from the evaluations inside the PGN.
+public func turningPoint(in moves: [ReplayPosition]) -> Int? {
+    moves.indices.dropFirst(16).dropLast(1).first { i in
+        guard let before = moves[i - 1].eval?.pawns, let now = moves[i].eval?.pawns,
+              let after = moves[i + 1].eval?.pawns else { return false }
+        let side: Double = moves[i].fen.contains(" w ") ? 1 : -1
+        return before * side < 1 && now * side >= 2.5 && after * side >= now * side - 0.5
+    }
+}
+
+/// Going through a game with the Crown while it is still being played. At the
+/// last move the board follows the game; an earlier move stays put.
+public struct Replay: Sendable {
+    public private(set) var positions = [ReplayPosition]()
+    public private(set) var index = 0
+    public init() {}
+
+    public var last: Int { max(0, positions.count - 1) }
+    public var followsGame: Bool { index == last }
+    public var shown: ReplayPosition? { positions.indices.contains(index) ? positions[index] : nil }
+
+    public mutating func update(_ new: [ReplayPosition]) {
+        guard !new.isEmpty else { return }
+        let follow = followsGame
+        positions = new
+        index = follow ? last : min(index, last)
+    }
+
+    public mutating func go(to position: Int) { index = min(max(position, 0), last) }
+
+    /// The relay's position when it is already past the loaded moves.
+    public func isBehind(_ fen: String?) -> Bool {
+        guard let fen, let end = positions.last else { return fen != nil }
+        return end.fen.split(separator: " ").prefix(2) != fen.split(separator: " ").prefix(2)
+    }
+
+    /// A move that changed the game: worth a stronger tap under the finger.
+    public var isTurningPoint: Bool {
+        guard index > 0, let a = positions[index - 1].eval?.pawns, let b = shown?.eval?.pawns else { return false }
+        return abs(a - b) >= 1.5 && min(abs(a), abs(b)) < 5
+    }
+}
+
 private let standardVariants: Set<String> = [
     "chess", "chess960", "chess 960", "standard", "from position", "classical", "normal",
     "fischerandom", "fischerrandom", "fischer random",

@@ -1,0 +1,182 @@
+import ChessEverCore
+import Foundation
+
+/// One HTTPS request. watchOS blocks sockets and WebSockets on a real watch
+/// (Apple TN3135) while the Simulator allows them, so everything here is plain
+/// URLSession HTTP, which also goes through the iPhone when it is nearby.
+public typealias Send = @Sendable (URLRequest) async throws -> Data
+
+public enum FeedError: Error { case status(Int), noKey }
+
+/// Public, read-only reads with the public key.
+public struct Feed: Sendable {
+    let base: URL
+    let key: String
+    let send: Send
+
+    public init(base: URL = URL(string: "https://oelbsuggrzyqwzmvidju.supabase.co")!,
+                key: String, send: @escaping Send = Feed.http) {
+        self.base = base
+        self.key = key
+        self.send = send
+    }
+
+    @Sendable public static func http(_ request: URLRequest) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else { throw FeedError.status(status) }
+        return data
+    }
+
+    func request(_ path: String, _ query: [(String, String)], timeout: TimeInterval = 12) throws -> URLRequest {
+        guard !key.isEmpty else { throw FeedError.noKey }
+        var parts = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!
+        parts.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) }
+        // `+` in a value would be read as a space.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        var request = URLRequest(url: parts.url!, timeoutInterval: timeout)
+        request.setValue(key, forHTTPHeaderField: "apikey")
+        request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    private func rows<T: Decodable>(_ table: String, _ query: [(String, String)]) async throws -> [T] {
+        try JSONDecoder().decode([T].self, from: await send(request("rest/v1/\(table)", query)))
+    }
+
+    static let columns = "id,round_id,fen,players,last_move,status,last_move_time,last_clock_white,last_clock_black"
+    private static let inPlay = [
+        ("is_mirror", "is.false"), ("or", "(status.is.null,status.in.(\"*\",ongoing,live))"),
+    ]
+
+    private struct LiveRounds: Decodable { let live_round_ids: [String]? }
+
+    /// Games in play now, by the server's rule for "live" (get_live_game_ids,
+    /// which guests may not call): a live round, a move within two hours, not
+    /// finished, no mirror. With `followed`, only games of those players.
+    /// Otherwise the strongest boards of the last half hour.
+    public func liveGames(followed: [Int], now: Date = .now) async throws -> [GameRow] {
+        let since = now.addingTimeInterval(followed.isEmpty ? -1800 : -7200)
+        var query = Self.inPlay + [
+            ("select", Self.columns), ("last_move_time", "gte.\(since.ISO8601Format())"),
+        ]
+        if followed.isEmpty {
+            query += [("order", "last_move_time.desc.nullslast"), ("limit", "80")]
+        } else {
+            query += [("player_fide_ids", "ov.{\(followed.map(String.init).joined(separator: ","))}"), ("limit", "60")]
+        }
+        async let live: [LiveRounds] = rows("settings", [("select", "live_round_ids"), ("id", "eq.1")])
+        let games: [GameRow] = try await rows("games", query)
+        let rounds = Set(try await live.first?.live_round_ids ?? [])
+        let inPlay = games.filter { $0.isPlaying && rounds.contains($0.roundId ?? "") }
+        if followed.isEmpty {
+            return Array(inPlay.sorted { ($0.strength, $1.id) > ($1.strength, $0.id) }.prefix(5))
+        }
+        // The order the reader follows their players in.
+        let rank = Dictionary(zip(followed, 0...), uniquingKeysWith: min)
+        func place(_ game: GameRow) -> Int {
+            (game.players ?? []).compactMap { $0.fideId.flatMap { rank[Int($0)] } }.min() ?? .max
+        }
+        return inPlay.sorted { (place($0), $0.id) < (place($1), $1.id) }
+    }
+
+    public func games(_ ids: [String]) async throws -> [GameRow] {
+        ids.isEmpty ? [] : try await rows("games", [
+            ("select", Self.columns), ("id", Self.list(ids)), ("limit", "\(ids.count)"),
+        ])
+    }
+
+    private struct Pgn: Decodable { let pgn: String? }
+
+    /// The moves, only when someone turns the Crown.
+    public func replay(_ id: String) async throws -> [ReplayPosition] {
+        let found: [Pgn] = try await rows("games", [("select", "pgn"), ("id", "eq.\(id)"), ("limit", "1")])
+        return replayPositions(pgn: found.first?.pgn)
+    }
+
+    public struct NextRound: Decodable, Equatable, Sendable {
+        struct Tour: Decodable, Equatable, Sendable {
+            let name: String?, group_broadcast_id: String?, avg_elo: Double?, is_mirror: Bool?
+        }
+        public let name: String
+        let starts_at: String
+        let tours: Tour?
+        public var event: String { tours?.name ?? "" }
+        public var start: Date? { timestamp(starts_at) }
+    }
+
+    /// For a day without live games: the next round of a followed event, else
+    /// the strongest event that starts within a day of the first one.
+    public func nextRound(followedEvents: [String], now: Date = .now) async throws -> NextRound? {
+        let rounds: [NextRound] = try await rows("rounds", [
+            ("select", "name,starts_at,tours(name,group_broadcast_id,avg_elo,is_mirror)"),
+            ("starts_at", "gt.\(now.ISO8601Format())"), ("order", "starts_at.asc"), ("limit", "100"),
+        ])
+        let open = rounds.filter { $0.start != nil && $0.tours?.is_mirror != true }
+        let followed = Set(followedEvents)
+        if let own = open.first(where: { followed.contains($0.tours?.group_broadcast_id ?? "") }) { return own }
+        guard let first = open.first?.start else { return nil }
+        return open.filter { $0.start! < first.addingTimeInterval(86_400) }
+            .max { ($0.tours?.avg_elo ?? 0, $1.start!) < ($1.tours?.avg_elo ?? 0, $0.start!) }
+    }
+
+    private struct EvalAnswer: Decodable {
+        struct Data: Decodable {
+            struct Line: Decodable { let cp: Double?, mate: Int?, whitePerspective: Bool? }
+            let pvs: [Line]?
+        }
+        let data: Data?
+    }
+
+    /// ChessEver's stored evaluation; nil while there is none.
+    public func evaluation(of fen: String) async throws -> Evaluation? {
+        try await lines(of: fen).first
+    }
+
+    /// One moment from a strong game of the last days where a single move
+    /// wins: the other side has just slipped, and the engine's second choice
+    /// is at least two pawns worse. Nil when none of a few games has one.
+    public func quietPosition(now: Date = .now) async throws -> QuietPosition? {
+        let recent: [GameRow] = try await rows("games", [
+            ("select", Self.columns), ("is_mirror", "is.false"), ("status", "in.(\"1-0\",\"0-1\")"),
+            ("last_move_time", "gte.\(now.addingTimeInterval(-3 * 86_400).ISO8601Format())"),
+            ("order", "last_move_time.desc.nullslast"), ("limit", "60"),
+        ])
+        for game in recent.sorted(by: { ($0.strength, $1.id) > ($1.strength, $0.id) }).prefix(5) {
+            let moves = try await replay(game.id)
+            guard let i = turningPoint(in: moves) else { continue }
+            let found = try await lines(of: moves[i].fen).map(\.pawns)
+            if found.count > 1, abs(found[0] - found[1]) >= 2 {
+                return QuietPosition(game: game, position: moves[i], solution: moves[i + 1])
+            }
+        }
+        return nil
+    }
+
+    public struct QuietPosition: Sendable {
+        public let game: GameRow
+        public let position: ReplayPosition
+        public let solution: ReplayPosition
+    }
+
+    private func lines(of fen: String) async throws -> [Evaluation] {
+        let position = fen.split(separator: " ").prefix(4).joined(separator: " ")
+        do {
+            let data = try await send(request("functions/v1/gamebase-proxy/api/eval", [("fen", position)], timeout: 4))
+            return (try JSONDecoder().decode(EvalAnswer.self, from: data).data?.pvs ?? []).compactMap { line in
+                // Older rows are written from the side to move.
+                let sign = line.whitePerspective == false && position.contains(" b ") ? -1 : 1
+                if let mate = line.mate, mate != 0 { return .mate(mate * sign) }
+                return line.cp.map { .centipawns(Int($0) * sign) }
+            }
+        } catch FeedError.status(404) { return [] }
+    }
+
+    static func list(_ ids: [String]) -> String {
+        "in.(" + ids.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\\\"") + "\"" }.joined(separator: ",") + ")"
+    }
+}
+
+extension GameRow {
+    var strength: Double { (players ?? []).compactMap(\.rating).max() ?? 0 }
+}

@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/utils/board_customization_utils.dart';
 import 'package:chessever2/watch/core/watch_eval.dart';
 import 'package:chessever2/watch/core/watch_replay.dart';
 import 'package:chessever2/watch/core/watch_repository.dart';
 import 'package:chessever2/watch/ui/watch_game_page.dart' show watchClock;
 import 'package:chessever2/watch/ui/watch_live_clock.dart';
+import 'package:chessground/chessground.dart' show ImageChessboardBackground;
 import 'package:dartchess/dartchess.dart' show PgnComment, PgnGame;
 import 'package:flutter_watchos/flutter_watchos.dart'
     show WatchAlwaysOn, WatchCrown, WatchOSNativeBindings;
@@ -108,6 +110,25 @@ void main() {
           index: index,
           last: dial['last'] as int,
         ),
+    ];
+    String hex(int color) =>
+        (color & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
+    json['boards'] = [
+      for (final board in kBoardThemes)
+        {
+          'name': board.name,
+          'light': hex(board.colorScheme.lightSquare.toARGB32()),
+          'dark': hex(board.colorScheme.darkSquare.toARGB32()),
+          'image': switch (board.colorScheme.background) {
+            final ImageChessboardBackground b =>
+              b.image.assetName.split('/').last,
+            _ => null,
+          },
+        },
+    ];
+    json['pieceSets'] = [
+      for (final set in kPieceSets)
+        set.assets.values.first.assetName.split('/').reversed.elementAt(1),
     ];
     if (Platform.environment['UPDATE_WATCH_RULES'] == '1') {
       file.writeAsStringSync(

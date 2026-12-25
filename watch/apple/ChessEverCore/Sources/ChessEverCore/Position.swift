@@ -33,7 +33,9 @@ public struct Piece: Hashable, Sendable {
     /// The FEN letter: upper case for White.
     var letter: UInt8 { side == .white ? role.rawValue - 32 : role.rawValue }
     init(_ side: Side, _ role: Role) { self.side = side; self.role = role }
-    init?(letter: UInt8) {
+    /// `wK`, as the phone's piece pictures are named.
+    public var fileName: String { (side == .white ? "w" : "b") + String(UnicodeScalar(role.rawValue - 32)) }
+    public init?(letter: UInt8) {
         guard let role = Role(rawValue: letter | 32) else { return nil }
         self.init(letter < 97 ? .white : .black, role)
     }

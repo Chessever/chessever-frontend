@@ -4043,5 +4043,199 @@
    2,
    1
   ]
- }
+ },
+ "boards": [
+  {
+   "name": "Brown",
+   "light": "F0D9B6",
+   "dark": "B58863",
+   "image": null
+  },
+  {
+   "name": "Blue",
+   "light": "DEE3E6",
+   "dark": "8CA2AD",
+   "image": null
+  },
+  {
+   "name": "Green",
+   "light": "FFFFDD",
+   "dark": "86A666",
+   "image": null
+  },
+  {
+   "name": "IC",
+   "light": "ECECEC",
+   "dark": "C1C18E",
+   "image": null
+  },
+  {
+   "name": "Blue 2",
+   "light": "97B2C7",
+   "dark": "546F82",
+   "image": "blue2.jpg"
+  },
+  {
+   "name": "Blue 3",
+   "light": "D9E0E6",
+   "dark": "315991",
+   "image": "blue3.jpg"
+  },
+  {
+   "name": "Blue Marble",
+   "light": "EAE6DD",
+   "dark": "7C7F87",
+   "image": "blue-marble.jpg"
+  },
+  {
+   "name": "Canvas",
+   "light": "D7DAEB",
+   "dark": "547388",
+   "image": "canvas2.jpg"
+  },
+  {
+   "name": "Green Plastic",
+   "light": "F2F9BB",
+   "dark": "59935D",
+   "image": "green-plastic.webp"
+  },
+  {
+   "name": "Gray",
+   "light": "B8B8B8",
+   "dark": "7D7D7D",
+   "image": "grey.jpg"
+  },
+  {
+   "name": "Horsey",
+   "light": "F0D9B5",
+   "dark": "946F51",
+   "image": "horsey.jpg"
+  },
+  {
+   "name": "Leather",
+   "light": "D1D1C9",
+   "dark": "C28E16",
+   "image": "leather.jpg"
+  },
+  {
+   "name": "Maple",
+   "light": "E8CEAB",
+   "dark": "BC7944",
+   "image": "maple.jpg"
+  },
+  {
+   "name": "Maple 2",
+   "light": "E2C89F",
+   "dark": "996633",
+   "image": "maple2.jpg"
+  },
+  {
+   "name": "Marble",
+   "light": "93AB91",
+   "dark": "4F644E",
+   "image": "marble.jpg"
+  },
+  {
+   "name": "Metal",
+   "light": "C9C9C9",
+   "dark": "727272",
+   "image": "metal.jpg"
+  },
+  {
+   "name": "Newspaper",
+   "light": "FFFFFF",
+   "dark": "8D8D8D",
+   "image": "newspaper.webp"
+  },
+  {
+   "name": "Olive",
+   "light": "B8B19F",
+   "dark": "6D6655",
+   "image": "olive.jpg"
+  },
+  {
+   "name": "Pink Pyramid",
+   "light": "E8E9B7",
+   "dark": "ED7272",
+   "image": "pink-pyramid.webp"
+  },
+  {
+   "name": "Purple",
+   "light": "9F90B0",
+   "dark": "7D4A8D",
+   "image": "purple.webp"
+  },
+  {
+   "name": "Purple Diag",
+   "light": "E5DAF0",
+   "dark": "957AB0",
+   "image": "purple-diag.webp"
+  },
+  {
+   "name": "Wood",
+   "light": "D8A45B",
+   "dark": "9B4D0F",
+   "image": "wood.jpg"
+  },
+  {
+   "name": "Wood 2",
+   "light": "A38B5D",
+   "dark": "6C5017",
+   "image": "wood2.jpg"
+  },
+  {
+   "name": "Wood 3",
+   "light": "D0CECA",
+   "dark": "755839",
+   "image": "wood3.jpg"
+  },
+  {
+   "name": "Wood 4",
+   "light": "CAAF7D",
+   "dark": "7B5330",
+   "image": "wood4.jpg"
+  }
+ ],
+ "pieceSets": [
+  "cburnett",
+  "merida",
+  "pirouetti",
+  "chessnut",
+  "chess7",
+  "alpha",
+  "reillycraig",
+  "companion",
+  "riohacha",
+  "kosal",
+  "leipzig",
+  "fantasy",
+  "spatial",
+  "celtic",
+  "california",
+  "caliente",
+  "pixel",
+  "firi",
+  "rhosgfx",
+  "maestro",
+  "fresca",
+  "cardinal",
+  "gioco",
+  "tatiana",
+  "staunty",
+  "governor",
+  "dubrovny",
+  "icpieces",
+  "mpchess",
+  "monarchy",
+  "cooke",
+  "shapes",
+  "kiwen-suwi",
+  "horsey",
+  "anarcandy",
+  "xkcd",
+  "letter",
+  "disguised",
+  "symmetric",
+  "totoy"
+ ]
 }

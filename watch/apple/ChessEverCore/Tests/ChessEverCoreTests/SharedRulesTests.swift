@@ -16,9 +16,10 @@ private struct Rules: Decodable {
     struct Text: Decodable { let seconds: Int, text: String }
     struct Label: Decodable { let cp: Int?, mate: Int?, label: String }
     struct Share: Decodable { let pawns: Double, share: Double }
-    struct Dial: Decodable { let last: Int, start: Int, turns: [Double], stops: [Int] }
+    struct Board: Decodable { let name: String, light: String, dark: String, image: String? }
     let games: [Game], now: String, clocks: [Clock], clockTexts: [Text], calmTexts: [Text]
-    let evalLabels: [Label], evalShares: [Share], dial: Dial
+    let evalLabels: [Label], evalShares: [Share]
+    let boards: [Board], pieceSets: [String]
 
     static let shared: Rules = {
         var url = URL(fileURLWithPath: #filePath)
@@ -64,11 +65,19 @@ private func evaluation(_ cp: Int?, _ mate: Int?) -> Evaluation? {
     }
 }
 
-@Test func turnsTheSharedDial() {
-    let shared = Rules.shared.dial
-    var dial = ReplayDial(), index = shared.start
-    for (turn, stop) in zip(shared.turns, shared.stops) {
-        index = dial.turn(turn, index: index, last: shared.last)
-        #expect(index == stop)
-    }
+@Test func offersThePhonesBoardsAndPieces() {
+    #expect(BoardTheme.all.map(\.name) == Rules.shared.boards.map(\.name))
+    #expect(BoardTheme.all.map(\.light) == Rules.shared.boards.map { UInt32($0.light, radix: 16) })
+    #expect(BoardTheme.all.map(\.dark) == Rules.shared.boards.map { UInt32($0.dark, radix: 16) })
+    #expect(BoardTheme.all.map(\.image) == Rules.shared.boards.map(\.image))
+    #expect(pieceSets == Rules.shared.pieceSets)
+}
+
+@Test func findsTheSlipInARealGame() throws {
+    // Erdogmus - Niemann: 20...Qb6 loses to 21.Bxd7.
+    let game = try #require(Rules.shared.games.first { $0.pgn.contains("Erdogmus") })
+    let moves = replayPositions(pgn: game.pgn)
+    let i = try #require(turningPoint(in: moves))
+    #expect(moves[i].label == "20… Qb6")
+    #expect(moves[i + 1].san == "Bxd7")
 }

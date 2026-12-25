@@ -1,0 +1,211 @@
+import ChessEverCore
+import Foundation
+import Testing
+
+@testable import ChessEverLive
+
+private func json(_ value: Any) -> Data { try! JSONSerialization.data(withJSONObject: value) }
+
+private func game(_ id: String, at time: String, move: String = "e2e4", status: String = "*",
+                  fide: Int = 1, rating: Int = 2500) -> [String: Any] {
+    ["id": id, "round_id": "r1", "fen": "8/8/8/8/8/8/8/8 w - - 0 1", "status": status,
+     "last_move": move, "last_move_time": "2026-12-25T14:\(time)+00:00",
+     "players": [["name": "A", "fideId": fide, "rating": rating]]]
+}
+
+/// Answers requests from a script and remembers them.
+private actor Server {
+    var requests = [URLRequest]()
+    var answers: [(match: String, data: Data)]
+    init(_ answers: [(String, Data)]) { self.answers = answers }
+    func answer(_ request: URLRequest) throws -> Data {
+        requests.append(request)
+        let url = (request.httpMethod ?? "GET") + " " + request.url!.absoluteString.removingPercentEncoding!
+        guard let i = answers.firstIndex(where: { url.contains($0.match) }) else {
+            throw FeedError.status(404)
+        }
+        return answers.remove(at: i).data
+    }
+    func paths() -> [String] { requests.map { $0.url!.absoluteString.removingPercentEncoding! } }
+}
+
+private func feed(_ server: Server) -> Feed {
+    Feed(base: URL(string: "https://test.invalid")!, key: "public") { try await server.answer($0) }
+}
+
+private struct Script: ChangeSource {
+    let steps: [FeedChange]
+    func changes(gameIds: [String]) -> AsyncThrowingStream<FeedChange, Error> {
+        AsyncThrowingStream { c in steps.forEach { c.yield($0) }; c.finish() }
+    }
+}
+
+private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(GameRow.self, from: json(g)) }
+
+@Test func readsTheSnapshotOfPhonesAlreadyOut() throws {
+    let old = #"{"kind":"chessever.account.v1","revision":7,"userId":"u","name":"N","eventIds":["e"],"playerIds":["44599790","x"],"playerNames":["Erdogmus"],"preferences":{"heads_up_alerts":true},"publicApiKey":"k"}"#
+    let account = try #require(Account.decode(["_fwl_v1": old]))
+    #expect(account.followed == [44_599_790])
+    #expect(account.boardThemeIndex == nil && BoardTheme.at(account.boardThemeIndex).name == "Gray")
+    #expect(account.isNewer(than: nil) && !account.isNewer(than: account))
+    let out = #"{"kind":"chessever.account.v1","revision":8,"userId":null,"playerIds":["1"],"publicApiKey":"k"}"#
+    #expect(Account.decode(["_fwl_v1": out])?.followed == [])
+    #expect(Account.decode(["_fwl_v1": #"{"kind":"other","revision":1}"#]) == nil)
+    #expect(Account.decode(["revision": 1]) == nil)
+    #expect(Account.openGame("a/b") == nil && Account.openGame("abc") != nil)
+    #expect(Account.wasAccepted(["_fwl_v1": #"{"accepted":true}"#]) && !Account.wasAccepted([:]))
+}
+
+@Test func followedPlayersComeInTheReadersOrder() async throws {
+    let rounds = json([["live_round_ids": ["r1"]]])
+    var stray = game("stray", at: "40:00", fide: 5)
+    stray["round_id"] = "over"
+    let server = Server([("settings", rounds), ("games", json([
+        game("b", at: "40:00", fide: 9), game("a", at: "41:00", fide: 5), stray,
+    ]))])
+    let games = try await feed(server).liveGames(followed: [5, 9])
+    #expect(games.map(\.id) == ["a", "b"])
+    #expect(await server.paths().contains { $0.contains("player_fide_ids=ov.{5,9}") && $0.contains("is_mirror=is.false") })
+}
+
+@Test func withoutAnAccountTheStrongestBoardLeads() async throws {
+    let server = Server([("settings", json([["live_round_ids": ["r1"]]])), ("games", json([
+        game("weak", at: "40:00", rating: 2100), game("top", at: "40:00", rating: 2780),
+    ]))])
+    #expect(try await feed(server).liveGames(followed: []).map(\.id) == ["top", "weak"])
+}
+
+@Test func theNextRoundPrefersFollowedEvents() async throws {
+    func round(_ name: String, _ time: String, _ event: String, _ elo: Int) -> [String: Any] {
+        ["name": name, "starts_at": time, "tours": ["name": event, "group_broadcast_id": event, "avg_elo": elo]]
+    }
+    let rounds = json([
+        round("Round 1", "2026-12-26T06:00:00+00:00", "Open", 2000),
+        round("Round 1", "2026-12-26T11:05:00+00:00", "World Rapid", 2650),
+        round("Round 3", "2026-12-28T09:00:00+00:00", "Mine", 1900),
+    ])
+    let server = Server([("rounds", rounds), ("rounds", rounds)])
+    #expect(try await feed(server).nextRound(followedEvents: [])?.event == "World Rapid")
+    #expect(try await feed(server).nextRound(followedEvents: ["Mine"])?.event == "Mine")
+}
+
+@Test func evaluationsAreAlwaysFromWhitesSide() async throws {
+    func answer(_ line: [String: Any]) -> Data { json(["status": "success", "data": ["pvs": [line]]]) }
+    let server = Server([
+        ("eval", answer(["cp": 120, "mate": NSNull(), "whitePerspective": true])),
+        ("eval", answer(["cp": 120, "whitePerspective": false])), ("eval", answer(["cp": NSNull(), "mate": -2])),
+    ])
+    let black = "8/8/8/8/8/8/8/8 b - - 0 1"
+    #expect(try await feed(server).evaluation(of: black) == .centipawns(120))
+    #expect(try await feed(server).evaluation(of: black) == .centipawns(-120))
+    #expect(try await feed(server).evaluation(of: black) == .mate(-2))
+    #expect(try await feed(server).evaluation(of: black) == nil)
+}
+
+@Test func heldRequestsJoinThenDeliverMoves() async throws {
+    func held(_ status: Int, _ messages: [[String: Any]] = []) -> Data {
+        json(["status": status, "token": "t", "messages": messages.map { String(decoding: json($0), as: UTF8.self) }])
+    }
+    let server = Server([
+        ("GET", held(410)), ("POST", held(200)), ("GET", held(204)),
+        ("GET", held(200, [
+            ["event": "phx_reply", "payload": ["status": "ok"]], ["event": "system", "payload": ["status": "ok"]],
+            ["event": "postgres_changes", "payload": ["data": ["table": "games", "record": game("a", at: "42:00")]]],
+        ])),
+        ("GET", held(200, [["event": "postgres_changes", "payload": ["data": [
+            "table": "games", "record": ["id": "a"], "errors": ["Error 413: Payload Too Large"],
+        ]]]])),
+        ("GET", held(410)),
+    ])
+    var seen = [String]()
+    await #expect(throws: FeedError.self) {
+        for try await change in HeldRequests(feed: feed(server)).changes(gameIds: ["a", "b"]) {
+            switch change {
+            case .joined: seen.append("joined")
+            case .game(let g): seen.append(g.id)
+            case .reload: seen.append("reload")
+            }
+        }
+    }
+    #expect(seen == ["joined", "a", "reload"])
+    let join = String(decoding: await server.requests[1].httpBody!, as: UTF8.self)
+    #expect(join.contains("id=in.(a,b)"))
+}
+
+@MainActor @Test func aLateReadNeverTakesAMoveBack() async {
+    let rounds = json([["live_round_ids": ["r1"]]])
+    let server = Server([
+        ("settings", rounds), ("ov.", json([game("a", at: "40:00", move: "one")])),
+        // The read after joining is older than the pushed move.
+        ("id=in", json([game("a", at: "41:00", move: "two")])),
+    ])
+    let live = LiveGames(
+        feed: feed(server), source: Script(steps: [.game(row(game("a", at: "42:00", move: "three"))), .joined]),
+        pause: { _ in throw CancellationError() })
+    await live.run(followed: [1])
+    #expect(live.games.map(\.lastMove) == ["three"])
+    #expect(live.hasLoaded && !live.isCurrent)
+}
+
+@MainActor @Test func aGameThatEndedMeanwhileShowsItsResult() async {
+    let rounds = json([["live_round_ids": ["r1"]]])
+    let server = Server([
+        ("settings", rounds), ("ov.", json([game("a", at: "40:00")])),
+        ("settings", rounds), ("ov.", json([])), ("id=in", json([game("a", at: "50:00", status: "1-0")])),
+    ])
+    let live = LiveGames(feed: feed(server), source: Script(steps: []), pause: { _ in throw CancellationError() })
+    await live.run(followed: [1])
+    #expect(live.games.map(\.status) == ["*"])
+    await live.run(followed: [1])
+    #expect(live.games.map(\.status) == ["1-0"])
+}
+
+@MainActor @Test func aFailingStreamIsAskedLessAndLessOften() async {
+    struct Broken: ChangeSource {
+        func changes(gameIds: [String]) -> AsyncThrowingStream<FeedChange, Error> {
+            AsyncThrowingStream { $0.finish(throwing: FeedError.status(500)) }
+        }
+    }
+    actor Waits {
+        var all = [Int]()
+        func add(_ s: Int) throws { all.append(s); if all.count == 6 { throw CancellationError() } }
+    }
+    let rounds = json([["live_round_ids": ["r1"]]]), games = json([game("a", at: "40:00")])
+    let server = Server((0..<6).flatMap { _ in [("settings", rounds), ("ov.", games)] })
+    let waits = Waits()
+    let live = LiveGames(feed: feed(server), source: Broken(), pause: { try await waits.add($0) })
+    await live.run(followed: [1])
+    #expect(await waits.all == [2, 4, 8, 16, 30, 30])
+}
+
+@Test func tapsOnlyForWhatConcernsTheReader() {
+    func g(_ fen: String, _ status: String = "*") -> GameRow {
+        var v = game("a", at: "40:00", status: status)
+        v["fen"] = fen
+        v["players"] = [["fideId": 1], ["fideId": 2]]
+        return row(v)
+    }
+    let white = g("8/8 w"), black = g("8/7p b")
+    #expect(signal(from: white, to: black, followed: [1]) == .theirMove)
+    #expect(signal(from: white, to: black, followed: [2]) == nil)
+    #expect(signal(from: nil, to: black, followed: [1]) == nil)
+    #expect(signal(from: white, to: g("8/7p b", "1-0"), followed: [1]) == .won)
+    #expect(signal(from: white, to: g("8/7p b", "1-0"), followed: [2]) == .lost)
+    #expect(signal(from: white, to: g("8/7p b", "1/2-1/2"), followed: [2]) == .drawn)
+    #expect(signal(from: white, to: black, followed: [1, 2]) == nil)
+}
+
+@Test func anEarlierMoveStaysWhileTheGameGoesOn() {
+    let all = replayPositions(pgn: "1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *")
+    var replay = Replay()
+    replay.update(Array(all.prefix(3)))
+    #expect(replay.followsGame && replay.index == 2)
+    replay.update(Array(all.prefix(5)))
+    #expect(replay.index == 4)
+    #expect(replay.isBehind(all.last!.fen) && !replay.isBehind(all[4].fen))
+    replay.go(to: 1)
+    replay.update(all)
+    #expect(replay.shown?.san == "e4" && !replay.followsGame)
+    replay.go(to: 99)
+    #expect(replay.shown?.san == "a6")
+}
