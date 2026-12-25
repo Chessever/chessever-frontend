@@ -1,6 +1,7 @@
 import ChessEverCore
 import ImageIO
 import SwiftUI
+import WidgetKit
 
 extension Color {
     init(rgb: UInt32) {
@@ -57,8 +58,12 @@ struct Flag: View {
 /// The colour a player has, as the phone marks it on game cards.
 struct ColorMark: View {
     let side: Side
+    /// One-colour faces read only how solid something is: black would turn
+    /// white there, so Black's square stays open.
+    @Environment(\.widgetRenderingMode) private var mode
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 2).fill(side == .white ? .white : .black)
+        RoundedRectangle(cornerRadius: 2).fill(side == .white ? .white : mode == .fullColor ? .black : .clear)
             .strokeBorder(.white.opacity(0.55), lineWidth: 1).frame(width: 8, height: 8)
             .accessibilityLabel(side == .white ? "White" : "Black")
     }

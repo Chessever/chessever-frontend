@@ -57,11 +57,13 @@ private struct GameCard: View {
     let evaluation: Evaluation?
 
     private enum Fit { case all, noFlags, fading }
+    /// A flag without its colours is an empty block, so one-colour faces show none.
+    @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
         // The flags give way, on both lines together, before a name loses a letter.
         ViewThatFits(in: .horizontal) {
-            card(.all)
+            if mode == .fullColor { card(.all) }
             card(.noFlags)
             card(.fading)
         }
@@ -77,7 +79,7 @@ private struct GameCard: View {
                 // White's share is white and starts at White's end of the card,
                 // the number is White's too: as on the phone's board.
                 GeometryReader { box in
-                    Capsule().fill(Color.rail).overlay(alignment: .leading) {
+                    Capsule().fill(.white.opacity(0.25)).overlay(alignment: .leading) {
                         if let share = shownShare {
                             Rectangle().fill(.white).frame(width: box.size.width * share).widgetAccentable()
                         }
@@ -128,6 +130,7 @@ private struct GameCard: View {
 /// time to the next round otherwise.
 struct FaceDot: View {
     let entry: FaceEntry
+    @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
         switch entry.content {
@@ -136,7 +139,7 @@ struct FaceDot: View {
             if let score = game.score(top) {
                 VStack(spacing: 2) {
                     Text(score).font(.inter(22, .bold)).widgetAccentable()
-                    Flag(federation: game.player(top)?.fed, height: 9)
+                    if mode == .fullColor { Flag(federation: game.player(top)?.fed, height: 9) }
                 }
                 .accessibilityLabel("\(surname(game.player(top)?.name ?? "")) scored \(score)")
             } else {
@@ -144,7 +147,7 @@ struct FaceDot: View {
                 Ring(share: evaluation?.whiteShare ?? 0) {
                     Text(evaluation?.label ?? "–").font(.inter(14, .bold)).minimumScaleFactor(0.8)
                 } foot: {
-                    HStack(spacing: 3) { ColorMark(side: top); Flag(federation: game.player(top)?.fed, height: 7) }
+                    HStack(spacing: 3) { ColorMark(side: top); if mode == .fullColor { Flag(federation: game.player(top)?.fed, height: 7) } }
                 }
                 .accessibilityLabel("Evaluation").accessibilityValue(evaluation?.label ?? "Unknown")
             }
@@ -176,7 +179,7 @@ private struct Ring<Middle: View, Foot: View>: View {
         GeometryReader { box in
             let line = box.size.width * 0.1
             ZStack {
-                Circle().trim(from: 0, to: 0.75).stroke(Color.rail, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                Circle().trim(from: 0, to: 0.75).stroke(.white.opacity(0.25), style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(135))
                 Circle().trim(from: 0, to: 0.75 * share).stroke(.white, style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(135)).widgetAccentable()
