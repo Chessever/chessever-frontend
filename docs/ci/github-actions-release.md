@@ -14,6 +14,30 @@ public repositories).
 This file covers both repositories (the desktop repo keeps its markdown
 docs local, so the shared guide lives here).
 
+## How a mobile version ships
+
+The owner's routine since 2026-12-25: a patch first, the store right after.
+
+1. Finished work lands on `stable` with its version bump.
+2. The owner tests it on a phone (a local install or a `store: testing` build).
+3. With their yes for that patch, it goes to the version the public has as a
+   Shorebird patch ([below](#shorebird-patches-mobile-patchyml)), first on the
+   `staging` track, then on `stable`.
+4. With their yes for the submission, the same version goes to store review, so
+   new installs get it too.
+5. Phones that have the patch see no update dialog: they already run that
+   version ([docs/phone_update_reminder.md](../phone_update_reminder.md)).
+
+**Version and build number.** The store gets the exact `version:` the patch was
+made from, best the very build testers had: a patch made from `40.12.0+4294`
+is followed by build 4294 as 40.12.0 in the stores. A higher store version is a
+new version to patched phones, and they are offered it.
+
+**What cannot be a patch** (see the table below) goes to the store only.
+Patched phones are then offered it by themselves: the patch tool refuses native
+changes, so no patch can name that version. To make people take it, raise
+`min_app_version`; it looks at the store build, not at the patch.
+
 ## Mobile release
 
 Actions -> **Mobile release** -> Run workflow, on `stable`.
@@ -110,8 +134,7 @@ never be patched, so:
 > or forced, to any version (standing rule, 2026-12-23). A yes to a fix, a push
 > or an earlier patch is not a yes to publish. Say what it changes, which
 > versions and platforms get it, and whether it is silent or forced, then wait.
-> A `dry_run` publishes nothing and needs no yes. Patches are now the usual way
-> to ship; store releases become rare.
+> A `dry_run` publishes nothing and needs no yes.
 
 A patch replaces the app's Dart code on phones without a store review. It
 belongs to exactly one release (version+build); patch numbers start at 1 for
@@ -123,7 +146,8 @@ each release, and a phone only ever gets patches of its own release.
 |---|---|
 | Dart code in `lib/` only | Patch |
 | Dart code plus a pure-Dart package bump in `pubspec.lock` | Patch, with `allow_dependency_changes` after checking the package has no native code |
-| Assets (images, fonts, JSON in `assets/`) | Patch only with `allow_asset_changes`, if Shorebird can carry them; else a store release |
+| Assets listed in `pubspec.yaml` (images, JSON, an icon used for the first time) | Patch: Shorebird carries them for releases built with Flutter 3.50.2 or later (40.10.0 on), up to 100 MB and 500 files. A phone installs code and assets together or not at all |
+| A new font family or weight, launcher icons, splash screens | **Store release** |
 | Anything in `android/`, `ios/`, `watchos/`, the native folders of `third_party/`, a plugin with native code, Info.plist, entitlements, Gradle, Pods, the Stockfish net or other native libraries | **Store release** |
 | A `--dart-define` value (a rotated client key) | Store release: a patch must use the release's exact defines |
 
@@ -143,12 +167,26 @@ version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 |---|---|---|
 | `android`, `ios` | on | Platforms to patch |
 | `releases` | `latest` | `latest` (the newest `shorebird/*` tag) or a list, `40.6.11+4176,40.6.12+4177`: one job per release and platform |
-| `fix_commits` | empty | Fix commit SHAs on `stable`, applied in order to each release's tag. Their `pubspec.yaml` version bumps are dropped (the patch keeps its release's version). Empty: build from a `release/<version+build>` branch that starts at the tag |
+| `fix_commits` | empty | Fix commit SHAs on `stable`, applied in order to each release's tag. Empty: build from the `release/<version+build>` branch, which starts at the tag |
 | `track` | `stable` | `staging` / `beta` reach only builds that ask for that track; `stable` reaches every phone on the release |
 | `rollout` | `100` | Share of phones that get it at first; raise it later with **Mobile update control** (`rollout`). It can only go up |
-| `allow_asset_changes` | off | Let Shorebird carry asset changes |
+| `allow_asset_changes` | off | Leave it off. Shorebird carries `pubspec.yaml` assets by itself; this only hides the warning about files it can not carry, which are then missing on the phone |
 | `allow_dependency_changes` | off | Accept `pubspec.lock` changes you checked are Dart-only |
 | `dry_run` | off | Build and verify the patch, publish nothing |
+
+**A whole version as a patch** (the routine above). Point the release's branch
+at the commit of `stable` that was tested, and leave `fix_commits` empty:
+
+```bash
+git push origin '<commit>:refs/heads/release/40.10.0+4258'
+```
+
+**What version a patched phone runs.** `pubspec.yaml` keeps the release's own
+version, which Shorebird compares. `codeVersion`
+(`lib/services/code_version.dart`) is what the store dialog and the profile page
+show, and it moves on only with a whole version: from a release branch, or when
+the picked commits add up to one. A phone with a few picked fixes is still
+offered the store's version.
 
 The plan job tries the fix on every requested release first. A release whose
 source the fix does not apply to is **skipped** and listed in the run summary
@@ -242,9 +280,12 @@ force the releases that can take it, then raise `min_app_version` for the
 rest once the new store version is live.
 
 **Checking a patch on a device.** Install the TestFlight / internal build of
-that release, open it online, wait a minute, fully quit and reopen. Sentry tags
-every event with `shorebird_patch`, and Amplitude gets `App Patch Applied`
-on the first launch that runs a new patch.
+that release, open it online, wait a minute, fully quit and reopen. The foot of
+the profile page then names the new version over "Build 4258 of 40.10.0, patch
+1". A build installed from a Mac cannot take patches. Sentry tags every event
+with `shorebird_patch` and `code_version`, and Amplitude gets `App Patch
+Applied` on the first launch that runs a new patch. `app_version` and the crash
+release stay the store build's.
 
 ### Testing builds (the default)
 

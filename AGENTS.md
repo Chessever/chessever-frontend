@@ -23,12 +23,13 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 - This repo is public and the app binary is readable: never commit or compile in a credential, private key or local environment file (dart-defines included); keys with write, send or admin rights live only server-side.
 - `stable` is the only working branch, and "main" in the owner's words means `stable`; the git `main` branch is abandoned (its build number is below the stores') and `dev` is only GitHub's stale default PR base.
 - Finished work lands on `stable`, with no PR unless asked (a PR targets `stable` explicitly). In a T3 worktree, commit there and push with `git push origin HEAD:stable`. Push only when the owner or the brief asks to push, merge or ship.
-- Every commit that changes shipped code bumps `version:` in `pubspec.yaml` by one patch and one build (`40.8.5+4191` to `40.8.6+4192`) in the same commit, with the version at the end of the subject, e.g. `fix(share): ... (40.8.6).`; docs, tests, CI and tooling commits are exempt.
+- Every commit that changes shipped code bumps `version:` in `pubspec.yaml` by one patch and one build (`40.8.5+4191` to `40.8.6+4192`) and `codeVersion` in `lib/services/code_version.dart` to match, in the same commit, with the version at the end of the subject, e.g. `fix(share): ... (40.8.6).`; docs, tests, CI and tooling commits are exempt.
 - `chessever_frontend_desktop` follows the same rule, so logic shared by both repos bumps both.
 - Stage explicit paths only (including just the version line of `pubspec.yaml`), because other automation may dirty the tree mid-session.
 
 ## Releases
 
+- Shipping: work lands on `stable`, the owner tests it on a phone, then with their yes it goes out as a Shorebird patch to the public version, and with their yes the same version goes to store review. What cannot be patched goes to the store only.
 - Read `docs/ci/github-actions-release.md` before changing or triggering a release; store builds and Shorebird patches run only from its workflows.
 - Dispatching a release, patch, promote or store-products workflow starts it at once with store credentials (there is no approval step), so dispatch one only when the owner asked for it.
 - Never pass `--allow-native-diffs`: a change to `android/`, `ios/`, `watchos/`, native plugins or dart-defines ships as a store release.

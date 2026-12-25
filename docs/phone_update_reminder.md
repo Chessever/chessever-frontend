@@ -8,6 +8,20 @@ Scope
 - Android/iOS app only. A foreground timer checks the store at expiry.
   There are no push notifications, background jobs or server-side reminders.
 
+Patched phones
+- A Shorebird patch keeps the store build's version, so the dialog compares the
+  store with what the phone runs: the higher of that build's version and
+  `codeVersion` (`lib/services/code_version.dart`, bumped with `pubspec.yaml`;
+  a core test fails when they differ). Equal or higher: no dialog, and an old
+  snooze for that version is cleared. A new major version that came by patch is
+  not forced again.
+- An offer also waits while a patch is downloaded but not started, or ready to
+  download: for that session, and three days at most from the first time
+  (`phone_store_update_patch_wait_v1`). A patch that never arrives, was marked
+  bad or cannot be asked for holds nothing back.
+- `min_app_version` and critical updates look at the store build alone and never
+  wait: they ask for new native code, which no patch brings.
+
 Policy
 - A successful reminder click persists the offered semantic version and an
   absolute UTC deadline exactly 72 hours from the click. The deadline keeps
