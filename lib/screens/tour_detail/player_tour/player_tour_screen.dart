@@ -5,6 +5,7 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -170,7 +171,7 @@ class _StandingsList extends ConsumerWidget {
             // while `tourDetailScreenProvider` is still loading OR has only
             // emitted a transient empty `aboutTourModel.id` (e.g. on a
             // deep-linked cold-start into the Standings tab), which would
-            // otherwise paint "No data available" for the few hundred ms
+            // otherwise paint the empty text for the few hundred ms
             // before the tour detail resolves. Treat that window as still
             // loading and render the skeleton instead.
             final tourDetailAsync = ref.watch(tourDetailScreenProvider);
@@ -185,6 +186,11 @@ class _StandingsList extends ConsumerWidget {
             if (standingsHaventResolvedYet) {
               return const StandingsLoadingList();
             }
+            final emptyTitle = data.isNotEmpty
+                ? ''
+                : isSearching
+                ? 'No players found matching your search'
+                : watchStandingsEmptyTitle(ref);
             return ListView.builder(
               key: const PageStorageKey<String>('standings_list'),
               controller: controller,
@@ -198,11 +204,7 @@ class _StandingsList extends ConsumerWidget {
                 if (data.isEmpty) {
                   return Padding(
                     padding: EdgeInsets.only(top: 48.h),
-                    child: EmptyWidget(
-                      title: isSearching
-                          ? "No players found matching your search"
-                          : "No data available",
-                    ),
+                    child: EmptyWidget(title: emptyTitle),
                   );
                 }
 

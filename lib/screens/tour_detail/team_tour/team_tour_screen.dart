@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/standings/player_standing_section_select.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/standings/team_standing_model.dart';
@@ -118,7 +119,7 @@ class _TeamList extends ConsumerWidget {
         if (allTeams.isEmpty && !isSearching) {
           return Padding(
             padding: EdgeInsets.only(top: 48.h),
-            child: const EmptyWidget(title: "No data available"),
+            child: EmptyWidget(title: watchStandingsEmptyTitle(ref)),
           );
         }
 
