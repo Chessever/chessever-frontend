@@ -1,4 +1,3 @@
-import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart';
 import 'package:chessever2/providers/app_version_provider.dart';
@@ -253,7 +252,7 @@ Widget _iconMark(BuildContext context, IconData icon) => Icon(
 );
 
 /// The reader: their avatar (a tap changes it), their name and how they are
-/// signed in. The coin opens points history, the name opens My Profile.
+/// signed in. Tapping the name opens My Profile.
 class _ReaderHeader extends ConsumerWidget {
   const _ReaderHeader();
 
@@ -308,33 +307,17 @@ class _ReaderHeader extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Keep the points button accessible separately from the profile.
-                          LayoutBuilder(
-                            builder: (context, constraints) => Row(
-                              children: [
-                                Flexible(
-                                  child: ExcludeSemantics(
-                                    child: Text(
-                                      name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: wallText(
-                                        22,
-                                        28,
-                                        FontWeight.w700,
-                                        colors.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (!identity.isGuest)
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: constraints.maxWidth * .45,
-                                    ),
-                                    child: const FriendRewards.menu(),
-                                  ),
-                              ],
+                          ExcludeSemantics(
+                            child: Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: wallText(
+                                22,
+                                28,
+                                FontWeight.w700,
+                                colors.textPrimary,
+                              ),
                             ),
                           ),
                           SizedBox(height: 2.h),
