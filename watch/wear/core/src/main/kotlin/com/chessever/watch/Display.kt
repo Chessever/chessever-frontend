@@ -27,6 +27,7 @@ data class Evaluation(val cp: Int? = null, val mate: Int? = null) {
 data class GameRow(
     val id: String,
     @SerialName("round_id") val roundId: String? = null,
+    @SerialName("tour_id") val tourId: String? = null,
     val fen: String? = null,
     val status: String? = null,
     val players: List<Player>? = null,

@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -100,6 +101,25 @@ class Feed(private val base: String, internal val key: String, internal val send
     suspend fun games(ids: List<String>): List<GameRow> =
         if (ids.isEmpty()) emptyList() else rows("games", "select" to COLUMNS, "id" to "in.(${ids.joinToString(",") { "\"$it\"" }})", "limit" to "${ids.size}")
 
+    @Serializable
+    data class Event(val name: String = "", val players: List<JsonObject>? = null) {
+        val standings get() = players.orEmpty().map(Standing::of)
+    }
+
+    /** The event a game belongs to, with its published table. */
+    suspend fun event(tourId: String): Event? = rows<Event>("tours", "select" to "name,players", "id" to "eq.$tourId", "limit" to "1").firstOrNull()
+
+    /** One player's games in an event, first round first. */
+    suspend fun games(player: Int, tourId: String): List<GameRow> = rows(
+        "games", "select" to COLUMNS, "tour_id" to "eq.$tourId", "player_fide_ids" to "ov.{$player}",
+        "order" to "last_move_time.asc.nullslast,id.asc", "limit" to "40",
+    )
+
+    @Serializable private data class Photo(val url: String? = null)
+
+    /** Where the phone's player photo is, or null. */
+    suspend fun photo(player: Int) = json.decodeFromString<Photo>(send(request("functions/v1/fetch-fide-photo-webp", "fide_id" to "$player"))).url
+
     suspend fun replay(id: String) = replayPositions(rows<Pgn>("games", "select" to "pgn", "id" to "eq.$id", "limit" to "1").firstOrNull()?.pgn)
 
     @Serializable
@@ -166,7 +186,7 @@ class Feed(private val base: String, internal val key: String, internal val send
 
     companion object {
         const val PRODUCTION = "https://oelbsuggrzyqwzmvidju.supabase.co"
-        private const val COLUMNS = "id,round_id,fen,players,last_move,status,last_move_time,last_clock_white,last_clock_black"
+        private const val COLUMNS = "id,round_id,tour_id,fen,players,last_move,status,last_move_time,last_clock_white,last_clock_black"
     }
 }
 

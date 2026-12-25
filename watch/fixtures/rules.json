@@ -4024,5 +4024,108 @@
   "disguised",
   "symmetric",
   "totoy"
+ ],
+ "standings": [
+  {
+   "players": [
+    {
+     "name": "A",
+     "score": 5.5,
+     "rank": 2,
+     "fideId": 1
+    },
+    {
+     "name": "B",
+     "score": 6,
+     "rank": 1,
+     "fideId": 2
+    },
+    {
+     "name": "C",
+     "score": 5.5,
+     "rank": 3,
+     "fideId": 3
+    }
+   ],
+   "order": [
+    "B",
+    "A",
+    "C"
+   ]
+  },
+  {
+   "players": [
+    {
+     "name": "A",
+     "score": 5.5,
+     "fideId": 1
+    },
+    {
+     "name": "B",
+     "score": 6,
+     "fideId": 2
+    },
+    {
+     "name": "C",
+     "score": 5.5,
+     "fideId": 3
+    },
+    {
+     "name": "D",
+     "fideId": 4
+    }
+   ],
+   "order": [
+    "B",
+    "A",
+    "C",
+    "D"
+   ]
+  },
+  {
+   "players": [
+    {
+     "name": "A",
+     "score": 1,
+     "rank": 2,
+     "fideId": 1
+    },
+    {
+     "name": "B",
+     "score": 3,
+     "fideId": 2
+    }
+   ],
+   "order": [
+    "B",
+    "A"
+   ]
+  }
+ ],
+ "scores": [
+  {
+   "value": 0,
+   "text": "0"
+  },
+  {
+   "value": 0.5,
+   "text": "½"
+  },
+  {
+   "value": 1,
+   "text": "1"
+  },
+  {
+   "value": 5.5,
+   "text": "5½"
+  },
+  {
+   "value": 10,
+   "text": "10"
+  },
+  {
+   "value": 2.25,
+   "text": "2.25"
+  }
  ]
 }

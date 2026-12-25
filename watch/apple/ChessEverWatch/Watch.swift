@@ -3,6 +3,7 @@ import ChessEverLive
 import Foundation
 import Observation
 import WatchConnectivity
+import SwiftUI
 import WatchKit
 import WidgetKit
 
@@ -114,6 +115,23 @@ final class WatchModel {
         history.update(moves)
         _ = history.follow(games.first { $0.id == game.id } ?? game)
         histories[game.id] = history
+    }
+
+    /// The tables of events someone looked at, and the photos in them.
+    private(set) var events = [String: Feed.Event]()
+    private(set) var photos = [Int: CGImage]()
+    private var noPhoto = Set<Int>()
+
+    func loadEvent(_ tourId: String) async {
+        if let event = try? await feed.event(tourId) { events[tourId] = event }
+    }
+
+    func loadPhoto(_ player: Int) async {
+        guard photos[player] == nil, !noPhoto.contains(player) else { return }
+        do {
+            let data = try await feed.photo(of: player)
+            if let picture = data.flatMap({ Pictures.photo($0) }) { photos[player] = picture } else { noPhoto.insert(player) }
+        } catch {} // No answer this time; the next look asks again.
     }
 
     /// For a day without games. The position stays the same all day.

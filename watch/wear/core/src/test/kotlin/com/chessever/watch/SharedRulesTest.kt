@@ -10,12 +10,14 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 
 /** watch/fixtures/rules.json is written by the phone's Dart code. */
 @Serializable
 private data class Rules(
     val games: List<Game>, val now: String, val clocks: List<Clock>, val clockTexts: List<Text>, val calmTexts: List<Text>,
     val evalLabels: List<Label>, val evalShares: List<Share>, val boards: List<Board>, val pieceSets: List<String>,
+    val standings: List<Table>, val scores: List<Score>,
 ) {
     @Serializable data class Game(val pgn: String, val positions: List<Stop>)
     @Serializable data class Stop(val fen: String, val label: String, val uci: String? = null, val clock: Double? = null, val cp: Int? = null, val mate: Int? = null)
@@ -23,6 +25,8 @@ private data class Rules(
     @Serializable data class Text(val seconds: Int, val text: String)
     @Serializable data class Label(val cp: Int? = null, val mate: Int? = null, val label: String)
     @Serializable data class Share(val pawns: Double, val share: Double)
+    @Serializable data class Table(val players: List<JsonObject>, val order: List<String>)
+    @Serializable data class Score(val value: Double, val text: String)
     @Serializable data class Board(val name: String, val light: String, val dark: String, val image: String?)
 }
 
@@ -78,6 +82,12 @@ class SharedRulesTest {
         assertEquals(4, Replay().update(all.take(3)).update(all.take(5)).index)
         assertEquals("e4", Replay().update(all.take(5)).go(1).update(all).shown?.san)
         assertEquals("a6", Replay().update(all).go(99).shown?.san)
+    }
+
+    @Test fun ranksAsThePhoneDoes() {
+        val tables = rules.standings.map { t -> table(t.players.map(Standing::of)).also { assertEquals(t.order, it.map(Standing::name)) } }
+        assertEquals(listOf(1, 2, 2, 4), tables[1].indices.map { place(it, tables[1]) })
+        rules.scores.forEach { assertEquals(it.text, scoreText(it.value)) }
     }
 
     @Test fun findsTheSlipInARealGame() {

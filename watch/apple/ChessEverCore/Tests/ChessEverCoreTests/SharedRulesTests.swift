@@ -19,7 +19,9 @@ private struct Rules: Decodable {
     struct Board: Decodable { let name: String, light: String, dark: String, image: String? }
     let games: [Game], now: String, clocks: [Clock], clockTexts: [Text], calmTexts: [Text]
     let evalLabels: [Label], evalShares: [Share]
-    let boards: [Board], pieceSets: [String]
+    struct Table: Decodable { let players: [Standing], order: [String] }
+    struct Score: Decodable { let value: Double, text: String }
+    let boards: [Board], pieceSets: [String], standings: [Table], scores: [Score]
 
     static let shared: Rules = {
         var url = URL(fileURLWithPath: #filePath)
@@ -63,6 +65,13 @@ private func evaluation(_ cp: Int?, _ mate: Int?) -> Evaluation? {
     for s in Rules.shared.evalShares {
         #expect(abs(Evaluation.centipawns(Int((s.pawns * 100).rounded())).whiteShare - s.share) < 0.0001)
     }
+}
+
+@Test func ranksAsThePhoneDoes() {
+    for t in Rules.shared.standings { #expect(table(t.players).map(\.name) == t.order) }
+    for s in Rules.shared.scores { #expect(scoreText(s.value) == s.text) }
+    let shared = table(Rules.shared.standings[1].players)
+    #expect(shared.indices.map { place(of: $0, in: shared) } == [1, 2, 2, 4])
 }
 
 @Test func offersThePhonesBoardsAndPieces() {

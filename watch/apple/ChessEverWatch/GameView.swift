@@ -107,7 +107,7 @@ struct GameView: View {
     }
 }
 
-/// What can be done with a game: a swipe up or a long press away.
+/// More about a game: a swipe up or a long press away.
 private struct GameActions: View {
     let game: GameRow
     let fen: String?
@@ -115,19 +115,39 @@ private struct GameActions: View {
     @Environment(WatchModel.self) private var model
 
     var body: some View {
-        VStack(spacing: 10) {
-            Text("\(surname(game.player(.white)?.name ?? "")) – \(surname(game.player(.black)?.name ?? ""))")
-                .font(.inter(14, .bold)).multilineTextAlignment(.center)
-            Button {
-                Task { answer = await model.phone.open(game.id, fen: fen) ? "Open on your iPhone." : "Not reached. Look for ChessEver in your iPhone's app switcher." }
-            } label: {
-                Text("Open on iPhone").font(.inter(14, .bold)).frame(maxWidth: .infinity)
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 6) {
+                    if let tour = game.tourId {
+                        ForEach([Side.white, .black], id: \.self) { side in
+                            if let player = game.player(side), let fide = player.fideId.map({ Int($0) }), fide > 0 {
+                                NavigationLink {
+                                    PlayerPage(name: player.name ?? "", fide: fide, federation: player.fed, tourId: tour)
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        PlayerPhoto(fide: fide, federation: player.fed, size: 26)
+                                        FadingText(text: surname(player.name ?? "")).font(.inter(14, .bold))
+                                        Spacer(minLength: 0)
+                                    }
+                                }
+                            }
+                        }
+                        NavigationLink { TablePage(tourId: tour) } label: { action("Standings") }
+                    }
+                    Button {
+                        Task { answer = await model.phone.open(game.id, fen: fen) ? "Open on your iPhone." : "Not reached. Look for ChessEver in your iPhone's app switcher." }
+                    } label: { action("Open on iPhone") }
+                    Text(answer ?? (fen == nil ? "At the newest move" : "At this move"))
+                        .font(.inter(12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .padding(.horizontal, 6)
             }
-            .tint(.brand)
-            Text(answer ?? (fen == nil ? "At the newest move" : "At this move"))
-                .font(.inter(12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
-        .padding(.horizontal, 6)
+        .presentationBackground(.black)
+    }
+
+    private func action(_ text: String) -> some View {
+        Text(text).font(.inter(14, .bold)).foregroundStyle(Color.brand).frame(maxWidth: .infinity)
     }
 }
 

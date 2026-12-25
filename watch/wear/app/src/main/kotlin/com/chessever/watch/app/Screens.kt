@@ -1,7 +1,5 @@
 package com.chessever.watch.app
 
-import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.foundation.Canvas
@@ -31,7 +29,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,11 +51,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.guava.await
 import androidx.wear.compose.foundation.BasicSwipeToDismissBox
 import androidx.wear.compose.foundation.CurvedDirection
 import androidx.wear.compose.foundation.CurvedLayout
 import androidx.wear.compose.foundation.CurvedTextStyle
+import androidx.wear.compose.foundation.hierarchicalFocusGroup
 import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
@@ -68,12 +68,10 @@ import androidx.wear.compose.foundation.rotary.RotaryScrollableDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.curvedText
-import androidx.wear.remote.interactions.RemoteActivityHelper
 import com.chessever.watch.GameRow
 import com.chessever.watch.Replay
 import com.chessever.watch.Side
 import com.chessever.watch.countdown
-import com.chessever.watch.gameLink
 import com.chessever.watch.sideOf
 import com.chessever.watch.surname
 import java.time.Duration
@@ -100,8 +98,18 @@ fun ChessEverWatch(model: WatchModel, open: Int? = null, game: String? = null) {
             if (state.games.isEmpty()) QuietDay(model, state.hasLoaded, state.isOffline) else Home(model, state.games, state.isOffline) { shown = it }
         } else {
             BackHandler { shown = null }
-            BasicSwipeToDismissBox(onDismissed = { shown = null }, modifier = Modifier.fillMaxSize().background(Color.Black)) { behind ->
-                if (behind) Home(model, state.games, state.isOffline) {} else GamePager(model, state.games, current)
+            val pages = remember { mutableStateListOf<Page>() }
+            BasicSwipeToDismissBox(onDismissed = { shown = null }, modifier = Modifier.fillMaxSize().background(Color.Black).hierarchicalFocusGroup(pages.isEmpty())) { behind ->
+                if (behind) Home(model, state.games, state.isOffline) {} else GamePager(model, state.games, current) { pages += it }
+            }
+            for (page in pages) key(page) {
+                BackHandler { pages.remove(page) }
+                BasicSwipeToDismissBox(onDismissed = { pages.remove(page) }, modifier = Modifier.fillMaxSize().hierarchicalFocusGroup(page == pages.last())) { behind ->
+                    if (!behind) Box(Modifier.fillMaxSize().background(Color.Black)) {
+                        PageView(model, page) { pages += it }
+                        SystemTime(null)
+                    }
+                }
             }
         }
     }
@@ -172,19 +180,18 @@ private fun PlayerLine(model: WatchModel, game: GameRow, side: Side, k: Float) =
 
 /** The live games side by side: swipe for the next one. */
 @Composable
-private fun GamePager(model: WatchModel, games: List<GameRow>, first: String) {
+private fun GamePager(model: WatchModel, games: List<GameRow>, first: String, more: (Page) -> Unit) {
     val pager = rememberPagerState(games.indexOfFirst { it.id == first }.coerceAtLeast(0)) { games.size }
     val scope = rememberCoroutineScope()
     HorizontalPager(pager, Modifier.fillMaxSize().background(Color.Black), key = { games[it].id }) { page ->
-        LiveGame(model, games[page], active = page == pager.currentPage) { scope.launch { pager.animateScrollToPage((page + 1) % games.size) } }
+        LiveGame(model, games[page], active = page == pager.currentPage, more) { scope.launch { pager.animateScrollToPage((page + 1) % games.size) } }
     }
 }
 
 /** One game: live at its last move, or gone through with the crown or bezel. */
 @Composable
-private fun LiveGame(model: WatchModel, game: GameRow, active: Boolean, next: () -> Unit) {
+private fun LiveGame(model: WatchModel, game: GameRow, active: Boolean, more: (Page) -> Unit, next: () -> Unit) {
     var replay by remember { mutableStateOf(Replay()) }
-    var asksPhone by remember { mutableStateOf(false) }
     val history = model.histories[game.id]
     LaunchedEffect(history) { history?.let { replay = replay.update(it.positions) } }
     LaunchedEffect(game.fen, active) { if (active) model.catchUp(game) }
@@ -230,7 +237,7 @@ private fun LiveGame(model: WatchModel, game: GameRow, active: Boolean, next: ()
                 // The halves of the board step back and forward, for hands off the crown.
                 Row(Modifier.fillMaxSize()) {
                     for (step in listOf(-1, 1)) Spacer(
-                        Modifier.weight(1f).fillMaxHeight().combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { asksPhone = true }) { go(step) },
+                        Modifier.weight(1f).fillMaxHeight().combinedClickable(remember { MutableInteractionSource() }, null, onLongClick = { more(Page.More(game, if (reviewing) replay.shown?.fen else null)) }) { go(step) },
                     )
                 }
             }
@@ -242,7 +249,6 @@ private fun LiveGame(model: WatchModel, game: GameRow, active: Boolean, next: ()
             }
         },
     )
-    if (asksPhone) OpenOnPhone(game, if (reviewing) replay.shown?.fen else null) { asksPhone = false }
 }
 
 /** Both names along the rim, Black above and White below, as they sit at the board. */
@@ -276,26 +282,6 @@ private fun RoundLiveLayout(
     Box(Modifier.offset(y = -gap)) { above() }
     board(Modifier.size(side))
     Box(Modifier.offset(y = gap)) { below() }
-}
-
-/** Opens the game on the phone at the shown move, through the link the phone app already knows. */
-@Composable
-private fun OpenOnPhone(game: GameRow, fen: String?, close: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var answer by remember { mutableStateOf<String?>(null) }
-    BackHandler(onBack = close)
-    Column(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.92f)).clickable(remember { MutableInteractionSource() }, null, onClick = close).padding(horizontal = 24.dp), Arrangement.spacedBy(10.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
-        Text("${surname(game.player(Side.WHITE)?.name.orEmpty())} – ${surname(game.player(Side.BLACK)?.name.orEmpty())}", style = inter(14.sp, FontWeight.Bold), textAlign = TextAlign.Center)
-        Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(24.dp)).background(Brand.copy(alpha = 0.25f)).clickable {
-            scope.launch {
-                answer = runCatching {
-                    RemoteActivityHelper(context).startRemoteActivity(Intent(Intent.ACTION_VIEW, Uri.parse(gameLink(game.id, fen))).addCategory(Intent.CATEGORY_BROWSABLE)).await()
-                }.fold({ "Look at your phone." }, { "Your phone was not reached." })
-            }
-        }, Alignment.Center) { Text("Open on phone", style = inter(14.sp, FontWeight.Bold, Brand)) }
-        Text(answer ?: if (fen == null) "At the newest move" else "At this move", style = inter(12.sp, color = Quiet), textAlign = TextAlign.Center)
-    }
 }
 
 /** No live game: when the next round starts, and one position to solve. */

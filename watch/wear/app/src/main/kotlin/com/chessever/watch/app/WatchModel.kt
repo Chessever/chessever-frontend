@@ -1,6 +1,8 @@
 package com.chessever.watch.app
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.VibrationEffect
 import android.os.VibratorManager
 import androidx.compose.runtime.getValue
@@ -76,6 +78,25 @@ class WatchModel(private val context: Context) {
         } finally { reading.remove(game.id) }
     }
 
+    /** The tables of events someone looked at, and the photos in them. */
+    val events = mutableStateMapOf<String, Feed.Event>()
+    val photos = mutableStateMapOf<Int, Bitmap>()
+    private val noPhoto = mutableSetOf<Int>()
+
+    suspend fun loadEvent(tour: String) { quietly { feed.event(tour) }?.let { events[tour] = it } }
+
+    suspend fun games(player: Int, tour: String) = quietly { feed.games(player, tour) }.orEmpty()
+
+    /** Without an answer the next look asks again; "there is none" is remembered. */
+    suspend fun loadPhoto(player: Int) {
+        if (player in photos || player in noPhoto) return
+        quietly {
+            val picture = feed.photo(player)?.let { read(Request(it, emptyMap())) }?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            if (picture == null) noPhoto += player
+            else photos[player] = Bitmap.createScaledBitmap(picture, 200, 200 * picture.height / picture.width, true)
+        }
+    }
+
     /** For a day without games. The position stays the same all day. */
     suspend fun loadQuietDay() {
         quietly { feed.nextRound(store.events) }?.let { nextRound = it }
@@ -103,7 +124,7 @@ class WatchModel(private val context: Context) {
 }
 
 /** One HTTPS request; cancelling closes a request the server is holding. */
-internal suspend fun send(request: Request): String = withContext(Dispatchers.IO) {
+internal suspend fun read(request: Request): ByteArray = withContext(Dispatchers.IO) {
     val connection = URL(request.url).openConnection() as HttpURLConnection
     suspendCancellableCoroutine { done ->
         done.invokeOnCancellation { connection.disconnect() }
@@ -113,7 +134,9 @@ internal suspend fun send(request: Request): String = withContext(Dispatchers.IO
             request.headers.forEach(connection::setRequestProperty)
             request.body?.let { connection.requestMethod = "POST"; connection.doOutput = true; connection.outputStream.use { out -> out.write(it.toByteArray()) } }
             if (connection.responseCode !in 200..299) throw FeedException(connection.responseCode)
-            connection.inputStream.bufferedReader().readText()
+            connection.inputStream.use { it.readBytes() }
         })
     }
 }
+
+internal suspend fun send(request: Request) = read(request).decodeToString()

@@ -52,7 +52,7 @@ public struct Feed: Sendable {
         try JSONDecoder().decode([T].self, from: await send(request("rest/v1/\(table)", query)))
     }
 
-    static let columns = "id,round_id,fen,players,last_move,status,last_move_time,last_clock_white,last_clock_black"
+    static let columns = "id,round_id,tour_id,fen,players,last_move,status,last_move_time,last_clock_white,last_clock_black"
     private static let inPlay = [
         ("is_mirror", "is.false"), ("or", "(status.is.null,status.in.(\"*\",ongoing,live))"),
     ]
@@ -92,6 +92,37 @@ public struct Feed: Sendable {
         ids.isEmpty ? [] : try await rows("games", [
             ("select", Self.columns), ("id", Self.list(ids)), ("limit", "\(ids.count)"),
         ])
+    }
+
+    public struct Event: Decodable, Sendable {
+        public let name: String
+        public let players: [Standing]?
+    }
+
+    /// The event a game belongs to, with its published table.
+    public func event(_ tourId: String) async throws -> Event? {
+        let found: [Event] = try await rows("tours", [("select", "name,players"), ("id", "eq.\(tourId)"), ("limit", "1")])
+        return found.first
+    }
+
+    /// One player's games in an event, first round first.
+    public func games(of player: Int, in tourId: String) async throws -> [GameRow] {
+        let found: [GameRow] = try await rows("games", [
+            ("select", Self.columns), ("tour_id", "eq.\(tourId)"), ("player_fide_ids", "ov.{\(player)}"),
+            ("order", "last_move_time.asc.nullslast,id.asc"), ("limit", "40"),
+        ])
+        return found
+    }
+
+    private struct Photo: Decodable { let url: String? }
+
+    /// The phone's player photo, or nil. watchOS cannot read WebP, so the
+    /// image service is asked for the original picture.
+    public func photo(of player: Int) async throws -> Data? {
+        let answer = try await send(request("functions/v1/fetch-fide-photo-webp", [("fide_id", String(player))]))
+        guard let text = try JSONDecoder().decode(Photo.self, from: answer).url, var url = URL(string: text) else { return nil }
+        if url.path().contains("/render/image/") { url.append(queryItems: [URLQueryItem(name: "format", value: "origin")]) }
+        return try await send(URLRequest(url: url, timeoutInterval: 12))
     }
 
     private struct Pgn: Decodable { let pgn: String? }

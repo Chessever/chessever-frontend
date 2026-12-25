@@ -11,6 +11,7 @@ on port 8098, so both can run side by side.
   simctl launch <watch> com.chessever.app.watchkitapp -follow 44599790 -feed http://127.0.0.1:8099
 """
 import json
+import os
 import re
 import sys
 import threading
@@ -59,11 +60,38 @@ class Game:
         white = self.at % 2 == 1
         clocks = (m.get("clock"), before.get("clock")) if white else (before.get("clock"), m.get("clock"))
         return {
-            "id": self.id, "round_id": "round", "fen": m["fen"], "last_move": m["uci"],
+            "id": self.id, "round_id": "round", "tour_id": "tour", "fen": m["fen"], "last_move": m["uci"],
             "status": self.tags["Result"] if self.at == len(self.moves) - 1 else "*", "last_move_time": iso(self.since),
             "last_clock_white": clocks[0], "last_clock_black": clocks[1],
             "players": [self.player("White"), self.player("Black")],
         }
+
+
+# The event's thirty results: white, black, 1 / 0 / = (draw), three a round.
+PEOPLE = {"E": ("Erdogmus, Yagiz Kaan", 44599790, "TUR", 2579), "M": ("Muradli, Mahammad", 13409301, "AZE", 2559),
+          "R": ("Sadhwani, Raunak", 35093487, "IND", 2678), "N": ("Niemann, Hans Moke", 2093596, "USA", 2712),
+          "T": ("Tabatabaei, M. Amin", 12521213, "IRI", 2611), "S": ("Suleymanli, Aydin", 13413937, "AZE", 2566)}
+RESULTS = """ET= NS1 MR0
+TR0 SM0 EN1
+NT= ME1 RS1
+MT1 RN= SE1
+TS0 ER1 NM1
+TE1 SN0 RM0
+RT1 MS1 NE0
+TN= EM1 SR1
+TM0 NR0 ES1
+ST0 RE= MN0""".split()
+PHOTOS = os.environ.get("WATCH_PHOTOS")  # a folder with <FIDE id>.jpg, never part of the repo
+
+
+def person(key):
+    name, fide, fed, rating = PEOPLE[key]
+    return {"name": name, "title": "GM", "fideId": fide, "fed": fed, "rating": rating}
+
+
+def standings():
+    score = {k: sum({"1": 1, "0": 0, "=": 0.5}[r[2]] if r[0] == k else {"1": 0, "0": 1, "=": 0.5}[r[2]] for r in RESULTS if k in r[:2]) for k in PEOPLE}
+    return [{**person(k), "score": score[k], "played": 10} for k in sorted(PEOPLE, key=lambda k: -score[k])]
 
 
 GAMES = [Game(i, g["pgn"], g["positions"]) for i, g in enumerate(FIXTURE["games"][:COUNT])]
@@ -116,6 +144,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.hold(query.get("token"))
         if table == "settings":
             return self.reply([{"live_round_ids": ["round"]}])
+        if table == "tours":
+            return self.reply([{"name": "Gashimov Memorial | Blitz", "players": standings()}])
+        if table == "fetch-fide-photo-webp":
+            there = PHOTOS and Path(PHOTOS, f"{query['fide_id']}.jpg").exists()
+            return self.reply({"url": f"http://{self.headers['Host']}/photo/{query['fide_id']}.jpg" if there else None})
+        if url.path.startswith("/photo/") and PHOTOS:
+            body = Path(PHOTOS, table).read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            return self.wfile.write(body)
+        if table == "games" and "tour_id" in query:
+            who = int(re.sub(r"\D", "", query["player_fide_ids"]))
+            words = {"1": "1-0", "0": "0-1", "=": "1/2-1/2"}
+            return self.reply([{"id": f"r{i}", "tour_id": "tour", "status": words[r[2]], "players": [person(r[0]), person(r[1])]}
+                               for i, r in enumerate(RESULTS) if who in (PEOPLE[r[0]][1], PEOPLE[r[1]][1])])
         if table == "games":
             if QUIET and "id" not in query and not query.get("status"):
                 return self.reply([])

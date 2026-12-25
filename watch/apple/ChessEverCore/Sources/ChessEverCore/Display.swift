@@ -44,6 +44,7 @@ public struct GameRow: Codable, Identifiable, Sendable {
     }
     public let id: String
     public let roundId: String?
+    public let tourId: String?
     public let fen: String?
     public private(set) var status: String?
     public let players: [Player]?
@@ -54,7 +55,7 @@ public struct GameRow: Codable, Identifiable, Sendable {
 
     init(id: String, fen: String?, lastMove: String?) {
         self.id = id; self.fen = fen; self.lastMove = lastMove
-        (roundId, status, players, lastMoveTime, lastClockWhite, lastClockBlack) = (nil, "*", nil, nil, nil, nil)
+        (roundId, tourId, status, players, lastMoveTime, lastClockWhite, lastClockBlack) = (nil, nil, "*", nil, nil, nil, nil)
     }
 
     /// A classical clock on a test game; screens only, never a real feed.
@@ -66,7 +67,7 @@ public struct GameRow: Codable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, fen, status, players
-        case roundId = "round_id"
+        case roundId = "round_id", tourId = "tour_id"
         case lastMove = "last_move", lastMoveTime = "last_move_time"
         case lastClockWhite = "last_clock_white", lastClockBlack = "last_clock_black"
     }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/utils/board_customization_utils.dart';
 import 'package:chessever2/watch/core/watch_eval.dart';
+import 'package:chessever2/watch/core/watch_models.dart';
 import 'package:chessever2/watch/core/watch_replay.dart';
 import 'package:chessever2/watch/core/watch_repository.dart';
 import 'package:chessever2/watch/ui/watch_game_page.dart' show watchClock;
@@ -111,6 +112,13 @@ void main() {
           last: dial['last'] as int,
         ),
     ];
+    for (final c in cases('standings')) {
+      final tour = WatchTour.fromJson({'id': 't', 'players': c['players']});
+      c['order'] = [for (final p in tour.standings) p.name];
+    }
+    for (final c in cases('scores')) {
+      c['text'] = watchScore((c['value'] as num).toDouble());
+    }
     String hex(int color) =>
         (color & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();
     json['boards'] = [
