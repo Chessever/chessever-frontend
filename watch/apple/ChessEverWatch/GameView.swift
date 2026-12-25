@@ -1,4 +1,5 @@
 import ChessEverCore
+import ChessEverLive
 import SwiftUI
 
 /// The live games side by side: swipe for the next one.
@@ -31,6 +32,7 @@ struct GameView: View {
     let active: Bool
     let showNext: () -> Void
     @State private var replay = Replay()
+    @State private var showsMore = false
     @Environment(WatchModel.self) private var model
 
     private var reviewing: Bool { !replay.followsGame }
@@ -40,7 +42,10 @@ struct GameView: View {
         let evaluation = (reviewing ? replay.shown?.eval : nil) ?? model.evaluation(of: fen)
         LiveBoardLayout {
             if reviewing {
-                Text(replay.shown?.label ?? "").font(.inter(14, .bold))
+                HStack(spacing: 5) {
+                    Flag(federation: game.player(mover)?.fed)
+                    Text(replay.shown?.label ?? "").font(.inter(14, .bold)).lineLimit(1)
+                }
             } else {
                 HStack(spacing: 6) { PlayerName(game: game, side: .black, followed: followed); PlayerClock(game: game, side: .black, size: 13) }
             }
@@ -54,23 +59,38 @@ struct GameView: View {
             // from there to the next game.
             Button(action: { if reviewing { replay.go(to: replay.last) } else { showNext() } }) {
                 if reviewing {
-                    EvalGraph(replay: replay)
+                    // Whose game it is stays readable after a few turns.
+                    HStack(spacing: 5) {
+                        ColorMark(side: own)
+                        PlayerName(game: game, side: own, followed: followed, showsFlag: false).layoutPriority(1)
+                        EvalGraph(replay: replay).frame(minWidth: 60)
+                    }
                 } else {
                     HStack { PlayerName(game: game, side: .white, followed: followed); Spacer(minLength: 4); PlayerClock(game: game, side: .white) }
                 }
             }
             .buttonStyle(.plain)
             .handGestureShortcut(.primaryAction, isEnabled: active)
+            .accessibilityAction(named: "Open on iPhone") { showsMore = true }
             .accessibilityHint(reviewing ? "Shows the newest move" : "Shows the next game")
         }
         .modifier(CrownReplay(replay: $replay, active: active))
         .testWristDown()
         .task(id: fen) { if active { await model.evaluate(fen) } }
-        .task(id: active) { if active, replay.positions.isEmpty { await load() } }
-        .onChange(of: game.fen) { if !replay.positions.isEmpty, !replay.follow(game) { Task { await load() } } }
+        .task(id: "\(active) \(game.fen ?? "")") { if active { await model.catchUp(game) } }
+        .onChange(of: model.histories[game.id]?.positions.count, initial: true) {
+            if let moves = model.histories[game.id]?.positions { replay.update(moves) }
+        }
+        .userActivity(NSUserActivityTypeBrowsingWeb, isActive: active) { $0.webpageURL = gameLink(game.id, fen: shownFen) }
+        .sheet(isPresented: $showsMore) { GameActions(game: game, fen: shownFen) }
     }
 
     private var followed: Set<Int> { Set(model.followed) }
+    /// The followed player's side; White when none or both are followed.
+    private var own: Side { side(of: followed, in: game) ?? .white }
+    private var mover: Side { fen.contains(" w ") ? .black : .white }
+    /// Nil at the newest move, so the phone goes on following the game.
+    private var shownFen: String? { reviewing ? replay.shown?.fen : nil }
 
     /// The halves of the board step back and forward, for hands off the Crown.
     private var steps: some View {
@@ -79,13 +99,35 @@ struct GameView: View {
                 Color.clear.contentShape(Rectangle()).onTapGesture { replay.go(to: replay.index + step) }
             }
         }
+        .onLongPressGesture { showsMore = true }
+        .simultaneousGesture(DragGesture(minimumDistance: 25).onEnded {
+            if $0.translation.height < -40, abs($0.translation.width) < 30 { showsMore = true }
+        })
         .accessibilityHidden(true)
     }
+}
 
-    private func load() async {
-        guard let moves = try? await model.feed.replay(game.id) else { return }
-        replay.update(moves)
-        _ = replay.follow(game)
+/// What can be done with a game: a swipe up or a long press away.
+private struct GameActions: View {
+    let game: GameRow
+    let fen: String?
+    @State private var answer: String?
+    @Environment(WatchModel.self) private var model
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Text("\(surname(game.player(.white)?.name ?? "")) – \(surname(game.player(.black)?.name ?? ""))")
+                .font(.inter(14, .bold)).multilineTextAlignment(.center)
+            Button {
+                Task { answer = await model.phone.open(game.id, fen: fen) ? "Open on your iPhone." : "Not reached. Look for ChessEver in your iPhone's app switcher." }
+            } label: {
+                Text("Open on iPhone").font(.inter(14, .bold)).frame(maxWidth: .infinity)
+            }
+            .tint(.brand)
+            Text(answer ?? (fen == nil ? "At the newest move" : "At this move"))
+                .font(.inter(12)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 6)
     }
 }
 

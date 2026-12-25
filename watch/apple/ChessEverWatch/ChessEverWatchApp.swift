@@ -14,7 +14,8 @@ struct ChessEverWatchApp: App {
         }
     }
 
-    private var root: some View { RootView().environment(model).environment(\.boardLook, model.look) }
+    private var root: some View { RootView().environment(model).environment(\.boardLook, model.look)
+            .environment(\.feedIsOffline, model.live?.isOffline == true) }
 }
 
 /// Listens while the wrist is up, whichever screen shows.

@@ -11,6 +11,8 @@ public final class LiveGames {
     /// False while the games shown may be out of date.
     public private(set) var isCurrent = false
     public private(set) var hasLoaded = false
+    /// The last attempt failed; the games shown are the last known ones.
+    public private(set) var isOffline = false
     /// Called for live changes the reader should feel; never for what was
     /// caught up on after the wrist rose.
     @ObservationIgnored public var onSignal: ((Signal) -> Void)?
@@ -39,6 +41,7 @@ public final class LiveGames {
                 games = ended + found
                 hasLoaded = true
                 isCurrent = true
+                isOffline = false
                 // Nothing to listen to: the next look at the wrist asks again.
                 guard !found.isEmpty else { return }
                 for try await change in source.changes(gameIds: found.map(\.id)) {
@@ -57,6 +60,7 @@ public final class LiveGames {
             } catch {
                 if Task.isCancelled { return }
                 failures += 1
+                isOffline = true
             }
             isCurrent = false
             guard !Task.isCancelled else { return }

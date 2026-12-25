@@ -8,6 +8,14 @@ public typealias Send = @Sendable (URLRequest) async throws -> Data
 
 public enum FeedError: Error { case status(Int), noKey }
 
+/// The game on chessever.com at the shown position. The phone app opens the
+/// same link on its board, so Handoff carries the exact move.
+public func gameLink(_ id: String, fen: String?) -> URL? {
+    guard id.wholeMatch(of: /[A-Za-z0-9_-]{1,100}/) != nil else { return nil }
+    let page = URL(string: "https://chessever.com/games/\(id)")!
+    return fen.map { page.appending(queryItems: [URLQueryItem(name: "fen", value: $0)]) } ?? page
+}
+
 /// Public, read-only reads with the public key.
 public struct Feed: Sendable {
     let base: URL
@@ -147,14 +155,18 @@ public struct Feed: Sendable {
             guard let i = turningPoint(in: moves) else { continue }
             let found = try await lines(of: moves[i].fen).map(\.pawns)
             if found.count > 1, abs(found[0] - found[1]) >= 2 {
-                return QuietPosition(game: game, position: moves[i], solution: moves[i + 1])
+                return QuietPosition(
+                    gameId: game.id, white: game.player(.white)?.name ?? "", black: game.player(.black)?.name ?? "",
+                    position: moves[i], solution: moves[i + 1])
             }
         }
         return nil
     }
 
-    public struct QuietPosition: Sendable {
-        public let game: GameRow
+    public struct QuietPosition: Codable, Sendable {
+        public let gameId: String
+        public let white: String
+        public let black: String
         public let position: ReplayPosition
         public let solution: ReplayPosition
     }

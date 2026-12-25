@@ -96,13 +96,22 @@ private func evaluation(_ cp: Int?, _ mate: Int?) -> Evaluation? {
             #expect(bare(replay.shown!.san) == bare(p.san))
             #expect(replay.shown!.san.contains("+") == (p.san.contains("+") || p.san.contains("#")))
             #expect(replay.shown!.fen == p.fen)
-            // The list's short form agrees apart from captures and origins.
-            let short = lastMoveText(fen: p.fen, uci: p.uci)
-            #expect(short?.split(separator: " ").first == p.label.split(separator: " ").first)
-            #expect(p.san.hasPrefix("O") ? short!.hasSuffix(bare(p.san)) : bare(p.san).hasSuffix(short!.suffix(2)), "\(p.label) \(p.uci!) gave \(short!)")
         }
         #expect(replay.index == all.count - 1)
         let stray = replay.follow(GameRow(id: "a", fen: "8/8/8/8/8/8/8/8 w - - 0 1", lastMove: "e2e4"))
         #expect(!stray)
     }
+}
+
+@Test func aSilentRelayDoesNotFlagThePlayer() throws {
+    // 32 seconds left, last heard 30 seconds ago; then nothing for a minute.
+    let row = Rules.shared.clocks[0].row, now = try #require(timestamp(Rules.shared.now))
+    #expect(!row.clockHasRunOut(.white, now: now))
+    #expect(row.clockHasRunOut(.white, now: now + 60))
+    #expect(!row.clockHasRunOut(.black, now: now + 60))
+    #expect(row.reportedSeconds(.white) == 32)
+}
+
+@Test func countsDownToTheRound() {
+    #expect([200_000, 73_380, 3599, -4].map(countdown) == ["2 days", "20h 23m", "59:59", "0:00"])
 }

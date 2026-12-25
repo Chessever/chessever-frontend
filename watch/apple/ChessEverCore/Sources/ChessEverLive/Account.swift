@@ -40,9 +40,12 @@ public struct Account: Codable, Equatable, Sendable {
     }
 
     /// Opens a game on the phone, which answers `{"accepted": true}`.
-    public static func openGame(_ id: String) -> [String: Any]? {
-        guard id.wholeMatch(of: /[A-Za-z0-9_-]{1,100}/) != nil else { return nil }
-        return wrap(#"{"kind":"chessever.open-game.v1","gameId":"\#(id)"}"#)
+    /// Phones that do not know `fen` yet open the newest move.
+    public static func openGame(_ id: String, fen: String? = nil) -> [String: Any]? {
+        guard gameLink(id, fen: nil) != nil else { return nil }
+        var message = ["kind": "chessever.open-game.v1", "gameId": id]
+        message["fen"] = fen
+        return (try? JSONEncoder().encode(message)).map { wrap(String(decoding: $0, as: UTF8.self)) }
     }
 
     public static func wasAccepted(_ reply: [String: Any]) -> Bool {

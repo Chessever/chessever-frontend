@@ -27,12 +27,13 @@ final class Phone: NSObject {
         session.sendMessage(Account.syncRequest(revision: account?.revision ?? 0), replyHandler: nil)
     }
 
-    /// True once the phone has opened the game.
-    func open(_ gameId: String) async -> Bool {
-        guard WCSession.default.isReachable, let message = Account.openGame(gameId) else { return false }
+    /// True once the phone has opened the game. WatchConnectivity answers on
+    /// its own queue, so nothing here may belong to the main actor.
+    nonisolated func open(_ gameId: String, fen: String?) async -> Bool {
+        guard WCSession.default.isReachable, let message = Account.openGame(gameId, fen: fen) else { return false }
         return await withCheckedContinuation { done in
-            WCSession.default.sendMessage(message) { done.resume(returning: Account.wasAccepted($0)) }
-                errorHandler: { _ in done.resume(returning: false) }
+            WCSession.default.sendMessage(message) { @Sendable reply in done.resume(returning: Account.wasAccepted(reply)) }
+                errorHandler: { @Sendable _ in done.resume(returning: false) }
         }
     }
 
@@ -68,6 +69,11 @@ final class WatchModel {
     private(set) var live: LiveGames?
     private var evaluations = [Substring: Evaluation]()
     private var feedKey = ""
+    /// The moves of games on screen, read once and then followed live.
+    private(set) var histories = [String: Replay]()
+    private var reading = Set<String>()
+    private(set) var nextRound: Feed.NextRound?
+    private(set) var quiet: Feed.QuietPosition?
 
     var feed: Feed { .make(phone.account) }
     var games: [GameRow] { live?.games ?? [] }
@@ -90,6 +96,39 @@ final class WatchModel {
         }
         phone.askForNews()
         await live?.run(followed: followed)
+    }
+
+    /// The last move as the game's own list names it, once that is known.
+    func lastMove(of game: GameRow) -> String? {
+        guard let history = histories[game.id], !history.isBehind(game.fen) else { return nil }
+        return history.positions.last?.uci == nil ? nil : history.positions.last?.label
+    }
+
+    func catchUp(_ game: GameRow) async {
+        if histories[game.id]?.follow(game) == true { return }
+        guard reading.insert(game.id).inserted else { return }
+        defer { reading.remove(game.id) }
+        guard let moves = try? await feed.replay(game.id), !moves.isEmpty else { return }
+        var history = Replay()
+        history.update(moves)
+        _ = history.follow(games.first { $0.id == game.id } ?? game)
+        histories[game.id] = history
+    }
+
+    /// For a day without games. The position stays the same all day.
+    func loadQuietDay() async {
+        nextRound = (try? await feed.nextRound(followedEvents: phone.account?.eventIds ?? [])) ?? nextRound
+        let day = Date.now.formatted(.iso8601.year().month().day()), store = "quiet"
+        if let kept = UserDefaults.standard.dictionary(forKey: store), kept["day"] as? String == day,
+           let data = kept["position"] as? Data, let position = try? JSONDecoder().decode(Feed.QuietPosition.self, from: data) {
+            quiet = position
+            return
+        }
+        guard let found = try? await feed.quietPosition() else { return }
+        quiet = found
+        if let data = try? JSONEncoder().encode(found) {
+            UserDefaults.standard.set(["day": day, "position": data], forKey: store)
+        }
     }
 
     private func position(_ fen: String) -> Substring {

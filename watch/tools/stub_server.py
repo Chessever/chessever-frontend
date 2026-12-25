@@ -4,7 +4,10 @@
 Replays the first three games of watch/fixtures/rules.json, a move in each
 every few seconds, through the same reads and held requests as production:
 
-  python3 -I watch/tools/stub_server.py [seconds per move] [first move]
+  python3 -I watch/tools/stub_server.py [seconds per move] [first move] [quiet]
+
+`quiet` has no live game, only the next round and finished ones; it listens
+on port 8098, so both can run side by side.
   simctl launch <watch> com.chessever.app.watchkitapp -follow 44599790 -feed http://127.0.0.1:8099
 """
 import json
@@ -19,6 +22,7 @@ from urllib.parse import parse_qs, urlparse
 
 PACE = float(sys.argv[1]) if len(sys.argv) > 1 else 4
 FIRST = int(sys.argv[2]) if len(sys.argv) > 2 else 39
+QUIET = "quiet" in sys.argv
 FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/rules.json").read_text())
 FEDERATIONS = {"44599790": "TUR", "2093596": "USA", "13413937": "AZE", "13409301": "AZE", "12521213": "IRI", "35093487": "IND"}
 moved = threading.Condition()
@@ -112,9 +116,11 @@ class Handler(BaseHTTPRequestHandler):
         if table == "settings":
             return self.reply([{"live_round_ids": ["round"]}])
         if table == "games":
+            if QUIET and "id" not in query and not query.get("status"):
+                return self.reply([])
             asked = [g for g in GAMES if g.id in query.get("id", g.id)]
             if query.get("select") == "pgn":
-                return self.reply([{"pgn": asked[0].so_far()}] if asked else [])
+                return self.reply([{"pgn": asked[0].pgn if QUIET else asked[0].so_far()}] if asked else [])
             return self.reply([g.row() for g in asked])
         if table == "rounds":
             start = datetime.now(timezone.utc) + timedelta(hours=20, minutes=23)
@@ -149,4 +155,4 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=play, daemon=True).start()
-    ThreadingHTTPServer(("127.0.0.1", 8099), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 8098 if QUIET else 8099), Handler).serve_forever()

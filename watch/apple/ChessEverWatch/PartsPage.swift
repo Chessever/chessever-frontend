@@ -4,7 +4,7 @@ import ChessEverLive
 import SwiftUI
 
 /// Shows the building blocks one at a time, for the Simulator only:
-/// `-part live|replay|quiet|edge|boards`, with `-down YES` as with the wrist
+/// `-part live|replay|edge|boards`, with `-down YES` as with the wrist
 /// down. Not a layout proposal.
 struct PartsPage: View {
     let part: String
@@ -12,8 +12,6 @@ struct PartsPage: View {
     @State private var live: LiveGames?
     @State private var evaluation: Evaluation?
     @State private var replay = Replay()
-    @State private var next: Feed.NextRound?
-    @State private var quiet: Feed.QuietPosition?
     @State private var note = "Loading"
     @Environment(\.scenePhase) private var phase
     @Environment(\.isLuminanceReduced) private var dimmed
@@ -25,7 +23,6 @@ struct PartsPage: View {
         Group {
             switch part {
             case "replay": replayPart
-            case "quiet": quietPart
             case "boards": boards
             default: livePart
             }
@@ -74,26 +71,6 @@ struct PartsPage: View {
             do {
                 let game = try await feed.liveGames(followed: phone.account?.followed ?? []).first
                 replay.update(try await feed.replay(game?.id ?? ""))
-            } catch { note = "\(error)" }
-        }
-    }
-
-    @ViewBuilder private var quietPart: some View {
-        VStack(spacing: 4) {
-            if let next, let start = next.start {
-                Text(start, style: .relative).font(.system(size: 20, weight: .bold))
-                Text("\(next.event), \(next.name)").font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            if let quiet {
-                BoardView(fen: quiet.position.fen, lastMove: quiet.position.uci, flipped: quiet.position.fen.contains(" b "))
-                Text(quiet.position.fen.contains(" w ") ? "White to move" : "Black to move").font(.system(size: 12, weight: .bold))
-            } else { Text(note).font(.system(size: 10)) }
-        }
-        .task {
-            do {
-                next = try await feed.nextRound(followedEvents: phone.account?.eventIds ?? [])
-                quiet = try await feed.quietPosition()
-                note = "No position"
             } catch { note = "\(error)" }
         }
     }

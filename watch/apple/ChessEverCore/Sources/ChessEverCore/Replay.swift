@@ -1,5 +1,5 @@
 /// One position of a game as the watch replays it.
-public struct ReplayPosition: Hashable, Sendable {
+public struct ReplayPosition: Hashable, Codable, Sendable {
     public let fen: String
     /// The move that led here in the feed's notation; empty at the start.
     public let san: String

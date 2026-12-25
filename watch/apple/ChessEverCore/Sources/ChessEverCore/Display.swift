@@ -1,7 +1,7 @@
 import Foundation
 
 /// An engine's view from White's side.
-public enum Evaluation: Hashable, Sendable {
+public enum Evaluation: Hashable, Codable, Sendable {
     case centipawns(Int)
     /// Mate in this many moves; negative for Black.
     case mate(Int)
@@ -79,14 +79,23 @@ public struct GameRow: Decodable, Identifiable, Sendable {
         return parts[1] == "w" ? .white : .black
     }
 
-    /// Relay clocks are the seconds left at `last_move_time`; only the side
-    /// to move spends time after it. Without that time nothing is guessed.
-    public func remainingSeconds(_ side: Side, now: Date) -> Int? {
+    public func reportedSeconds(_ side: Side) -> Int? {
         let players = players ?? []
         let index = side == .white ? 0 : 1
         let own = players.count > index ? players[index].clock ?? 0 : 0
-        guard let reported = (side == .white ? lastClockWhite : lastClockBlack).map({ Int($0) })
-            ?? (own > 0 ? Int(own) / 100 : nil) else { return nil }
+        return (side == .white ? lastClockWhite : lastClockBlack).map { Int($0) } ?? (own > 0 ? Int(own) / 100 : nil)
+    }
+
+    /// The running clock would be at zero and the feed has said nothing since:
+    /// the relay is late, not the player. Show the last reported time.
+    public func clockHasRunOut(_ side: Side, now: Date) -> Bool {
+        isPlaying && sideToMove == side && lastMoveTime != nil && remainingSeconds(side, now: now) == 0
+    }
+
+    /// Relay clocks are the seconds left at `last_move_time`; only the side
+    /// to move spends time after it. Without that time nothing is guessed.
+    public func remainingSeconds(_ side: Side, now: Date) -> Int? {
+        guard let reported = reportedSeconds(side) else { return nil }
         guard isPlaying, sideToMove == side, let anchor = lastMoveTime.flatMap(timestamp)
         else { return max(0, reported) }
         return max(0, reported - max(0, Int(now.timeIntervalSince(anchor))))
@@ -117,25 +126,6 @@ public func clockText(_ seconds: Int) -> String {
 /// would be wrong there.
 public func calmClockText(_ seconds: Int) -> String {
     seconds < 60 ? "<1 min" : "\(seconds / 60) min"
-}
-
-/// The last move read from the position alone: `20… Qb6`. A list row has no
-/// earlier position, so captures and checks are not marked there.
-public func lastMoveText(fen: String, uci: String?) -> String? {
-    guard let uci, let move = Move(uci: uci) else { return nil }
-    let parts = fen.split(separator: " ")
-    guard parts.count > 1, let number = parts.count > 5 ? Int(parts[5]) : nil else { return nil }
-    let byWhite = parts[1] == "b"
-    let prefix = byWhite ? "\(number). " : "\(number - 1)… "
-    let men = pieces(in: fen), steps = move.to.file - move.from.file
-    // Castling is written to the rook's square, which is empty afterwards;
-    // any other move leaves its piece there.
-    if men[move.to] == nil || (men[move.to]?.role == .king && abs(steps) == 2) {
-        return prefix + (steps > 0 ? "O-O" : "O-O-O")
-    }
-    guard let piece = men[move.to] else { return nil }
-    if let promotion = move.promotion { return prefix + move.to.name + "=" + String(UnicodeScalar(promotion.rawValue - 32)) }
-    return prefix + (piece.role == .pawn ? "" : String(UnicodeScalar(piece.role.rawValue - 32))) + move.to.name
 }
 
 /// Only the pieces of a FEN: a relay may publish a position our rules would
@@ -174,4 +164,12 @@ extension GameRow {
         guard let players, players.count == 2 else { return nil }
         return players[side == .white ? 0 : 1]
     }
+}
+
+/// How long until a round: days, then hours and minutes, then a ticking clock.
+public func countdown(_ seconds: Int) -> String {
+    let s = max(0, seconds)
+    if s >= 172_800 { return "\(s / 86_400) days" }
+    if s >= 3600 { return "\(s / 3600)h \(s % 3600 / 60)m" }
+    return clockText(s)
 }

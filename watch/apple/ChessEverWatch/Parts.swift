@@ -2,6 +2,11 @@ import ChessEverCore
 import SwiftUI
 import WatchKit
 
+extension EnvironmentValues {
+    /// The games shown are the last known ones: no clock may claim to run.
+    @Entry var feedIsOffline = false
+}
+
 /// The phone's typeface at watch sizes, growing with the reader's text size.
 extension Font {
     enum Weight3 { case regular, medium, bold }
@@ -45,6 +50,16 @@ struct Flag: View {
                 .frame(width: height * 4 / 3, height: height)
                 .clipShape(RoundedRectangle(cornerRadius: 1.5)).opacity(dimmed ? 0.7 : 1)
         }
+    }
+}
+
+/// The colour a player has, as the phone marks it on game cards.
+struct ColorMark: View {
+    let side: Side
+    var body: some View {
+        RoundedRectangle(cornerRadius: 2).fill(side == .white ? .white : .black)
+            .strokeBorder(.white.opacity(0.55), lineWidth: 1).frame(width: 8, height: 8)
+            .accessibilityLabel(side == .white ? "White" : "Black")
     }
 }
 
@@ -140,6 +155,7 @@ struct PlayerClock: View {
     let side: Side
     var size: CGFloat = 15
     @Environment(\.isLuminanceReduced) private var dimmed
+    @Environment(\.feedIsOffline) private var offline
 
     private var runs: Bool { game.isPlaying && game.sideToMove == side && game.lastMoveTime != nil }
 
@@ -152,7 +168,9 @@ struct PlayerClock: View {
 
     private var ticking: some View {
         TimelineView(.periodic(from: .now, by: !runs ? 3600 : dimmed ? 60 : 1)) { time in
-            if let seconds = game.remainingSeconds(side, now: time.date) {
+            let late = game.clockHasRunOut(side, now: time.date)
+            let runs = runs && !late && !offline
+            if let seconds = late || offline ? game.reportedSeconds(side) : game.remainingSeconds(side, now: time.date) {
                 Text(dimmed ? calmClockText(seconds) : clockText(seconds))
                     .font(.inter(dimmed ? size * 0.85 : size, runs || dimmed ? .bold : .medium)).lineLimit(1).fixedSize()
                     .foregroundStyle(dimmed ? Color(white: 0.75) : runs ? .brand : .white.opacity(0.7))

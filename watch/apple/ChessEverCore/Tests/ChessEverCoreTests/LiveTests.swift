@@ -52,7 +52,9 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     #expect(Account.decode(["_fwl_v1": out])?.followed == [])
     #expect(Account.decode(["_fwl_v1": #"{"kind":"other","revision":1}"#]) == nil)
     #expect(Account.decode(["revision": 1]) == nil)
-    #expect(Account.openGame("a/b") == nil && Account.openGame("abc") != nil)
+    #expect(Account.openGame("a/b") == nil)
+    #expect((Account.openGame("abc", fen: "8/8 w")?["_fwl_v1"] as? String)?.contains(#""fen":"8\/8 w""#) == true)
+    #expect(gameLink("abc", fen: "8/8 w - - 0 1")?.absoluteString == "https://chessever.com/games/abc?fen=8/8%20w%20-%20-%200%201")
     #expect(Account.wasAccepted(["_fwl_v1": #"{"accepted":true}"#]) && !Account.wasAccepted([:]))
 }
 

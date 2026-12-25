@@ -1,5 +1,6 @@
 import ChessEverCore
 import SwiftUI
+import WatchKit
 
 /// Every live game at a glance, the reader's own players first.
 struct HomeView: View {
@@ -10,18 +11,22 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $open) {
             ScrollView {
-                TitleLine(text: "Live")
-                LazyVStack(spacing: 9) {
+                TitleLine(text: model.live?.isOffline == true ? "Offline" : "Live")
+                LazyVStack(spacing: GameRowMetrics.gap) {
                     ForEach(model.games) { game in
                         NavigationLink(value: game.id) { GameRowView(game: game, boards: boards) }.buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 5)
+                if model.followed.isEmpty {
+                    Text("Follow players on your iPhone to see them first").font(.inter(12)).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center).padding(.top, 10).padding(.horizontal, 12)
+                }
             }
             .ignoresSafeArea(edges: .top)
             .toolbar(.hidden, for: .navigationBar)
+            .overlay { if model.games.isEmpty { QuietView().background(.black) } }
             .testWristDown()
-            .overlay { if model.games.isEmpty { WaitingView() } }
             .navigationDestination(for: String.self) { id in
                 GamePager(first: id).navigationTransition(.zoom(sourceID: id, in: boards))
             }
@@ -49,14 +54,6 @@ struct TitleLine: View {
     }
 }
 
-/// Stands in until the next round, the quiet-day screen, fills this place.
-private struct WaitingView: View {
-    @Environment(WatchModel.self) private var model
-    var body: some View {
-        if model.live?.hasLoaded == true { Text("No live games").font(.inter(14)) } else { ProgressView() }
-    }
-}
-
 /// What a list row is made of. Where it goes is `GameRowLayout`'s business.
 private struct GameRowView: View {
     let game: GameRow
@@ -74,7 +71,7 @@ private struct GameRowView: View {
             line(.black)
         } middle: {
             HStack {
-                Text(lastMoveText(fen: fen, uci: game.lastMove) ?? "")
+                Text(model.lastMove(of: game) ?? "")
                 Spacer(minLength: 4)
                 Text(game.isFinished ? "" : evaluation?.label ?? "")
             }
@@ -82,7 +79,11 @@ private struct GameRowView: View {
         } bottom: {
             line(.white)
         }
-        .task(id: fen) { await model.evaluate(fen) }
+        .task(id: fen) {
+            async let score: Void = model.evaluate(fen)
+            await model.catchUp(game)
+            await score
+        }
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the game")
     }
@@ -96,6 +97,12 @@ private struct GameRowView: View {
     }
 }
 
+/// Three rows fit under the title on every watch, clear of the corners.
+@MainActor private enum GameRowMetrics {
+    static let gap: CGFloat = 8
+    static let side = min(60, (WKInterfaceDevice.current().screenBounds.height - timeLine - 12 - gap * 2 - 13) / 3)
+}
+
 /// A row: board, bar, and three lines beside them.
 private struct GameRowLayout<Board: View, Bar: View, Top: View, Middle: View, Bottom: View>: View {
     @ViewBuilder var board: Board
@@ -106,7 +113,7 @@ private struct GameRowLayout<Board: View, Bar: View, Top: View, Middle: View, Bo
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let side = BoardView.side(fitting: 58, scale: scale)
+        let side = BoardView.side(fitting: GameRowMetrics.side, scale: scale)
         HStack(spacing: 0) {
             board.frame(width: side, height: side)
             bar.frame(width: 3, height: side).padding(.horizontal, 3)
