@@ -55,7 +55,7 @@ class DiscoveryEventCard extends StatelessWidget {
           onTap: onOpen,
           child: Container(
             decoration: BoxDecoration(
-              color: colors.eventCard,
+              color: colors.surface,
               borderRadius: BorderRadius.circular(8.br),
             ),
             padding: EdgeInsets.all(6.sp),

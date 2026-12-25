@@ -40,7 +40,6 @@ class AppColors extends ThemeExtension<AppColors> {
     required this.evalWhite,
     required this.evalBlack,
     required this.accentText,
-    required this.eventCard,
   });
 
   final Color brand;
@@ -94,10 +93,6 @@ class AppColors extends ThemeExtension<AppColors> {
   /// Fills, rings and indicators keep using [brand].
   final Color accentText;
 
-  /// The event card's fill. Dark sets it a step over the game cards, which
-  /// stand on [surface] under it, so the two are told apart at a glance.
-  final Color eventCard;
-
   static const AppColors dark = AppColors(
     brand: kPrimaryColor,
     brandMuted: Color(0xFF17AAD6),
@@ -131,7 +126,6 @@ class AppColors extends ThemeExtension<AppColors> {
     evalWhite: kWhiteColor,
     evalBlack: kPopUpColor,
     accentText: kPrimaryColor,
-    eventCard: Color(0xFF29292D),
   );
 
   /// Broadcast-ported mint/teal light palette. Values come from
@@ -185,7 +179,6 @@ class AppColors extends ThemeExtension<AppColors> {
     // share melts into the page and the other one carries the bar.
     evalBlack: Color(0xFF5E7174),
     accentText: Color(0xFF005F7D),
-    eventCard: Color(0xFFF4FAF9),
   );
 
   @override
@@ -222,7 +215,6 @@ class AppColors extends ThemeExtension<AppColors> {
     Color? evalWhite,
     Color? evalBlack,
     Color? accentText,
-    Color? eventCard,
   }) {
     return AppColors(
       brand: brand ?? this.brand,
@@ -257,7 +249,6 @@ class AppColors extends ThemeExtension<AppColors> {
       evalWhite: evalWhite ?? this.evalWhite,
       evalBlack: evalBlack ?? this.evalBlack,
       accentText: accentText ?? this.accentText,
-      eventCard: eventCard ?? this.eventCard,
     );
   }
 
@@ -298,7 +289,6 @@ class AppColors extends ThemeExtension<AppColors> {
       evalWhite: Color.lerp(evalWhite, other.evalWhite, t)!,
       evalBlack: Color.lerp(evalBlack, other.evalBlack, t)!,
       accentText: Color.lerp(accentText, other.accentText, t)!,
-      eventCard: Color.lerp(eventCard, other.eventCard, t)!,
     );
   }
 }
