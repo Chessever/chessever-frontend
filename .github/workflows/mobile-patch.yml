@@ -43,7 +43,7 @@ on:
         type: string
         default: "100"
       allow_asset_changes:
-        description: Allow asset changes (images, fonts, JSON). Shorebird refuses them otherwise
+        description: Leave off. pubspec.yaml assets travel by themselves; this only hides files a patch cannot carry
         type: boolean
         default: false
       allow_dependency_changes:

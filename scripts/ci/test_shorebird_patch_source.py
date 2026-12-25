@@ -131,6 +131,42 @@ class RepoTest(unittest.TestCase):
         run('git', 'checkout', '-q', 'stable', cwd=self.repo)
         self.assertEqual(sps.prepare('1.0.1+2', []), ['lib/main.dart'])
 
+    def code_version(self, version, extra=''):
+        self.write('lib/services/code_version.dart',
+                   f"// The version.\n\nconst codeVersion = '{version}';\n{extra}")
+
+    def named(self):
+        with open('lib/services/code_version.dart') as handle:
+            return sps.CODE_VERSION.search(handle.read())[1]
+
+    def test_a_release_branch_at_stable_keeps_the_releases_own_pubspec_version(self):
+        self.write('pubspec.yaml', 'name: app\nversion: 1.2.0+9\n\ndependencies:\n  a: 1\n')
+        self.code_version('1.2.0')
+        self.commit('stable moved on (1.2.0)')
+        run('git', 'update-ref', 'refs/remotes/origin/release/1.0.1+2', 'HEAD', cwd=self.repo)
+        self.assertEqual(sps.prepare('1.0.1+2', []), ['lib/services/code_version.dart'])
+        with open('pubspec.yaml') as handle:
+            self.assertIn('version: 1.0.1+2', handle.read())
+        # The code is all of 1.2.0, and says so.
+        self.assertEqual(self.named(), '1.2.0')
+
+    def test_picked_fixes_name_a_version_only_when_they_are_all_of_it(self):
+        self.write('pubspec.yaml', 'name: app\nversion: 1.1.0+5\n\ndependencies:\n  a: 1\n')
+        self.code_version('1.1.0')
+        self.commit('release 1.1.0')
+        run('git', 'tag', 'shorebird/1.1.0+5', cwd=self.repo)
+        self.write('lib/feature.dart', '// new\n')
+        self.code_version('1.1.1')
+        feature = self.commit('feature (1.1.1)')
+        self.write('lib/main.dart', 'void main() { fix(); }\n')
+        self.code_version('1.1.2')
+        fix = self.commit('fix (1.1.2)')
+        self.assertEqual(sps.prepare('1.1.0+5', [fix]), ['lib/main.dart'])
+        self.assertEqual(self.named(), '1.1.0')
+        run('git', 'checkout', '-q', '-f', 'stable', cwd=self.repo)
+        sps.prepare('1.1.0+5', [feature, fix])
+        self.assertEqual(self.named(), '1.1.2')
+
     def test_nothing_to_patch_with_is_an_error(self):
         with self.assertRaises(sps.PatchSourceError):
             sps.prepare('1.0.1+2', [])
