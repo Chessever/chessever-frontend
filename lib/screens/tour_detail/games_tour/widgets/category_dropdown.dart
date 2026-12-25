@@ -368,14 +368,6 @@ class _CategoryDropdownContent extends HookConsumerWidget {
               ? kCombinedCategoryLabel
               : labels[selectedCategory.tour.id] ?? selectedCategory.tour.name),
       twoLines: title != null,
-      // Combined is live while any of its categories is.
-      status: combinedSelected
-          ? (categories.any(
-                  (category) => category.roundStatus == RoundStatus.live,
-                )
-                ? RoundStatus.live
-                : null)
-          : selectedRound?.roundStatus ?? selectedCategory.roundStatus,
       isOpen: isOpen.value,
       showChevron: hasMultipleOptions,
       constrainWidth: constrainWidth,
@@ -569,7 +561,6 @@ class _OpenPanel {
 /// Stadium-shaped chip button that triggers the dropdown
 class _StadiumChipButton extends HookWidget {
   final String label;
-  final RoundStatus? status;
   final bool isOpen;
   final bool showChevron;
   final bool constrainWidth;
@@ -580,7 +571,6 @@ class _StadiumChipButton extends HookWidget {
 
   const _StadiumChipButton({
     required this.label,
-    this.status,
     required this.isOpen,
     required this.onTap,
     this.showChevron = true,
@@ -644,10 +634,6 @@ class _StadiumChipButton extends HookWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (status == RoundStatus.live) ...[
-                _LiveDot(),
-                SizedBox(width: 8.sp),
-              ],
               Flexible(
                 child: twoLines
                     ? Text(
