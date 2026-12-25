@@ -34,3 +34,21 @@ lets a code go down again, so the owner confirms this before anything is uploade
 - Confirm the Play version codes (above).
 - A tester with a real Apple Watch and one with a real Wear OS watch: double
   tap, vibration, battery, wrist movement, live moves without the phone.
+
+## Alert with the position (drawn, not built)
+
+Sending is a server change and needs its own plan and the owner's yes.
+
+- `onesignal-dispatch` adds `fen`, `last_move`, `status` and both players' names and
+  countries to the `data` of `game_started` and `game_finished`, plus
+  `ios_category: "game"`. It already reads these fields for the texts. OneSignal
+  allows 2048 bytes of `data`. Phone builds without support ignore the new fields.
+- No picture is made on the server. Apple Watch draws the board in a
+  `WKNotificationScene` for the category `game`. On Android the phone draws it in a
+  OneSignal `INotificationServiceExtension` and attaches it, and the system passes
+  that notification on to the watch. Both can use the reader's board and pieces.
+- Both need a store release of the phone app.
+- An alert for a big slip is a new kind of push: something on the server has to
+  notice the slip and limit how many go out.
+- To prove on real devices: that the extra fields reach the watch with a forwarded
+  push, and how Wear OS crops the picture.
