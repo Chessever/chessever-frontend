@@ -1,11 +1,10 @@
-• Faster start, and your local data is kept safe.
-• New page for events before they start: a countdown, the days of play and a reminder.
-• New look for Premium and sign-up.
-• Reports: search and filter them all.
-• Links open the exact game, round and move.
-• Prep downloads run in the background.
-• Repertoire: add several openings at once.
-• Saved games show their tournament.
-• Clearer groups and knockout stages.
-• Better layouts on tablets and foldables.
+• New look for Home, events, games and boards.
+• Events open on the section that is live or plays next.
+• Before an event starts, its page says when standings come.
+• Simpler sign-up, with players from your country first.
+• Library search also finds games.
+• Likes no longer use up one of your free databases.
+• Home stays up to date by itself.
+• Pick your own ChessEver username.
+• Stream sound stops when you leave the board.
 Plus many fixes.
