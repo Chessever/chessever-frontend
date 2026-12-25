@@ -45,6 +45,89 @@ void main() {
     expect(moves.single.total, 3);
   });
 
+  group('last played under a filter', () {
+    MoveAggregate aggregate(
+      List<List<Object?>> buckets,
+      PlayerOpeningTreeFilterCriteria filters,
+    ) => PlayerOpeningTreeMove.fromJson({
+      'u': 'e2e4',
+      't': 9,
+      'lp': '2026-12-20',
+      'fb': buckets,
+    }).toMoveAggregate(filters: filters);
+
+    const dated = [
+      ['w', 'c', 0, 2, 1, 1, 0, '2026-02-15'],
+      ['w', 'b', 1, 3, 3, 0, 0, '2025-11-01'],
+      ['b', 'r', 0, 4, 0, 4, 0, '2026-12-20'],
+      ['b', 'b', 1, 0, 0, 0, 0, '2026-12-19'],
+    ];
+    const white = PlayerOpeningTreeFilterCriteria(color: 'white');
+
+    test('is the latest date among the matching buckets', () {
+      DateTime? played(PlayerOpeningTreeFilterCriteria f) =>
+          aggregate(dated, f).lastPlayed;
+
+      expect(played(white), DateTime(2026, 2, 15));
+      expect(
+        played(const PlayerOpeningTreeFilterCriteria(color: 'black')),
+        DateTime(2026, 12, 20),
+      );
+      expect(
+        played(
+          const PlayerOpeningTreeFilterCriteria(timeControl: TimeControl.blitz),
+        ),
+        DateTime(2025, 11),
+      );
+      expect(
+        played(const PlayerOpeningTreeFilterCriteria(isOnline: true)),
+        DateTime(2025, 11),
+      );
+      expect(
+        played(const PlayerOpeningTreeFilterCriteria()),
+        DateTime(2026, 12, 20),
+      );
+    });
+
+    test('is empty when no game matches', () {
+      final none = aggregate(
+        dated,
+        const PlayerOpeningTreeFilterCriteria(
+          color: 'black',
+          timeControl: TimeControl.blitz,
+        ),
+      );
+      expect(none.total, 0);
+      expect(none.lastPlayed, isNull);
+    });
+
+    test('falls back to the move date for snapshots without bucket dates', () {
+      final old = aggregate([
+        for (final bucket in dated) bucket.sublist(0, 7),
+      ], white);
+      expect(old.total, 5);
+      expect(old.lastPlayed, DateTime(2026, 12, 20));
+    });
+
+    test('reads dates from legacy bucket maps', () {
+      final move = PlayerOpeningTreeMove.fromJson({
+        'uci': 'e2e4',
+        'lastPlayed': '2026-12-20',
+        'filterBuckets': {
+          'color=white|timeControl=classical|isOnline=false': {
+            'total': 1,
+            'white': 1,
+            'lastPlayed': '2026-02-15',
+          },
+        },
+      });
+      expect(
+        move.toMoveAggregate(filters: white).lastPlayed,
+        DateTime(2026, 2, 15),
+      );
+    });
+  });
+
   test('returns no moves for positions missing from backend snapshot', () {
     final index = PlayerOpeningTreeIndex.fromSnapshot(
       PlayerOpeningTreeSnapshot.fromJson(_snapshotJson()),

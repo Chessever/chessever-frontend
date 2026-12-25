@@ -549,8 +549,6 @@ class SqliteOpeningTreeIndex extends PlayerOpeningTreeIndex {
       final total = r[2] as int;
       agg.allTotal += total;
       if (agg.sample == null && r[7] != null) agg.sample = r[7] as int;
-      final last = r[6] as int?;
-      if (last != null && last > agg.last) agg.last = last;
       if (filtered) {
         if (color != null && color.isNotEmpty && treeBucketColor(bucket) != color) {
           continue;
@@ -562,6 +560,8 @@ class SqliteOpeningTreeIndex extends PlayerOpeningTreeIndex {
       agg.w += r[3] as int;
       agg.b += r[4] as int;
       agg.d += r[5] as int;
+      final last = r[6] as int?;
+      if (last != null && last > agg.last) agg.last = last;
     }
     final moves = <MoveAggregate>[
       for (final entry in byMove.entries)
