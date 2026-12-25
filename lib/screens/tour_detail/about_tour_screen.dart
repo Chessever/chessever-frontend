@@ -16,6 +16,7 @@ import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:chessever2/widgets/retrying_network_image.dart';
+import 'package:chessever2/widgets/whole_narrow_picture.dart';
 import 'package:flutter/material.dart';
 import 'package:heroine/heroine.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -191,7 +192,9 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
         isSkeleton,
         aboutModel,
       ),
-      body: Center(
+      // From the top: a short page must not float in the middle.
+      body: Align(
+        alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: BoxConstraints(
             maxWidth: ResponsiveHelper.contentMaxWidth,
@@ -214,9 +217,10 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
                         topLeft: Radius.circular(12.br),
                         topRight: Radius.circular(12.br),
                       ),
-                      child: SizedBox(
-                        height: 240.h,
-                        width: double.infinity,
+                      // Covers are drawn twice as wide as they are high, as the
+                      // event card shows them; a squarer box cut the name off.
+                      child: AspectRatio(
+                        aspectRatio: 2,
                         child: _buildHeroChild(context, aboutModel, isSkeleton),
                       ),
                     ),
@@ -236,20 +240,26 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
                           ),
                         ),
                         SizedBox(height: 12.h),
-                        Text(
-                          aboutModel.description,
-                          style: AppTypography.textSmMedium.copyWith(
-                            color: context.colors.textPrimaryMuted,
+                        if (isSkeleton ||
+                            aboutModel.description.trim().isNotEmpty) ...[
+                          Text(
+                            aboutModel.description,
+                            style: AppTypography.textSmMedium.copyWith(
+                              color: context.colors.textPrimaryMuted,
+                            ),
                           ),
-                        ),
-                        SizedBox(height: 12.h),
-                        TournamentAboutField(
-                          title: 'Players',
-                          description: ratedPlayers
-                              .map((e) => e.displayName)
-                              .join(', '),
-                        ),
-                        SizedBox(height: 12),
+                          SizedBox(height: 12.h),
+                        ],
+                        // Before an event its field is often not published yet.
+                        if (isSkeleton || ratedPlayers.isNotEmpty) ...[
+                          TournamentAboutField(
+                            title: 'Players',
+                            description: ratedPlayers
+                                .map((e) => e.displayName)
+                                .join(', '),
+                          ),
+                          SizedBox(height: 12),
+                        ],
                         TournamentAboutField(
                           title: 'Time Control',
                           description: aboutModel.timeControl,
@@ -332,13 +342,14 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
     bool isSkeleton,
   ) {
     if (!isSkeleton && aboutModel.imageUrl.isNotEmpty) {
+      final cacheWidth =
+          (MediaQuery.sizeOf(context).width *
+                  MediaQuery.devicePixelRatioOf(context))
+              .toInt();
       return RetryingNetworkImage(
         imageUrl: aboutModel.imageUrl,
-        memCacheWidth:
-            (MediaQuery.sizeOf(context).width *
-                    MediaQuery.devicePixelRatioOf(context))
-                .toInt(),
-        alignment: Alignment.topCenter,
+        memCacheWidth: cacheWidth,
+        imageBuilder: WholeNarrowPicture.builder(cacheWidth),
         placeholder: (_) => _buildHeroPlaceholder(),
         errorWidget: (_) => _buildHeroError(),
       );

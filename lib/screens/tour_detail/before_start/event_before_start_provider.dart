@@ -139,6 +139,15 @@ final eventBeforeStartProvider = Provider.autoDispose<EventBeforeStart?>((ref) {
   return before;
 });
 
+/// What an empty standings table says: before the start, when it will come.
+/// Combined goes by the whole event, a table of one category by its own start.
+String watchStandingsEmptyTitle(WidgetRef ref, {bool combined = false}) {
+  final before = ref.watch(eventBeforeStartProvider);
+  return before != null && (!combined || before.wholeEvent)
+      ? 'Standings appear after the first round.'
+      : 'No data available';
+}
+
 /// The selected category's first round, for a category whose date has passed.
 /// Read from the rounds the header has loaded anyway, so an event in play or
 /// finished costs nothing more: its first round is in the past.

@@ -198,7 +198,7 @@ class CategoryDropdown extends ConsumerWidget {
                 'filter_key': 'category',
                 'event_id': category.tour.id,
               });
-              _leaveCombinedOnItsTabs(ref);
+              _leaveCombined(ref);
               ref
                   .read(tourDetailScreenProvider.notifier)
                   .updateSelection(category.tour.id);
@@ -210,7 +210,7 @@ class CategoryDropdown extends ConsumerWidget {
                 'is_live_round': round.roundStatus == RoundStatus.live,
                 'method': 'dropdown',
               });
-              _leaveCombinedOnItsTabs(ref);
+              _leaveCombined(ref);
               // Select the round in the provider
               ref.read(gamesAppBarProvider.notifier).select(round);
               // Also trigger scroll directly from widget context (has correct scope)
@@ -239,12 +239,10 @@ class CategoryDropdown extends ConsumerWidget {
     );
   }
 
-  /// Picking a real category or one of its rounds on a tab Combined changes
-  /// (Games, Standings, Players) leaves Combined: the reader asked that tab
-  /// for one category. On About and Bracket the pick only changes which
-  /// category they describe, and the other tabs stay combined.
-  void _leaveCombinedOnItsTabs(WidgetRef ref) {
-    if (!ref.read(combinedTabActiveProvider)) return;
+  /// Picking a real category or one of its rounds leaves Combined, on every
+  /// tab: what the reader picked by hand stays picked on the next one too.
+  void _leaveCombined(WidgetRef ref) {
+    if (!ref.read(combinedCategorySelectedProvider)) return;
     final groupId = ref.read(combinedCategoryGroupIdProvider);
     if (groupId == null) return;
     unawaited(closeCombinedCategory(ref, groupId));

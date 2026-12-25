@@ -775,7 +775,7 @@ class _EventImage extends ConsumerWidget {
               return RetryingNetworkImage(
                 imageUrl: imageData.imageUrl!,
                 memCacheWidth: cacheWidth,
-                imageBuilder: _wholePicture(cacheWidth),
+                imageBuilder: WholeNarrowPicture.builder(cacheWidth),
                 // The shimmer repaints every frame while the thumbnail loads;
                 // its own layer keeps that from re-recording the whole card.
                 placeholder: (context) => RepaintBoundary(
@@ -904,7 +904,7 @@ class _FlagEventImage extends StatelessWidget {
               RetryingNetworkImage(
                 imageUrl: cover,
                 memCacheWidth: coverWidth,
-                imageBuilder: _wholePicture(coverWidth),
+                imageBuilder: WholeNarrowPicture.builder(coverWidth),
                 errorWidget: (context) => const SizedBox.shrink(),
               ),
           ],
@@ -913,16 +913,6 @@ class _FlagEventImage extends StatelessWidget {
     );
   }
 }
-
-/// A square logo or tall poster whole in the 2:1 box, a wide cover filling it.
-/// [cacheWidth] is the size the loader decoded: asking for the same one shares
-/// it instead of decoding the full picture again.
-Widget Function(BuildContext, ImageProvider) _wholePicture([
-  int? cacheWidth,
-]) =>
-    (context, image) => WholeNarrowPicture(
-      image: ResizeImage.resizeIfNeeded(cacheWidth, null, image),
-    );
 
 /// Dark ground under a flag (phone thumbnail and tablet background): the
 /// shipped dark-mode colours, unchanged.
@@ -1049,7 +1039,7 @@ class _TabletEventBackground extends ConsumerWidget {
           flag,
           RetryingNetworkImage(
             imageUrl: cover,
-            imageBuilder: _wholePicture(),
+            imageBuilder: WholeNarrowPicture.builder(),
             errorWidget: (context) => const SizedBox.shrink(),
           ),
         ],
@@ -1068,7 +1058,7 @@ class _TabletEventBackground extends ConsumerWidget {
           return RetryingNetworkImage(
             imageUrl: imageData.imageUrl!,
             memCacheWidth: cacheWidth,
-            imageBuilder: _wholePicture(cacheWidth),
+            imageBuilder: WholeNarrowPicture.builder(cacheWidth),
             placeholder: (context) => _buildLoadingBackground(context),
             errorWidget: (context) => _buildFlagBackground(
               imageData.fallbackCountryCode,
