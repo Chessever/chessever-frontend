@@ -59,8 +59,13 @@ class SharePoster extends StatelessWidget {
     final kickerText = kicker?.trim() ?? '';
     // MediaQuery and Material are the poster's own: the off-screen capture
     // gives it neither, and the reader's text size must not reach a picture.
+    // Their Reduce Motion does: the preview on the share screen can move.
     return MediaQuery(
-      data: const MediaQueryData(devicePixelRatio: 3.0),
+      data: MediaQueryData(
+        devicePixelRatio: 3.0,
+        disableAnimations:
+            MediaQuery.maybeDisableAnimationsOf(context) ?? false,
+      ),
       child: Directionality(
         textDirection: TextDirection.ltr,
         child: Material(

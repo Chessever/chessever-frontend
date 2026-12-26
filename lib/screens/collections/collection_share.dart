@@ -82,6 +82,8 @@ Future<void> shareCollection(
   } catch (e) {
     debugPrint('[Collections] share image failed: $e');
   }
+  // The reader left while the cover loaded: no sheet over another screen.
+  if (!context.mounted) return;
   try {
     await Share.share(url, sharePositionOrigin: origin);
   } catch (e) {

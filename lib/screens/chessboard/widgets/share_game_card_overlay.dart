@@ -19,7 +19,6 @@ import 'package:share_plus/share_plus.dart';
 
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/share_card.dart';
@@ -307,6 +306,7 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
     try {
       setState(() => _isGenerating = true);
       await _photosReady?.timeout(const Duration(seconds: 3), onTimeout: () {});
+      if (!mounted) return null;
 
       // Wait for the widget tree to stabilize and complete painting
       // This ensures the offscreen widget is fully rendered before capture
@@ -325,7 +325,7 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
       debugPrint('Error capturing screenshot: $e');
       return null;
     } finally {
-      setState(() => _isGenerating = false);
+      if (mounted) setState(() => _isGenerating = false);
     }
   }
 
@@ -386,6 +386,8 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
       _captureShareMessage('share image started', stage: 'share_image_started'),
     );
     final imageBytes = await _captureCard();
+    // Closed while the picture was drawn: there is nobody to share it.
+    if (!mounted) return;
     if (imageBytes == null) {
       _showMessage('Failed to generate image', isError: true);
       return;
@@ -2254,55 +2256,4 @@ class _SharePeaceIconState extends State<_SharePeaceIcon> {
       ),
     );
   }
-}
-
-/// Paints "½" in ink, centred on its INK (the glyph's cap-height box, not
-/// its line box) so it sits dead-centre in the disc at any size.
-@visibleForTesting
-class ShareDrawGlyphPainter extends CustomPainter {
-  const ShareDrawGlyphPainter({this.color = const Color(0xFF0E1A1C)});
-
-  final Color color;
-
-  /// The app's Inter face. Pinned here, not read from [AppTypography],
-  /// because [_capHeight] is Inter's own metric and the painter must not
-  /// depend on the responsive scale being initialised.
-  static const String _fontFamily = 'InterDisplay';
-
-  /// Inter's cap height as a share of the em; the fraction's ink spans
-  /// baseline to cap height.
-  static const double _capHeight = 0.727;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final fontSize = size.shortestSide * 0.66;
-    final painter = TextPainter(
-      text: TextSpan(
-        text: '½',
-        style: TextStyle(
-          fontFamily: _fontFamily,
-          fontSize: fontSize,
-          fontWeight: FontWeight.w700,
-          height: 1,
-          color: color,
-        ),
-      ),
-      textDirection: TextDirection.ltr,
-      textScaler: TextScaler.noScaling,
-    )..layout();
-    final metrics = painter.computeLineMetrics();
-    final baseline = metrics.isEmpty
-        ? painter.height * 0.8
-        : metrics.first.baseline;
-    final inkCenterY = baseline - _capHeight * fontSize / 2;
-    painter.paint(
-      canvas,
-      Offset((size.width - painter.width) / 2, size.height / 2 - inkCenterY),
-    );
-    painter.dispose();
-  }
-
-  @override
-  bool shouldRepaint(ShareDrawGlyphPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
