@@ -1,10 +1,9 @@
-• New look for Home, events, games and boards.
-• Events open on the section that is live or plays next.
-• Before an event starts, its page says when standings come.
-• Simpler sign-up, with players from your country first.
-• Library search also finds games.
-• Likes no longer use up one of your free databases.
-• Home stays up to date by itself.
-• Pick your own ChessEver username.
-• Stream sound stops when you leave the board.
-Plus many fixes.
+• New subscribers can start Premium with a free trial.
+• New pictures when you share games, players, standings and collections.
+• Search puts the event you mean first.
+• Repertoire: add several positions from one notation.
+• Event cards show the next round, also when it starts late.
+• Invite friends straight from your Profile.
+• Clearer Premium pages for Favorites and Countrymen.
+• Profile starts at the top, and lists run cleanly behind the clock.
+Plus small fixes.
