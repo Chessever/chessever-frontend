@@ -333,37 +333,22 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
       final followed =
           ref.read(_provider).gamesFilter?.eco.exactEcoCodes.toSet() ??
           <String>{};
-      final position = await Navigator.of(context).push<RepertoirePosition>(
+      final before = {
+        for (final position in ref.read(_positionsProvider)) position.id,
+      };
+      await Navigator.of(context).push<void>(
         MaterialPageRoute(
           builder: (_) =>
               RepertoireOpeningPicker.position(followedEcoCodes: followed),
         ),
       );
-      if (position == null || !_sameAccount) return;
-      final result = await ref
-          .read(_positionsProvider.notifier)
-          .save(position, premium: ref.read(subscriptionProvider).isSubscribed);
-      if (!mounted || !_sameAccount) return;
-      switch (result) {
-        case PositionSave.saved:
-          setState(() => _selectedTab = _repertoire);
-          _jumpToTab(_repertoire);
-          showAppSnack(
-            context,
-            'Position added',
-            tone: AppSnackTone.success,
-            actionLabel: 'See games',
-            onAction: () => _showPosition(position),
-          );
-        case PositionSave.duplicate:
-          _showMessage(
-            'That position is already in your repertoire.',
-            tone: AppSnackTone.neutral,
-          );
-        case PositionSave.limit:
-          await _upgrade();
-        case PositionSave.unavailable:
-          _showMessage('Couldn’t save this position. Try again.');
+      if (!_sameAccount) return;
+      final added = ref
+          .read(_positionsProvider)
+          .any((position) => !before.contains(position.id));
+      if (added) {
+        setState(() => _selectedTab = _repertoire);
+        _jumpToTab(_repertoire);
       }
     } finally {
       _editing = false;

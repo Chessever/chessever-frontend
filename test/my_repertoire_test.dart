@@ -1,9 +1,13 @@
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
+import 'package:chessever2/screens/chessboard/analysis/chess_game_navigator.dart'
+    show NotationDeleteScope;
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_notation.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
+import 'package:dartchess/dartchess.dart' show Chess;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -357,5 +361,109 @@ void main() {
     expect(await positions.remove(position.id), true);
     expect(writes.last['p_on'], isFalse);
     expect(container.read(provider).star, RepertoireStarChoice.off);
+  });
+
+  group('positions added while playing on', () {
+    void play(RepertoireNotation line, String sans) {
+      for (final san in sans.split(' ')) {
+        line.play(line.current.position.parseSan(san)!, sublines: true);
+      }
+    }
+
+    List<String> moves(RepertoirePly ply) => [
+      for (final move in RepertoireNotation.lineTo(ply)) move.san,
+    ];
+
+    RepertoirePosition entry(RepertoirePly ply) => RepertoirePosition(
+      fen: ply.position.fen,
+      title: 'Line',
+      moves: moves(ply),
+    );
+
+    test('many are saved, one twice is not, and a mark follows the position '
+        'whatever the move order', () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final provider = repertoirePositionsProvider('notation-account');
+      final store = container.read(provider.notifier);
+      bool marked(RepertoirePly ply) =>
+          container.read(provider).any((item) => item.id == ply.positionKey);
+
+      final line = RepertoireNotation();
+      play(line, 'd4 Nf6 c4 e6');
+      final first = line.current;
+      line.current = line.root;
+      play(line, 'c4 e6 d4 Nf6');
+      final transposed = line.current;
+      expect(
+        await store.save(entry(first), premium: false),
+        PositionSave.saved,
+      );
+      expect(marked(first), isTrue);
+      expect(marked(transposed), isTrue);
+      expect(marked(transposed.parent!), isFalse);
+      expect(
+        await store.save(entry(transposed), premium: false),
+        PositionSave.duplicate,
+      );
+      expect(
+        await store.save(entry(transposed.parent!), premium: false),
+        PositionSave.saved,
+      );
+
+      // Deleting the moves leaves what was saved; removing it takes the mark.
+      line.delete(NotationDeleteScope.variation, transposed);
+      expect(container.read(provider), hasLength(2));
+      await store.remove(first.positionKey);
+      expect(marked(first), isFalse);
+    });
+
+    test('sublines promote and delete as on the board, and Undo puts the '
+        'moves back', () {
+      final line = RepertoireNotation();
+      play(line, 'e4 e5 Nf3 Nc6');
+      final main = line.current;
+      line.current = main.parent!;
+      play(line, 'Nf6 Nxe5');
+      final sub = line.current;
+      expect(line.sublineHead(main), isNull);
+      expect(line.sublineHead(sub), same(sub.parent));
+
+      line.promote(sub);
+      expect(line.sublineHead(sub), isNull);
+      expect(line.sublineHead(main), same(main));
+
+      final undo = line.delete(NotationDeleteScope.variation, main)!;
+      expect(line.current, same(main.parent));
+      expect(main.parent!.children, [sub.parent]);
+      expect(undo(), isTrue);
+      expect(main.parent!.children, [sub.parent, main]);
+
+      // A saved line keeps every move from the start after a cut.
+      line.delete(NotationDeleteScope.previous, sub);
+      expect(line.root, same(sub.parent));
+      expect(moves(sub), ['e4', 'e5', 'Nf3', 'Nf6', 'Nxe5']);
+
+      // An old Undo never undoes a newer change.
+      final stale = line.delete(NotationDeleteScope.previous, sub);
+      expect(stale, isNull);
+      play(line, 'd6 Nf3');
+      final cut = line.delete(NotationDeleteScope.remaining, sub)!;
+      play(line, 'Nc6');
+      expect(cut(), isFalse);
+      expect(line.current.san, 'Nc6');
+
+      // Reset board: one tap never loses the notation, not even once a new
+      // move was played.
+      final shown = line.current;
+      final root = line.root;
+      final restore = line.clear();
+      expect(line.current.position.fen, Chess.initial.fen);
+      expect(line.root.children, isEmpty);
+      play(line, 'd4');
+      restore();
+      expect(line.root, same(root));
+      expect(line.current, same(shown));
+    });
   });
 }

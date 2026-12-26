@@ -85,6 +85,7 @@ import 'package:chessever2/screens/chessboard/widgets/board_pinch_layout.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_save_action_icon.dart';
 import 'package:chessever2/screens/chessboard/widgets/engine_pv_spans.dart';
 import 'package:chessever2/screens/chessboard/widgets/notation_action_menu.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_variation_block.dart';
 import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart';
 export 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart'
     show LichessMoveAnnotationTypeX;
@@ -13319,9 +13320,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     return widgets;
   }
 
-  /// Container that wraps an entire variation in a depth-colored left rail
-  /// with a header chip showing the divergence point ("alt to 5...Bc5").
-  /// Beyond depth 4 the indent is capped — rails carry the hierarchy.
+  /// A variation with its rail and header ([NotationVariationBlock]).
   Widget _buildVariationBlock({
     required NotationDisplayToken openParenToken,
     required List<NotationDisplayToken> innerTokens,
@@ -13337,95 +13336,33 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     int reportedMoveCount = 0,
   }) {
     final variation = openParenToken.variation;
-    final depth = openParenToken.depth;
-    final accent = _accentColorForToken(openParenToken);
-    final railColor = accent.withValues(alpha: 0.45);
-    final railWidth = depth == 1 ? 2.0 : 1.5;
-    final indentPx = math.min(depth - 1, 3) * 6.sp;
-
-    final headerText = variation == null
-        ? null
-        : variationAlternativeToText(variation, pointerMap);
-
-    final innerRows = _buildNotationRows(
-      innerTokens,
-      params: params,
-      currentPly: currentPly,
-      currentPointerId: currentPointerId,
-      tailPointerId: tailPointerId,
-      lichessAnnotations: lichessAnnotations,
-      useFigurine: useFigurine,
-      pieceAssets: pieceAssets,
-      pointerMap: pointerMap,
-      rawPgnMode: rawPgnMode,
-      reportedMoveCount: reportedMoveCount,
-    );
-
-    return Padding(
-      padding: EdgeInsets.only(left: indentPx, top: 4.sp, bottom: 4.sp),
-      child: Container(
-        padding: EdgeInsets.only(left: 9.sp, top: 2.sp, bottom: 2.sp),
-        decoration: BoxDecoration(
-          border: Border(
-            left: BorderSide(color: railColor, width: railWidth),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (headerText != null)
-              GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  if (variation != null) _focusVariationHead(variation);
-                },
-                onLongPress: () => _showVariationActions(openParenToken),
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: 3.sp),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.subdirectory_arrow_right_rounded,
-                        size: 11.sp,
-                        color: _variationInk(accent, 0.85),
-                      ),
-                      SizedBox(width: 3.sp),
-                      Flexible(
-                        child: Text(
-                          headerText,
-                          style: AppTypography.textXsRegular.copyWith(
-                            color: _variationInk(accent, 0.85),
-                            fontSize: 10.sp,
-                            fontStyle: FontStyle.italic,
-                            letterSpacing: 0.2,
-                            height: 1.0,
-                          ),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      SizedBox(width: 6.sp),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          _toggleVariationCollapse(openParenToken);
-                        },
-                        child: Icon(
-                          Icons.unfold_less_rounded,
-                          size: 12.sp,
-                          color: _variationInk(accent, 0.55),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ...innerRows,
-          ],
-        ),
+    return NotationVariationBlock(
+      depth: openParenToken.depth,
+      accent: _accentColorForToken(openParenToken),
+      headerText: variation == null
+          ? null
+          : variationAlternativeToText(variation, pointerMap),
+      onHeaderTap: () {
+        HapticFeedback.selectionClick();
+        if (variation != null) _focusVariationHead(variation);
+      },
+      onHeaderLongPress: () => _showVariationActions(openParenToken),
+      onCollapse: () {
+        HapticFeedback.selectionClick();
+        _toggleVariationCollapse(openParenToken);
+      },
+      rows: _buildNotationRows(
+        innerTokens,
+        params: params,
+        currentPly: currentPly,
+        currentPointerId: currentPointerId,
+        tailPointerId: tailPointerId,
+        lichessAnnotations: lichessAnnotations,
+        useFigurine: useFigurine,
+        pieceAssets: pieceAssets,
+        pointerMap: pointerMap,
+        rawPgnMode: rawPgnMode,
+        reportedMoveCount: reportedMoveCount,
       ),
     );
   }
@@ -13767,19 +13704,8 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     HapticFeedback.selectionClick();
   }
 
-  static const List<Color> _variationDepthPalette = [
-    Color(0xFFE9EDCC),
-    Color(0xFFD6E3BC),
-    Color(0xFFBFD3CB),
-    Color(0xFFA6C2DA),
-    Color(0xFF8EB2CB),
-  ];
-
-  /// A variation accent drawn as text or a glyph. Dark keeps the tuned
-  /// alpha; on paper the accent is already the AA ink and any alpha on top
-  /// would sink it back under 4.5:1, so it is drawn solid.
   Color _variationInk(Color accent, double alpha) =>
-      context.isLightTheme ? accent : accent.withValues(alpha: alpha);
+      notationVariationInk(context, accent, alpha);
 
   Color _accentColorForToken(NotationDisplayToken token) {
     final depth = math.max(1, token.depth);
@@ -13787,32 +13713,8 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     return _colorForVariationAccent(depth, seed: seed);
   }
 
-  Color _colorForVariationAccent(int depth, {String? seed}) {
-    final hue = (seed == null || seed.isEmpty)
-        ? _colorForVariationDepth(depth)
-        : _colorFromSeed(seed);
-    // The depth palette is pale on purpose (it reads on black). On paper the
-    // same hue is darkened until chip text, "Read more" and rails clear AA.
-    return legibleHueInk(context, hue);
-  }
-
-  Color _colorFromSeed(String seed) {
-    final normalizedSeed = seed.hashCode & 0x7fffffff;
-    final random = math.Random(normalizedSeed);
-    final hue = random.nextDouble() * 360.0;
-    final saturation = 0.45 + random.nextDouble() * 0.35;
-    final lightness = 0.45 + random.nextDouble() * 0.25;
-    final hslColor = HSLColor.fromAHSL(1.0, hue, saturation, lightness);
-    return hslColor.toColor();
-  }
-
-  Color _colorForVariationDepth(int depth) {
-    if (depth <= 0) {
-      return context.colors.textPrimary;
-    }
-    final paletteIndex = (depth - 1) % _variationDepthPalette.length;
-    return _variationDepthPalette[paletteIndex];
-  }
+  Color _colorForVariationAccent(int depth, {String? seed}) =>
+      notationVariationAccent(context, depth, seed: seed);
 
   LichessMoveAnnotation? _resolveLichessAnnotation(
     NotationDisplayToken token,
@@ -14271,18 +14173,12 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       //   ),
     ];
 
-    final hasExpandedOptions = actions.length > 3;
-    final initialSheetFraction = hasExpandedOptions
-        ? _variantActionSheetInitialFraction
-        : _mainlineActionSheetInitialFraction;
-
     await _showNotationActionSheet(
       context: hostContext,
       title: isNullMove ? 'Null move' : moveText,
       actions: actions,
       commentConfig: commentConfig,
       timeSpentLabel: timeSpentLabel,
-      initialSheetFraction: initialSheetFraction,
       peekPixels: boardSheetAnchorPixels.value,
     );
   }
@@ -14354,18 +14250,12 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       if (_notationDeleteAction(params, headPointer) case final delete?) delete,
     ];
 
-    final hasExpandedOptions = actions.length > 3;
-    final initialSheetFraction = hasExpandedOptions
-        ? _variantActionSheetInitialFraction
-        : _mainlineActionSheetInitialFraction;
-
     await _showNotationActionSheet(
       context: hostContext,
       title: 'Variation',
       subtitle: 'Variation options',
       actions: actions,
       commentConfig: commentConfig,
-      initialSheetFraction: initialSheetFraction,
       peekPixels: boardSheetAnchorPixels.value,
     );
   }
@@ -16164,9 +16054,6 @@ class _PrincipalVariationListState
   String _formatEvalLabel(AnalysisLine line) => enginePvEvalLabel(line);
 }
 
-const double _mainlineActionSheetInitialFraction = 0.45;
-const double _variantActionSheetInitialFraction = 0.55;
-
 class _TimeControlSnapshot {
   final Duration? base;
   final Duration increment;
@@ -16181,22 +16068,26 @@ Future<void> _showNotationActionSheet({
   required List<NotationActionItem> actions,
   _VariationCommentSheetConfig? commentConfig,
   String? timeSpentLabel,
-  double initialSheetFraction = _mainlineActionSheetInitialFraction,
   double? peekPixels,
 }) async {
   final hostContext = context;
   final route = ChessSheetRoutes.actionMenu(
     context: context,
     barrierColor: Colors.transparent,
-    builder: (_) => _NotationActionSheet(
+    builder: (_) => NotationActionSheet(
       title: title,
       subtitle: subtitle,
       actions: actions,
       hostContext: hostContext,
-      commentConfig: commentConfig,
       timeSpentLabel: timeSpentLabel,
-      initialSheetFraction: initialSheetFraction,
-      peekPixels: peekPixels,
+      onComment: commentConfig == null
+          ? null
+          : (sheetContext) => _openNotationCommentPage(
+              sheetContext,
+              config: commentConfig,
+              hostContext: hostContext,
+              peekPixels: peekPixels,
+            ),
     ),
   );
   // The move's actions hang over the board for a moment: the board stays
@@ -16204,6 +16095,35 @@ Future<void> _showNotationActionSheet({
   _markTransientCover(route);
 
   await Navigator.of(context).push(route);
+}
+
+/// The comment editor as the next page of the move's actions sheet.
+Future<void> _openNotationCommentPage(
+  BuildContext sheetContext, {
+  required _VariationCommentSheetConfig config,
+  required BuildContext hostContext,
+  double? peekPixels,
+}) async {
+  // Under the board's lower player row when it has been measured, so the
+  // board and both names stay visible while the note is written.
+  final anchored = peekPixels != null && peekPixels > 0;
+  final offset = anchored
+      ? CommentEditorSheetOffset(SheetOffset.absolute(peekPixels))
+      : const CommentEditorSheetOffset(
+          SheetOffset.proportionalToViewport(0.56),
+        );
+  await Navigator.of(sheetContext).push(
+    SpringPagedSheetRoute(
+      scrollConfiguration: const SheetScrollConfiguration(),
+      dragConfiguration: ChessSheetConfigs.commentEditor,
+      initialOffset: offset,
+      snapGrid: anchored
+          ? SheetSnapGrid.single(snap: offset)
+          : ChessSheetConfigs.commentEditorSnaps(minFlingSpeed: 650.0),
+      builder: (context) =>
+          _NotationCommentPage(config: config, hostContext: hostContext),
+    ),
+  );
 }
 
 /// Routes the board marked as hanging over it for a moment (its move
@@ -16229,166 +16149,6 @@ class _VariationCommentSheetConfig {
     this.initialValue,
     required this.onSubmit,
   });
-}
-
-class _NotationActionSheet extends ConsumerWidget {
-  final String title;
-  final String? subtitle;
-  final List<NotationActionItem> actions;
-  final BuildContext hostContext;
-  final _VariationCommentSheetConfig? commentConfig;
-  final String? timeSpentLabel;
-  final double initialSheetFraction;
-
-  /// Measured height that lands the comment page's top edge under the board's
-  /// lower player row.
-  final double? peekPixels;
-
-  const _NotationActionSheet({
-    required this.title,
-    this.subtitle,
-    required this.actions,
-    required this.hostContext,
-    this.commentConfig,
-    this.timeSpentLabel,
-    required this.initialSheetFraction,
-    this.peekPixels,
-  });
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // A share of the viewport (the old behaviour) put the menu's top edge above
-    // the board's lower player row on tall phones, hiding the name and clock.
-    // One snap, at the menu's own height: it rests at the bottom of the screen
-    // and cannot be dragged taller. A long action list may still reach past
-    // the row. [peekPixels] only places the comment page opened from here.
-    final contentOffset = const RelativeSheetOffset(1.0);
-    final snapGrid = SheetSnapGrid.single(snap: contentOffset);
-
-    final navigator = Navigator(
-      onGenerateInitialRoutes: (_, __) => [
-        SpringPagedSheetRoute(
-          scrollConfiguration: const SheetScrollConfiguration(),
-          dragConfiguration: ChessSheetConfigs.actionMenu,
-          initialOffset: contentOffset,
-          snapGrid: snapGrid,
-          builder: (context) => _NotationActionListPage(
-            title: title,
-            subtitle: subtitle,
-            actions: actions,
-            commentConfig: commentConfig,
-            hostContext: hostContext,
-            timeSpentLabel: timeSpentLabel,
-            peekPixels: peekPixels,
-          ),
-        ),
-      ],
-    );
-
-    return SheetKeyboardDismissible(
-      dismissBehavior: const DragDownSheetKeyboardDismissBehavior(
-        isContentScrollAware: true,
-      ),
-      child: PagedSheet(
-        decoration: ChessSheetDecoration.dark(
-          context,
-          alpha: 0.97,
-          borderRadius: 28.sp,
-          lip: false,
-        ),
-        shrinkChildToAvoidDynamicOverlap: true,
-        navigator: navigator,
-      ),
-    );
-  }
-}
-
-class _NotationActionListPage extends ConsumerWidget {
-  final String title;
-  final String? subtitle;
-  final List<NotationActionItem> actions;
-  final _VariationCommentSheetConfig? commentConfig;
-  final BuildContext hostContext;
-  final String? timeSpentLabel;
-  final double? peekPixels;
-
-  const _NotationActionListPage({
-    required this.title,
-    required this.actions,
-    required this.hostContext,
-    this.subtitle,
-    this.commentConfig,
-    this.timeSpentLabel,
-    this.peekPixels,
-  });
-
-  Future<void> _handleActionTap(
-    BuildContext context,
-    NotationActionItem action,
-  ) async {
-    if (!action.enabled) return;
-    HapticFeedback.selectionClick();
-
-    if (action.children.isNotEmpty) {
-      const offset = RelativeSheetOffset(1.0);
-      await Navigator.of(context).push(
-        SpringPagedSheetRoute(
-          scrollConfiguration: const SheetScrollConfiguration(),
-          dragConfiguration: ChessSheetConfigs.actionMenu,
-          initialOffset: offset,
-          snapGrid: SheetSnapGrid.single(snap: offset),
-          builder: (pageContext) => NotationActionListPage(
-            title: 'Delete moves',
-            actions: action.children,
-            onBack: () => Navigator.of(pageContext).pop(),
-            onActionTap: _handleActionTap,
-          ),
-        ),
-      );
-      return;
-    }
-
-    if (action.triggersCommentEditor && commentConfig != null) {
-      // Under the board's lower player row when it has been measured, so the
-      // board and both names stay visible while the note is written.
-      final peek = peekPixels;
-      final anchored = peek != null && peek > 0;
-      final offset = anchored
-          ? CommentEditorSheetOffset(SheetOffset.absolute(peek))
-          : const CommentEditorSheetOffset(
-              SheetOffset.proportionalToViewport(0.56),
-            );
-      await Navigator.of(context).push(
-        SpringPagedSheetRoute(
-          scrollConfiguration: const SheetScrollConfiguration(),
-          dragConfiguration: ChessSheetConfigs.commentEditor,
-          initialOffset: offset,
-          snapGrid: anchored
-              ? SheetSnapGrid.single(snap: offset)
-              : ChessSheetConfigs.commentEditorSnaps(minFlingSpeed: 650.0),
-          builder: (context) => _NotationCommentPage(
-            config: commentConfig!,
-            hostContext: hostContext,
-          ),
-        ),
-      );
-      return;
-    }
-
-    Navigator.of(hostContext).pop();
-    await Future.sync(() => action.onSelected(hostContext));
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return NotationActionListPage(
-      title: title,
-      subtitle: subtitle,
-      actions: actions,
-      timeSpentLabel: timeSpentLabel,
-      onActionTap: _handleActionTap,
-    );
-  }
 }
 
 class _NotationCommentPage extends ConsumerStatefulWidget {

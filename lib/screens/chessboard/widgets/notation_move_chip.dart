@@ -163,6 +163,9 @@ const double kNotationBadgeSize = 17;
 /// Gap between a move's text and its classification badge, before `.sp`.
 const double kNotationBadgeGap = 4;
 
+/// The box a chip keeps for its [NotationMoveChip.mark], before `.sp`.
+const double kNotationMarkSize = 11;
+
 /// One move of the board's notation, drawn as the board draws it: the move
 /// number and SAN (figurines when [useFigurine] and [pieceAssets]), NAG
 /// glyphs, a Lichess or report badge, the current-move plate when
@@ -181,6 +184,9 @@ const double kNotationBadgeGap = 4;
 /// or leaving never changes the chip's size or the wrapping of the notation
 /// after it. A live game's report reaches its moves one write at a time; its
 /// mainline chips reserve the slot ([kNotationBadgeSlotWidth]).
+///
+/// [reserveMarkSlot] does the same for [mark], a small glyph after the move:
+/// the Repertoire's notation marks its saved positions there.
 class NotationMoveChip extends StatelessWidget {
   const NotationMoveChip({
     super.key,
@@ -194,6 +200,8 @@ class NotationMoveChip extends StatelessWidget {
     this.useFigurine = true,
     this.pieceAssets,
     this.reserveBadgeSlot = false,
+    this.reserveMarkSlot = false,
+    this.mark,
     this.onTap,
     this.onLongPress,
   });
@@ -208,6 +216,8 @@ class NotationMoveChip extends StatelessWidget {
   final bool useFigurine;
   final PieceAssets? pieceAssets;
   final bool reserveBadgeSlot;
+  final bool reserveMarkSlot;
+  final Widget? mark;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -453,7 +463,12 @@ class NotationMoveChip extends StatelessWidget {
         clipBehavior: Clip.none,
         children: [
           Container(
-            padding: EdgeInsets.symmetric(horizontal: 6.sp, vertical: 2.sp),
+            padding: EdgeInsets.fromLTRB(
+              6.sp,
+              2.sp,
+              reserveMarkSlot ? 2.sp : 6.sp,
+              2.sp,
+            ),
             decoration: BoxDecoration(
               color: isCurrent ? currentPlate : Colors.transparent,
               borderRadius: BorderRadius.circular(4.sp),
@@ -470,6 +485,12 @@ class NotationMoveChip extends StatelessWidget {
               children: [
                 Text.rich(TextSpan(children: moveSpans)),
                 if (classificationBadge != null) classificationBadge,
+                if (reserveMarkSlot)
+                  Container(
+                    width: kNotationMarkSize.sp,
+                    margin: EdgeInsets.only(left: 2.sp),
+                    child: mark,
+                  ),
               ],
             ),
           ),
