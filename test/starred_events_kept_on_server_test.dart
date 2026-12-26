@@ -12,8 +12,10 @@ import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart'
     show markOnboardingComplete;
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/auth_state_listener.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
+import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -213,5 +215,60 @@ void main() {
     expect(deletes(), isEmpty);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
+  });
+
+  // Sentry CHESSEVER-2E6: the popup closed through the card that asked, so
+  // its buttons did nothing once the list had dropped that card.
+  testWidgets('the alerts question answers after its card has left the list, '
+      'and never closes the page behind it', (tester) async {
+    final listed = ValueNotifier(true);
+    addTearDown(listed.dispose);
+    bool? answer;
+    late BuildContext card;
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: navigator, home: const Text('first page')),
+    );
+    navigator.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (context) {
+          ResponsiveHelper.init(context);
+          return ValueListenableBuilder(
+            valueListenable: listed,
+            builder: (_, shown, _) => Column(
+              children: [
+                const Text('events'),
+                if (shown)
+                  Builder(
+                    builder: (context) {
+                      card = context;
+                      return const Text('card');
+                    },
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    askStarNotifications(
+      card,
+      subject: StarNotificationSubject.event,
+    ).then((wanted) => answer = wanted);
+    await tester.pumpAndSettle();
+    listed.value = false;
+    await tester.pumpAndSettle();
+    expect(find.text('card'), findsNothing);
+
+    // Twice before the next frame, as an impatient reader does.
+    await tester.tap(find.text('Notify me'));
+    await tester.tap(find.text('Notify me'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    expect(answer, isTrue);
+    expect(find.text('Notify me'), findsNothing);
+    expect(find.text('events'), findsOneWidget);
   });
 }
