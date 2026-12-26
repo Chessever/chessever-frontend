@@ -93,22 +93,34 @@ jobs:
           PLIST
           app=build/ios/iphonesimulator/Runner.app
           # Everything in the iPhone app except the watch app and the seal over both.
-          contents() { (cd "$app" && find . -type f ! -path './Watch/*' ! -path './_CodeSignature/*' -print0 | sort -z | xargs -0 shasum); }
+          # Two files change with every debug build: Flutter adds its debugger to
+          # Info.plist, once more each time, and Runner is sealed over Info.plist.
+          contents() {
+            local copy="$RUNNER_TEMP/$1.copy"
+            mkdir -p "$copy"
+            cp "$app/Info.plist" "$app/Runner" "$copy/"
+            plutil -p "$copy/Info.plist" > "$copy.plist.txt"
+            plutil -remove NSBonjourServices "$copy/Info.plist"
+            codesign --remove-signature "$copy/Runner"
+            (cd "$copy" && shasum Info.plist Runner) > "$RUNNER_TEMP/$1"
+            (cd "$app" && find . -type f ! -path './Watch/*' ! -path './_CodeSignature/*' ! -path ./Info.plist ! -path ./Runner -print0 | sort -z | xargs -0 shasum) >> "$RUNNER_TEMP/$1"
+          }
           build() { CHESSEVER_WATCH="$1" flutter build ios --simulator --debug --flavor production --target lib/main.dart; }
           build skip
           if [ -d "$app/Watch" ]; then
             echo '::error::An iPhone-only build carries the watch app.'
             exit 1
           fi
-          contents > "$RUNNER_TEMP/without"
+          contents without
           build require
-          contents > "$RUNNER_TEMP/with"
+          contents with
           watch="$app/Watch/ChessEverWatch.app"
           for bundle in "$watch" "$watch/PlugIns/ChessEverWatchWidgets.appex"; do
             echo "Embedded: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Info.plist")" \
               "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Info.plist")+$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$bundle/Info.plist")"
           done
           echo "iPhone files: $(wc -l < "$RUNNER_TEMP/without")"
+          diff "$RUNNER_TEMP/without.copy.plist.txt" "$RUNNER_TEMP/with.copy.plist.txt" || true
           diff "$RUNNER_TEMP/without" "$RUNNER_TEMP/with" && echo 'The iPhone app is the same with and without the watch app.'
 
       - name: Files the build changed
