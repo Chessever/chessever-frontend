@@ -1,8 +1,9 @@
 # Native watch apps
 
-`apple/` is the SwiftUI Apple Watch app that will replace the Flutter one in
-`lib/watch`. Until then releases use the Flutter app; `CHESSEVER_WATCH_BUILD=native`
-makes `scripts/embed_watch_companion.sh` embed this one.
+`apple/` is the SwiftUI Apple Watch app. It ships inside the iPhone app: Mobile
+release with `watch` on builds, signs and embeds it (`scripts/ci/watch_build.sh`,
+`scripts/embed_watch_companion.sh`). It replaced the Flutter one in `lib/watch`,
+whose `core` the phone still uses to tell the watch what to show.
 
 - `apple/ChessEverCore`: chess rules, texts, the phone's snapshot, reads and live
   moves. No screens: `swift test` there takes seconds.
@@ -26,29 +27,33 @@ listing, so their version codes must never meet. `wear/app/build.gradle.kts`
 starts the watch's with 9 (`900000000` + the phone's build number). Play never
 lets a code go down again, so the owner confirms this before anything is uploaded.
 
+App and watch face share data in a keychain group, not an app group, so nothing
+has to be registered by hand at Apple. The release run creates the two bundle IDs
+(`com.chessever.app.watchkitapp` and `.widgets`) and their profiles itself.
+
 ## Before a store release, with the owner's yes
 
-- Register at Apple: the extension's ID `com.chessever.app.watchkitapp.widgets`
-  and the group `group.com.chessever.app.watch`, for the watch app and its
-  extension. Nothing is registered yet; the Simulator does not need it.
+- The release run reads the real server once before it builds
+  (`RealServerTests.swift`). It is the only place where that is checked.
+- Once a version with the watch app is out, every later iPhone release needs
+  `watch` on, or the app disappears from people's watches.
 - Confirm the Play version codes (above).
 - A tester with a real Apple Watch and one with a real Wear OS watch: double
   tap, vibration, battery, wrist movement, live moves without the phone.
 
-## Alert with the position (drawn, not built)
+## Alert with the position
 
-Sending is a server change and needs its own plan and the owner's yes.
+`onesignal-dispatch` adds `event`, `fen` and `last_move` to the `data` of
+`game_started` and `game_finished`, and `ios_category: "game"`
+(`board_alert.ts`). The Apple Watch app draws the board for that category
+(`BoardAlertView.swift`); phone builds ignore the new fields. Until the function
+is deployed, alerts look as they always did.
 
-- `onesignal-dispatch` adds `fen`, `last_move`, `status` and both players' names and
-  countries to the `data` of `game_started` and `game_finished`, plus
-  `ios_category: "game"`. It already reads these fields for the texts. OneSignal
-  allows 2048 bytes of `data`. Phone builds without support ignore the new fields.
-- No picture is made on the server. Apple Watch draws the board in a
-  `WKNotificationScene` for the category `game`. On Android the phone draws it in a
-  OneSignal `INotificationServiceExtension` and attaches it, and the system passes
-  that notification on to the watch. Both can use the reader's board and pieces.
-- Both need a store release of the phone app.
-- An alert for a big slip is a new kind of push: something on the server has to
-  notice the slip and limit how many go out.
-- To prove on real devices: that the extra fields reach the watch with a forwarded
-  push, and how Wear OS crops the picture.
+A round's start push has no position yet: the watch shows the starting position
+and asks the feed for the newest one. Test it in the Simulator with `-alerts YES`
+once (asks for permission) and `simctl push`; the first push after leaving the
+app arrives silently.
+
+Not built: Android watches, where the phone has to draw the picture in a OneSignal
+`INotificationServiceExtension`, and an alert for a big slip, which would be a new
+kind of push.

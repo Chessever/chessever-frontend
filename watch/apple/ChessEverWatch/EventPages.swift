@@ -3,10 +3,10 @@ import ChessEverLive
 import SwiftUI
 import WatchKit
 
-/// The phone's photo of a player, or their flag while there is none.
+/// The phone's photo of a player, or their initial while there is none.
 struct PlayerPhoto: View {
     let fide: Int?
-    let federation: String?
+    let name: String
     let size: CGFloat
     @Environment(WatchModel.self) private var model
     @Environment(\.isLuminanceReduced) private var dimmed
@@ -17,10 +17,10 @@ struct PlayerPhoto: View {
             if let photo = fide.flatMap({ model.photos[$0] }) {
                 Image(decorative: photo, scale: 1).resizable().scaledToFill().frame(width: size, height: size, alignment: .top)
             } else {
-                Flag(federation: federation, height: size * 0.42)
+                Text(surname(name).prefix(1)).font(.inter(size * 0.45, .bold)).foregroundStyle(.secondary)
             }
         }
-        .frame(width: size, height: size).clipShape(Circle()).opacity(dimmed ? 0.6 : 1)
+        .frame(width: size, height: size).clipShape(Circle()).opacity(dimmed ? 0.6 : 1).accessibilityHidden(true)
         .task(id: fide) { if let fide { await model.loadPhoto(fide) } }
     }
 }
@@ -48,7 +48,7 @@ struct PlayerPage: View {
         let table = table(model.events[tourId]?.players ?? []), index = table.firstIndex { $0.fideId == fide }
         ScrollView {
             VStack(spacing: 5) {
-                PlayerPhoto(fide: fide, federation: federation, size: isSmall ? 58 : 74)
+                PlayerPhoto(fide: fide, name: name, size: isSmall ? 58 : 74)
                 HStack(spacing: 5) {
                     Flag(federation: federation, height: 12)
                     Text(surname(name)).font(.inter(18, .bold)).lineLimit(1).minimumScaleFactor(0.8)
@@ -127,7 +127,7 @@ struct TablePage: View {
                                     .frame(minWidth: 14, alignment: .trailing)
                                 // Faces for a closed field; an open with hundreds would only load pictures.
                                 if table.count <= 16 {
-                                    PlayerPhoto(fide: player.fideId, federation: player.fed, size: isSmall ? 22 : 26)
+                                    PlayerPhoto(fide: player.fideId, name: player.name, size: isSmall ? 22 : 26)
                                 }
                                 Flag(federation: player.fed)
                                 FadingText(text: surname(player.name)).font(.inter(isSmall ? 13 : 14, own ? .bold : .medium)).foregroundStyle(.white.opacity(own ? 1 : 0.7))

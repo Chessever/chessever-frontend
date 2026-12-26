@@ -300,12 +300,14 @@ class LiveGames(
     suspend fun run(followed: List<Int>) {
         var failures = 0
         while (true) {
+            var hasRead = false
             try {
                 val found = feed.liveGames(followed)
                 // A game that ended while the wrist was down shows its result instead of vanishing.
                 val gone = state.value.games.filter { old -> !old.isFinished && found.none { it.id == old.id } }
                 val ended = feed.games(gone.map { it.id }).filter { it.isFinished }
                 state.value = State(found + ended, hasLoaded = true)
+                hasRead = true
                 // Nothing to listen to: the next look at the wrist asks again.
                 if (found.isEmpty()) return
                 source.changes(found.map { it.id }).collect { change ->
@@ -325,7 +327,8 @@ class LiveGames(
                 throw e
             } catch (_: Exception) {
                 failures++
-                state.update { it.copy(isOffline = true) }
+                // Without the live stream the games still come with every retry.
+                state.update { it.copy(isOffline = !hasRead) }
             }
             pause(min(30, 1 shl min(failures, 5)))
         }

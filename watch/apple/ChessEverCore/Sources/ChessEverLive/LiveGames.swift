@@ -33,6 +33,7 @@ public final class LiveGames {
         defer { isCurrent = false }
         var failures = 0
         while !Task.isCancelled {
+            var hasRead = false
             do {
                 var found = try await feed.liveGames(followed: followed)
                 if let also, !found.contains(where: { $0.id == also }) { found += try await feed.games([also]) }
@@ -44,6 +45,7 @@ public final class LiveGames {
                 hasLoaded = true
                 isCurrent = true
                 isOffline = false
+                hasRead = true
                 // Nothing to listen to: the next look at the wrist asks again.
                 let playing = found.filter { !$0.isFinished }
                 guard !playing.isEmpty else { return }
@@ -63,7 +65,8 @@ public final class LiveGames {
             } catch {
                 if Task.isCancelled { return }
                 failures += 1
-                isOffline = true
+                // Without the live stream the games still come with every retry.
+                isOffline = !hasRead
             }
             isCurrent = false
             guard !Task.isCancelled else { return }

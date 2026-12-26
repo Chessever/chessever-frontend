@@ -146,7 +146,7 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
         pause: { _ in throw CancellationError() })
     await live.run(followed: [1])
     #expect(live.games.map(\.lastMove) == ["three"])
-    #expect(live.hasLoaded && !live.isCurrent)
+    #expect(live.hasLoaded && !live.isCurrent && !live.isOffline)
 }
 
 @MainActor @Test func aGameThatEndedMeanwhileShowsItsResult() async {

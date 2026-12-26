@@ -1,4 +1,8 @@
-# ChessEver Apple Watch companion
+# ChessEver Apple Watch companion (retired Flutter version)
+
+> Releases carry the native app in `watch/apple` instead: see `watch/README.md`.
+> This page describes the older Flutter app in `lib/watch`. Its phone side
+> (`lib/services/watch_companion_service.dart`, `lib/watch/core`) is still in use.
 
 This adds a compact companion to the production iPhone app. It uses
 [flutter-watchos](https://flutterwatch.dev/), pinned to

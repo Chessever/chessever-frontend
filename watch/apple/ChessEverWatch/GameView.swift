@@ -125,7 +125,7 @@ private struct GameActions: View {
                                     PlayerPage(name: player.name ?? "", fide: fide, federation: player.fed, tourId: tour)
                                 } label: {
                                     HStack(spacing: 8) {
-                                        PlayerPhoto(fide: fide, federation: player.fed, size: 26)
+                                        PlayerPhoto(fide: fide, name: player.name ?? "", size: 26)
                                         FadingText(text: surname(player.name ?? "")).font(.inter(14, .bold))
                                         Spacer(minLength: 0)
                                     }

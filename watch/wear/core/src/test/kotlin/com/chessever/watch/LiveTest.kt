@@ -79,7 +79,8 @@ class LiveTest {
         val live = LiveGames(server.feed, { flow { throw FeedException(500) } }, { waits += it; if (waits.size == 6) throw CancellationException() })
         assertFailsWith<CancellationException> { live.run(listOf(1)) }
         assertEquals(listOf(2, 4, 8, 16, 30, 30), waits)
-        assertTrue(live.current.value.isOffline)
+        // The games themselves were read every time.
+        assertTrue(!live.current.value.isOffline)
     }
 
     @Test fun tapsOnlyForWhatConcernsTheReader() {

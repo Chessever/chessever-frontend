@@ -82,13 +82,13 @@ fun PageView(model: WatchModel, page: Page, open: (Page) -> Unit) = when (page) 
 @Composable
 private fun glass() = (LocalConfiguration.current.screenWidthDp / 227f).coerceAtMost(1f)
 
-/** The phone's photo of a player, or their flag while there is none. */
+/** The phone's photo of a player, or their initial while there is none. */
 @Composable
-private fun PlayerPhoto(model: WatchModel, fide: Int?, federation: String?, size: Dp) {
+private fun PlayerPhoto(model: WatchModel, fide: Int?, name: String, size: Dp) {
     LaunchedEffect(fide) { if (fide != null) model.loadPhoto(fide) }
-    Box(Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)), Alignment.Center) {
+    Box(Modifier.size(size).clip(CircleShape).background(Color.White.copy(alpha = 0.1f)).clearAndSetSemantics {}, Alignment.Center) {
         val photo = model.photos[fide]
-        if (photo == null) Flag(federation, size * 0.42f)
+        if (photo == null) Text(surname(name).take(1), style = inter((size.value * 0.45f).sp, FontWeight.Bold, Quiet))
         else Image(photo.asImageBitmap(), null, Modifier.fillMaxSize(), Alignment.TopCenter, ContentScale.Crop, if (LocalWristDown.current) 0.6f else 1f, filterQuality = FilterQuality.High)
     }
 }
@@ -109,7 +109,7 @@ private fun MorePage(model: WatchModel, game: GameRow, fen: String?, open: (Page
                 val fide = player.fideId?.toInt()?.takeIf { it > 0 } ?: continue
                 pill({ open(Page.Player(player.name.orEmpty(), fide, player.fed, tour)) }) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                        PlayerPhoto(model, fide, player.fed, 28.dp)
+                        PlayerPhoto(model, fide, player.name.orEmpty(), 28.dp)
                         FadingText(surname(player.name.orEmpty()), inter(14.sp, FontWeight.Bold))
                     }
                 }
@@ -149,7 +149,7 @@ private fun PlayerPage(model: WatchModel, player: Page.Player) {
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 25.dp, bottom = 20.dp * k), verticalArrangement = Arrangement.spacedBy(2.dp),
         scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 1f, edgeAlpha = 1f),
     ) {
-        item { PlayerPhoto(model, player.fide, player.federation, 60.dp * k) }
+        item { PlayerPhoto(model, player.fide, player.name, 60.dp * k) }
         item {
             Row(Modifier.padding(horizontal = 14.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
                 Flag(player.federation, 11.dp)
@@ -212,7 +212,7 @@ private fun TablePage(model: WatchModel, tour: String, open: (Page) -> Unit) {
             ) {
                 Text("${place(index, table)}", Modifier.widthIn(min = 12.dp), style = inter(12.sp * k, color = Quiet), textAlign = TextAlign.End, maxLines = 1)
                 // Faces for a closed field; an open with hundreds would only load pictures.
-                if (table.size <= 16) PlayerPhoto(model, player.fideId, player.fed, 27.dp * k)
+                if (table.size <= 16) PlayerPhoto(model, player.fideId, player.name, 27.dp * k)
                 Flag(player.fed)
                 FadingText(surname(player.name), inter(14.sp * k, if (mine) FontWeight.Bold else FontWeight.Medium, Color.White.copy(alpha = if (mine) 1f else 0.7f)), Modifier.weight(1f))
                 Text(player.score?.let(::scoreText).orEmpty(), style = inter(15.sp * k, FontWeight.Bold), maxLines = 1)
