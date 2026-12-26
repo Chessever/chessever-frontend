@@ -1,15 +1,27 @@
 import 'dart:math' as math;
 
+import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
+import 'package:chessever2/screens/chessboard/analysis/chess_game_navigator.dart'
+    show NotationDeleteScope;
 import 'package:chessever2/screens/chessboard/notation/notation_token_builder.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_action_menu.dart';
 import 'package:chessever2/screens/chessboard/widgets/notation_move_chip.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_scroll.dart';
+import 'package:chessever2/screens/chessboard/widgets/notation_variation_block.dart';
+import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart'
+    show ChessSheetRoutes;
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart'
     show RepertoireOpening;
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
+import 'package:chessever2/screens/my_space/widgets/repertoire_notation.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_tree.dart';
 import 'package:chessever2/screens/collections/opening_event_card.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
     show DiscoverySectionHeader, DiscoveryType, discoveryType;
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -41,8 +53,10 @@ import 'package:motor/motor.dart';
 
 /// One selection flow: play a line, or tick any number of openings in the
 /// catalog tree (searchable by name, ECO code or moves). Pops the picked
-/// openings as a list; [RepertoireOpeningPicker.position] pops one
-/// [RepertoirePosition].
+/// openings as a list.
+///
+/// [RepertoireOpeningPicker.position] is the board for positions: it stays
+/// open while the reader plays on and adds any number of them.
 class RepertoireOpeningPicker extends ConsumerStatefulWidget {
   const RepertoireOpeningPicker({
     super.key,
@@ -69,36 +83,8 @@ class RepertoireOpeningPicker extends ConsumerStatefulWidget {
       _RepertoireOpeningPickerState();
 }
 
-typedef _MatchState = ({
-  OpeningLineMatches lines,
-  OpeningSearchSelection? selected,
-  bool retained,
-});
-
-class _Ply {
-  _Ply({
-    required this.position,
-    required this.matches,
-    this.parent,
-    this.move,
-    this.san = '',
-  });
-
-  final Position position;
-  final _Ply? parent;
-  final Move? move;
-  final String san;
-  _MatchState matches;
-  final children = <_Ply>[];
-  late final int ply = (parent?.ply ?? -1) + 1;
-  late final String path = parent == null
-      ? ''
-      : parent!.path.isEmpty
-      ? move!.uci
-      : '${parent!.path}/${move!.uci}';
-}
-
-typedef _NotationLine = ({List<_Ply> moves, int depth});
+/// The mark of a position in the Repertoire: its own open book, filled.
+const IconData _repertoireMark = Icons.auto_stories_rounded;
 
 class _RepertoireOpeningPickerState
     extends ConsumerState<RepertoireOpeningPicker>
@@ -114,8 +100,9 @@ class _RepertoireOpeningPickerState
     snapToEnd: true,
   );
 
-  late _Ply _root = _startLine();
-  late _Ply _current = _root;
+  final _line = RepertoireNotation();
+  RepertoirePly get _root => _line.root;
+  RepertoirePly get _current => _line.current;
   final _notationScroll = ScrollController();
   final _search = TextEditingController();
   final _focus = FocusNode();
@@ -131,6 +118,7 @@ class _RepertoireOpeningPickerState
   /// Whether the tilt is past the edge, where the far side is the one shown.
   bool _pastEdge = false;
   bool _returning = false;
+  bool _adding = false;
   late final ChessboardController _board;
 
   /// The catalog tree, once built (off the UI isolate when it can be).
@@ -145,15 +133,6 @@ class _RepertoireOpeningPickerState
   final _collapsedVolumes = <String>{};
   final _searchExpanded = <String>{};
   final _searchCollapsed = <String>{};
-
-  _Ply _startLine() => _Ply(
-    position: Chess.initial,
-    matches: (
-      lines: OpeningLineMatches.empty(),
-      selected: null,
-      retained: false,
-    ),
-  );
 
   GameData get _game {
     final position = _current.position;
@@ -292,31 +271,7 @@ class _RepertoireOpeningPickerState
     super.dispose();
   }
 
-  void _append(Move move) {
-    final previous = _current;
-    final existing = previous.children
-        .where((node) => node.move?.uci == move.uci)
-        .firstOrNull;
-    if (existing != null) {
-      _current = existing;
-      return;
-    }
-    final (position, san) = previous.position.makeSan(move);
-    final lines = OpeningLineMatches.atPosition(position);
-    final last = previous.matches;
-    final next = _Ply(
-      parent: previous,
-      position: position,
-      move: move,
-      san: san,
-      matches: lines.length > 0
-          ? (lines: lines, selected: null, retained: false)
-          : (lines: last.lines, selected: last.selected, retained: true),
-    );
-    if (!widget.savingPosition) previous.children.clear();
-    previous.children.add(next);
-    _current = next;
-  }
+  void _append(Move move) => _line.play(move, sublines: widget.savingPosition);
 
   void _selectCurrent(OpeningSearchSelection opening) {
     _current.matches = (
@@ -327,7 +282,7 @@ class _RepertoireOpeningPickerState
   }
 
   void _load(OpeningSearchSelection opening) {
-    _resetLine();
+    _line.reset();
     for (final san in opening.movePath) {
       final move = _current.position.parseSan(san);
       if (move == null) break;
@@ -422,21 +377,67 @@ class _RepertoireOpeningPickerState
     Navigator.of(context).pop(openings);
   }
 
-  void _savePosition(OpeningSearchSuggestion? label) {
-    if (_returning) return;
-    _returning = true;
-    final moves = _activeLine()
-        .toList()
-        .reversed
-        .map((node) => node.san)
-        .toList();
-    Navigator.of(context).pop(
-      RepertoirePosition(
-        fen: _current.position.fen,
-        title: label?.hierarchyLabel ?? 'Saved position',
-        moves: moves,
-      ),
+  /// Adds the position on the board and stays: nothing here moves, only the
+  /// move's mark and the button follow what the Repertoire then holds. The
+  /// snack can outlive this page: Undo works on the account's own provider.
+  Future<void> _addPosition(OpeningSearchSuggestion? label) async {
+    if (_adding) return;
+    _adding = true;
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final provider = repertoirePositionsProvider(
+      ref.read(currentUserProvider)?.id,
     );
+    final position = RepertoirePosition(
+      fen: _current.position.fen,
+      title: label?.hierarchyLabel ?? 'Saved position',
+      moves: [for (final move in RepertoireNotation.lineTo(_current)) move.san],
+    );
+    try {
+      final result = await ref
+          .read(provider.notifier)
+          .save(position, premium: ref.read(subscriptionProvider).isSubscribed);
+      if (!mounted) return;
+      switch (result) {
+        case PositionSave.saved:
+          showAppSnackOn(
+            messenger,
+            'Position added',
+            tone: AppSnackTone.success,
+            actionLabel: 'Undo',
+            onAction: () async {
+              final removed = await container
+                  .read(provider.notifier)
+                  .remove(position.id);
+              if (removed || !messenger.mounted) return;
+              showAppSnackOn(
+                messenger,
+                'Couldn’t remove this position.',
+                tone: AppSnackTone.danger,
+              );
+            },
+          );
+        case PositionSave.duplicate:
+          showAppSnackOn(
+            messenger,
+            'That position is already in your repertoire.',
+          );
+        case PositionSave.limit:
+          await ref.read(repertoirePremiumPromptProvider)(
+            context,
+            'my_repertoire_entries',
+            rewarded: false,
+          );
+        case PositionSave.unavailable:
+          showAppSnackOn(
+            messenger,
+            'Couldn’t save this position. Try again.',
+            tone: AppSnackTone.danger,
+          );
+      }
+    } finally {
+      _adding = false;
+    }
   }
 
   void _play(Move move, {bool? viaDragAndDrop}) {
@@ -447,11 +448,28 @@ class _RepertoireOpeningPickerState
       _append(move);
       _board.updatePosition(_game);
     });
-    _revealLastOpeningMove();
+    _revealMove();
   }
 
-  void _revealLastOpeningMove() {
-    if (widget.savingPosition) return;
+  /// Keeps the move on the board in view: a position's notation centres it,
+  /// as the regular board does; an opening's line shows its end.
+  void _revealMove() {
+    if (widget.savingPosition) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_notationScroll.hasClients) return;
+        final chip = GlobalObjectKey(_current).currentContext;
+        if (chip == null) {
+          _notationScroll.jumpTo(0);
+          return;
+        }
+        scrollNotationToMove(
+          _notationScroll,
+          chip,
+          animate: !MediaQuery.disableAnimationsOf(context),
+        );
+      });
+      return;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _notationScroll.hasClients) {
         _notationScroll.jumpTo(_notationScroll.position.maxScrollExtent);
@@ -459,131 +477,271 @@ class _RepertoireOpeningPickerState
     });
   }
 
-  Iterable<_Ply> _activeLine() sync* {
-    for (
-      _Ply? move = _current;
-      move != null && move.parent != null;
-      move = move.parent
-    ) {
-      yield move;
-    }
-  }
-
-  void _resetLine() {
-    _root = _startLine();
-    _current = _root;
-  }
-
-  void _jump(_Ply node) {
+  void _jump(RepertoirePly node) {
     _focus.unfocus();
     setState(() {
       _clearSearch();
-      _current = node;
+      _line.current = node;
       _board.updatePosition(_game, animate: false);
     });
+    if (widget.savingPosition) _revealMove();
   }
 
-  // First moves played remain the main line; siblings at each fork are
-  // rendered as separate, indented continuations in creation order.
-  Iterable<_NotationLine> _notationLines() sync* {
-    final pending = <({_Ply head, int depth})>[
-      for (var i = _root.children.length - 1; i >= 0; i--)
-        (head: _root.children[i], depth: i == 0 ? 0 : 1),
+  /// After an edit of the notation: the board shows the move it left.
+  void _showEdit(VoidCallback edit) {
+    setState(() {
+      edit();
+      _board.updatePosition(_game, animate: false);
+    });
+    _revealMove();
+  }
+
+  /// Reset board on a position's notation: at once, and undone from its
+  /// snack like the deletes.
+  void _clearBoard() {
+    late final VoidCallback undo;
+    _showEdit(() => undo = _line.clear());
+    showAppSnack(
+      context,
+      'Board cleared',
+      tone: AppSnackTone.danger,
+      actionLabel: 'Undo',
+      onAction: () {
+        if (mounted) _showEdit(undo);
+      },
+    );
+  }
+
+  /// A held move's choices, the regular board's own menu: Promote for a
+  /// subline, and Delete.
+  Future<void> _showMoveActions(RepertoirePly ply) async {
+    final colors = context.colors;
+    NotationActionItem delete(
+      NotationDeleteScope scope,
+      IconData icon,
+      String label,
+      String message,
+    ) => NotationActionItem(
+      icon: icon,
+      label: label,
+      color: colors.danger,
+      enabled: _line.canDelete(scope, ply),
+      showTrailing: false,
+      onSelected: (_) {
+        if (!mounted) return;
+        bool Function()? undo;
+        _showEdit(() => undo = _line.delete(scope, ply));
+        if (undo == null) return;
+        showAppSnack(
+          context,
+          message,
+          tone: AppSnackTone.danger,
+          actionLabel: 'Undo',
+          onAction: () {
+            if (mounted) _showEdit(() => undo!());
+          },
+        );
+      },
+    );
+    final deletes = [
+      delete(
+        NotationDeleteScope.variation,
+        Icons.account_tree_outlined,
+        'Delete Variation',
+        'Variation removed',
+      ),
+      delete(
+        NotationDeleteScope.remaining,
+        Icons.content_cut_rounded,
+        'Delete Remaining Moves',
+        'Remaining moves removed',
+      ),
+      delete(
+        NotationDeleteScope.previous,
+        Icons.keyboard_tab_rounded,
+        'Delete Previous Moves',
+        'Previous moves removed',
+      ),
     ];
-    while (pending.isNotEmpty) {
-      final (head: head, depth: depth) = pending.removeLast();
-      final moves = <_Ply>[];
-      final variations = <_Ply>[];
-      for (_Ply? move = head; move != null; move = move.children.firstOrNull) {
-        moves.add(move);
-        variations.addAll(move.children.skip(1));
-      }
-      yield (moves: moves, depth: depth);
-      for (final variation in variations.reversed) {
-        pending.add((head: variation, depth: depth + 1));
-      }
-    }
+    final actions = [
+      if (_line.sublineHead(ply) != null)
+        NotationActionItem(
+          icon: Icons.upgrade_rounded,
+          label: 'Promote',
+          color: colors.accentText,
+          onSelected: (_) {
+            if (!mounted) return;
+            HapticFeedback.heavyImpact();
+            _showEdit(() => _line.promote(ply));
+          },
+        ),
+      if (deletes.any((item) => item.enabled))
+        NotationActionItem(
+          icon: Icons.delete_outline,
+          label: 'Delete',
+          color: colors.danger,
+          onSelected: (_) {},
+          children: deletes,
+        ),
+    ];
+    if (actions.isEmpty) return;
+    await Navigator.of(context).push(
+      ChessSheetRoutes.actionMenu(
+        context: context,
+        barrierColor: Colors.transparent,
+        builder: (_) => NotationActionSheet(
+          title: '${ply.number} ${ply.san}',
+          actions: actions,
+          hostContext: context,
+        ),
+      ),
+    );
   }
 
   Widget _notationMove(
-    _Ply move,
+    RepertoirePly move,
     int depth, {
     required bool first,
     required BoardSettingsNew settings,
+    Set<String>? saved,
   }) {
-    final white = move.ply.isOdd;
-    final number = (move.ply + 1) ~/ 2;
-    final prefix = white
-        ? '$number. '
-        : first
-        ? '$number... '
-        : '';
-    return NotationMoveChip(
-      key: ValueKey('repertoire-ply:${move.path}'),
+    final marked = saved?.contains(move.positionKey) ?? false;
+    final current = identical(move, _current);
+    void jump() => _jump(move);
+    void actions() => _showMoveActions(move);
+    final chip = NotationMoveChip(
+      key: saved == null ? ValueKey('repertoire-ply:${move.path}') : null,
       token: NotationDisplayToken(
         type: NotationTokenType.move,
-        text: '$prefix${move.san}',
+        text: '${move.ply.isOdd || first ? '${move.number} ' : ''}${move.san}',
         depth: depth,
       ),
-      isCurrent: identical(move, _current),
+      isCurrent: current,
       pieceAssets: settings.pieceAssets,
-      onTap: () => _jump(move),
+      // The mark's box is there on every move, so a mark that comes or goes
+      // moves nothing.
+      reserveMarkSlot: saved != null,
+      mark: marked
+          ? Icon(
+              _repertoireMark,
+              size: kNotationMarkSize.sp,
+              color: context.colors.accentText,
+            )
+          : null,
+      onTap: jump,
+      onLongPress: saved == null ? null : actions,
+    );
+    if (saved == null) return chip;
+    // The chip draws its piece as a picture: said in full here, with the mark.
+    return Semantics(
+      key: GlobalObjectKey(move),
+      button: true,
+      selected: current,
+      label: '${move.number} ${move.san}${marked ? ', in Repertoire' : ''}',
+      onTap: jump,
+      onLongPress: actions,
+      excludeSemantics: true,
+      child: chip,
     );
   }
 
-  Widget _notation(BoardSettingsNew settings) {
-    if (!widget.savingPosition) {
-      final moves = _notationLines().first.moves;
-      return SingleChildScrollView(
-        key: const ValueKey('repertoire-opening-notation'),
-        controller: _notationScroll,
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (var i = 0; i < moves.length; i++)
-              _notationMove(moves[i], 0, first: i == 0, settings: settings),
-          ],
+  /// An opening's one line of moves, scrolling sideways.
+  Widget _openingLine(BoardSettingsNew settings) {
+    final moves = <RepertoirePly>[];
+    for (
+      var move = _root.children.firstOrNull;
+      move != null;
+      move = move.children.firstOrNull
+    ) {
+      moves.add(move);
+    }
+    return SingleChildScrollView(
+      key: const ValueKey('repertoire-opening-notation'),
+      controller: _notationScroll,
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (var i = 0; i < moves.length; i++)
+            _notationMove(moves[i], 0, first: i == 0, settings: settings),
+        ],
+      ),
+    );
+  }
+
+  /// The line from [head] with every subline where it leaves it, as the
+  /// regular board lays its notation out. [alternatives] are the other moves
+  /// played instead of [head].
+  List<Widget> _notationRows(
+    RepertoirePly head, {
+    required Iterable<RepertoirePly> alternatives,
+    required int depth,
+    required BoardSettingsNew settings,
+    required Set<String> saved,
+  }) {
+    final rows = <Widget>[];
+    var run = <Widget>[];
+    void flush() {
+      if (run.isEmpty) return;
+      rows.add(NotationMoveRun(children: run));
+      run = [];
+    }
+
+    var others = alternatives;
+    for (
+      RepertoirePly? move = head;
+      move != null;
+      move = move.children.firstOrNull
+    ) {
+      run.add(
+        _notationMove(
+          move,
+          depth,
+          first: run.isEmpty,
+          settings: settings,
+          saved: saved,
         ),
       );
-    }
-    return Column(
-      key: const ValueKey('repertoire-position-notation'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final line in _notationLines())
-          Padding(
-            padding: EdgeInsetsDirectional.only(
-              start: math.min(line.depth, 4) * 12.0,
-              bottom: 4,
+      if (others.isNotEmpty) flush();
+      for (final other in others) {
+        rows.add(
+          NotationVariationBlock(
+            depth: depth + 1,
+            accent: notationVariationAccent(
+              context,
+              depth + 1,
+              seed: other.path,
             ),
-            child: Wrap(
-              spacing: 2,
-              runSpacing: 2,
-              children: [
-                for (var i = 0; i < line.moves.length; i++)
-                  _notationMove(
-                    line.moves[i],
-                    line.depth,
-                    first: i == 0,
-                    settings: settings,
-                  ),
-              ],
+            headerText: 'Alt to ${move.number}${move.san}',
+            onHeaderTap: () => _jump(other),
+            onHeaderLongPress: () => _showMoveActions(other),
+            rows: _notationRows(
+              other,
+              alternatives: const [],
+              depth: depth + 1,
+              settings: settings,
+              saved: saved,
             ),
           ),
-      ],
-    );
+        );
+      }
+      others = move.children.skip(1);
+    }
+    flush();
+    return rows;
   }
 
   void _rewind({required bool reset}) {
     setState(() {
       if (reset) {
-        _resetLine();
-      } else if (_current.parent case final parent?) {
+        _line.reset();
+      } else if (!identical(_current, _root)) {
+        final parent = _current.parent!;
         if (!widget.savingPosition) parent.children.clear();
-        _current = parent;
+        _line.current = parent;
       }
       _board.updatePosition(_game, animate: !reset);
     });
+    if (widget.savingPosition) _revealMove();
   }
 
   void _choose(OpeningSearchSelection opening) {
@@ -605,7 +763,7 @@ class _RepertoireOpeningPickerState
         _scroll.hasClients) {
       _scroll.jumpTo(0);
     }
-    _revealLastOpeningMove();
+    _revealMove();
   }
 
   @override
@@ -613,6 +771,7 @@ class _RepertoireOpeningPickerState
     final settings =
         ref.watch(boardSettingsProviderNew).valueOrNull ??
         const BoardSettingsNew();
+    if (widget.savingPosition) return _positionPage(settings);
     final colors = context.colors;
     final gutter = SearchHeaderMetrics.gutter;
     final matches = _current.matches;
@@ -624,35 +783,10 @@ class _RepertoireOpeningPickerState
     final query = _search.text.trim();
     final searching = query.isNotEmpty;
     final editing = widget.initial != null;
-    final savingPosition = widget.savingPosition;
-    final canSavePosition =
-        RepertoirePosition.keyOf(_current.position.fen) !=
-        RepertoirePosition.keyOf(Chess.initial.fen);
-    OpeningSearchSuggestion? positionLabel;
-    var overlaps = false;
-    if (savingPosition && canSavePosition) {
-      // Use the latest named position in the line. A catalog continuation is
-      // not yet on the board, so it cannot supply a label or overlap warning.
-      for (final ply in _activeLine()) {
-        final names = ply.matches.lines;
-        if (ply.matches.retained || names.endingCount == 0) continue;
-        positionLabel = names[0];
-        overlaps = Iterable<int>.generate(names.endingCount).any(
-          (i) => names[i].filter.exactEcoCodes.any(
-            widget.followedEcoCodes!.contains,
-          ),
-        );
-        break;
-      }
-    }
     // The catalog tree stands where the board's matches would: before a
     // move is played, and under any search.
-    final showTree = !savingPosition && (searching || _root.children.isEmpty);
-    final visibleCount = savingPosition
-        ? 0
-        : showTree
-        ? _rows.length
-        : matching.length;
+    final showTree = searching || _root.children.isEmpty;
+    final visibleCount = showTree ? _rows.length : matching.length;
     bool isSelected(OpeningSearchSelection selection) =>
         opening != null &&
         opening.filter == selection.filter &&
@@ -663,14 +797,12 @@ class _RepertoireOpeningPickerState
     // What the button adds: every ticked opening, and the board's own line
     // while it is on screen.
     final picks = {..._picked};
-    if (!savingPosition && !searching && opening != null) {
+    if (!searching && opening != null) {
       final id = RepertoireOpening(opening).id;
       if (!widget.savedIds.contains(id)) picks.putIfAbsent(id, () => opening);
     }
     final meta = discoveryType(context, DiscoveryType.meta);
-    final String? note = savingPosition
-        ? null
-        : searching
+    final String? note = searching
         ? (_rows.isEmpty && _tree != null
               ? (query.replaceAll(RegExp(r'\s+'), '').length <
                         minimumOpeningSearchCharacters
@@ -680,9 +812,7 @@ class _RepertoireOpeningPickerState
         : (matching.length == 0 && _current.ply > 0 && selectedOpening == null
               ? 'No named opening yet. Keep playing or search.'
               : null);
-    final String saveLabel = savingPosition
-        ? 'Add Position'
-        : editing
+    final String saveLabel = editing
         ? 'Save Change'
         : picks.isEmpty
         ? (opening == null && matching.length > 1 && !searching
@@ -703,21 +833,14 @@ class _RepertoireOpeningPickerState
             child: Column(
               children: [
                 PageHeaderRow(
-                  title: savingPosition
-                      ? 'Add Position'
-                      : editing
-                      ? 'Change Opening'
-                      : 'Add Opening',
+                  title: editing ? 'Change Opening' : 'Add Opening',
                 ),
                 Expanded(
                   child: LayoutBuilder(
                     builder: (context, bounds) {
                       final boardSize = math.min(
                         math.min(bounds.maxWidth - 2 * gutter, 440.0),
-                        math.max(
-                          128.0,
-                          bounds.maxHeight - (savingPosition ? 112 : 200),
-                        ),
+                        math.max(128.0, bounds.maxHeight - 200),
                       );
                       return CustomScrollView(
                         key: const ValueKey('repertoire-opening-tree'),
@@ -746,25 +869,8 @@ class _RepertoireOpeningPickerState
                                         _root.children.isNotEmpty ||
                                         opening != null,
                                   ),
-                                  if (savingPosition &&
-                                      _root.children.isNotEmpty)
-                                    _notation(settings),
-                                  if (savingPosition && positionLabel != null)
-                                    Padding(
-                                      padding: EdgeInsets.only(top: 4.h),
-                                      child: Text(
-                                        positionLabel.fullTitle,
-                                        softWrap: true,
-                                        style: discoveryType(
-                                          context,
-                                          DiscoveryType.body,
-                                        ),
-                                      ),
-                                    ),
-                                  if (!savingPosition) ...[
-                                    SizedBox(height: 8.h),
-                                    _searchField(searching),
-                                  ],
+                                  SizedBox(height: 8.h),
+                                  _searchField(searching),
                                   if (note != null)
                                     Padding(
                                       padding: EdgeInsets.only(top: 16.h),
@@ -861,35 +967,15 @@ class _RepertoireOpeningPickerState
                     },
                   ),
                 ),
-                if (savingPosition)
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(gutter, 8.h, gutter, 0),
-                    child: Text(
-                      overlaps
-                          ? 'Games that reach it show up, live ones too. Some may '
-                                'also sit under an opening you follow.'
-                          : 'Games that reach it show up, live ones too.',
-                      textAlign: TextAlign.center,
-                      style: meta,
-                    ),
-                  ),
                 Padding(
                   padding: EdgeInsets.fromLTRB(gutter, 12.h, gutter, 8.h),
                   child: FilledButton(
-                    key: ValueKey(
-                      savingPosition
-                          ? 'repertoire-save-position'
-                          : 'repertoire-save-opening',
-                    ),
+                    key: const ValueKey('repertoire-save-opening'),
                     style: mainButtonStyle(
                       context,
                       minimumSize: Size.fromHeight(48.h),
                     ),
-                    onPressed: savingPosition
-                        ? (canSavePosition
-                              ? () => _savePosition(positionLabel)
-                              : null)
-                        : picks.isEmpty
+                    onPressed: picks.isEmpty
                         ? null
                         : () => _save(picks.values.toList()),
                     child: Text(saveLabel),
@@ -897,6 +983,152 @@ class _RepertoireOpeningPickerState
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The board for positions: the board and the button stand still, and the
+  /// notation scrolls between them however long it grows.
+  Widget _positionPage(BoardSettingsNew settings) {
+    final gutter = SearchHeaderMetrics.gutter;
+    // The account of the moment: a guest can sign in from the paywall here.
+    final account = ref.watch(currentUserProvider.select((user) => user?.id));
+    final saved = {
+      for (final position in ref.watch(repertoirePositionsProvider(account)))
+        position.id,
+    };
+    final atStart =
+        _current.positionKey == RepertoirePosition.keyOf(Chess.initial.fen);
+    final inRepertoire = saved.contains(_current.positionKey);
+    OpeningSearchSuggestion? label;
+    var overlaps = false;
+    if (!atStart) {
+      // Use the latest named position in the line. A catalog continuation is
+      // not yet on the board, so it cannot supply a label or overlap warning.
+      for (final ply in RepertoireNotation.lineTo(_current).reversed) {
+        final names = ply.matches.lines;
+        if (ply.matches.retained || names.endingCount == 0) continue;
+        label = names[0];
+        overlaps = Iterable<int>.generate(names.endingCount).any(
+          (i) => names[i].filter.exactEcoCodes.any(
+            widget.followedEcoCodes!.contains,
+          ),
+        );
+        break;
+      }
+    }
+    Widget column(Widget child) => Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
+        child: child,
+      ),
+    );
+    return Scaffold(
+      backgroundColor: context.colors.background,
+      // The bar's place, so a snack stands over the button, never on it.
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: column(
+          Padding(
+            padding: EdgeInsets.fromLTRB(gutter, 8.h, gutter, 8.h),
+            child: FilledButton(
+              key: const ValueKey('repertoire-save-position'),
+              style: mainButtonStyle(
+                context,
+                minimumSize: Size.fromHeight(48.h),
+              ),
+              onPressed: atStart || inRepertoire
+                  ? null
+                  : () => _addPosition(label),
+              child: inRepertoire
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(_repertoireMark, size: 16.sp),
+                        SizedBox(width: 8.w),
+                        const Flexible(child: Text('In Repertoire')),
+                      ],
+                    )
+                  : const Text('Add Position'),
+            ),
+          ),
+        ),
+      ),
+      body: SafeArea(
+        bottom: false,
+        child: column(
+          Column(
+            children: [
+              const PageHeaderRow(title: 'Add Position'),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    // The board gives way on a short phone or to large text,
+                    // so a few lines of moves always show under it.
+                    final notation = MediaQuery.textScalerOf(context).scale(96);
+                    final boardSize = math.min(
+                      math.min(bounds.maxWidth - 2 * gutter, 440.0),
+                      math.max(128.0, bounds.maxHeight - 60 - notation),
+                    );
+                    return Padding(
+                      padding: EdgeInsets.fromLTRB(gutter, 4.h, gutter, 0),
+                      child: Column(
+                        children: [
+                          _tiltingBoard(boardSize, settings),
+                          SizedBox(height: 4.h),
+                          _lineRow(
+                            settings: settings,
+                            canReset: _root.children.isNotEmpty,
+                            name: label?.fullTitle,
+                          ),
+                          Expanded(
+                            child: SingleChildScrollView(
+                              key: const ValueKey(
+                                'repertoire-position-notation',
+                              ),
+                              controller: _notationScroll,
+                              // Room for the last move to rise over a snack.
+                              padding: EdgeInsets.only(bottom: 64.h),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (_root.children.firstOrNull
+                                      case final first?)
+                                    ..._notationRows(
+                                      first,
+                                      alternatives: _root.children.skip(1),
+                                      depth: 0,
+                                      settings: settings,
+                                      saved: saved,
+                                    ),
+                                  SizedBox(height: 12.h),
+                                  Text(
+                                    overlaps
+                                        ? 'Games that reach it show up, live '
+                                              'ones too. Some may also sit '
+                                              'under an opening you follow.'
+                                        : 'Games that reach it show up, live '
+                                              'ones too.',
+                                    textAlign: TextAlign.center,
+                                    style: discoveryType(
+                                      context,
+                                      DiscoveryType.meta,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
           ),
         ),
       ),
@@ -1235,6 +1467,7 @@ class _RepertoireOpeningPickerState
   Widget _lineRow({
     required BoardSettingsNew settings,
     required bool canReset,
+    String? name,
   }) {
     final colors = context.colors;
     final Widget lead;
@@ -1244,9 +1477,14 @@ class _RepertoireOpeningPickerState
         style: discoveryType(context, DiscoveryType.meta),
       );
     } else if (widget.savingPosition) {
-      lead = const SizedBox.shrink();
+      lead = Text(
+        name ?? '',
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: discoveryType(context, DiscoveryType.body),
+      );
     } else {
-      lead = _notation(settings);
+      lead = _openingLine(settings);
     }
     Widget glyph({
       required String tooltip,
@@ -1268,7 +1506,7 @@ class _RepertoireOpeningPickerState
           glyph(
             tooltip: 'Undo move',
             icon: Icons.undo_rounded,
-            onPressed: _current.parent == null
+            onPressed: identical(_current, _root)
                 ? null
                 : () => _rewind(reset: false),
           ),
@@ -1278,7 +1516,11 @@ class _RepertoireOpeningPickerState
             child: glyph(
               tooltip: 'Reset board',
               icon: Icons.restart_alt_rounded,
-              onPressed: canReset ? () => _rewind(reset: true) : null,
+              onPressed: !canReset
+                  ? null
+                  : widget.savingPosition
+                  ? _clearBoard
+                  : () => _rewind(reset: true),
             ),
           ),
         ],

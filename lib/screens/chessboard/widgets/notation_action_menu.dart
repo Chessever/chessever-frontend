@@ -6,6 +6,8 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:smooth_sheets/smooth_sheets.dart';
 
 /// One row of the board's move menu (a long press on a notation move or an
 /// engine line move).
@@ -155,6 +157,105 @@ class NotationActionListPage extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The move menu as a sheet: its [actions], a page further in for an action
+/// with [NotationActionItem.children], and [onComment] for the one that opens
+/// the comment editor. Any other action closes the sheet first and then runs
+/// on [hostContext].
+///
+/// Provider-free: the regular board and the Repertoire's notation both show
+/// it, in [ChessSheetRoutes.actionMenu].
+class NotationActionSheet extends StatelessWidget {
+  const NotationActionSheet({
+    super.key,
+    required this.title,
+    required this.actions,
+    required this.hostContext,
+    this.subtitle,
+    this.timeSpentLabel,
+    this.onComment,
+  });
+
+  final String title;
+  final String? subtitle;
+  final List<NotationActionItem> actions;
+  final BuildContext hostContext;
+  final String? timeSpentLabel;
+  final Future<void> Function(BuildContext sheetContext)? onComment;
+
+  static const _offset = RelativeSheetOffset(1.0);
+
+  Future<void> _handleActionTap(
+    BuildContext context,
+    NotationActionItem action,
+  ) async {
+    if (!action.enabled) return;
+    HapticFeedback.selectionClick();
+
+    if (action.children.isNotEmpty) {
+      await Navigator.of(context).push(
+        _page(
+          (pageContext) => NotationActionListPage(
+            title: 'Delete moves',
+            actions: action.children,
+            onBack: () => Navigator.of(pageContext).pop(),
+            onActionTap: _handleActionTap,
+          ),
+        ),
+      );
+      return;
+    }
+
+    final comment = onComment;
+    if (action.triggersCommentEditor && comment != null) {
+      await comment(context);
+      return;
+    }
+
+    Navigator.of(hostContext).pop();
+    await Future.sync(() => action.onSelected(hostContext));
+  }
+
+  // One snap, at the menu's own height: it rests at the bottom of the screen
+  // and cannot be dragged taller. A share of the viewport put its top edge
+  // above the board's lower player row on tall phones, hiding the name and
+  // clock; a long action list may still reach past the row.
+  SpringPagedSheetRoute _page(WidgetBuilder builder) => SpringPagedSheetRoute(
+    dragConfiguration: ChessSheetConfigs.actionMenu,
+    initialOffset: _offset,
+    snapGrid: const SheetSnapGrid.single(snap: _offset),
+    builder: builder,
+  );
+
+  @override
+  Widget build(BuildContext context) => SheetKeyboardDismissible(
+    dismissBehavior: const DragDownSheetKeyboardDismissBehavior(
+      isContentScrollAware: true,
+    ),
+    child: PagedSheet(
+      decoration: ChessSheetDecoration.dark(
+        context,
+        alpha: 0.97,
+        borderRadius: 28.sp,
+        lip: false,
+      ),
+      shrinkChildToAvoidDynamicOverlap: true,
+      navigator: Navigator(
+        onGenerateInitialRoutes: (_, __) => [
+          _page(
+            (_) => NotationActionListPage(
+              title: title,
+              subtitle: subtitle,
+              actions: actions,
+              timeSpentLabel: timeSpentLabel,
+              onActionTap: _handleActionTap,
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// One action of the move menu. It presses in (scale and tint) on a touch;
