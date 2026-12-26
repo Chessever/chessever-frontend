@@ -15,6 +15,8 @@ import 'package:chessever2/screens/inbox/inbox_unread_dot.dart';
 import 'package:chessever2/screens/learn/learn_gesture.dart';
 import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
+import 'package:chessever2/screens/settings/chess_username.dart';
+import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/streaks/widgets/wall_common.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
@@ -139,6 +141,7 @@ class ProfileHubScreen extends HookConsumerWidget {
       ),
     ];
 
+    final owner = ref.watch(chessUsernameOwnerProvider);
     final app = <Widget>[
       _HubRow(
         key: e2eKey(E2eIds.drawerSettings),
@@ -152,6 +155,13 @@ class ProfileHubScreen extends HookConsumerWidget {
           Navigator.of(context).push(SettingsPage.route());
         },
       ),
+      if (owner != null && watchFriendDashboard(ref, owner) != null)
+        _HubRow(
+          key: const ValueKey('profile-refer-friend'),
+          title: 'Refer a friend',
+          mark: _iconMark(context, Icons.person_add_alt_1_outlined),
+          onTap: () => push(const ChessUsernamePage()),
+        ),
       _HubRow(
         key: const ValueKey('profile-feedback'),
         title: 'Feedback',
