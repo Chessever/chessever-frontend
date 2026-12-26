@@ -517,6 +517,21 @@ is why the update job runs outside that environment. The token is used only
 inside request URLs and errors never print them. Never echo it or pass it on a
 command line.
 
+## Store review messages
+
+`store-status.yml` reads the review state of the iPhone, Mac and Android apps
+every 15 minutes, and after each Mobile release or promote run, and hands it to
+the `chessever-feedback` Worker (`apps/feedback` in `chessever_cloudflare`, whose
+README explains the rest). The Worker posts to the team group only when a state
+changed. It also gets Apple's webhook, so iPhone and Mac changes usually arrive
+at once; Android waits for this job. Both stores are only read. The logs are
+public, so `scripts/ci/store_status_reading.py` prints counts, never states.
+
+`STORE_READING_SECRET` in the `release` environment signs the reading and must
+equal the Worker's secret of the same name. A store that cannot be read is a
+warning on the run, not a failure: the Worker tells the group after six hours
+without a reading.
+
 ## How the secrets are protected
 
 Both repositories are public, so their Actions logs and artifacts are public
