@@ -20,8 +20,4 @@ You do not need an account to test it. The watch app has no sign-in, no purchase
 4. Optional: sign in on the iPhone and follow a player there. The watch then shows only the live games of the players you follow, and the board and pieces chosen on the iPhone.
 5. Optional: add the ChessEver complication to a watch face, or its widget to the Smart Stack.
 
-Notifications: the watch shows the ones the iPhone app already sends. The watch app does not ask for any permission. It uses no location, health or motion data, and sends nothing about the wearer to us beyond ordinary requests for public games.
-
-## Notes for App Review when a round is unlikely to be live
-
-Rounds are usually played in the afternoon and evening, European time.
+Notifications: the watch shows the ones the iPhone app already sends. The watch app does not ask for any permission. It uses no location, health or motion data, and its requests carry only public chess data, such as which games or players to load.
