@@ -190,6 +190,7 @@ These names are triggers for in-app message publications. Never rename them.
 | `Collection Favorite Toggled`, `Collection Shared`, `Collection Author Star Toggled`, `Collection Author Channel Opened` | `collections/` |
 | `Learn Opened`, `Learn Lesson Opened`, `Learn Show Me` | `learn/learn_screen.dart` |
 | `In-app Message <action>` | `services/in_app_messaging/host.dart` |
+| `Contest Ad Shown`, `Contest Ad Invite Tapped`, `Contest Ad Rules Opened`, `Contest Ad Closed` | `home/widget/contest_ad.dart` |
 | `paywall_shown`, `paywall_dismissed`, `paywall_plan_selected`, `paywall_purchase_started`, `paywall_purchase_succeeded` | Existing calls in `widgets/paywall/`. Amplitude-only context in `services/analytics/paywall_funnel.dart`. From 40.10.9 `paywall_shown` also counts locked features that offer an ad (`with_ad: true`), which used to show a popup first, so compare it with older builds by `with_ad: false` |
 | `Subscription Purchased` (paid at once), `Subscription Trial Started` (free trial, `renewal_price`, nothing paid yet), `Collection Purchase Popup Shown`, `Collection Purchase Started`, `Collection Purchase Completed`, `Collection Purchase Failed`, `Collection Purchased`, `Rewarded Ad` | `revenue_cat_service/`, `services/collection_purchase/`, `services/rewarded_premium/` |
 

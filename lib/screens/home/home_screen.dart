@@ -48,6 +48,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'widget/bottom_nav_bar.dart';
+import 'widget/contest_ad.dart';
 import 'widget/home_nav_dock.dart';
 import 'widget/tablet_nav_rail.dart';
 
@@ -186,11 +187,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         AttPromptService.instance.ensurePrompted(context, showExplainer: false);
       }
       if (!E2eConfig.suppressInterruptivePrompts) {
+        // Ahead of the rating question below, which does not open over it.
+        Future.delayed(const Duration(seconds: 1), () {
+          if (mounted) unawaited(maybeShowContestAd(context, ref));
+        });
         Future.delayed(const Duration(seconds: 8), () {
           if (!mounted) return;
           // A notification or link that opened a page over Home in these
           // eight seconds owns the screen: never ask for a rating over it.
           if (ModalRoute.of(context)?.isCurrent == false) return;
+          // One question a launch: not right after the contest ad either.
+          if (contestAdShown) return;
           unawaited(
             ReviewPromptService.instance.maybePrompt(
               context: context,
