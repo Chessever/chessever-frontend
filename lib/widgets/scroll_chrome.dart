@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/widgets/glass_surface.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart'
@@ -74,7 +73,7 @@ import 'package:motor/motor.dart';
 ///
 /// The status bar's strip ([CollapsingChrome.statusInset]) leaves and comes
 /// back with the bar, so a list read down reaches the top of the screen and
-/// runs on behind the clock, under a soft fade ([_StatusFade]). It stays
+/// runs on behind the clock, with nothing laid over it. It stays
 /// while something stands pinned between the bar and the list
 /// ([_meetsBar]): that must never sit under the clock.
 class ScrollChromeController extends ChangeNotifier
@@ -262,11 +261,6 @@ class ScrollChromeController extends ChangeNotifier
   /// How far from the top bar's edge a list may start and still count as
   /// reaching it: a hairline (a filter line's slot), never a row.
   static const double _insetSlack = 8;
-
-  /// How much of the status bar's strip the page's content has taken over:
-  /// 0 with the bars home or the strip kept, 1 with the content at the top
-  /// of the screen.
-  double get insetTaken => _foldsInset && _statusInset > 0 ? 1 - value : 0;
 
   /// Whether [box] starts right under the top bar, with nothing pinned
   /// between the two.
@@ -1475,86 +1469,11 @@ class _ScrollChromeRegionState extends State<ScrollChromeRegion> {
           onNotification: (notification) =>
               !_isNested(notification.context) &&
               controller.handle(notification),
-          // Always there, so the page under it keeps its state; it paints
-          // only while the content is behind the clock.
-          child: CustomPaint(
-            foregroundPainter: _StatusFade(
-              chrome: controller,
-              inset: MediaQuery.viewPaddingOf(context).top,
-              ground: context.colors.background,
-            ),
-            child: widget.child,
-          ),
+          child: widget.child,
         ),
       ),
     );
   }
-}
-
-/// The page's own colour behind the clock and the battery while the content
-/// runs under them: strongest across the band the icons stand in, a little
-/// lighter over it, easing out to nothing below, so the icons read over
-/// anything and no edge shows. A plain gradient, never a live blur: it lies
-/// over a moving list.
-class _StatusFade extends CustomPainter {
-  _StatusFade({required this.chrome, required this.inset, required this.ground})
-    : super(repaint: chrome);
-
-  final ScrollChromeController chrome;
-
-  /// The status bar's height.
-  final double inset;
-  final Color ground;
-
-  /// How much of the page's colour stands behind the icons: a name passing
-  /// under the clock is a trace of movement, never words to read.
-  static const double strength = 0.94;
-
-  /// Its share at the top of the screen, over the icons.
-  static const double _top = 0.86;
-
-  /// The icons' band, in shares of the strip they stand centred in.
-  static const double _bandTop = 0.3;
-  static const double _bandFoot = 0.75;
-
-  /// How far past the strip the fade runs out.
-  static const double tail = 20;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final shown = chrome.insetTaken.clamp(0.0, 1.0);
-    if (shown <= 0 || inset <= 0 || size.isEmpty) return;
-    final height = math.min(inset + tail, size.height);
-    final rect = Offset.zero & Size(size.width, height);
-    final top = (inset * _bandTop / height).clamp(0.0, 1.0);
-    final from = (inset * _bandFoot / height).clamp(0.0, 1.0);
-    final alpha = ground.a * strength * shown;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [for (final e in _eased) ground.withValues(alpha: alpha * e)],
-          stops: [
-            0,
-            top,
-            for (var i = 0; i < _eased.length - 2; i++)
-              from + (1 - from) * i / (_eased.length - 3),
-          ],
-        ).createShader(rect),
-    );
-  }
-
-  /// Up to the icons' band, held across it, then a smoothstep down to
-  /// nothing.
-  static const List<double> _eased = [_top, 1, 1, 0.844, 0.5, 0.156, 0];
-
-  @override
-  bool shouldRepaint(_StatusFade oldDelegate) =>
-      oldDelegate.ground != ground ||
-      oldDelegate.inset != inset ||
-      !identical(oldDelegate.chrome, chrome);
 }
 
 /// A bar that folds out of the layout at its screen edge as the chrome
