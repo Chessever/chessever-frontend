@@ -7,7 +7,7 @@ import 'package:upgrader/upgrader.dart';
 ///
 /// Bump it together with pubspec.yaml; test/forced_update_policy_test.dart
 /// fails when the two differ.
-const codeVersion = '40.12.14';
+const codeVersion = '40.12.15';
 
 /// What the reader really runs: the higher of the store build's version and
 /// the code's. Null when the store build's version is unknown.

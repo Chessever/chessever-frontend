@@ -23,15 +23,11 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/share_card.dart';
-import 'package:chessever2/utils/location_service_provider.dart';
-import 'package:chessever2/widgets/federation_flag.dart';
+import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/utils/share_poster.dart';
 import 'package:chessever2/widgets/icons/fen_position_icon.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
-import 'package:chessever2/screens/chessboard/widgets/share_image_mat.dart';
-import 'package:chessever2/screens/chessboard/widgets/player_first_row_detail_widget.dart'
-    show playerNameLabel;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 import 'package:chessground/chessground.dart';
@@ -46,6 +42,33 @@ const shareGameQuickActionLabels = <String>[
 ];
 
 String sharePositionFenForClipboard(String positionFen) => positionFen.trim();
+
+/// "40…Nb6": the move that led to the position on a share card, numbered from
+/// that position's own FEN so a game from a custom start stays right. Null
+/// when there is no such move, or when [lastMove] shows that the move list and
+/// the position have drifted apart (a live game whose PGN lags its board).
+String? shareMoveLabel({
+  required String positionFen,
+  required List<String> moveSans,
+  required int currentMoveIndex,
+  Move? lastMove,
+}) {
+  if (currentMoveIndex < 0 || currentMoveIndex >= moveSans.length) return null;
+  final san = moveSans[currentMoveIndex];
+  if (lastMove != null &&
+      !san.startsWith('O-O') &&
+      !san.contains(lastMove.to.name)) {
+    return null;
+  }
+  final fields = positionFen.trim().split(' ');
+  if (fields.length < 6) return null;
+  final fullMove = int.tryParse(fields[5]);
+  if (fullMove == null) return null;
+  final blackMoved = fields[1] == 'w';
+  final number = blackMoved ? fullMove - 1 : fullMove;
+  if (number < 1) return null;
+  return blackMoved ? '$number…$san' : '$number. $san';
+}
 
 class ShareGameCardOverlay extends StatefulWidget {
   final ChessboardSettings boardSettings;
@@ -148,6 +171,34 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
   /// The game's PGN: the late one when it came after the open.
   String get _pgn => _latePgn ?? widget.pgn;
 
+  /// The players' photos, once they have arrived. The card opens without
+  /// waiting for them (their flags stand in); an export does wait, briefly.
+  ImageProvider? _whitePhoto;
+  ImageProvider? _blackPhoto;
+  Future<void>? _photosReady;
+
+  Future<void> _loadPhotos() async {
+    final photos = await Future.wait([
+      loadSharePhoto(
+        context,
+        _resolvePlayerPhotoUrl(
+          widget.whitePlayerFideId ?? _pgnHeaderFideId('WhiteFideId'),
+        ),
+      ),
+      loadSharePhoto(
+        context,
+        _resolvePlayerPhotoUrl(
+          widget.blackPlayerFideId ?? _pgnHeaderFideId('BlackFideId'),
+        ),
+      ),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _whitePhoto = photos[0];
+      _blackPhoto = photos[1];
+    });
+  }
+
   /// The off-screen export card waits for the first frame: the overlay
   /// opens with only the card the reader sees to build.
   bool _exportCardReady = false;
@@ -179,7 +230,9 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
       setState(() => _latePgn = pgn);
     }, onError: (Object _) {});
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) setState(() => _exportCardReady = true);
+      if (!mounted) return;
+      setState(() => _exportCardReady = true);
+      _photosReady = _loadPhotos();
     });
   }
 
@@ -253,6 +306,7 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
   Future<Uint8List?> _captureCard() async {
     try {
       setState(() => _isGenerating = true);
+      await _photosReady?.timeout(const Duration(seconds: 3), onTimeout: () {});
 
       // Wait for the widget tree to stabilize and complete painting
       // This ensures the offscreen widget is fully rendered before capture
@@ -1144,6 +1198,9 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = ShareCardPalette.forBrightness(
+      Theme.of(context).brightness,
+    );
     return Material(
       type: MaterialType.transparency,
       child: Container(
@@ -1157,122 +1214,154 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
                 child: Container(color: Colors.transparent),
               ),
             ),
-            Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  // Visible preview card with 3D effect. It is painted from
-                  // the first frame: the entrance only settles its scale.
-                  _ShareEntrance.scale(
-                    key: const ValueKey('share-preview-entrance'),
-                    child: GestureDetector(
-                      onPanUpdate: (details) {
-                        // The tilt is parallax; reduced motion keeps the
-                        // card flat.
-                        if (_reduceMotion(context)) return;
-                        setState(() {
-                          _isTilting = true;
-                          _rotationY =
-                              (details.localPosition.dx / 350.w - 0.5) * 0.15;
-                          _rotationX =
-                              -(details.localPosition.dy / 600.h - 0.5) * 0.15;
-                        });
-                      },
-                      onPanEnd: (details) {
-                        setState(() {
-                          _isTilting = false;
-                          _rotationX = 0.0;
-                          _rotationY = 0.0;
-                        });
-                      },
-                      // Tracks the finger on a quick spring, then settles
-                      // back flat; snapToEnd lands on the exact identity.
-                      child: MotionBuilder<Offset>(
-                        motion: _isTilting
-                            ? _ShareMotion.tiltTrack
-                            : _ShareMotion.tiltSettle,
-                        value: Offset(_rotationX, _rotationY),
-                        converter: const OffsetMotionConverter(),
-                        active: !_reduceMotion(context),
-                        builder: (context, tilt, card) => Transform(
-                          transform: Matrix4.identity()
-                            ..setEntry(3, 2, 0.001)
-                            ..rotateX(tilt.dx)
-                            ..rotateY(tilt.dy),
-                          alignment: Alignment.center,
-                          child: card,
+            // Clear of the status bar on a short phone, where the card fills
+            // the height.
+            SafeArea(
+              minimum: EdgeInsets.symmetric(vertical: 8.h),
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Visible preview card with 3D effect. It is painted from
+                    // the first frame: the entrance only settles its scale.
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: ShareCardScope(
+                          palette: palette,
+                          child: _ShareEntrance.scale(
+                            key: const ValueKey('share-preview-entrance'),
+                            child: GestureDetector(
+                              onPanUpdate: (details) {
+                                // The tilt is parallax; reduced motion keeps the
+                                // card flat.
+                                if (_reduceMotion(context)) return;
+                                setState(() {
+                                  _isTilting = true;
+                                  _rotationY =
+                                      (details.localPosition.dx / 350.w - 0.5) *
+                                      0.15;
+                                  _rotationX =
+                                      -(details.localPosition.dy / 600.h -
+                                          0.5) *
+                                      0.15;
+                                });
+                              },
+                              onPanEnd: (details) {
+                                setState(() {
+                                  _isTilting = false;
+                                  _rotationX = 0.0;
+                                  _rotationY = 0.0;
+                                });
+                              },
+                              // Tracks the finger on a quick spring, then settles
+                              // back flat; snapToEnd lands on the exact identity.
+                              child: MotionBuilder<Offset>(
+                                motion: _isTilting
+                                    ? _ShareMotion.tiltTrack
+                                    : _ShareMotion.tiltSettle,
+                                value: Offset(_rotationX, _rotationY),
+                                converter: const OffsetMotionConverter(),
+                                active: !_reduceMotion(context),
+                                builder: (context, tilt, card) => Transform(
+                                  transform: Matrix4.identity()
+                                    ..setEntry(3, 2, 0.001)
+                                    ..rotateX(tilt.dx)
+                                    ..rotateY(tilt.dy),
+                                  alignment: Alignment.center,
+                                  child: card,
+                                ),
+                                child:
+                                    !_showGifPreview ||
+                                        _generatedGifPath == null
+                                    ? _ShareCard(
+                                        boardSettings: widget.boardSettings,
+                                        positionFen: widget.positionFen,
+                                        lastMove: widget.lastMove,
+                                        boardImageBytes: widget.boardImageBytes,
+                                        onClose: widget.onClose,
+                                        pgn: _pgn,
+                                        moveSans: widget.moveSans,
+                                        whitePlayerName: widget.whitePlayerName,
+                                        blackPlayerName: widget.blackPlayerName,
+                                        whitePlayerCountry:
+                                            widget.whitePlayerCountry,
+                                        blackPlayerCountry:
+                                            widget.blackPlayerCountry,
+                                        whitePlayerElo: widget.whitePlayerElo,
+                                        blackPlayerElo: widget.blackPlayerElo,
+                                        whitePlayerTitle:
+                                            widget.whitePlayerTitle,
+                                        blackPlayerTitle:
+                                            widget.blackPlayerTitle,
+                                        whitePlayerClock:
+                                            widget.whitePlayerClock,
+                                        blackPlayerClock:
+                                            widget.blackPlayerClock,
+                                        tournamentName: widget.tournamentName,
+                                        roundInfo: widget.roundInfo,
+                                        currentMoveIndex:
+                                            widget.currentMoveIndex,
+                                        evaluation: widget.evaluation,
+                                        mate: widget.mate,
+                                        isFlipped: widget.isFlipped,
+                                        gameStatus: widget.gameStatus,
+                                        isAtGameEnd: widget.isAtGameEnd,
+                                        isPreview: true,
+                                        showEvalBar: _showEvalBar,
+                                        gameId: widget.gameId,
+                                        whitePhoto: _whitePhoto,
+                                        blackPhoto: _blackPhoto,
+                                      )
+                                    : _buildGeneratedGifPreview(
+                                        _generatedGifPath!,
+                                      ),
+                              ),
+                            ),
+                          ),
                         ),
-                        child: !_showGifPreview || _generatedGifPath == null
-                            ? _ShareCard(
-                                boardSettings: widget.boardSettings,
-                                positionFen: widget.positionFen,
-                                lastMove: widget.lastMove,
-                                boardImageBytes: widget.boardImageBytes,
-                                onClose: widget.onClose,
-                                pgn: _pgn,
-                                moveSans: widget.moveSans,
-                                whitePlayerName: widget.whitePlayerName,
-                                blackPlayerName: widget.blackPlayerName,
-                                whitePlayerCountry: widget.whitePlayerCountry,
-                                blackPlayerCountry: widget.blackPlayerCountry,
-                                whitePlayerElo: widget.whitePlayerElo,
-                                blackPlayerElo: widget.blackPlayerElo,
-                                whitePlayerTitle: widget.whitePlayerTitle,
-                                blackPlayerTitle: widget.blackPlayerTitle,
-                                whitePlayerClock: widget.whitePlayerClock,
-                                blackPlayerClock: widget.blackPlayerClock,
-                                tournamentName: widget.tournamentName,
-                                roundInfo: widget.roundInfo,
-                                currentMoveIndex: widget.currentMoveIndex,
-                                evaluation: widget.evaluation,
-                                mate: widget.mate,
-                                isFlipped: widget.isFlipped,
-                                gameStatus: widget.gameStatus,
-                                isAtGameEnd: widget.isAtGameEnd,
-                                isPreview: true,
-                                showEvalBar: _showEvalBar,
-                                gameId: widget.gameId,
-                              )
-                            : _buildGeneratedGifPreview(_generatedGifPath!),
                       ),
                     ),
-                  ),
-                  SizedBox(height: 16.h),
-                  // The chrome under the card rises into its slot, each row
-                  // from a little further down so they arrive in sequence.
-                  // Every row is painted from its first frame.
-                  if (!_showGifPreview) ...[
-                    // Eval bar affects the static share-card preview only.
-                    _ShareEntrance.rise(
-                      key: const ValueKey('share-eval-toggle-entrance'),
-                      step: 0,
-                      child: _buildEvalToggle(),
-                    ),
                     SizedBox(height: 16.h),
+                    // The chrome under the card rises into its slot, each row
+                    // from a little further down so they arrive in sequence.
+                    // Every row is painted from its first frame.
+                    if (!_showGifPreview) ...[
+                      // Eval bar affects the static share-card preview only.
+                      _ShareEntrance.rise(
+                        key: const ValueKey('share-eval-toggle-entrance'),
+                        step: 0,
+                        child: _buildEvalToggle(),
+                      ),
+                      SizedBox(height: 16.h),
+                    ],
+                    _ShareEntrance.rise(
+                      key: const ValueKey('share-link-entrance'),
+                      step: 1,
+                      child: _buildShareLinkBar(),
+                    ),
+                    if ((_effectiveShareUrl ?? '').isNotEmpty)
+                      SizedBox(height: 16.h),
+                    // Action buttons or progress
+                    if (_isGenerating)
+                      CircularProgressIndicator(
+                        color: _accentUi,
+                        strokeWidth: 2,
+                      )
+                    else if (_isGeneratingGif)
+                      _ShareEntrance.rise(
+                        key: const ValueKey('share-gif-progress-entrance'),
+                        step: 0,
+                        child: _buildGifProgress(),
+                      )
+                    else
+                      _ShareEntrance.rise(
+                        key: const ValueKey('share-actions-entrance'),
+                        step: 2,
+                        child: _buildActionButtons(),
+                      ),
                   ],
-                  _ShareEntrance.rise(
-                    key: const ValueKey('share-link-entrance'),
-                    step: 1,
-                    child: _buildShareLinkBar(),
-                  ),
-                  if ((_effectiveShareUrl ?? '').isNotEmpty)
-                    SizedBox(height: 16.h),
-                  // Action buttons or progress
-                  if (_isGenerating)
-                    CircularProgressIndicator(color: _accentUi, strokeWidth: 2)
-                  else if (_isGeneratingGif)
-                    _ShareEntrance.rise(
-                      key: const ValueKey('share-gif-progress-entrance'),
-                      step: 0,
-                      child: _buildGifProgress(),
-                    )
-                  else
-                    _ShareEntrance.rise(
-                      key: const ValueKey('share-actions-entrance'),
-                      step: 2,
-                      child: _buildActionButtons(),
-                    ),
-                ],
+                ),
               ),
             ),
             // Offscreen full card for screenshot (with all moves)
@@ -1285,9 +1374,8 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
                 top: -10000,
                 child: Screenshot(
                   controller: _fullScreenshotController,
-                  // The card on its mat: the mark and address sit under
-                  // it, outside its frame. The preview above has no mat.
-                  child: ShareImageMat(
+                  child: ShareCardScope(
+                    palette: palette,
                     child: _ShareCard(
                       boardSettings: widget.boardSettings,
                       positionFen: widget.positionFen,
@@ -1317,6 +1405,8 @@ class _ShareGameCardOverlayState extends State<ShareGameCardOverlay> {
                       isPreview: false,
                       showEvalBar: _showEvalBar,
                       gameId: widget.gameId,
+                      whitePhoto: _whitePhoto,
+                      blackPhoto: _blackPhoto,
                     ),
                   ),
                 ),
@@ -1425,7 +1515,7 @@ class _ShareEntrance extends StatelessWidget {
   }
 }
 
-class _ShareCard extends ConsumerWidget {
+class _ShareCard extends StatelessWidget {
   final ChessboardSettings boardSettings;
   final String positionFen;
   final Move? lastMove;
@@ -1454,6 +1544,8 @@ class _ShareCard extends ConsumerWidget {
   final bool isPreview;
   final bool showEvalBar;
   final String gameId; // Include game ID for correct eval caching
+  final ImageProvider? whitePhoto;
+  final ImageProvider? blackPhoto;
 
   const _ShareCard({
     required this.boardSettings,
@@ -1484,548 +1576,116 @@ class _ShareCard extends ConsumerWidget {
     this.isPreview = false,
     this.showEvalBar = true,
     required this.gameId, // REQUIRED for correct eval caching
+    this.whitePhoto,
+    this.blackPhoto,
   });
 
-  Widget _buildEndScoreWidget({
-    required BuildContext context,
-    required bool isWhitePlayer,
-  }) {
-    // For finished games, display end scores similar to main chess board screen
-    final scoreStyle = AppTypography.textXsBold.copyWith(
-      color: context.colors.textPrimary,
-      fontSize: 14.sp, // Bigger for better proportion
-      fontWeight: FontWeight.w700,
-      height: 1.0,
-    );
+  /// "1", "½" or "0" for a finished game, null for one still played.
+  String? _resultOf({required bool isWhitePlayer}) => switch (gameStatus) {
+    GameStatus.whiteWins => isWhitePlayer ? '1' : '0',
+    GameStatus.blackWins => isWhitePlayer ? '0' : '1',
+    GameStatus.draw => '½',
+    GameStatus.ongoing || GameStatus.unknown => null,
+  };
 
-    switch (gameStatus) {
-      case GameStatus.whiteWins:
-        return Text(
-          isWhitePlayer ? '1' : '0',
-          style: scoreStyle,
-          textAlign: TextAlign.center,
-        );
-      case GameStatus.blackWins:
-        return Text(
-          isWhitePlayer ? '0' : '1',
-          style: scoreStyle,
-          textAlign: TextAlign.center,
-        );
-      case GameStatus.draw:
-        return Text('½', style: scoreStyle, textAlign: TextAlign.center);
-      case GameStatus.ongoing:
-      case GameStatus.unknown:
-        return SizedBox.shrink();
-    }
-  }
-
-  /// Build player row matching PlayerFirstRowDetailWidget boardView style exactly
-  Widget _buildPlayerRow({
-    required BuildContext context,
-    required String playerName,
-    required String playerCountry,
-    required String? playerElo,
-    required String? playerTitle,
-    required String? playerClock,
-    required bool isWhitePlayer,
-    required double sideBarWidth,
-  }) {
-    // Text styles matching PlayerFirstRowDetailWidget boardView
-    final titleStyle = AppTypography.textXsMedium.copyWith(
-      color: context.colors.titleAccent,
-      fontWeight: FontWeight.w700,
-      fontSize: 14.sp,
-      height: 1.2,
-    );
-
-    final nameStyle = AppTypography.textXsMedium.copyWith(
-      color: context.colors.textPrimary,
-      fontWeight: FontWeight.w600,
-      fontSize: 14.sp,
-      height: 1.2,
-    );
-
-    // Rating style - matches PlayerFirstRowDetailWidget (context.colors.textPrimaryMuted)
-    final ratingStyle = AppTypography.textXsMedium.copyWith(
-      color: context.colors.textPrimaryMuted,
-      fontWeight: FontWeight.w600,
-      fontSize: 14.sp,
-      height: 1.2,
-    );
-
-    final timeStyle = AppTypography.textXsMedium.copyWith(
-      color: context.colors.textPrimary,
-      fontSize: 14.sp,
-      fontWeight: FontWeight.w500,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
-
-    // Flag sizing matching boardView
-    const flagHeight = 12.0;
-    const flagWidth = 16.0;
-    const elementSpacing = 8.0;
-
-    // Parse name parts - format is "Surname, Given Names"
-    final nameParts = playerName.split(',').map((e) => e.trim()).toList();
-    final surname = nameParts.isNotEmpty ? nameParts[0] : '';
-    final firstName = nameParts.length > 1 ? nameParts[1] : '';
-    final rating = playerElo != null ? ' $playerElo' : '';
-    final title = playerTitle ?? '';
-
-    return Padding(
-      padding: EdgeInsets.symmetric(horizontal: 16.w),
-      child: Row(
-        children: [
-          // Score area - matches eval bar width
-          SizedBox(
-            width: sideBarWidth.w,
-            child: Center(
-              child: _buildEndScoreWidget(
-                context: context,
-                isWhitePlayer: isWhitePlayer,
+  Widget _buildPlayerRow(ShareCardPalette p, {required bool isWhitePlayer}) {
+    final name = isWhitePlayer ? whitePlayerName : blackPlayerName;
+    final country =
+        (isWhitePlayer ? whitePlayerCountry : blackPlayerCountry) ?? '';
+    final clock = isWhitePlayer ? whitePlayerClock : blackPlayerClock;
+    final result = _resultOf(isWhitePlayer: isWhitePlayer);
+    final facts = [
+      (isWhitePlayer ? whitePlayerTitle : blackPlayerTitle)?.trim() ?? '',
+      (isWhitePlayer ? whitePlayerElo : blackPlayerElo) ?? '',
+    ].where((fact) => fact.isNotEmpty).join(' ');
+    return Row(
+      children: [
+        SharePosterPortrait(
+          photo: isWhitePlayer ? whitePhoto : blackPhoto,
+          federation: country,
+          name: name,
+          size: 46,
+          radius: 12,
+        ),
+        const SizedBox(width: 11),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SharePosterListName(
+                name,
+                federation: country,
+                size: 17,
+                weight: FontWeight.w700,
               ),
-            ),
+              const SizedBox(height: 3),
+              Row(
+                children: [
+                  SharePosterFlag(country, height: 11),
+                  Text(facts, style: sharePosterText(p.textMid, size: 13)),
+                ],
+              ),
+            ],
           ),
-          SizedBox(width: elementSpacing.w),
-          if (FederationFlag.hasVisibleFlag(playerCountry)) ...[
-            FederationFlag(
-              federation: playerCountry,
-              height: flagHeight.h,
-              width: flagWidth.w,
-              borderRadius: BorderRadius.circular(2.br),
-            ),
-            SizedBox(width: elementSpacing.w),
-          ],
-          // Name + Rating with smart truncation (matching PlayerFirstRowDetailWidget)
-          Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final textPainter = TextPainter(
-                  textDirection: TextDirection.ltr,
-                  maxLines: 1,
-                );
-
-                String displaySurname = surname;
-                String displayFirstName = firstName.isNotEmpty
-                    ? ', $firstName'
-                    : '';
-
-                if (surname.isNotEmpty) {
-                  // Strategy 1: Try full surname + full first name + rating
-                  textPainter.text = TextSpan(
-                    children: [
-                      if (title.isNotEmpty)
-                        TextSpan(text: '$title ', style: titleStyle),
-                      TextSpan(text: surname, style: nameStyle),
-                      if (firstName.isNotEmpty)
-                        TextSpan(text: ', $firstName', style: nameStyle),
-                      TextSpan(text: rating, style: ratingStyle),
-                    ],
-                  );
-                  textPainter.layout();
-
-                  if (textPainter.width > constraints.maxWidth &&
-                      firstName.isNotEmpty) {
-                    // Strategy 2: Keep full surname + abbreviate first name
-                    final firstNameParts = firstName.split(' ');
-                    final abbreviatedFirst = firstNameParts
-                        .where((part) => part.isNotEmpty)
-                        .map((part) => '${part.characters.first}.')
-                        .join(' ');
-                    displayFirstName = ', $abbreviatedFirst';
-
-                    textPainter.text = TextSpan(
-                      children: [
-                        if (title.isNotEmpty)
-                          TextSpan(text: '$title ', style: titleStyle),
-                        TextSpan(text: surname, style: nameStyle),
-                        TextSpan(text: displayFirstName, style: nameStyle),
-                        TextSpan(text: rating, style: ratingStyle),
-                      ],
-                    );
-                    textPainter.layout();
-
-                    // Strategy 3: If still doesn't fit, drop first name entirely
-                    if (textPainter.width > constraints.maxWidth) {
-                      displayFirstName = '';
-                    }
-                  }
-                }
-
-                // The label as it will be drawn, and the rating on its own:
-                // a surname too wide even alone fades at its end (the size
-                // never changes), with the rating kept beside it.
-                textPainter.text = TextSpan(
-                  children: [
-                    if (title.isNotEmpty)
-                      TextSpan(text: '$title ', style: titleStyle),
-                    if (displaySurname.isNotEmpty)
-                      TextSpan(text: displaySurname, style: nameStyle),
-                    if (displayFirstName.isNotEmpty)
-                      TextSpan(text: displayFirstName, style: nameStyle),
-                    TextSpan(text: rating, style: ratingStyle),
-                  ],
-                );
-                textPainter.layout();
-                final labelWidth = textPainter.width;
-                textPainter.text = TextSpan(text: rating, style: ratingStyle);
-                textPainter.layout();
-                final ratingWidth = textPainter.width;
-                textPainter.dispose();
-                return Align(
-                  alignment: Alignment.centerLeft,
-                  heightFactor: 1,
-                  child: playerNameLabel(
-                    titlePrefix: title.isNotEmpty ? '$title ' : '',
-                    surname: displaySurname,
-                    firstName: displayFirstName,
-                    rating: rating,
-                    titleStyle: titleStyle,
-                    nameStyle: nameStyle,
-                    ratingStyle: ratingStyle,
-                    fits: labelWidth <= constraints.maxWidth,
-                    keepRating:
-                        rating.isNotEmpty &&
-                        ratingWidth < constraints.maxWidth / 2,
-                  ),
-                );
-              },
-            ),
-          ),
-          if (playerClock != null) ...[
-            SizedBox(width: 8.w),
-            Text(playerClock, style: timeStyle),
-          ],
+        ),
+        if (clock != null) ...[
+          const SizedBox(width: 10),
+          Text(clock, style: sharePosterText(p.textMid, size: 14)),
         ],
-      ),
+        if (result != null) ...[
+          const SizedBox(width: 14),
+          SharePosterResultChip(
+            text: result,
+            size: 32,
+            result: result == '1'
+                ? SharePosterResult.win
+                : SharePosterResult.none,
+          ),
+        ],
+      ],
     );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Use the actual moveSans from analysis state instead of parsing PGN
-
-    final whiteCountry = whitePlayerCountry != null
-        ? ref
-              .read(locationServiceProvider)
-              .getValidCountryCode(whitePlayerCountry!)
-        : '';
-    final blackCountry = blackPlayerCountry != null
-        ? ref
-              .read(locationServiceProvider)
-              .getValidCountryCode(blackPlayerCountry!)
-        : '';
+  Widget build(BuildContext context) {
+    final p = ShareCardPalette.of(context);
     final boardOrientation = isFlipped ? Side.black : Side.white;
-
-    // Determine which player info to show at top and bottom based on isFlipped
-    // When not flipped: black at top, white at bottom (normal view)
-    // When flipped: white at top, black at bottom (reversed view)
-    final topPlayerName = isFlipped ? whitePlayerName : blackPlayerName;
-    final topPlayerCountry = isFlipped ? whiteCountry : blackCountry;
-    final topPlayerElo = isFlipped ? whitePlayerElo : blackPlayerElo;
-    final topPlayerTitle = isFlipped ? whitePlayerTitle : blackPlayerTitle;
-    final topPlayerClock = isFlipped ? whitePlayerClock : blackPlayerClock;
-    final topIsWhitePlayer = isFlipped;
-
-    final bottomPlayerName = isFlipped ? blackPlayerName : whitePlayerName;
-    final bottomPlayerCountry = isFlipped ? blackCountry : whiteCountry;
-    final bottomPlayerElo = isFlipped ? blackPlayerElo : whitePlayerElo;
-    final bottomPlayerTitle = isFlipped ? blackPlayerTitle : whitePlayerTitle;
-    final bottomPlayerClock = isFlipped ? blackPlayerClock : whitePlayerClock;
-    final bottomIsWhitePlayer = !isFlipped;
-
-    // Always reserve space for eval bar to prevent layout shift
-    const sideBarWidth = 20.0;
-
-    final isLight = context.isLightTheme;
-    final cardContent = Container(
+    final event = [
+      if (tournamentName?.trim().isNotEmpty == true) tournamentName!.trim(),
+      if (roundInfo?.trim().isNotEmpty == true) roundInfo!.trim(),
+    ].join('  ·  ');
+    final card = SharePoster(
       width: 370.w,
-      // Paper: a surface card with a hairline edge and one tight, ink-tinted
-      // shadow, lifted off the mint capture margin. Dark keeps its frame.
-      decoration: BoxDecoration(
-        color: isLight ? context.colors.surface : context.colors.background,
-        borderRadius: BorderRadius.circular(16.br),
-        border: Border.all(
-          color: context.colors.divider,
-          width: isLight ? 1 : 3,
-        ),
-        boxShadow: [
-          isLight
-              ? BoxShadow(
-                  color: context.colors.shadow,
-                  offset: const Offset(0, 2),
-                  blurRadius: 6,
-                )
-              : BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.5),
-                  offset: Offset(0, 4),
-                  blurRadius: 12,
-                ),
-        ],
+      margin: _margin,
+      kicker: event,
+      footnote: shareMoveLabel(
+        positionFen: positionFen,
+        moveSans: moveSans,
+        currentMoveIndex: currentMoveIndex,
+        lastMove: lastMove,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(height: 12.h),
-          if (tournamentName != null) ...[
-            SizedBox(height: 6.h),
-            Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.w),
-              child: Text(
-                tournamentName!,
-                style: TextStyle(
-                  color: context.colors.textPrimary,
-                  fontSize: 11.sp,
-                  fontWeight: FontWeight.w600,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-          if (roundInfo != null)
-            Text(
-              roundInfo!,
-              style: TextStyle(
-                color: context.colors.textPrimaryMuted,
-                fontSize: 9.sp,
-              ),
-            ),
-          SizedBox(height: 12.h),
-          // Top player row - matching PlayerFirstRowDetailWidget exactly
-          _buildPlayerRow(
-            context: context,
-            playerName: topPlayerName,
-            playerCountry: topPlayerCountry,
-            playerElo: topPlayerElo,
-            playerTitle: topPlayerTitle,
-            playerClock: topPlayerClock,
-            isWhitePlayer: topIsWhitePlayer,
-            sideBarWidth: sideBarWidth,
-          ),
-          SizedBox(height: 12.h),
-          // Board with optional evaluation bar and game ending overlays
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16.sp),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Always reserve space for eval bar
-                final reservedWidth = sideBarWidth.w;
-                final availableWidth = constraints.maxWidth;
-                final boardSize = math.max(1.0, availableWidth - reservedWidth);
-                final fenParts = positionFen.split(' ');
-                final overlayWhiteToMove = fenParts.length > 1
-                    ? fenParts[1] == 'w'
-                    : true;
-
-                // Calculate game ending data for overlays — only at the actual final position
-                final gameEndingData = _calculateShareGameEndingData(
-                  positionFen,
-                  gameStatus,
-                );
-                final showGameEndingEffect =
-                    isAtGameEnd &&
-                    gameStatus != GameStatus.ongoing &&
-                    gameStatus != GameStatus.unknown;
-
-                // Prepare FEN - remove loser's king if showing fallen king overlay
-                String displayFen = positionFen;
-                if (showGameEndingEffect &&
-                    gameEndingData?.loserKingSquare != null) {
-                  final loserSide = gameEndingData!.loserSide;
-                  final kingChar = loserSide == Side.white ? 'K' : 'k';
-                  displayFen = _removeKingFromShareFen(
-                    positionFen,
-                    gameEndingData.loserKingSquare!,
-                    kingChar,
-                  );
-                }
-
-                // Rebuilt from the FEN: correct pieces, but none of the board's
-                // live decoration. Used for share entry points with no board on
-                // screen (a grid-card share), and as the decode fallback below.
-                final Widget reconstructedBoard = StaticChessboard(
-                  size: boardSize,
-                  fen: displayFen,
-                  orientation: boardOrientation,
-                  lastMove: lastMove,
-                  settings: StaticChessboardSettings.fromBoardSettings(
-                    boardSettings,
-                  ),
-                  squareHighlights: showGameEndingEffect
-                      ? (gameEndingData?.squareHighlights.unlock ??
-                            const <Square, SquareHighlight>{})
-                      : const <Square, SquareHighlight>{},
-                );
-
-                // A board-screen share reuses the exact rendered board pixels so
-                // annotations, arrows, highlights, coordinates, orientation, theme
-                // and piece set cannot drift in the cleaned card. The capture is a
-                // square boundary drawn into a square box, so `fill` never warps it.
-                final Widget chessboard = boardImageBytes != null
-                    ? Image.memory(
-                        boardImageBytes!,
-                        width: boardSize,
-                        height: boardSize,
-                        fit: BoxFit.fill,
-                        filterQuality: FilterQuality.high,
-                        gaplessPlayback: true,
-                        // A share card must never render Flutter's broken-image
-                        // glyph, so an undecodable capture falls back to the
-                        // rebuilt board instead of shipping a grey box.
-                        errorBuilder: (_, _, _) => reconstructedBoard,
-                      )
-                    : reconstructedBoard;
-
-                // The captured board already contains its visible overlays; only
-                // reconstructed boards need the share-card ending effects added.
-                Widget boardWidget;
-                final squareSize = boardSize / 8;
-
-                if (boardImageBytes == null &&
-                    showGameEndingEffect &&
-                    gameEndingData?.loserKingSquare != null) {
-                  // Game ended with a winner - show fallen king overlay
-                  final loserSquare = gameEndingData!.loserKingSquare!;
-                  final loserSide = gameEndingData.loserSide!;
-
-                  // Calculate square position on board
-                  final file = loserSquare.file;
-                  final rank = loserSquare.rank;
-
-                  // Adjust for board orientation
-                  final effectiveFile = isFlipped ? 7 - file : file;
-                  final effectiveRank = isFlipped ? rank : 7 - rank;
-
-                  // Get piece image from board settings
-                  final pieceKind = loserSide == Side.white
-                      ? PieceKind.whiteKing
-                      : PieceKind.blackKing;
-                  final pieceImage = boardSettings.pieceAssets[pieceKind];
-
-                  boardWidget = Stack(
-                    children: [
-                      chessboard,
-                      // Fallen king overlay - animate for preview, static for capture
-                      if (pieceImage != null)
-                        _ShareFallenKingOverlay(
-                          left: effectiveFile * squareSize,
-                          top: effectiveRank * squareSize,
-                          squareSize: squareSize,
-                          pieceImage: pieceImage,
-                          animate: isPreview,
-                        ),
-                    ],
-                  );
-                } else if (boardImageBytes == null &&
-                    showGameEndingEffect &&
-                    gameStatus == GameStatus.draw) {
-                  // Game ended in draw - show peace icons on both kings
-                  final position = Chess.fromSetup(Setup.parseFen(positionFen));
-                  final board = position.board;
-                  final whiteKingSquare = board.kingOf(Side.white);
-                  final blackKingSquare = board.kingOf(Side.black);
-
-                  if (whiteKingSquare != null && blackKingSquare != null) {
-                    boardWidget = Stack(
-                      children: [
-                        chessboard,
-                        // Peace icon on white king
-                        _SharePeaceIcon(
-                          square: whiteKingSquare,
-                          squareSize: squareSize,
-                          isFlipped: isFlipped,
-                          delayMs: 0,
-                          animate: isPreview,
-                        ),
-                        // Peace icon on black king (slight delay for stagger in preview)
-                        _SharePeaceIcon(
-                          square: blackKingSquare,
-                          squareSize: squareSize,
-                          isFlipped: isFlipped,
-                          delayMs: isPreview ? 100 : 0,
-                          animate: isPreview,
-                        ),
-                      ],
-                    );
-                  } else {
-                    boardWidget = chessboard;
-                  }
-                } else {
-                  boardWidget = chessboard;
-                }
-
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Always render eval bar container, use opacity for visibility
-                    SizedBox(
-                      width: reservedWidth,
-                      height: boardSize,
-                      child: AnimatedOpacity(
-                        opacity: showEvalBar ? 1.0 : 0.0,
-                        duration: Duration(milliseconds: 200),
-                        child: _ShareEvalRail(
-                          width: reservedWidth,
-                          height: boardSize,
-                          builder: (width, height) => EvaluationBarWidget(
-                            width: width,
-                            height: height,
-                            evaluation: evaluation,
-                            mate: mate != 0 ? mate : null,
-                            isEvaluating: evaluation == null && mate == 0,
-                            isFlipped: isFlipped,
-                            isWhiteToMove: overlayWhiteToMove,
-                            positionKey: positionFen,
-                          ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: boardSize,
-                      height: boardSize,
-                      child: boardWidget,
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
-          SizedBox(height: 12.h),
-          // Bottom player row - matching PlayerFirstRowDetailWidget exactly
-          _buildPlayerRow(
-            context: context,
-            playerName: bottomPlayerName,
-            playerCountry: bottomPlayerCountry,
-            playerElo: bottomPlayerElo,
-            playerTitle: bottomPlayerTitle,
-            playerClock: bottomPlayerClock,
-            isWhitePlayer: bottomIsWhitePlayer,
-            sideBarWidth: sideBarWidth,
-          ),
-          SizedBox(
-            height: 20.h,
-          ), // Extra padding to prevent bottom border cutoff in GIF
-        ],
-      ),
+      emphasizeFootnote: true,
+      children: [
+        _buildPlayerRow(p, isWhitePlayer: isFlipped),
+        const SizedBox(height: 10),
+        _buildBoard(context, boardOrientation),
+        const SizedBox(height: 10),
+        _buildPlayerRow(p, isWhitePlayer: !isFlipped),
+      ],
     );
 
-    // The exported image must not depend on the device text size; the
-    // preview mirrors the export.
-    final card = MediaQuery(
-      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.noScaling),
-      child: cardContent,
-    );
+    if (!isPreview) return card;
 
-    if (!isPreview || onClose == null) {
-      return card;
-    }
+    final preview = ClipRRect(
+      borderRadius: BorderRadius.circular(20.br),
+      child: card,
+    );
+    if (onClose == null) return preview;
 
     return Stack(
-      clipBehavior: Clip.none,
       children: [
-        card,
+        preview,
         // The disc sits 8 in from the corner; the padding around it is part
         // of the tap target so the close control clears 44dp.
         Positioned(
@@ -2042,22 +1702,188 @@ class _ShareCard extends ConsumerWidget {
                 child: Container(
                   padding: EdgeInsets.all(6.w),
                   decoration: BoxDecoration(
-                    color: isLight
-                        ? context.colors.surfaceRecessed
-                        : Colors.black.withValues(alpha: 0.4),
+                    color: p.chip,
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    Icons.close,
-                    size: 16.sp,
-                    color: context.colors.textPrimary,
-                  ),
+                  child: Icon(Icons.close, size: 16.sp, color: p.textHi),
                 ),
               ),
             ),
           ),
         ),
       ],
+    );
+  }
+
+  /// The poster's side margin and the eval rail, in poster units.
+  static const _margin = 20.0;
+  static const _railWidth = 18.0;
+
+  Widget _buildBoard(BuildContext context, Side boardOrientation) {
+    // Without the rail the board takes its place, so it never hangs beside an
+    // empty strip.
+    final reservedWidth = showEvalBar ? _railWidth : 0.0;
+    final boardSize = kSharePosterWidth - 2 * _margin - reservedWidth;
+    final fenParts = positionFen.split(' ');
+    final overlayWhiteToMove = fenParts.length > 1 ? fenParts[1] == 'w' : true;
+
+    // Calculate game ending data for overlays — only at the actual final position
+    final gameEndingData = _calculateShareGameEndingData(
+      positionFen,
+      gameStatus,
+    );
+    final showGameEndingEffect =
+        isAtGameEnd &&
+        gameStatus != GameStatus.ongoing &&
+        gameStatus != GameStatus.unknown;
+
+    // Prepare FEN - remove loser's king if showing fallen king overlay
+    String displayFen = positionFen;
+    if (showGameEndingEffect && gameEndingData?.loserKingSquare != null) {
+      final loserSide = gameEndingData!.loserSide;
+      final kingChar = loserSide == Side.white ? 'K' : 'k';
+      displayFen = _removeKingFromShareFen(
+        positionFen,
+        gameEndingData.loserKingSquare!,
+        kingChar,
+      );
+    }
+
+    // Rebuilt from the FEN: correct pieces, but none of the board's
+    // live decoration. Used for share entry points with no board on
+    // screen (a grid-card share), and as the decode fallback below.
+    final Widget reconstructedBoard = StaticChessboard(
+      size: boardSize,
+      fen: displayFen,
+      orientation: boardOrientation,
+      lastMove: lastMove,
+      settings: StaticChessboardSettings.fromBoardSettings(boardSettings),
+      squareHighlights: showGameEndingEffect
+          ? (gameEndingData?.squareHighlights.unlock ??
+                const <Square, SquareHighlight>{})
+          : const <Square, SquareHighlight>{},
+    );
+
+    // A board-screen share reuses the exact rendered board pixels so
+    // annotations, arrows, highlights, coordinates, orientation, theme
+    // and piece set cannot drift in the cleaned card. The capture is a
+    // square boundary drawn into a square box, so `fill` never warps it.
+    final Widget chessboard = boardImageBytes != null
+        ? Image.memory(
+            boardImageBytes!,
+            width: boardSize,
+            height: boardSize,
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.high,
+            gaplessPlayback: true,
+            // A share card must never render Flutter's broken-image
+            // glyph, so an undecodable capture falls back to the
+            // rebuilt board instead of shipping a grey box.
+            errorBuilder: (_, _, _) => reconstructedBoard,
+          )
+        : reconstructedBoard;
+
+    // The captured board already contains its visible overlays; only
+    // reconstructed boards need the share-card ending effects added.
+    Widget boardWidget;
+    final squareSize = boardSize / 8;
+
+    if (boardImageBytes == null &&
+        showGameEndingEffect &&
+        gameEndingData?.loserKingSquare != null) {
+      // Game ended with a winner - show fallen king overlay
+      final loserSquare = gameEndingData!.loserKingSquare!;
+      final loserSide = gameEndingData.loserSide!;
+
+      // Calculate square position on board
+      final file = loserSquare.file;
+      final rank = loserSquare.rank;
+
+      // Adjust for board orientation
+      final effectiveFile = isFlipped ? 7 - file : file;
+      final effectiveRank = isFlipped ? rank : 7 - rank;
+
+      // Get piece image from board settings
+      final pieceKind = loserSide == Side.white
+          ? PieceKind.whiteKing
+          : PieceKind.blackKing;
+      final pieceImage = boardSettings.pieceAssets[pieceKind];
+
+      boardWidget = Stack(
+        children: [
+          chessboard,
+          // Fallen king overlay - animate for preview, static for capture
+          if (pieceImage != null)
+            _ShareFallenKingOverlay(
+              left: effectiveFile * squareSize,
+              top: effectiveRank * squareSize,
+              squareSize: squareSize,
+              pieceImage: pieceImage,
+              animate: isPreview,
+            ),
+        ],
+      );
+    } else if (boardImageBytes == null &&
+        showGameEndingEffect &&
+        gameStatus == GameStatus.draw) {
+      // Game ended in draw - show peace icons on both kings
+      final position = Chess.fromSetup(Setup.parseFen(positionFen));
+      final board = position.board;
+      final whiteKingSquare = board.kingOf(Side.white);
+      final blackKingSquare = board.kingOf(Side.black);
+
+      if (whiteKingSquare != null && blackKingSquare != null) {
+        boardWidget = Stack(
+          children: [
+            chessboard,
+            // Peace icon on white king
+            _SharePeaceIcon(
+              square: whiteKingSquare,
+              squareSize: squareSize,
+              isFlipped: isFlipped,
+              delayMs: 0,
+              animate: isPreview,
+            ),
+            // Peace icon on black king (slight delay for stagger in preview)
+            _SharePeaceIcon(
+              square: blackKingSquare,
+              squareSize: squareSize,
+              isFlipped: isFlipped,
+              delayMs: isPreview ? 100 : 0,
+              animate: isPreview,
+            ),
+          ],
+        );
+      } else {
+        boardWidget = chessboard;
+      }
+    } else {
+      boardWidget = chessboard;
+    }
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (showEvalBar)
+            _ShareEvalRail(
+              width: reservedWidth,
+              height: boardSize,
+              builder: (width, height) => EvaluationBarWidget(
+                width: width,
+                height: height,
+                evaluation: evaluation,
+                mate: mate != 0 ? mate : null,
+                isEvaluating: evaluation == null && mate == 0,
+                isFlipped: isFlipped,
+                isWhiteToMove: overlayWhiteToMove,
+                positionKey: positionFen,
+              ),
+            ),
+          SizedBox(width: boardSize, height: boardSize, child: boardWidget),
+        ],
+      ),
     );
   }
 }
