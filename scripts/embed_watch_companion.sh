@@ -1,6 +1,6 @@
 #!/bin/bash
-# The production iPhone archive owns distribution; the watch target is prebuilt
-# by flutter-watchos. Refuse a missing/stale watch rather than ship half a pair.
+# The production iPhone archive owns distribution; the watch app is prebuilt by
+# scripts/build_native_watch.sh. Refuse a missing/stale watch rather than ship half a pair.
 set -euo pipefail
 
 if [[ "${PRODUCT_BUNDLE_IDENTIFIER:-}" != "com.chessever.app" ]]; then
@@ -28,23 +28,12 @@ if [[ "${PLATFORM_NAME:-}" == "iphonesimulator" ]]; then
 else
   watch_configuration="Release-watchos"
 fi
-# CHESSEVER_WATCH_BUILD=native embeds the SwiftUI app of
-# scripts/build_native_watch.sh instead of the Flutter one.
-if [[ "${CHESSEVER_WATCH_BUILD:-}" == "native" ]]; then
-  native_configuration="Release-watchos"
-  if [[ "${PLATFORM_NAME:-}" == "iphonesimulator" ]]; then
-    native_configuration="Debug-watchsimulator"
-  fi
-  watch_source="${SRCROOT}/../build/native-watch/${native_configuration}/ChessEverWatch.app"
-else
-  watch_source="${SRCROOT}/../build/watchos/${watch_configuration}/Runner.app"
-fi
-watch_app=$(basename "$watch_source")
+watch_source="${SRCROOT}/../build/native-watch/${watch_configuration}/ChessEverWatch.app"
 watch_destination="${BUILT_PRODUCTS_DIR}/${CONTENTS_FOLDER_PATH}/Watch"
 
 if [[ ! -d "$watch_source" ]]; then
   if [[ "${CHESSEVER_WATCH:-}" == "require" || "${ACTION:-}" == "install" || "${CONFIGURATION:-}" == Release* ]]; then
-    echo "error: ChessEver watch companion is missing. Prepare the release watch app with flutter-watchos and --target lib/main_watch.dart before archiving the production iPhone app."
+    echo "error: ChessEver watch companion is missing. Run scripts/build_native_watch.sh before archiving the production iPhone app."
     exit 1
   fi
   echo "warning: ChessEver watch companion is not prebuilt; this local phone run will omit it."
@@ -69,7 +58,6 @@ if [[ "$watch_name" != "$expected_name" || "$watch_number" != "$expected_number"
 fi
 
 mkdir -p "$watch_destination"
-# ditto replaces the existing bundle's contents without nesting Runner.app.
 rm -rf "${watch_destination}/Runner.app" "${watch_destination}/ChessEverWatch.app"
-ditto "$watch_source" "${watch_destination}/${watch_app}"
+ditto "$watch_source" "${watch_destination}/ChessEverWatch.app"
 echo "Embedded ChessEver watch companion $watch_name+$watch_number."

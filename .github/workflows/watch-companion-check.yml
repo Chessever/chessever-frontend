@@ -1,7 +1,6 @@
-# Compiles the Apple Watch app with flutter-watchos and embeds it in a
-# Simulator build of the iPhone app, the way Mobile release does for the
-# device. No secrets: the Simulator engine needs no flutterwatch.dev account,
-# and nothing is signed or uploaded. See docs/watch-companion.md.
+# Builds the Apple Watch app (watch/apple) and embeds it in a Simulator build
+# of the iPhone app, the way Mobile release does for the device. No secrets,
+# and nothing is signed or uploaded. See watch/README.md.
 name: Watch companion check
 
 on:
@@ -11,13 +10,13 @@ on:
     branches-ignore: ['release/**']
     paths:
       - lib/watch/**
-      - lib/main_watch.dart
+      - watch/apple/**
+      - watch/fixtures/**
       - lib/services/watch_companion_service.dart
-      - packages/chessever_watch_bridge/**
       - test/watch/**
-      - watchos/**
       - scripts/embed_watch_companion.sh
-      - scripts/ci/watch_build.sh
+      - scripts/build_native_watch.sh
+      - scripts/watch_pictures.sh
       - .github/workflows/watch-companion-check.yml
 
 permissions:
@@ -64,21 +63,19 @@ jobs:
           channel: stable
 
       - name: Watch tests
-        run: flutter test test/watch
+        run: |
+          flutter test test/watch
+          swift test --package-path watch/apple/ChessEverCore
 
-      - name: Set up flutter-watchos (Simulator engine)
+      - name: Build the watch app for the Simulator and for a watch (unsigned)
         timeout-minutes: 15
-        run: bash scripts/ci/watch_build.sh toolchain
+        run: |
+          bash scripts/build_native_watch.sh simulator
+          bash scripts/build_native_watch.sh device
+          lipo -archs build/native-watch/Release-watchos/ChessEverWatch.app/ChessEverWatch
 
-      - name: Build the watch app for the Simulator
-        timeout-minutes: 15
-        run: bash scripts/ci/watch_build.sh simulator
-
-      - name: Build the iPhone app for the Simulator with the watch app
-        timeout-minutes: 25
-        env:
-          # The embed phase must find the watch app, as a release build does.
-          CHESSEVER_WATCH: require
+      - name: Build the iPhone app for the Simulator without and with the watch app
+        timeout-minutes: 35
         run: |
           # The Firebase phase copies this file. A placeholder compiles; the app
           # built here is never run.
@@ -94,21 +91,32 @@ jobs:
           </dict>
           </plist>
           PLIST
-          flutter build ios --simulator --debug --flavor production --target lib/main.dart
-          watch=build/ios/iphonesimulator/Runner.app/Watch/Runner.app
-          if [ ! -d "$watch" ]; then
-            echo '::error::The iPhone app does not contain the watch app.'
+          app=build/ios/iphonesimulator/Runner.app
+          # Everything in the iPhone app except the watch app and the seal over both.
+          contents() { (cd "$app" && find . -type f ! -path './Watch/*' ! -path './_CodeSignature/*' -print0 | sort -z | xargs -0 shasum); }
+          build() { CHESSEVER_WATCH="$1" flutter build ios --simulator --debug --flavor production --target lib/main.dart; }
+          build skip
+          if [ -d "$app/Watch" ]; then
+            echo '::error::An iPhone-only build carries the watch app.'
             exit 1
           fi
-          echo "Embedded: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$watch/Info.plist")" \
-            "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$watch/Info.plist")+$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$watch/Info.plist")"
+          contents > "$RUNNER_TEMP/without"
+          build require
+          contents > "$RUNNER_TEMP/with"
+          watch="$app/Watch/ChessEverWatch.app"
+          for bundle in "$watch" "$watch/PlugIns/ChessEverWatchWidgets.appex"; do
+            echo "Embedded: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Info.plist")" \
+              "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$bundle/Info.plist")+$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$bundle/Info.plist")"
+          done
+          echo "iPhone files: $(wc -l < "$RUNNER_TEMP/without")"
+          diff "$RUNNER_TEMP/without" "$RUNNER_TEMP/with" && echo 'The iPhone app is the same with and without the watch app.'
 
-      - name: Files the toolchain or CocoaPods changed
+      - name: Files the build changed
         if: always()
         run: |
           rm -f ios/Runner/GoogleService-Info.plist
           git status --short
-          git diff -- ios/Podfile.lock ios/Runner.xcodeproj watchos
+          git diff -- ios/Podfile.lock ios/Runner.xcodeproj watch
 
       # Runs on every matching push, so only failures go to the team chat.
       - name: Report failure to Telegram
