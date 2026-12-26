@@ -91,6 +91,9 @@ Future<void> shareTournamentStandings(
       return;
     }
 
+    final photos = await loadStandingsPhotos(context, standings);
+    if (!context.mounted) return;
+
     await _presentStandingsShare(
       context,
       title: standingsTitle,
@@ -102,6 +105,7 @@ Future<void> shareTournamentStandings(
             width: width,
             eventName: standingsTitle,
             standings: standings,
+            photos: photos,
           ),
     );
   } catch (e) {
@@ -287,6 +291,12 @@ Future<void> shareCombinedStandingsSection(
       return;
     }
 
+    final photos =
+        teams
+            ? const <ImageProvider?>[]
+            : await loadStandingsPhotos(context, players);
+    if (!context.mounted) return;
+
     await _presentStandingsShare(
       context,
       title: title,
@@ -305,6 +315,7 @@ Future<void> shareCombinedStandingsSection(
                     width: width,
                     eventName: title,
                     standings: players,
+                    photos: photos,
                   ),
     );
   } catch (e) {

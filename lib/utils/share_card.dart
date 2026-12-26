@@ -29,9 +29,9 @@ import 'package:share_plus/share_plus.dart';
 /// pinned to [width]; a minimum height of `width * minHeightFactor` enforces a
 /// consistent portrait aspect (default 4:5) that looks aligned in an X/Twitter
 /// post — short cards gain brand-bg breathing room, long ones grow past it and
-/// are captured in full (intrinsic height, no clipping). A card built on
-/// [ShareCardColumn] spends that room above its footer, so the footer sits on
-/// the bottom edge. Returns null if the boundary never mounts.
+/// are captured in full (intrinsic height, no clipping). [SharePoster] spends
+/// that room around its content, so its signature sits on the bottom edge.
+/// Returns null if the boundary never mounts.
 ///
 /// The card paints with [palette], handed down through [ShareCardScope]. Left
 /// null, it follows the APP theme (read from the root overlay, not from
@@ -106,51 +106,6 @@ Future<Uint8List?> captureCardPng(
     }
   } finally {
     entry.remove();
-  }
-}
-
-/// The sign-off under the ChessEver mark on every share card, so each image
-/// ends on the same line whichever surface produced it.
-const String kShareFooterSlogan = 'Follow Chess Better';
-
-/// Root column of a share card whose LAST child is its footer.
-///
-/// [captureCardPng] pads a short card to its 4:5 floor. A plain min-size
-/// column leaves that slack under the footer, so the sign-off floats mid-card
-/// over an empty band. This column gives the slack to the gap above the
-/// footer instead, pinning it to the bottom edge. With no minimum height to
-/// fill (a scroll view, or a card taller than the floor) it lays out exactly
-/// like `Column(mainAxisSize: min, crossAxisAlignment: stretch)`.
-class ShareCardColumn extends StatelessWidget {
-  const ShareCardColumn({super.key, required this.children});
-
-  /// The card's sections top to bottom; the last one is the footer.
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    if (children.length < 2) {
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      );
-    }
-    // Two children under spaceBetween put all free space between them. A
-    // Spacer cannot do this: the capture never bounds the height.
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: children.sublist(0, children.length - 1),
-        ),
-        children.last,
-      ],
-    );
   }
 }
 

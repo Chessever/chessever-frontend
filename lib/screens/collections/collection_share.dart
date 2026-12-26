@@ -1,6 +1,14 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
+
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart';
+import 'package:chessever2/screens/collections/collection_share_image_card.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
+import 'package:chessever2/utils/share_card.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// The path segment a shared collection lives under on chessever.com. The
@@ -49,8 +57,9 @@ String? collectionSlugFromUri(Uri uri) {
   return slug.isEmpty ? null : slug;
 }
 
-/// Opens the share sheet with [collection]'s link, anchored (on iPad) to
-/// [context]'s box.
+/// Shares [collection]: a picture of its cover with "Share Image" and "Share
+/// Link", or the bare link when there is no cover to picture. [context]
+/// anchors the iPad share popover.
 Future<void> shareCollection(
   BuildContext context,
   Collection collection,
@@ -69,8 +78,100 @@ Future<void> shareCollection(
     },
   );
   try {
+    if (await _previewCollectionImage(context, collection, url)) return;
+  } catch (e) {
+    debugPrint('[Collections] share image failed: $e');
+  }
+  try {
     await Share.share(url, sharePositionOrigin: origin);
   } catch (e) {
     debugPrint('[Collections] share failed: $e');
+  }
+}
+
+/// Draws the share picture and opens its preview. False when there is none to
+/// draw (no cover, or it would not load), so the caller sends the link.
+Future<bool> _previewCollectionImage(
+  BuildContext context,
+  Collection collection,
+  String url,
+) async {
+  final coverUrl = collection.coverUrl;
+  if (coverUrl == null || !context.mounted) return false;
+  final cover = CachedNetworkImageProvider(coverUrl);
+  final aspectRatio = await _aspectRatioOf(cover);
+  if (aspectRatio == null || !context.mounted) return false;
+
+  final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
+  final bytes = await captureCardPng(
+    context,
+    width: width,
+    pixelRatio: 3.0,
+    child: CollectionShareImageCard(
+      width: width,
+      collection: collection,
+      cover: cover,
+      coverAspectRatio: aspectRatio,
+    ),
+  );
+  if (bytes == null) return false;
+  final directory = await getTemporaryDirectory();
+  final file = File(
+    '${directory.path}/chessever-collection-${collection.id}.png',
+  );
+  await file.writeAsBytes(bytes);
+  if (!context.mounted) return false;
+
+  await showShareImagePreview(
+    context,
+    imageBytes: bytes,
+    onShareImage: () => shareFilesWithText(
+      [XFile(file.path, mimeType: 'image/png')],
+      text: url,
+      subject: collection.title,
+      sharePositionOrigin: sharePreviewOrigin(),
+      telemetryObject: 'collection',
+    ),
+    onShareLink: () async {
+      final result = await Share.share(
+        url,
+        subject: collection.title,
+        sharePositionOrigin: sharePreviewOrigin(),
+      );
+      logContentShared(
+        object: 'collection',
+        method: 'system_sheet',
+        contentKind: 'link',
+        status: result.status,
+      );
+    },
+  );
+  return true;
+}
+
+/// Width over height of [image], decoding it into the cache on the way. Null
+/// when it cannot be had within a few seconds.
+Future<double?> _aspectRatioOf(ImageProvider image) async {
+  final result = Completer<double?>();
+  final stream = image.resolve(ImageConfiguration.empty);
+  final listener = ImageStreamListener(
+    (info, _) {
+      if (!result.isCompleted) {
+        result.complete(info.image.width / info.image.height);
+      }
+      info.dispose();
+    },
+    onError: (_, __) {
+      if (!result.isCompleted) result.complete(null);
+    },
+  );
+  stream.addListener(listener);
+  try {
+    return await result.future.timeout(
+      const Duration(seconds: 4),
+      onTimeout: () => null,
+    );
+  } finally {
+    stream.removeListener(listener);
   }
 }
