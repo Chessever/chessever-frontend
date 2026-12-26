@@ -14,6 +14,8 @@ import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/onboarding/notification_permission_step.dart'
     show NotificationStepPlayer;
 import 'dart:io' show Platform;
+import 'dart:math' as math;
+import 'dart:ui' show FlutterView;
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
@@ -508,18 +510,31 @@ class _PremiumPaywallSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: MediaQuery.sizeOf(context).height,
-    child: _PaywallContent(
-      hostContext: hostContext,
-      handoff: handoff,
-      trigger: trigger,
-      initialPlan: initialPlan,
-      overManageSheet: overManageSheet,
-      offerAd: offerAd,
-      featureId: featureId,
-      returnTo: returnTo,
+    child: LayoutBuilder(
+      builder: (context, room) => _PaywallContent(
+        topInset: paywallTopInset(View.of(context), room.maxHeight),
+        hostContext: hostContext,
+        handoff: handoff,
+        trigger: trigger,
+        initialPlan: initialPlan,
+        overManageSheet: overManageSheet,
+        offerAd: offerAd,
+        featureId: featureId,
+        returnTo: returnTo,
+      ),
     ),
   );
 }
+
+/// How far the status bar reaches into a paywall [height] tall. The sheet route
+/// takes the top padding away, so this asks the window. An announcement strip
+/// stands above the sheet and covers the status bar itself: counted again, it
+/// pushed the buttons down and left no room for the players' photos.
+double paywallTopInset(FlutterView window, double height) => math.max(
+  0,
+  window.padding.top / window.devicePixelRatio -
+      (window.physicalSize.height / window.devicePixelRatio - height),
+);
 
 /// A favorite as the paywall's picture shows them.
 @visibleForTesting
@@ -545,6 +560,7 @@ PlanType initialPaywallPlan(CurrentPlan? current, {PlanType? requested}) {
 
 class _PaywallContent extends HookConsumerWidget {
   const _PaywallContent({
+    required this.topInset,
     required this.hostContext,
     this.handoff,
     required this.trigger,
@@ -555,6 +571,7 @@ class _PaywallContent extends HookConsumerWidget {
     this.returnTo,
   });
 
+  final double topInset;
   final PaywallTrigger trigger;
 
   /// An ad stands beside the purchase. Nobody was asked to sign in on the way
@@ -822,10 +839,8 @@ class _PaywallContent extends HookConsumerWidget {
       );
     }
 
-    final window = View.of(context);
     return PremiumPaywallView(
-      // The sheet route takes the top padding away, so ask the window.
-      topInset: window.padding.top / window.devicePixelRatio,
+      topInset: topInset,
       trigger: trigger,
       country: trigger == PaywallTrigger.countrymen
           ? ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
