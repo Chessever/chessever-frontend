@@ -3,7 +3,14 @@
 
 A patch belongs to exactly one release (version+build), so it is built from
 the commit that release was built from (the `shorebird/<version+build>` tag
-mobile-release.yml pushes) plus the fix, never from the head of stable.
+mobile-release.yml pushes) plus the fix, or from a `release/<version+build>`
+branch that starts there. That branch may simply be a commit of stable: a patch
+that carries everything stable has.
+
+pubspec.yaml always keeps the release's own version (Shorebird compares it).
+The version the code names (lib/services/code_version.dart, which the store
+dialog compares) moves on only when the patch carries that whole version: a
+phone with a few picked fixes is still offered the store's.
 
   releases --requested latest|V[,V...]   JSON list of release versions
   prepare --release V [--commits "A B"]  check out the tag and apply the fix
@@ -15,12 +22,15 @@ mobile-release.yml pushes) plus the fix, never from the head of stable.
   native-date --release V                the date its native code carries
   patch-number --platform P --track T    newest live patch number, from
                                          `shorebird patches list --json` on stdin
+  shared-code --report F [--allow-slow]  how much of an iOS patch runs at full
+                                         speed; exit 5 when it is too little
 
 Called by .github/workflows/mobile-patch.yml; tests in
 test_shorebird_patch_source.py.
 """
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -36,6 +46,14 @@ NATIVE_PATHS = ('android/', 'ios/', 'watchos/', 'macos/')
 VENDORED_NATIVE = re.compile(
     r'^(third_party|packages)/[^/]+/(android|ios|macos|darwin|watchos|src)/')
 LOCK_FILE = 'pubspec.lock'
+# iOS: the least share of code a patch may share with its release, in percent.
+# mobile_flutter_build.sh gives Shorebird the same number.
+MIN_SHARED_CODE = 90
+EXIT_SLOW_IOS = 5
+CODE_VERSION_FILE = 'lib/services/code_version.dart'
+CODE_VERSION = re.compile(r"(?m)^const codeVersion = '([^']+)';$")
+# What decides whether a patch is a whole version.
+APP_SOURCE = ('lib', 'assets', 'third_party', 'packages', 'shorebird.yaml')
 
 EXIT_CONFLICT = 3
 EXIT_NEEDS_STORE_RELEASE = 4
@@ -88,16 +106,20 @@ def resolve_releases(requested, available):
 
 def _is_version_only_hunk(lines):
     changed = [line for line in lines if line[:1] in '+-']
-    return bool(changed) and all(re.match(r'^[+-]version:\s', line) for line in changed)
+    return bool(changed) and all(
+        re.match(r'^[+-](version:\s|const codeVersion = )', line) for line in changed)
 
 
 def drop_version_bumps(diff):
-    """Removes pubspec.yaml hunks that only move `version:` (every commit
-    bumps it, so it always conflicts with the release's own line)."""
+    """Removes hunks that only move the version in pubspec.yaml or in
+    CODE_VERSION_FILE (every commit bumps both, so they always conflict with
+    the release's own lines)."""
     sections = re.split(r'(?m)^(?=diff --git )', diff)
     kept = []
     for section in sections:
-        if not section.startswith('diff --git a/pubspec.yaml b/pubspec.yaml'):
+        if not section.startswith((
+                'diff --git a/pubspec.yaml b/pubspec.yaml',
+                f'diff --git a/{CODE_VERSION_FILE} b/{CODE_VERSION_FILE}')):
             kept.append(section)
             continue
         parts = re.split(r'(?m)^(?=@@ )', section)
@@ -106,6 +128,33 @@ def drop_version_bumps(diff):
         if hunks:
             kept.append(header + ''.join(hunks))
     return ''.join(kept)
+
+
+def pin_pubspec_version(release):
+    with open('pubspec.yaml') as handle:
+        text = handle.read()
+    pinned = re.sub(r'(?m)^version:.*$', f'version: {release}', text, count=1)
+    if pinned != text:
+        with open('pubspec.yaml', 'w') as handle:
+            handle.write(pinned)
+        git('add', 'pubspec.yaml')
+
+
+def name_code_version(release, tag, source):
+    """After picked commits: the code names [source]'s version when the result
+    is all of it, else the one the release's own code named."""
+    if not os.path.exists(CODE_VERSION_FILE):
+        return
+    whole = not git('diff', '--quiet', source, '--', *APP_SOURCE,
+                    f':(exclude){CODE_VERSION_FILE}', check=False).returncode
+    named = git('show', f'{source if whole else tag}:{CODE_VERSION_FILE}',
+                check=False)
+    match = CODE_VERSION.search(named.stdout) if named.returncode == 0 else None
+    version = match[1] if match else release.split('+')[0]
+    with open(CODE_VERSION_FILE) as handle:
+        text = handle.read()
+    with open(CODE_VERSION_FILE, 'w') as handle:
+        handle.write(CODE_VERSION.sub(f"const codeVersion = '{version}';", text, count=1))
 
 
 def parse_commits(text):
@@ -134,10 +183,12 @@ def prepare(release, commits, allow_dependency_changes=False):
                     f'{commit} does not apply to release {release} '
                     f'({applied.stderr.strip()[:400]}). Skipped; patch it from '
                     f'a release/{release} branch instead.', EXIT_CONFLICT)
+        name_code_version(release, tag, sha)
     elif git('rev-parse', '--verify', '--quiet', branch, check=False).returncode == 0:
         git('checkout', '--quiet', '--detach', branch)
         if git('merge-base', '--is-ancestor', tag, 'HEAD', check=False).returncode:
             raise PatchSourceError(f'release/{release} does not start from {tag}.', 2)
+        pin_pubspec_version(release)
     else:
         raise PatchSourceError(
             f'Nothing to patch release {release} with: give fix commits, or '
@@ -155,6 +206,36 @@ def prepare(release, commits, allow_dependency_changes=False):
             f'This change needs a store release, not a patch: it changes '
             + ', '.join(native) + f' since {tag}.', EXIT_NEEDS_STORE_RELEASE)
     return changed
+
+
+def shared_code(report):
+    """How much of an iOS patch's code runs as fast as the store build's, in
+    percent, from Shorebird's link report (JSON lines); None when it has none.
+    The rest runs through an interpreter."""
+    for line in report.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get('type') == 'link_success':
+            return event.get('link_percentage')
+    return None
+
+
+def shared_code_message(share, allowed):
+    """The annotation for an iOS patch job, and whether its patch may go out."""
+    if share is None:
+        return ('::warning::Shorebird left no shared-code number. It stops below '
+                f'{MIN_SHARED_CODE}% by itself, unless allow_slow_ios is on.'), True
+    # Cut, not rounded: 89.97 must not read as 90.
+    shown = f'{int(share * 10) / 10:.1f}% of the code is shared with the release'
+    if share >= MIN_SHARED_CODE:
+        return f'::notice::iOS patch: {shown}.', True
+    slow = (f'iOS patch: only {shown} (at least {MIN_SHARED_CODE}% is wanted). '
+            'The rest runs through a slow interpreter')
+    if allowed:
+        return f'::warning::{slow}. allow_slow_ios is on: try it on a real iPhone first.', True
+    return f'::error::{slow}, so nothing was published. Patch less, or use a store release.', False
 
 
 def patch_number(listing, platform, track):
@@ -226,6 +307,9 @@ def main(argv=None):
     drifted = sub.add_parser('drift')
     drifted.add_argument('--release', required=True)
     drifted.add_argument('--xcode')
+    shared = sub.add_parser('shared-code')
+    shared.add_argument('--report', required=True)
+    shared.add_argument('--allow-slow', action='store_true')
     args = parser.parse_args(argv)
     try:
         if args.command == 'releases':
@@ -239,6 +323,17 @@ def main(argv=None):
         elif args.command == 'drift':
             for line in drift(args.release, args.xcode):
                 print(f'::warning::{line}')
+        elif args.command == 'shared-code':
+            report = ''
+            if os.path.exists(args.report):
+                with open(args.report) as handle:
+                    report = handle.read()
+            message, fine = shared_code_message(shared_code(report), args.allow_slow)
+            print(message)
+            if os.environ.get('GITHUB_STEP_SUMMARY'):
+                with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+                    summary.write(message.split('::')[-1] + '\n')
+            return 0 if fine else EXIT_SLOW_IOS
         else:
             print(patch_number(sys.stdin.read(), args.platform, args.track))
     except PatchSourceError as error:

@@ -13,6 +13,7 @@ import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_s
 import 'package:chessever2/screens/chessboard/widgets/toby_live_prediction.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:chessground/chessground.dart' show ChessgroundImages;
+import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -45,8 +46,13 @@ class _BoardSubscription extends StateNotifier<SubscriptionState>
     : super(SubscriptionState(isSubscribed: paid, isLoading: false));
 
   @override
+  Future<void> loadProducts({bool force = false}) async {}
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+const watchAd = 'Watch an ad for 10 free minutes';
 
 class _BoardReward extends RewardedAccessNotifier {
   int attempts = 0;
@@ -235,8 +241,8 @@ void main() {
       Future<void> openChoice() async {
         await tester.tap(toby);
         await tester.pumpAndSettle();
-        expect(find.text('Watch ad'), findsOneWidget);
-        expect(find.text('Upgrade'), findsOneWidget);
+        expect(find.text(watchAd), findsOneWidget);
+        expect(find.byType(PremiumPaywallView), findsOneWidget);
         expect(chosen(), EngineSource.stockfish);
         expect(tabPanel, findsNothing);
       }
@@ -245,20 +251,25 @@ void main() {
         await openEngineSettings(tester);
         expect(stockfish, findsOneWidget);
         await openChoice();
-        await tester.tap(find.text('Not now'));
+        await tester.tap(
+          find.descendant(
+            of: find.byType(PremiumPaywallView),
+            matching: find.byIcon(Icons.close),
+          ),
+        );
         await tester.pumpAndSettle();
         expect(chosen(), EngineSource.stockfish);
         expect(reward.attempts, 0);
         await openChoice();
-        await tester.tap(find.text('Watch ad'));
+        await tester.tap(find.text(watchAd));
         await tester.pumpAndSettle();
         expect(reward.attempts, 1);
         expect(chosen(), EngineSource.stockfish);
         expect(tabPanel, findsNothing);
-        // The chooser is still open after an unconfirmed ad.
-        expect(find.text('Watch ad'), findsOneWidget);
+        // The paywall is still open after an unconfirmed ad.
+        expect(find.text(watchAd), findsOneWidget);
         reward.confirm = true;
-        await tester.tap(find.text('Watch ad'));
+        await tester.tap(find.text(watchAd));
         for (var i = 0; i < 9; i++) {
           await tester.pump(const Duration(milliseconds: 170));
         }
@@ -317,8 +328,11 @@ void main() {
       await openEngineSettings(tester);
       await tester.tap(find.byKey(const ValueKey('engine-source-both')));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Watch ad'), findsOneWidget);
+      // The paywall slides up.
+      for (var i = 0; i < 9; i++) {
+        await tester.pump(const Duration(milliseconds: 170));
+      }
+      expect(find.text(watchAd), findsOneWidget);
       expect(
         board.container
             .read(engineSettingsProviderNew)
@@ -327,7 +341,7 @@ void main() {
         isFalse,
       );
       reward.confirm = true;
-      await tester.tap(find.text('Watch ad'));
+      await tester.tap(find.text(watchAd));
       for (var i = 0; i < 9; i++) {
         await tester.pump(const Duration(milliseconds: 170));
       }

@@ -86,11 +86,13 @@ import 'package:chessever2/repository/local_storage/onboarding/onboarding_reposi
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
 import 'package:chessever2/repository/local_storage/supabase_safe_storage.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:shorebird_code_push/shorebird_code_push.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:clarity_flutter/clarity_flutter.dart';
 import 'package:chessever2/services/clarity_identity.dart';
 import 'package:heroine/heroine.dart';
 import 'package:chessever2/services/forced_update_policy.dart';
+import 'package:chessever2/services/pending_patch.dart';
 import 'package:chessever2/services/phone_store_upgrader.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
@@ -1604,6 +1606,10 @@ class MyApp extends HookConsumerWidget {
                         navigatorKey: navigatorKey,
                         routeObserver: updateRouteObserver,
                         policySource: forcedUpdatePolicy,
+                        patchBeingReplaced: () => patchBeingReplaced(
+                          ShorebirdUpdater(),
+                          track: _patchTrack(),
+                        ),
                         // The first store check waits until Home has been up
                         // a moment (M15).
                         launchDelay: kStartupWarmupDelay,

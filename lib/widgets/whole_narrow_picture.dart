@@ -9,6 +9,16 @@ import 'package:flutter/material.dart';
 class WholeNarrowPicture extends StatefulWidget {
   const WholeNarrowPicture({super.key, required this.image});
 
+  /// For a network picture's `imageBuilder`. [cacheWidth] is the size the
+  /// loader decoded: asking for the same one shares it instead of decoding the
+  /// full picture again.
+  static Widget Function(BuildContext, ImageProvider) builder([
+    int? cacheWidth,
+  ]) =>
+      (context, image) => WholeNarrowPicture(
+        image: ResizeImage.resizeIfNeeded(cacheWidth, null, image),
+      );
+
   /// Only a 3:2 photograph or flag and anything wider still fills the box.
   static const double fillsFrom = 1.45;
 

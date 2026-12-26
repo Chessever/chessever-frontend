@@ -206,15 +206,19 @@ Future<bool?> showSmoothConfirmDialog({
 }) {
   return showAlertModal<bool>(
     context: context,
-    child: SmoothConfirmCard(
-      title: title,
-      message: message,
-      confirmText: confirmText,
-      cancelText: cancelText,
-      confirmColor: confirmColor,
-      isDangerous: isDangerous,
-      onConfirm: () => Navigator.pop(context, true),
-      onCancel: () => Navigator.pop(context, false),
+    // The popup's own context: the card that asked can leave its list while
+    // the question is up, and buttons that closed through it did nothing.
+    child: Builder(
+      builder: (popup) => SmoothConfirmCard(
+        title: title,
+        message: message,
+        confirmText: confirmText,
+        cancelText: cancelText,
+        confirmColor: confirmColor,
+        isDangerous: isDangerous,
+        onConfirm: () => Navigator.pop(popup, true),
+        onCancel: () => Navigator.pop(popup, false),
+      ),
     ),
   );
 }

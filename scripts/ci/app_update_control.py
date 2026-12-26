@@ -5,6 +5,7 @@
   force|gentle|silent|clear       write or remove a rule (app_patch_policy)
   off|on                          the global switch
   rollback|rollforward|rollout    act on one published patch
+  promote                         move a tested patch from staging to everyone
 
 Called by .github/workflows/mobile-update-control.yml. Needs
 APP_PATCH_POLICY_TOKEN, SUPABASE_URL and SUPABASE_ANON_KEY; anything about
@@ -188,23 +189,85 @@ def one_release(args, available):
 def rollback(args, available):
     """Takes a patch back. A force on it goes first, or phones would be told to
     run what they can no longer get; the rule left behind moves phones off the
-    bad patch as quietly as it can, and writing it again makes them look now."""
+    bad patch as quietly as it can, and writing it again makes them look now.
+
+    A patch only testers have needs no rule: their phones look at every launch,
+    and a rule would reach everyone on the release."""
     release = one_release(args, available)
     platforms = PLATFORMS if args.platform == 'both' else (args.platform,)
+    tested = {p.get('platform'): p.get('channel') for p in
+              shorebird('patches', 'list', '--release-version', release).get('patches', [])
+              if p.get('number') == args.patch and p.get('channel') not in (None, 'stable')}
+    public = [p for p in platforms if p not in tested]
     rows = rest('app_patch_policy?select=platform,release_version,required_patch,mode'
                 f'&release_version=eq.{urllib.parse.quote(release, safe="")}')
     modes = {}
-    for platform in platforms:
+    for platform in public:
         row = next((r for r in rows if r['platform'] == platform), {})
         forced = row.get('mode') == 'forced' or row.get('required_patch')
         modes[platform] = 'forced' if forced else 'gentle'
         write_rule(platform, release, modes[platform], note=note('before rollback'))
     shorebird('patches', 'rollback', '--release-version', release,
               '--patch-number', str(args.patch), '--platforms', ','.join(platforms))
-    for platform in platforms:
+    for platform in public:
         write_rule(platform, release, modes[platform], note=note('rollback'))
-    return [f'- {p} {release}: patch {args.patch} **rolled back**; phones leave it '
-            f'at the next safe moment ({modes[p]}).' for p in platforms]
+    return [f'- {p} {release}: patch {args.patch} **rolled back** on {tested[p]}; no rule '
+            'written, testers leave it by starting the app twice.' if p in tested else
+            f'- {p} {release}: patch {args.patch} **rolled back**; phones leave it '
+            f'at the next safe moment. **A {modes[p]} rule stays** for all of {release}: '
+            'run `clear` for it before the next patch, which would not be silent otherwise.'
+            for p in platforms]
+
+
+def covers(target, release):
+    """Whether a rule's release_version (exact, build range, *) names [release]."""
+    if RANGE.match(target or ''):
+        low, high = target.split('-')
+        build = int(release.split('+')[1])
+        return (not low or int(low) <= build) and (not high or build <= int(high))
+    return target in ('*', release)
+
+
+def promote(args, available):
+    """Moves the patch testers ran, not a new build of it, to everyone."""
+    if not is_release((args.releases or '').strip()):
+        raise ControlError('promote needs the exact release, like 40.10.0+4258.')
+    release = one_release(args, available)
+    platforms = PLATFORMS if args.platform == 'both' else (args.platform,)
+    share = 100 if args.percentage is None else args.percentage
+    if not 1 <= share <= 100:
+        raise ControlError('percentage is from 1 to 100.')
+    patches = live_patches(release)
+    for platform in platforms:
+        def newest(track):
+            return max((p['number'] for p in patches if p.get('platform') == platform
+                        and p.get('channel') == track), default=0)
+        if newest('staging') != args.patch:
+            raise ControlError(
+                f'{platform} patch {args.patch} is not the one testers have: the newest live '
+                f"one on staging is {newest('staging') or 'none'}. Nothing was moved.")
+        if newest('stable') > args.patch:
+            raise ControlError(f"{platform} already has the newer patch {newest('stable')} "
+                               'on stable. Nothing was moved.')
+    for row in rest('app_patch_policy?select=platform,release_version,required_patch,mode'):
+        acting = row.get('mode') in ('gentle', 'forced') or (
+            row.get('mode') is None and row.get('required_patch'))
+        if acting and row['platform'] in ('all', *platforms) and covers(
+                row['release_version'], release):
+            raise ControlError(
+                f"The rule {row['platform']} {row['release_version']} "
+                f"({row.get('mode') or 'forced'}) would apply this patch at once instead of "
+                'silently. Clear it first. Nothing was moved.')
+    what = f'- {", ".join(platforms)} {release}: patch {args.patch}, staging to stable, {share:g}%'
+    if args.dry_run:
+        return [f'{what}: **dry run**, every check passed, nothing was moved.']
+    shorebird('patches', 'promote', '--release-version', release,
+              '--patch-number', str(args.patch), '--platforms', ','.join(platforms),
+              '--track', 'stable', '--rollout', f'{share:g}')
+    now = live_patches(release)
+    for platform in platforms:
+        require_patch(release, platform, args.patch, now)
+    return [f'{what}: **promoted**, and Shorebird lists it on stable.']
 
 
 def patch_command(args, available):
@@ -255,7 +318,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('action', choices=[
         'status', 'force', 'gentle', 'silent', 'clear', 'off', 'on',
-        'rollback', 'rollforward', 'rollout'])
+        'rollback', 'rollforward', 'rollout', 'promote'])
     parser.add_argument('--platform', default='both', choices=['both', *PLATFORMS])
     parser.add_argument('--releases', default='latest')
     parser.add_argument('--patch', type=lambda v: int(v) if v else None)
@@ -263,6 +326,7 @@ def main(argv=None):
     parser.add_argument('--urgent', action='store_true')
     parser.add_argument('--message', default='')
     parser.add_argument('--confirm', default='')
+    parser.add_argument('--dry-run', action='store_true', help='with promote: only check')
     args = parser.parse_args(argv)
     try:
         check_token()
@@ -276,6 +340,8 @@ def main(argv=None):
                      if args.action == 'off' else '- The off switch is gone; the other rules count again.']
         elif args.action == 'rollback':
             lines = rollback(args, available)
+        elif args.action == 'promote':
+            lines = promote(args, available)
         elif args.action in ('rollforward', 'rollout'):
             lines = patch_command(args, available)
         else:

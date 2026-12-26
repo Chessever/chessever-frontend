@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/services/code_version.dart';
 import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/revenue_cat_service/billing_account_queue.dart';
 
@@ -13,22 +14,160 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class PurchaseAttemptResult {
   final bool success;
   final bool wasCancelled;
+  final bool isPending;
+
+  /// The purchase began with the store's free trial: nothing was paid yet.
+  final bool startedTrial;
   final String? errorMessage;
 
   const PurchaseAttemptResult({
     required this.success,
     this.wasCancelled = false,
+    this.isPending = false,
+    this.startedTrial = false,
     this.errorMessage,
   });
 
-  factory PurchaseAttemptResult.success() =>
-      const PurchaseAttemptResult(success: true);
+  factory PurchaseAttemptResult.success({bool startedTrial = false}) =>
+      PurchaseAttemptResult(success: true, startedTrial: startedTrial);
 
   factory PurchaseAttemptResult.cancelled() =>
       const PurchaseAttemptResult(success: false, wasCancelled: true);
 
+  factory PurchaseAttemptResult.pending(String message) => PurchaseAttemptResult(
+    success: false,
+    isPending: true,
+    errorMessage: message,
+  );
+
   factory PurchaseAttemptResult.error(String message) =>
       PurchaseAttemptResult(success: false, errorMessage: message);
+}
+
+/// Classification of an error thrown during a subscription purchase:
+/// whether the reader actually cancelled, whether the store is holding a
+/// normal pending payment (cash, bank approval), the canonical error code for
+/// telemetry, and a plain sentence the paywall can show.
+@immutable
+class PurchaseErrorClassification {
+  const PurchaseErrorClassification({
+    required this.isCancelled,
+    this.isPending = false,
+    required this.errorCode,
+    required this.userMessage,
+  });
+
+  final bool isCancelled;
+  final bool isPending;
+  final String errorCode;
+  final String userMessage;
+}
+
+const kPurchaseFallbackMessage =
+    'Could not complete the purchase. Please try again.';
+
+/// Sorts a thrown purchase error into cancellation vs actionable failure
+/// without matching broad substrings like "user" that swallow real Play
+/// Billing errors (for example PurchaseNotAllowedError).
+PurchaseErrorClassification classifyPurchaseError(Object error) {
+  PurchasesErrorCode? code;
+  if (error is PurchasesErrorCode) {
+    code = error;
+  } else if (error is PlatformException) {
+    try {
+      final parsed = PurchasesErrorHelper.getErrorCode(error);
+      if (parsed != PurchasesErrorCode.unknownError) code = parsed;
+    } catch (_) {
+      code = null;
+    }
+    if (code == null) {
+      if (error.code == 'PURCHASE_CANCELLED') {
+        code = PurchasesErrorCode.purchaseCancelledError;
+      } else {
+        final msg = (error.message ?? '').toLowerCase();
+        if (msg.contains('cancelled') || msg.contains('canceled')) {
+          code = PurchasesErrorCode.purchaseCancelledError;
+        }
+      }
+    }
+  } else if (error is TimeoutException) {
+    return const PurchaseErrorClassification(
+      isCancelled: false,
+      errorCode: 'TimeoutException',
+      userMessage:
+          'No connection to the store. Check your connection and try again.',
+    );
+  } else if (error is StateError) {
+    if (error.message == 'Sign in before making a purchase.') {
+      return const PurchaseErrorClassification(
+        isCancelled: false,
+        errorCode: 'account_required',
+        userMessage: 'Sign in before making a purchase.',
+      );
+    }
+    if (error.message == 'Account changed. Please try again.') {
+      return const PurchaseErrorClassification(
+        isCancelled: false,
+        errorCode: 'account_changed',
+        userMessage: 'Account changed. Please try again.',
+      );
+    }
+  }
+
+  if (code == PurchasesErrorCode.purchaseCancelledError) {
+    return const PurchaseErrorClassification(
+      isCancelled: true,
+      errorCode: 'purchaseCancelledError',
+      userMessage: '',
+    );
+  }
+
+  if (code == PurchasesErrorCode.paymentPendingError) {
+    return const PurchaseErrorClassification(
+      isCancelled: false,
+      isPending: true,
+      errorCode: 'paymentPendingError',
+      userMessage:
+          'Your payment is pending. Premium will unlock once the store approves it.',
+    );
+  }
+
+  final canonicalCode = code != null
+      ? code.name
+      : error is PlatformException
+      ? RevenueCatService._storeErrorCode(error)
+      : error.runtimeType.toString();
+
+  final message = switch (code) {
+    PurchasesErrorCode.networkError ||
+    PurchasesErrorCode.offlineConnectionError ||
+    PurchasesErrorCode.apiEndpointBlocked ||
+    PurchasesErrorCode.productRequestTimeout =>
+      'No connection to the store. Check your connection and try again.',
+    PurchasesErrorCode.purchaseNotAllowedError ||
+    PurchasesErrorCode.insufficientPermissionsError ||
+    PurchasesErrorCode.ineligibleError =>
+      'Purchases are not allowed on this store account or device.',
+    PurchasesErrorCode.productAlreadyPurchasedError =>
+      'You already own this plan. Tap Restore to unlock Premium.',
+    PurchasesErrorCode.receiptAlreadyInUseError ||
+    PurchasesErrorCode.receiptInUseByOtherSubscriberError ||
+    PurchasesErrorCode.purchaseBelongsToOtherUser =>
+      'This subscription is already linked to another ChessEver account.',
+    PurchasesErrorCode.operationAlreadyInProgressError =>
+      'A purchase is already in progress. Please wait a moment.',
+    PurchasesErrorCode.storeProblemError ||
+    PurchasesErrorCode.productNotAvailableForPurchaseError ||
+    PurchasesErrorCode.configurationError =>
+      'The store could not complete this purchase right now. Please try again.',
+    _ => kPurchaseFallbackMessage,
+  };
+
+  return PurchaseErrorClassification(
+    isCancelled: false,
+    errorCode: canonicalCode,
+    userMessage: message,
+  );
 }
 
 /// What became of a collection product purchase
@@ -527,10 +666,33 @@ class RevenueCatService {
   /// configured yet" and "fetch failed" from "the catalog is empty".
   Future<List<Package>> getProducts() async => (await fetchProducts()).packages;
 
+  /// Which of [productIds] this Apple Account can still take the introductory
+  /// offer of. Anything unsure counts as no: Google Play always answers
+  /// "unknown", as it lists only the offers a reader can have.
+  Future<Set<String>> introOfferEligible(List<String> productIds) async {
+    if (!_sdkReady) return const {};
+    try {
+      final answers = await Purchases.checkTrialOrIntroductoryPriceEligibility(
+        productIds,
+      ).timeout(const Duration(seconds: 10));
+      return {
+        for (final MapEntry(:key, :value) in answers.entries)
+          if (value.status ==
+              IntroEligibilityStatus.introEligibilityStatusEligible)
+            key,
+      };
+    } catch (e) {
+      debugPrint('RevenueCatService: intro offer eligibility: $e');
+      return const {};
+    }
+  }
+
   /// Purchase subscription with proper error handling
   Future<PurchaseAttemptResult> purchaseSubscription(Package package) async {
     return _runPurchase(
       label: package.storeProduct.identifier,
+      step: 'purchase',
+      plan: package.packageType.name,
       run: () => Purchases.purchase(PurchaseParams.package(package)),
     );
   }
@@ -547,6 +709,8 @@ class RevenueCatService {
   }) {
     return _runPurchase(
       label: 'change → ${package.storeProduct.identifier}',
+      step: 'plan_change',
+      plan: package.packageType.name,
       run: () => Purchases.purchase(
         PurchaseParams.package(
           package,
@@ -567,6 +731,8 @@ class RevenueCatService {
   ) async {
     return _runPurchase(
       label: '${option.productId} / offer=${option.id}',
+      step: 'offer_purchase',
+      plan: option.productId,
       run: () => Purchases.purchase(PurchaseParams.subscriptionOption(option)),
     );
   }
@@ -604,12 +770,42 @@ class RevenueCatService {
     return null;
   }
 
+  static String _currentStoreTag() {
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'play_store',
+      TargetPlatform.iOS => 'app_store',
+      TargetPlatform.macOS => 'mac_app_store',
+      _ => 'unknown',
+    };
+  }
+
   Future<PurchaseAttemptResult> _runPurchase({
     required String label,
+    required String step,
+    required String plan,
     required Future<PurchaseResult> Function() run,
   }) async {
+    final store = _currentStoreTag();
+    void tagPurchaseScope(Scope scope, String errorCode) {
+      scope.setTag('rc_purchase_error', errorCode);
+      scope.setTag('rc_purchase_store', store);
+      scope.setTag('rc_purchase_plan', plan);
+      scope.setTag('rc_purchase_step', step);
+      scope.setTag('rc_app_version', codeVersion);
+    }
+
     if (!_sdkReady) {
-      return PurchaseAttemptResult.error('Purchases is not configured');
+      unawaited(
+        Sentry.captureMessage(
+          'Subscription purchase attempted before RevenueCat SDK was ready',
+          level: SentryLevel.error,
+          withScope: (scope) => tagPurchaseScope(scope, 'not_configured'),
+        ),
+      );
+      return PurchaseAttemptResult.error(
+        'The store is still starting up. Please try again in a moment.',
+      );
     }
     try {
       debugPrint('🛒 Starting purchase for: $label');
@@ -619,41 +815,71 @@ class RevenueCatService {
         requirePermanentAccount: true,
       );
 
-      final isActive = purchaseResult.customerInfo.entitlements.active
-          .containsKey(premiumEntitlement);
-      debugPrint('✅ Purchase completed. Active: $isActive');
+      final entitlement =
+          purchaseResult.customerInfo.entitlements.active[premiumEntitlement];
+      debugPrint('✅ Purchase completed. Active: ${entitlement != null}');
 
-      return isActive
-          ? PurchaseAttemptResult.success()
-          : PurchaseAttemptResult.error(
-              'Purchase completed but no entitlement activated',
-            );
-    } on PurchasesErrorCode catch (errorCode) {
-      if (errorCode == PurchasesErrorCode.purchaseCancelledError) {
-        debugPrint('ℹ️ Purchase cancelled by user');
-        return PurchaseAttemptResult.cancelled();
+      if (entitlement == null) {
+        unawaited(
+          Sentry.captureMessage(
+            'Subscription purchase completed without activating entitlement',
+            level: SentryLevel.error,
+            withScope: (scope) => tagPurchaseScope(scope, 'no_entitlement'),
+          ),
+        );
+        return PurchaseAttemptResult.error(
+          'Purchase completed, but Premium did not activate yet. Tap Restore or try again.',
+        );
       }
-      debugPrint('❌ RevenueCat error code: $errorCode');
-      return PurchaseAttemptResult.error('Purchase failed: $errorCode');
-    } on PlatformException catch (e) {
-      if (e.code == 'PURCHASE_CANCELLED' ||
-          e.message?.contains('cancelled') == true ||
-          e.message?.contains('canceled') == true) {
-        debugPrint('ℹ️ Purchase cancelled by user (platform)');
-        return PurchaseAttemptResult.cancelled();
-      }
-      debugPrint('❌ Platform error: ${e.code} - ${e.message}');
-      return PurchaseAttemptResult.error(
-        e.message ?? 'Platform error occurred',
+
+      return PurchaseAttemptResult.success(
+        startedTrial: entitlement.periodType == PeriodType.trial,
       );
-    } catch (e) {
-      final errorStr = e.toString().toLowerCase();
-      if (errorStr.contains('cancel') || errorStr.contains('user')) {
-        debugPrint('ℹ️ Purchase likely cancelled by user');
+    } catch (e, stackTrace) {
+      final classified = classifyPurchaseError(e);
+      if (classified.isCancelled) {
+        debugPrint('ℹ️ Purchase cancelled by user ($step / $plan)');
+        Sentry.addBreadcrumb(
+          Breadcrumb(
+            category: 'revenuecat',
+            message: 'purchase cancelled',
+            level: SentryLevel.info,
+            data: {
+              'step': step,
+              'plan': plan,
+              'store': store,
+              'app_version': codeVersion,
+            },
+          ),
+        );
         return PurchaseAttemptResult.cancelled();
       }
-      debugPrint('❌ Purchase error: $e');
-      return PurchaseAttemptResult.error(e.toString());
+      if (classified.isPending) {
+        debugPrint('⏳ Purchase pending ($step / $plan)');
+        Sentry.addBreadcrumb(
+          Breadcrumb(
+            category: 'revenuecat',
+            message: 'purchase pending',
+            level: SentryLevel.info,
+            data: {
+              'step': step,
+              'plan': plan,
+              'store': store,
+              'app_version': codeVersion,
+            },
+          ),
+        );
+        return PurchaseAttemptResult.pending(classified.userMessage);
+      }
+      debugPrint('❌ Purchase failed (${classified.errorCode}): $e');
+      unawaited(
+        Sentry.captureException(
+          e,
+          stackTrace: stackTrace,
+          withScope: (scope) => tagPurchaseScope(scope, classified.errorCode),
+        ),
+      );
+      return PurchaseAttemptResult.error(classified.userMessage);
     }
   }
 

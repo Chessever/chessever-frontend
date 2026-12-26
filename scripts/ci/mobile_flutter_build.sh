@@ -16,7 +16,8 @@
 # workflow's emergency `plain_flutter_build` input) builds with plain Flutter,
 # and that binary can never take a patch. patch-* run `shorebird patch` for
 # PATCH_RELEASE_VERSION on PATCH_TRACK with the same defines, flavor and
-# target as the release; Shorebird refuses native and asset changes.
+# target as the release; Shorebird refuses native changes and carries the
+# assets of pubspec.yaml.
 #
 # This repo is public, so its Actions logs are too. GitHub masks a secret's
 # literal value only, while Flutter hands every dart-define to Gradle and Xcode
@@ -110,10 +111,16 @@ case "$target" in
       native-date --release "$release_version")
     export SOURCE_DATE_EPOCH
     echo "Native code is compiled with the release's date: $SOURCE_DATE_EPOCH."
-    # Asset changes only when the operator said so (allow_asset_changes).
+    # Only hides the warning about files a patch cannot carry.
     # Never --allow-native-diffs or --allow-build-flag-diffs: in CI Shorebird
     # then refuses what a patch cannot carry, and the job fails.
     [ "${PATCH_ALLOW_ASSET_DIFFS:-}" = true ] && extra+=(--allow-asset-diffs)
+    # iOS runs the code a patch does not share with its release through an
+    # interpreter. Below this Shorebird stops, also in a dry run; allowed, its
+    # own limit (20%) stays.
+    if [ "$platform" = ios ] && [ "${PATCH_ALLOW_SLOW_IOS:-}" != true ]; then
+      extra+=("--min-link-percentage=90")
+    fi
     # Less than everyone at first (mobile-patch.yml's rollout).
     if [ "${PATCH_ROLLOUT:-100}" != 100 ]; then extra+=("--rollout=$PATCH_ROLLOUT"); fi
     shorebird patch "$platform" --release-version="$release_version" \

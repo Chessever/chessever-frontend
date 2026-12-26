@@ -8,10 +8,16 @@ import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.da
 import 'package:chessever2/services/rewarded_premium/rewarded_ads.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
 import 'dart:async';
+import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/screens/onboarding/notification_permission_step.dart'
+    show NotificationStepPlayer;
 import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
+import 'package:chessever2/revenue_cat_service/free_trial.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -44,6 +50,18 @@ typedef PremiumResume = FutureOr<void> Function();
 /// has Premium ([SubscriptionState.unverified]).
 const kPremiumUnverifiedMessage =
     "Couldn't check your Premium. Check your connection and try again.";
+
+String? _paywallErrorMessage(String? raw) {
+  final trimmed = raw?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  if (trimmed.startsWith('PlatformException(') ||
+      trimmed.startsWith('Exception:') ||
+      trimmed.startsWith('Bad state:') ||
+      trimmed.contains('StackTrace')) {
+    return kPurchaseFallbackMessage;
+  }
+  return trimmed;
+}
 
 /// Longest identifier the upgrade hand-off forwards to analytics.
 const int _kPaywallIdMaxLength = 64;
@@ -141,25 +159,92 @@ Future<bool> showPremiumPaywallSheet({
       showAppSnack(context, kPremiumUnverifiedMessage);
       return false;
     }
+    // One paywall for a double tap.
+    if (_adPaywallOpen) return false;
     Telemetry.log(TelemetryEvents.paywallViewed, {
       'paywall_kind': 'rewarded_choice',
       'trigger': trigger.name,
       'feature_id': ?paywallFeatureIdForAnalytics(featureId),
       'is_expired': false,
     });
-    final unlocked = await showRewardedAccessChoice(
-      context,
-      upgrade: (host) => showPremiumPaywallSheet(
-        context: host,
+    _adPaywallOpen = true;
+    try {
+      return await _openPaywall(
+        context,
+        trigger: trigger,
         featureId: featureId,
         returnTo: returnTo,
-        allowRewarded: false,
-        trigger: trigger,
-      ),
-    );
-    if (!unlocked || !context.mounted) return false;
-    return resumePremiumAction(context, onEntitled: onEntitled);
+        onEntitled: onEntitled,
+        offerAd: true,
+      );
+    } finally {
+      _adPaywallOpen = false;
+    }
   }
+  final buyer = await _checkBuyer(
+    context,
+    trigger: trigger,
+    featureId: featureId,
+  );
+  if (!context.mounted) return buyer == _Buyer.premium;
+  switch (buyer) {
+    case _Buyer.premium:
+      return resumePremiumAction(context, onEntitled: onEntitled);
+    case _Buyer.stopped:
+      return false;
+    case _Buyer.unknown:
+      showAppSnack(context, kPremiumUnverifiedMessage);
+      return false;
+    case _Buyer.ready:
+      break;
+  }
+  _logCheckoutIntent(featureId, returnTo);
+  return _openPaywall(
+    context,
+    trigger: trigger,
+    featureId: featureId,
+    returnTo: returnTo,
+    onEntitled: onEntitled,
+  );
+}
+
+/// The paywall with an ad on it is up.
+bool _adPaywallOpen = false;
+
+/// Forgets a paywall a failed test left open, so the next test can show one.
+@visibleForTesting
+void debugResetAdPaywall() => _adPaywallOpen = false;
+
+/// AppsFlyer's checkout funnel. Counted where the reader turns to buying: as
+/// the paywall opens, or at "Get Premium" on one that offers an ad too.
+void _logCheckoutIntent(String? featureId, String? returnTo) => unawaited(
+  AppsflyerService.instance.logInitiatedCheckout(
+    featureId: paywallFeatureIdForAnalytics(featureId),
+    returnTo: paywallReturnToForAnalytics(returnTo),
+  ),
+);
+
+enum _Buyer {
+  /// A full account without Premium: it can buy.
+  ready,
+
+  /// Has Premium already.
+  premium,
+
+  /// Did not sign in.
+  stopped,
+
+  /// Nobody could say whether they have Premium.
+  unknown,
+}
+
+/// What must hold before anything is sold: a full account (a guest signs in
+/// here) and no Premium on it yet.
+Future<_Buyer> _checkBuyer(
+  BuildContext context, {
+  required PaywallTrigger trigger,
+  String? featureId,
+}) async {
   final initialUser = Supabase.instance.client.auth.currentUser;
   if (initialUser == null || initialUser.isAnonymous) {
     Telemetry.log(TelemetryEvents.paywallViewed, {
@@ -174,11 +259,11 @@ Future<bool> showPremiumPaywallSheet({
           'Choose an account so your subscription can be restored on every device.',
       completeSignInInSheet: true,
     );
-    if (!authenticated || !context.mounted) return false;
+    if (!authenticated || !context.mounted) return _Buyer.stopped;
 
     final authenticatedUser = Supabase.instance.client.auth.currentUser;
     if (authenticatedUser == null || authenticatedUser.isAnonymous) {
-      return false;
+      return _Buyer.stopped;
     }
 
     // Guest sessions are already identified to RevenueCat by their Supabase
@@ -209,29 +294,29 @@ Future<bool> showPremiumPaywallSheet({
       : await revenueCat.checkSubscribed();
   final hasActiveSubscription =
       verdict == true || (context.mounted && subscribedInApp(context));
-  if (!context.mounted) return hasActiveSubscription;
-  if (hasActiveSubscription) {
-    return resumePremiumAction(context, onEntitled: onEntitled);
-  }
+  if (hasActiveSubscription) return _Buyer.premium;
+  if (!context.mounted) return _Buyer.stopped;
 
   // Every check failed and this phone remembers no Premium (a reinstall): the
   // reader may well be a subscriber, so they are not sold the plan again.
-  if (verdict == null && customerInfo == null) {
-    showAppSnack(context, kPremiumUnverifiedMessage);
-    return false;
-  }
+  if (verdict == null && customerInfo == null) return _Buyer.unknown;
 
-  // AppsFlyer funnel: paywall view counts as checkout intent.
-  unawaited(
-    AppsflyerService.instance.logInitiatedCheckout(
-      featureId: paywallFeatureIdForAnalytics(featureId),
-      returnTo: paywallReturnToForAnalytics(returnTo),
-    ),
-  );
+  return _Buyer.ready;
+}
 
+/// Opens the paywall. True once the reader has Premium: bought, restored, or
+/// ten minutes of it for an ad ([offerAd]).
+Future<bool> _openPaywall(
+  BuildContext context, {
+  required PaywallTrigger trigger,
+  String? featureId,
+  String? returnTo,
+  PremiumResume? onEntitled,
+  bool offerAd = false,
+}) async {
   AnalyticsService.instance.trackEventDetached(
     "paywall_shown",
-    properties: {"trigger": trigger.name},
+    properties: {"trigger": trigger.name, "with_ad": offerAd},
   );
   final handoff = _PaywallHandoff();
   // The paywall slides on the sheet spring every sheet rides
@@ -247,10 +332,15 @@ Future<bool> showPremiumPaywallSheet({
     isScrollControlled: true,
     // The art runs under the status bar; the view keeps its controls clear.
     constraints: ResponsiveHelper.bottomSheetConstraints,
+    // A swipe would take the paywall from under an ad that is loading.
+    enableDrag: !offerAd,
     builder: (_) => _PremiumPaywallSheet(
       hostContext: context,
       handoff: handoff,
       trigger: trigger,
+      offerAd: offerAd,
+      featureId: featureId,
+      returnTo: returnTo,
     ),
   );
   if (result != true) {
@@ -403,12 +493,18 @@ class _PremiumPaywallSheet extends StatelessWidget {
     required this.trigger,
     this.initialPlan,
     this.overManageSheet = false,
+    this.offerAd = false,
+    this.featureId,
+    this.returnTo,
   });
   final BuildContext hostContext;
   final _PaywallHandoff? handoff;
   final PaywallTrigger trigger;
   final PlanType? initialPlan;
   final bool overManageSheet;
+  final bool offerAd;
+  final String? featureId;
+  final String? returnTo;
   @override
   Widget build(BuildContext context) => SizedBox(
     height: MediaQuery.sizeOf(context).height,
@@ -418,9 +514,23 @@ class _PremiumPaywallSheet extends StatelessWidget {
       trigger: trigger,
       initialPlan: initialPlan,
       overManageSheet: overManageSheet,
+      offerAd: offerAd,
+      featureId: featureId,
+      returnTo: returnTo,
     ),
   );
 }
+
+/// A favorite as the paywall's picture shows them.
+@visibleForTesting
+NotificationStepPlayer paywallPlayer(FavoritePlayer favorite) =>
+    NotificationStepPlayer(
+      name: favorite.playerName,
+      fideId: favorite.fideId ?? '',
+      title: favorite.metadata['title']?.toString(),
+      federation: favorite.metadata['countryCode']?.toString(),
+      rating: int.tryParse('${favorite.metadata['rating']}'),
+    );
 
 /// The plan a paywall opens on: [requested] when given, else the
 /// subscriber's own plan (so the button reads "Current plan"), else annual.
@@ -440,9 +550,18 @@ class _PaywallContent extends HookConsumerWidget {
     required this.trigger,
     this.initialPlan,
     this.overManageSheet = false,
+    this.offerAd = false,
+    this.featureId,
+    this.returnTo,
   });
 
   final PaywallTrigger trigger;
+
+  /// An ad stands beside the purchase. Nobody was asked to sign in on the way
+  /// here, since a guest can watch one; buying asks ([_checkBuyer]).
+  final bool offerAd;
+  final String? featureId;
+  final String? returnTo;
 
   /// Opened from Manage subscription, which closing this sheet returns to.
   final bool overManageSheet;
@@ -461,6 +580,13 @@ class _PaywallContent extends HookConsumerWidget {
       initialPaywallPlan(currentPlan, requested: initialPlan),
     );
     final isLoading = useState(false);
+    final watching = useState(false);
+    // Said on the paywall itself: a snack would lie under it.
+    final adProblem = useState<String?>(null);
+    final unverified = useState(false);
+    // A guest who signs in to an account with Premium has bought nothing: the
+    // paywall closes without the celebration.
+    final checkingBuyer = useRef(false);
 
     // Self-heal: offerings are fetched once when SubscriptionNotifier is
     // built, which normally happens on the first frame — BEFORE the
@@ -484,6 +610,7 @@ class _PaywallContent extends HookConsumerWidget {
     // sheet underneath), leaving its spinner stuck while the action it
     // gated had already completed.
     ref.listen<SubscriptionState>(subscriptionProvider, (prev, next) {
+      if (checkingBuyer.value) return;
       final wasSubscribed = prev?.isSubscribed ?? false;
       if (!wasSubscribed && next.isSubscribed && hostContext.mounted) {
         // The code sheet can still be over the paywall: close it first, or the
@@ -514,6 +641,10 @@ class _PaywallContent extends HookConsumerWidget {
       }
     }
 
+    final trials = ref.watch(freeTrialsProvider).value ?? const {};
+    FreeTrial? trialOf(Package? package) =>
+        package == null ? null : trials[package.storeProduct.identifier];
+
     // Sentry CHESSEVER-1GT: tapping X crashed with "Null check operator used
     // on a null value" — 95 events / 19 users since 2026-05-30, still firing on
     // 34.7.3+3344. `Navigator.maybeOf` was NOT the fix: maybeOf only returns
@@ -529,6 +660,43 @@ class _PaywallContent extends HookConsumerWidget {
           : (context.mounted ? context : null);
       if (ctx == null) return;
       Navigator.maybeOf(ctx, rootNavigator: true)?.pop(result);
+    }
+
+    /// Whether the store can be asked now. Off a paywall with an ad, the
+    /// checks were made before it opened.
+    Future<bool> readyToBuy() async {
+      if (!offerAd) return true;
+      isLoading.value = true;
+      adProblem.value = null;
+      unverified.value = false;
+      checkingBuyer.value = true;
+      var buyer = _Buyer.stopped;
+      try {
+        buyer = await _checkBuyer(
+          context,
+          trigger: trigger,
+          featureId: featureId,
+        );
+      } finally {
+        checkingBuyer.value = false;
+        if (context.mounted) isLoading.value = false;
+      }
+      if (!context.mounted) return false;
+      if (buyer == _Buyer.premium) closePaywall(true);
+      unverified.value = buyer == _Buyer.unknown;
+      return buyer == _Buyer.ready;
+    }
+
+    Future<void> handleWatchAd() async {
+      if (watching.value || isLoading.value) return;
+      watching.value = true;
+      adProblem.value = null;
+      unverified.value = false;
+      final problem = await watchAdForPremium(context, ref);
+      if (!context.mounted) return;
+      watching.value = false;
+      adProblem.value = problem?.text;
+      if (problem == null) closePaywall(true);
     }
 
     Future<void> handlePurchase() async {
@@ -573,9 +741,16 @@ class _PaywallContent extends HookConsumerWidget {
         return;
       }
 
+      if (offerAd) _logCheckoutIntent(featureId, returnTo);
+      if (!await readyToBuy()) return;
+
       AnalyticsService.instance.trackEventDetached(
         "paywall_purchase_started",
-        properties: {"trigger": trigger.name, "plan": selectedPlan.value.name},
+        properties: {
+          "trigger": trigger.name,
+          "plan": selectedPlan.value.name,
+          "trial_offered": trialOf(package) != null,
+        },
       );
       isLoading.value = true;
       final result = await ref
@@ -587,6 +762,7 @@ class _PaywallContent extends HookConsumerWidget {
           properties: {
             "trigger": trigger.name,
             "plan": selectedPlan.value.name,
+            "started_trial": result.startedTrial,
           },
         );
       }
@@ -596,6 +772,7 @@ class _PaywallContent extends HookConsumerWidget {
     }
 
     Future<void> handleRestore() async {
+      if (!await readyToBuy()) return;
       isLoading.value = true;
       await ref.read(subscriptionProvider.notifier).restorePurchases();
       if (context.mounted) isLoading.value = false;
@@ -605,6 +782,7 @@ class _PaywallContent extends HookConsumerWidget {
     }
 
     Future<void> handleHaveCode() async {
+      if (!await readyToBuy()) return;
       if (Platform.isIOS) {
         // Apple's native sheet — code is entered inside the OS UI, not ours,
         // so we can't capture the actual code value on this platform. We
@@ -649,14 +827,29 @@ class _PaywallContent extends HookConsumerWidget {
       // The sheet route takes the top padding away, so ask the window.
       topInset: window.padding.top / window.devicePixelRatio,
       trigger: trigger,
+      country: trigger == PaywallTrigger.countrymen
+          ? ref.watch(effectiveCountryProvider).valueOrNull?.countryCode
+          : null,
+      ownCountry: ref.watch(temporaryCountryProvider) == null,
+      players: switch (trigger) {
+        PaywallTrigger.favorites || PaywallTrigger.favoriteGames => [
+          for (final player
+              in ref.watch(favoritePlayersProviderNew).valueOrNull ??
+                  const <FavoritePlayer>[])
+            paywallPlayer(player),
+        ],
+        _ => const [],
+      },
       plan: selectedPlan.value,
       annual: annualPackage,
       monthly: monthlyPackage,
+      annualTrial: trialOf(annualPackage),
+      monthlyTrial: trialOf(monthlyPackage),
       busy: isLoading.value || subscriptionState.isLoading,
       loadingProducts: subscriptionState.isLoadingProducts,
-      error: subscriptionState.error == null
-          ? null
-          : "Something went wrong. Please try again.",
+      error: unverified.value
+          ? kPremiumUnverifiedMessage
+          : _paywallErrorMessage(subscriptionState.error),
       productsError: subscriptionState.productsError,
       onSelect: (plan) {
         selectedPlan.value = plan;
@@ -673,6 +866,14 @@ class _PaywallContent extends HookConsumerWidget {
         ref.read(subscriptionProvider.notifier).loadProducts(force: true),
       ),
       onOpenUrl: _launchUrl,
+      ad: !offerAd || currentPlan != null
+          ? null
+          : PaywallAd(
+              onWatch: handleWatchAd,
+              watching: watching.value,
+              pending: ref.watch(rewardedAccessProvider).pending,
+              message: adProblem.value,
+            ),
       current: currentPlan,
       onManage: currentPlan == null
           ? null

@@ -4,6 +4,8 @@ import 'package:app_settings/app_settings.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/widgets/glass_dialog_route.dart';
+import 'package:chessever2/screens/onboarding/widgets/scene_step.dart';
+import 'package:chessever2/widgets/paywall/paywall_picture.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:chessever2/widgets/paywall/subscription_notice.dart'
     show TapOnce;
@@ -24,7 +26,7 @@ Future<void> showPremiumCelebration(
     barrierDismissible: false,
     useSafeArea: false,
     scaleIn: false,
-    scrim: PremiumArt.promoted.tint,
+    scrim: PremiumArt.dawn.tint,
     builder: (context) => PremiumWelcome(managementUrl: managementUrl),
   );
 
@@ -61,66 +63,71 @@ class PremiumWelcome extends StatelessWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Material(
-        color: PremiumArt.promoted.tint,
+        color: PremiumArt.dawn.tint,
         child: LayoutBuilder(
           builder: (context, box) => Stack(
             children: [
               const Positioned.fill(
                 child: PremiumArtBackdrop(
-                  PremiumArt.promoted,
-                  lift: .007,
-                  fadeFrom: .4,
-                  fadeTo: .58,
+                  PremiumArt.dawn,
+                  fadeFrom: .3,
+                  fadeTo: .52,
                 ),
               ),
               Positioned.fill(
                 child: SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minHeight: box.maxHeight),
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: 500,
-                          minHeight: box.maxHeight,
+                  child: PictureOverWords(
+                    height: box.maxHeight,
+                    top: padding.top + 24,
+                    children: [
+                      LayoutBuilder(
+                        builder: (context, room) => PaywallPicture(
+                          PaywallSubject.promotion,
+                          room: room.biggest,
                         ),
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(
-                            16,
-                            padding.top + 24,
-                            16,
-                            padding.bottom > 0 ? padding.bottom : 10,
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              const PremiumHeadline(
-                                'You’ve been',
-                                'promoted.',
-                                size: 56,
-                              ),
-                              const SizedBox(height: 12),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 310,
+                      ),
+                      Center(
+                        heightFactor: 1,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 500),
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              8,
+                              16,
+                              padding.bottom > 0 ? padding.bottom : 10,
+                            ),
+                            child: Column(
+                              children: [
+                                const PremiumHeadline(
+                                  'You’ve been',
+                                  'promoted.',
+                                  size: 56,
                                 ),
-                                child: Text(
-                                  'Premium is active on every device you sign '
-                                  'in to. Two good places to start:',
-                                  textAlign: TextAlign.center,
-                                  style: PremiumInk.text(
-                                    15,
-                                    height: 1.4,
-                                    color: PremiumInk.secondary,
+                                const SizedBox(height: 12),
+                                ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 310,
+                                  ),
+                                  child: Text(
+                                    'Premium is active on every device you sign '
+                                    'in to. Two good places to start:',
+                                    textAlign: TextAlign.center,
+                                    style: PremiumInk.text(
+                                      15,
+                                      height: 1.4,
+                                      color: PremiumInk.secondary,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(height: 20),
-                              _panel(context),
-                            ],
+                                const SizedBox(height: 20),
+                                _panel(context),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),

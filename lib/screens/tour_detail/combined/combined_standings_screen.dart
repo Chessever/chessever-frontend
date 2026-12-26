@@ -4,6 +4,7 @@ import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/group_event/widget/empty_widget.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/player_standing_section_select.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_standings.dart';
 import 'package:chessever2/screens/tour_detail/combined/standings_category_scope.dart';
@@ -134,7 +135,7 @@ class _CombinedStandingsScreenState
           child: EmptyWidget(
             title: state.isSearching
                 ? 'No players or teams found matching your search'
-                : 'No data available',
+                : watchStandingsEmptyTitle(ref, combined: true),
           ),
         ),
       );

@@ -43,11 +43,15 @@ on:
         type: string
         default: "100"
       allow_asset_changes:
-        description: Allow asset changes (images, fonts, JSON). Shorebird refuses them otherwise
+        description: Leave off. pubspec.yaml assets travel by themselves; this only hides files a patch cannot carry
         type: boolean
         default: false
       allow_dependency_changes:
         description: I checked that every pubspec.lock change is a Dart-only package
+        type: boolean
+        default: false
+      allow_slow_ios:
+        description: "iOS: go on although less than 90% of the code is shared with the release (the rest runs slowly). First on staging, on a real iPhone"
         type: boolean
         default: false
       dry_run:
@@ -373,6 +377,7 @@ jobs:
           plutil -replace manageAppVersionAndBuildNumber -bool NO "$RUNNER_TEMP/export_options.plist"
 
       - name: Shorebird patch
+        id: patch
         timeout-minutes: 45
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
@@ -380,6 +385,7 @@ jobs:
           PATCH_TRACK: ${{ inputs.track }}
           PATCH_ROLLOUT: ${{ inputs.rollout }}
           PATCH_DRY_RUN: ${{ inputs.dry_run }}
+          PATCH_ALLOW_SLOW_IOS: ${{ inputs.allow_slow_ios }}
           PATCH_ALLOW_ASSET_DIFFS: ${{ inputs.allow_asset_changes }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
@@ -392,6 +398,21 @@ jobs:
           # never patched. Building it again would only add native noise.
           CHESSEVER_WATCH: skip
         run: bash "$RUNNER_TEMP/ci/mobile_flutter_build.sh" patch-ios --export-options-plist "$RUNNER_TEMP/export_options.plist"
+
+      - name: Shared code
+        # Always says the number; Shorebird only prints it when it is low.
+        if: always() && steps.patch.outcome != 'skipped'
+        env:
+          OUTCOME: ${{ steps.patch.outcome }}
+          ALLOW_SLOW_IOS: ${{ inputs.allow_slow_ios }}
+        run: |
+          report=build/link.jsonl
+          # Failed before the code was linked: that error says enough.
+          if [ ! -f "$report" ] && [ "$OUTCOME" != success ]; then exit 0; fi
+          allow=()
+          if [ "$ALLOW_SLOW_IOS" = true ]; then allow=(--allow-slow); fi
+          python3 "$RUNNER_TEMP/ci/shorebird_patch_source.py" shared-code \
+            --report "$report" ${allow[@]+"${allow[@]}"}
 
       - name: Remove signing material
         if: always()

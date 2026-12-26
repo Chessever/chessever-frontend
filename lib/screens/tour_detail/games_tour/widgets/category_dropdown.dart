@@ -198,7 +198,7 @@ class CategoryDropdown extends ConsumerWidget {
                 'filter_key': 'category',
                 'event_id': category.tour.id,
               });
-              _leaveCombinedOnItsTabs(ref);
+              _leaveCombined(ref);
               ref
                   .read(tourDetailScreenProvider.notifier)
                   .updateSelection(category.tour.id);
@@ -210,7 +210,7 @@ class CategoryDropdown extends ConsumerWidget {
                 'is_live_round': round.roundStatus == RoundStatus.live,
                 'method': 'dropdown',
               });
-              _leaveCombinedOnItsTabs(ref);
+              _leaveCombined(ref);
               // Select the round in the provider
               ref.read(gamesAppBarProvider.notifier).select(round);
               // Also trigger scroll directly from widget context (has correct scope)
@@ -239,12 +239,10 @@ class CategoryDropdown extends ConsumerWidget {
     );
   }
 
-  /// Picking a real category or one of its rounds on a tab Combined changes
-  /// (Games, Standings, Players) leaves Combined: the reader asked that tab
-  /// for one category. On About and Bracket the pick only changes which
-  /// category they describe, and the other tabs stay combined.
-  void _leaveCombinedOnItsTabs(WidgetRef ref) {
-    if (!ref.read(combinedTabActiveProvider)) return;
+  /// Picking a real category or one of its rounds leaves Combined, on every
+  /// tab: what the reader picked by hand stays picked on the next one too.
+  void _leaveCombined(WidgetRef ref) {
+    if (!ref.read(combinedCategorySelectedProvider)) return;
     final groupId = ref.read(combinedCategoryGroupIdProvider);
     if (groupId == null) return;
     unawaited(closeCombinedCategory(ref, groupId));
@@ -370,14 +368,6 @@ class _CategoryDropdownContent extends HookConsumerWidget {
               ? kCombinedCategoryLabel
               : labels[selectedCategory.tour.id] ?? selectedCategory.tour.name),
       twoLines: title != null,
-      // Combined is live while any of its categories is.
-      status: combinedSelected
-          ? (categories.any(
-                  (category) => category.roundStatus == RoundStatus.live,
-                )
-                ? RoundStatus.live
-                : null)
-          : selectedRound?.roundStatus ?? selectedCategory.roundStatus,
       isOpen: isOpen.value,
       showChevron: hasMultipleOptions,
       constrainWidth: constrainWidth,
@@ -571,7 +561,6 @@ class _OpenPanel {
 /// Stadium-shaped chip button that triggers the dropdown
 class _StadiumChipButton extends HookWidget {
   final String label;
-  final RoundStatus? status;
   final bool isOpen;
   final bool showChevron;
   final bool constrainWidth;
@@ -582,7 +571,6 @@ class _StadiumChipButton extends HookWidget {
 
   const _StadiumChipButton({
     required this.label,
-    this.status,
     required this.isOpen,
     required this.onTap,
     this.showChevron = true,
@@ -646,10 +634,6 @@ class _StadiumChipButton extends HookWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (status == RoundStatus.live) ...[
-                _LiveDot(),
-                SizedBox(width: 8.sp),
-              ],
               Flexible(
                 child: twoLines
                     ? Text(

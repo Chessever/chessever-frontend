@@ -14,11 +14,39 @@ public repositories).
 This file covers both repositories (the desktop repo keeps its markdown
 docs local, so the shared guide lives here).
 
+## How a mobile version ships
+
+The owner's routine since 2026-12-25: a patch first, the store right after.
+
+1. Finished work lands on `stable` with its version bump.
+2. The owner tests it on a phone (a local install or a `store: testing` build).
+3. With their yes for that patch, it goes to the version the public has as a
+   Shorebird patch ([below](#shorebird-patches-mobile-patchyml)), first on the
+   `staging` track, then, with their yes again, to everyone: **Mobile update
+   control**, `promote`, moves the very patch that was tested.
+4. With their yes for the submission, the same version goes to store review, so
+   new installs get it too.
+5. Phones that have the patch see no update dialog: they already run that
+   version ([docs/phone_update_reminder.md](../phone_update_reminder.md)).
+
+**Version and build number.** The store gets the exact `version:` the patch was
+made from, best the very build testers had: a patch made from `40.12.0+4294`
+is followed by build 4294 as 40.12.0 in the stores. A higher store version is a
+new version to patched phones, and they are offered it.
+
+**What cannot be a patch** (see the table below) goes to the store only.
+Patched phones are then offered it by themselves: the patch tool refuses native
+changes, so no patch can name that version. To make people take it, raise
+`min_app_version`; it looks at the store build, not at the patch.
+
 ## Mobile release
 
 Actions -> **Mobile release** -> Run workflow, on `stable`.
 
 GitHub Actions is the production mobile build service. Do not trigger Codemagic.
+GitHub cancels a job that finds no free Mac within 15 minutes ("not acquired by
+Runner"): nothing was built, so re-run the failed job, and keep other `xcode-27`
+jobs (Watch companion check, iOS patches) out of its way.
 By default a run uploads to **TestFlight** and **Google Play internal testing**
 and submits nothing for review. Submitting for review is a deliberate choice
 (`store: review`), usually made instead in the store consoles by promoting a
@@ -110,8 +138,7 @@ never be patched, so:
 > or forced, to any version (standing rule, 2026-12-23). A yes to a fix, a push
 > or an earlier patch is not a yes to publish. Say what it changes, which
 > versions and platforms get it, and whether it is silent or forced, then wait.
-> A `dry_run` publishes nothing and needs no yes. Patches are now the usual way
-> to ship; store releases become rare.
+> A `dry_run` publishes nothing and needs no yes.
 
 A patch replaces the app's Dart code on phones without a store review. It
 belongs to exactly one release (version+build); patch numbers start at 1 for
@@ -123,7 +150,8 @@ each release, and a phone only ever gets patches of its own release.
 |---|---|
 | Dart code in `lib/` only | Patch |
 | Dart code plus a pure-Dart package bump in `pubspec.lock` | Patch, with `allow_dependency_changes` after checking the package has no native code |
-| Assets (images, fonts, JSON in `assets/`) | Patch only with `allow_asset_changes`, if Shorebird can carry them; else a store release |
+| Assets listed in `pubspec.yaml` (images, JSON, an icon used for the first time) | Patch: Shorebird carries them for releases built with Flutter 3.50.2 or later (40.10.0 on), up to 100 MB and 500 files. A phone installs code and assets together or not at all |
+| A new font family or weight, launcher icons, splash screens | **Store release** |
 | Anything in `android/`, `ios/`, `watchos/`, the native folders of `third_party/`, a plugin with native code, Info.plist, entitlements, Gradle, Pods, the Stockfish net or other native libraries | **Store release** |
 | A `--dart-define` value (a rotated client key) | Store release: a patch must use the release's exact defines |
 
@@ -136,6 +164,25 @@ the release). A patch builds with the Xcode named in its release's tag when the
 runner still has it, and warns when Xcode or the build script changed since.
 Never pass `--allow-native-diffs`.
 
+#### Slow iOS patches
+
+On iOS only the code a patch shares with its release runs at full speed; the
+rest goes through an interpreter. Android has no such limit. Try every iOS patch
+from `staging` on a real iPhone, with Low Power Mode off, before the public gets
+it. A whole version shares less than a small fix: all of 40.12.9 on 40.10.0+4258
+shared 80.5%, the seven files of its section fix alone 90% or more.
+
+- The iOS job says the share in a **Shared code** step, also in a `dry_run`. It
+  stops below 90% and publishes nothing.
+- `allow_slow_ios` lets a lower share through, for a try on `staging`. It is not
+  a yes to publish.
+- 90% is no promise: what counts is which code is left out. Compare the start,
+  scrolling Home, stepping through a long game with the engine, and the opening
+  tree with the store build on the same phone. No emulator, simulator or
+  TestFlight build shows this.
+- To share more, patch less: `fix_commits`, or one commit made from the
+  release's tag with only the fix.
+
 **Patch silently (the default).** Land the fix on `stable` as usual (with its
 version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 
@@ -143,12 +190,27 @@ version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 |---|---|---|
 | `android`, `ios` | on | Platforms to patch |
 | `releases` | `latest` | `latest` (the newest `shorebird/*` tag) or a list, `40.6.11+4176,40.6.12+4177`: one job per release and platform |
-| `fix_commits` | empty | Fix commit SHAs on `stable`, applied in order to each release's tag. Their `pubspec.yaml` version bumps are dropped (the patch keeps its release's version). Empty: build from a `release/<version+build>` branch that starts at the tag |
+| `fix_commits` | empty | Fix commit SHAs on `stable`, applied in order to each release's tag. Empty: build from the `release/<version+build>` branch, which starts at the tag |
 | `track` | `stable` | `staging` / `beta` reach only builds that ask for that track; `stable` reaches every phone on the release |
 | `rollout` | `100` | Share of phones that get it at first; raise it later with **Mobile update control** (`rollout`). It can only go up |
-| `allow_asset_changes` | off | Let Shorebird carry asset changes |
+| `allow_asset_changes` | off | Leave it off. Shorebird carries `pubspec.yaml` assets by itself; this only hides the warning about files it can not carry, which are then missing on the phone |
 | `allow_dependency_changes` | off | Accept `pubspec.lock` changes you checked are Dart-only |
+| `allow_slow_ios` | off | iOS: go on below 90% shared code ([why not](#slow-ios-patches)) |
 | `dry_run` | off | Build and verify the patch, publish nothing |
+
+**A whole version as a patch** (the routine above). Point the release's branch
+at the commit of `stable` that was tested, and leave `fix_commits` empty:
+
+```bash
+git push origin '<commit>:refs/heads/release/40.10.0+4258'
+```
+
+**What version a patched phone runs.** `pubspec.yaml` keeps the release's own
+version, which Shorebird compares. `codeVersion`
+(`lib/services/code_version.dart`) is what the store dialog and the profile page
+show, and it moves on only with a whole version: from a release branch, or when
+the picked commits add up to one. A phone with a few picked fixes is still
+offered the store's version.
 
 The plan job tries the fix on every requested release first. A release whose
 source the fix does not apply to is **skipped** and listed in the run summary
@@ -191,11 +253,19 @@ others at the next launch or resume.
 | Take a bad patch back | `rollback` | `releases`: one version, `patch` |
 | Undo that | `rollforward` | the same |
 | Offer a staged patch to more phones | `rollout` | `releases`, `patch`, `percentage` |
+| Give everyone the patch testers have on `staging` | `promote` | `releases`: one version, `patch`, `percentage` (optional), `dry_run` off |
 
 An urgent fix, step by step: the owner's yes, **Mobile patch** (silent), check
 it on a phone, the owner's yes to force it, then `force` that patch number. `force` refuses a number that is not live on
 `stable`. `rollback` removes the force first, rolls the patch back, and leaves
-a rule that moves phones off it quietly; `clear` that rule some days later.
+a rule that moves phones off it quietly; `clear` that rule some days later, and
+before the next patch, which would not be silent otherwise. A patch that is only
+on `staging` or `beta` is rolled back without a rule.
+
+`promote` publishes: it needs the owner's yes like **Mobile patch** does. It
+builds nothing, so it needs no Mac. It only checks until `dry_run` is off, and
+it refuses a number that is not the newest live one on `staging`, and a release
+that a `gentle` or `force` rule still covers.
 
 **What people notice** (40.10.0 and later):
 
@@ -242,9 +312,12 @@ force the releases that can take it, then raise `min_app_version` for the
 rest once the new store version is live.
 
 **Checking a patch on a device.** Install the TestFlight / internal build of
-that release, open it online, wait a minute, fully quit and reopen. Sentry tags
-every event with `shorebird_patch`, and Amplitude gets `App Patch Applied`
-on the first launch that runs a new patch.
+that release, open it online, wait a minute, fully quit and reopen. The foot of
+the profile page then names the new version over "Build 4258 of 40.10.0, patch
+1". A build installed from a Mac cannot take patches. Sentry tags every event
+with `shorebird_patch` and `code_version`, and Amplitude gets `App Patch
+Applied` on the first launch that runs a new patch. `app_version` and the crash
+release stay the store build's.
 
 ### Testing builds (the default)
 
@@ -388,7 +461,7 @@ are on R2.
   Whole runs are queued (`concurrency: desktop-release`) so two versions never
   prune each other.
 - **Runner sizes.** Free macOS runners have 3 vCPUs and 7 GB of memory, far
-  less than Codemagic's `mac_mini_m4`. Every platform job has a 30-minute hard limit; build steps stop after 20 minutes.
+  less than Codemagic's `mac_mini_m4`. Every platform job has a 30-minute hard limit, an iOS store review 100; build steps stop after 20 minutes.
 - **Linux.** `codemagic_publish_linux.sh` launches the built app with
   `--verify-release-env`, and the GTK runner opens a window first. Hosted
   Ubuntu has no display, so the publish step runs under `xvfb-run`.
@@ -685,12 +758,16 @@ Run on a Mac (the script uses `plutil` to check the plist).
   CI must never compile a bot token into a public app. Existing organization copies are not read by these workflows.
   Desktop build notifications still use CI-only release environment secrets.
 - Free hosted macOS runners have 3 vCPUs and 7 GB of memory, so the iOS
-  build is slower than on Codemagic's M2. The job has a 30-minute hard limit and a 20-minute build limit.
+  build is slower than on Codemagic's M2. The job has a 30-minute hard limit
+  (100 for a store review) and a 40-minute limit on the build step.
 - The Android job keeps Codemagic's `JAVA_TOOL_OPTIONS=-Xmx10g`, which applies
   to every JVM including the Kotlin daemon. The runner has 16 GB. If a build
   is killed for memory, drop that line first.
 
-Platform jobs stop after 30 minutes, including setup, packaging and upload.
+Platform jobs stop after 30 minutes, including setup, packaging and upload. The
+mobile iOS job has 100 for `store: review`, 45 of them for the submission, which
+waits for Apple to process the build. Cut off, it reads "cancelled" although
+Apple may have the version: look in App Store Connect before running it again.
 Build steps stop after 20 minutes; mobile and Mac App Store upload/review steps
 stop after 10 minutes. Apple processing is external: a timeout is a failed run,
 not proof of submission. An already uploaded build is reused on a submission retry.

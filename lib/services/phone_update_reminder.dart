@@ -3,7 +3,8 @@ import 'dart:convert';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:upgrader/upgrader.dart';
 
-/// Store-version reminders only; independent of Shorebird patch downloads.
+/// Store-version reminders. A Shorebird patch that is on its way only delays
+/// them ([waitForPatch]).
 class PhoneUpdateReminder {
   PhoneUpdateReminder({
     DateTime Function()? now,
@@ -14,6 +15,12 @@ class PhoneUpdateReminder {
 
   static const preferencesKey = 'phone_store_update_snooze_v1';
   static const cooldown = Duration(hours: 72);
+
+  /// Since when an offer waits for a patch, and what the phone ran then.
+  static const patchWaitKey = 'phone_store_update_patch_wait_v1';
+
+  /// The longest an offer waits: a patch that never arrives strands nobody.
+  static const patchWait = Duration(days: 3);
   static const _storageTimeout = Duration(seconds: 3);
   final DateTime Function() _now;
   final Future<SharedPreferences?> Function() _preferences;
@@ -57,6 +64,46 @@ class PhoneUpdateReminder {
     }
   }
 
+  /// Whether an offer still waits for the patch that is to replace [running]
+  /// (`<store version>#<patch>`). The wait is measured from the first time,
+  /// across restarts, and starts anew only once a patch did arrive. False when
+  /// it cannot be remembered, so it can never last for good.
+  Future<bool> waitForPatch(String running) async {
+    final prefs = await _loadPreferences();
+    if (prefs == null) return false;
+    final now = _now().toUtc();
+    try {
+      final record =
+          jsonDecode(prefs.get(patchWaitKey) as String) as Map<String, dynamic>;
+      if (record['running'] == running) {
+        final waited = now.difference(
+          DateTime.fromMicrosecondsSinceEpoch(
+            record['since'] as int,
+            isUtc: true,
+          ),
+        );
+        return !waited.isNegative && waited < patchWait;
+      }
+    } catch (_) {
+      // None yet, or unreadable: this is the first time.
+    }
+    try {
+      return await prefs
+          .setString(
+            patchWaitKey,
+            jsonEncode({
+              'running': running,
+              'since': now.microsecondsSinceEpoch,
+            }),
+          )
+          .timeout(_storageTimeout);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// [installedVersion] is what the reader runs, a patch's code included; for
+  /// a minimum that asks for a new store build, that build's own version.
   Future<bool> shouldOffer({
     required String? installedVersion,
     required String? offeredVersion,

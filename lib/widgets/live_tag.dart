@@ -18,26 +18,15 @@ class LiveTag extends StatelessWidget {
       ),
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 7.sp, vertical: 2.sp),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 5.sp,
-              height: 5.sp,
-              decoration: BoxDecoration(color: ink, shape: BoxShape.circle),
-            ),
-            SizedBox(width: 5.sp),
-            Text(
-              'LIVE',
-              style: AppTypography.textXxsMedium.copyWith(
-                color: ink,
-                fontSize: 10.f,
-                height: 1.3,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.6,
-              ),
-            ),
-          ],
+        child: Text(
+          'LIVE',
+          style: AppTypography.textXxsMedium.copyWith(
+            color: ink,
+            fontSize: 10.f,
+            height: 1.3,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 0.6,
+          ),
         ),
       ),
     );

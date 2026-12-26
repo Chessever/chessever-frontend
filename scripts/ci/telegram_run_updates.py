@@ -37,6 +37,9 @@ POLL_SECONDS = 20
 # done once every listed job has stayed completed for this many polls.
 SETTLE_POLLS = 3
 FAILED = {"failure", "timed_out", "startup_failure"}
+# mobile-release.yml's store steps, by how their names start. They succeed only
+# once the store has the build, whatever becomes of the job after that.
+STORE_STEPS = ("Upload to TestFlight", "Upload to Google Play")
 
 
 def _parse_time(value: str | None) -> datetime | None:
@@ -70,11 +73,21 @@ def _running_step(job: dict) -> str | None:
     return None
 
 
+def _in_store(job: dict) -> bool:
+    return any(step.get("conclusion") == "success"
+               and (step.get("name") or "").startswith(STORE_STEPS)
+               for step in job.get("steps") or [])
+
+
 def job_state(job: dict) -> str:
-    """success | failure | cancelled | skipped | waiting | queued | running."""
+    """success | failure | cancelled | skipped | waiting | queued | running, or
+    delivered: cut off (a time limit), but only after the store had the build."""
     status = job.get("status")
     conclusion = job.get("conclusion")
     if status == "completed":
+        if (conclusion in ("cancelled", "timed_out") and _in_store(job)
+                and not _failed_step(job)):
+            return "delivered"
         if conclusion in FAILED:
             return "failure"
         if conclusion in ("success", "neutral"):
@@ -94,6 +107,7 @@ def job_state(job: dict) -> str:
 
 ICONS = {
     "success": "✅",
+    "delivered": "✅",
     "failure": "❌",
     "cancelled": "⛔",
     "skipped": "⏭",
@@ -119,12 +133,15 @@ def render_job(job: dict, now: datetime) -> str:
             parts.append(html.escape(step))
     elif state == "waiting":
         parts.append("waiting for approval")
+    elif state == "delivered":
+        parts.append("the store has it (the job was cut off afterwards)")
     elif state in ("skipped", "cancelled", "queued"):
         parts.append(state)
     if started and state not in ("skipped", "queued", "waiting"):
         end = completed if job.get("status") == "completed" and completed else now
-        parts.append(format_duration((end - started).total_seconds(),
-                                     precise=job.get("status") == "completed"))
+        # Escaped: "<1m" reads as a tag to Telegram, which then refuses it all.
+        parts.append(html.escape(format_duration(
+            (end - started).total_seconds(), precise=job.get("status") == "completed")))
     return " · ".join(parts)
 
 

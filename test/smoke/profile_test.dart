@@ -9,6 +9,8 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
 import 'package:chessever2/screens/my_profile/profile_hub_screen.dart';
+import 'package:chessever2/screens/settings/chess_username.dart';
+import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/services/attention_policy.dart';
 import 'package:chessever2/services/discovery_dots/discovery_dots_provider.dart';
@@ -79,6 +81,7 @@ Future<void> _pump(
   WidgetTester tester, {
   bool light = false,
   bool premium = false,
+  bool invites = false,
   List<Map<String, Object?>> dots = const [],
   double statusBar = 0,
   NavigatorObserver? observer,
@@ -90,11 +93,20 @@ Future<void> _pump(
   addTearDown(tester.view.reset);
   final container = ProviderContainer(
     overrides: [
+      if (invites) ...[
+        chessUsernameOwnerProvider.overrideWith((ref) => inboxOwnerA),
+        chessUsernameProvider(inboxOwnerA).overrideWith(
+          (ref) async => (username: 'reader', displayName: 'Fixture Reader'),
+        ),
+        friendDashboardProvider(inboxOwnerA).overrideWith(
+          (ref) async => {'available': true, 'joined': 0, 'balance': 0},
+        ),
+      ],
       currentUserProvider.overrideWith(
         (ref) => AppUser(
           id: inboxOwnerA,
           createdAt: DateTime.utc(2026),
-          isAnonymous: true,
+          isAnonymous: !invites,
         ),
       ),
       subscriptionProvider.overrideWith((ref) => _Subscription(premium)),
@@ -104,7 +116,8 @@ Future<void> _pump(
       inboxCacheProvider.overrideWithValue(FakeInboxCache()),
       botvinnikTabAvailableProvider.overrideWithValue(true),
       myProfileIdentityProvider.overrideWith(
-        (ref) => (displayName: 'Fixture Reader', email: null, isGuest: true),
+        (ref) =>
+            (displayName: 'Fixture Reader', email: null, isGuest: !invites),
       ),
       discoveryDotsSourceProvider.overrideWithValue(
         _DotsSource(jsonEncode({'dots': dots})),
@@ -163,6 +176,22 @@ void main() {
     );
   });
   tearDownAll(() => Supabase.instance.dispose());
+
+  testWidgets('Refer a friend opens the username page and returns to Profile', (
+    tester,
+  ) async {
+    await _pump(tester, invites: true);
+    final shortcut = find.byKey(const ValueKey('profile-refer-friend'));
+    await tester.ensureVisible(shortcut);
+    await tester.pumpAndSettle();
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChessUsernamePage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileHubScreen), findsOneWidget);
+    await _close(tester);
+  });
 
   testWidgets('Settings opens over Home and goes back to it: Home is never '
       'popped', (tester) async {

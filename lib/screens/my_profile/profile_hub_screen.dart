@@ -1,4 +1,3 @@
-import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart';
 import 'package:chessever2/providers/app_version_provider.dart';
@@ -16,6 +15,8 @@ import 'package:chessever2/screens/inbox/inbox_unread_dot.dart';
 import 'package:chessever2/screens/learn/learn_gesture.dart';
 import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
+import 'package:chessever2/screens/settings/chess_username.dart';
+import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/streaks/widgets/wall_common.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
@@ -140,6 +141,7 @@ class ProfileHubScreen extends HookConsumerWidget {
       ),
     ];
 
+    final owner = ref.watch(chessUsernameOwnerProvider);
     final app = <Widget>[
       _HubRow(
         key: e2eKey(E2eIds.drawerSettings),
@@ -153,6 +155,13 @@ class ProfileHubScreen extends HookConsumerWidget {
           Navigator.of(context).push(SettingsPage.route());
         },
       ),
+      if (owner != null && watchFriendDashboard(ref, owner) != null)
+        _HubRow(
+          key: const ValueKey('profile-refer-friend'),
+          title: 'Refer a friend',
+          mark: _iconMark(context, Icons.person_add_alt_1_outlined),
+          onTap: () => push(const ChessUsernamePage()),
+        ),
       _HubRow(
         key: const ValueKey('profile-feedback'),
         title: 'Feedback',
@@ -253,7 +262,7 @@ Widget _iconMark(BuildContext context, IconData icon) => Icon(
 );
 
 /// The reader: their avatar (a tap changes it), their name and how they are
-/// signed in. The coin opens points history, the name opens My Profile.
+/// signed in. Tapping the name opens My Profile.
 class _ReaderHeader extends ConsumerWidget {
   const _ReaderHeader();
 
@@ -308,33 +317,17 @@ class _ReaderHeader extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          // Keep the points button accessible separately from the profile.
-                          LayoutBuilder(
-                            builder: (context, constraints) => Row(
-                              children: [
-                                Flexible(
-                                  child: ExcludeSemantics(
-                                    child: Text(
-                                      name,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: wallText(
-                                        22,
-                                        28,
-                                        FontWeight.w700,
-                                        colors.textPrimary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                if (!identity.isGuest)
-                                  ConstrainedBox(
-                                    constraints: BoxConstraints(
-                                      maxWidth: constraints.maxWidth * .45,
-                                    ),
-                                    child: const FriendRewards.menu(),
-                                  ),
-                              ],
+                          ExcludeSemantics(
+                            child: Text(
+                              name,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: wallText(
+                                22,
+                                28,
+                                FontWeight.w700,
+                                colors.textPrimary,
+                              ),
                             ),
                           ),
                           SizedBox(height: 2.h),
@@ -660,7 +653,8 @@ class _SignOutRow extends ConsumerWidget {
   }
 }
 
-/// The build, in small print at the foot of the page. Seven taps open the
+/// The version people run and, smaller, the store build and patch under it, at
+/// the foot of the page. Seven taps open the
 /// debug console (the sidebar's old trick, kept for support sessions).
 class _VersionLine extends HookConsumerWidget {
   const _VersionLine();
@@ -669,6 +663,7 @@ class _VersionLine extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final taps = useRef(0);
     final version = ref.watch(appVersionProvider).valueOrNull ?? '';
+    final build = ref.watch(appBuildLineProvider).valueOrNull ?? '';
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
@@ -685,8 +680,16 @@ class _VersionLine extends HookConsumerWidget {
       },
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text(
-          version.isEmpty ? 'ChessEver' : 'ChessEver $version',
+        child: Text.rich(
+          TextSpan(
+            text: version.isEmpty ? 'ChessEver' : 'ChessEver $version',
+            children: [
+              TextSpan(
+                text: '\n$build',
+                style: const TextStyle(fontSize: 10),
+              ),
+            ],
+          ),
           textAlign: TextAlign.center,
           style: wallText(
             12,

@@ -636,7 +636,7 @@ class AppsflyerService {
     bool isTrial = false,
   }) async {
     final base = <String, dynamic>{
-      AFParams.price: price,
+      if (!isTrial) AFParams.price: price,
       AFParams.currency: currency,
       AFParams.contentId: productId,
       AFParams.contentType: packageType ?? 'subscription',

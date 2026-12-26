@@ -1,8 +1,34 @@
 import 'package:chessever2/services/deep_link_service.dart';
+import 'package:chessever2/services/pending_patch.dart';
 import 'package:chessever2/services/shorebird_patch_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'support/patch_fakes.dart';
+
 void main() {
+  group('patchBeingReplaced (the store dialog waits for that patch)', () {
+    Future<int?> replaced({int current = 0, int next = 0, int published = 0}) =>
+        patchBeingReplaced(
+          FakePatchUpdater(current: current, next: next, published: published),
+        );
+
+    test('downloaded but not started, or ready to download', () async {
+      expect(await replaced(next: 1), 0);
+      expect(await replaced(current: 2, next: 3), 2);
+      expect(await replaced(current: 2, next: 2, published: 3), 2);
+    });
+
+    test('up to date, rolled back or unreadable holds nothing', () async {
+      expect(await replaced(), isNull);
+      expect(await replaced(current: 2, next: 2, published: 2), isNull);
+      expect(await replaced(current: 2, next: 1, published: 1), isNull);
+      expect(
+        await patchBeingReplaced(FakePatchUpdater(next: 1)..failRead = true),
+        isNull,
+      );
+    });
+  });
+
   group('decidePatchPolicy', () {
     PatchPolicyDecision decide(int? required, int? current, int? next) =>
         decidePatchPolicy(

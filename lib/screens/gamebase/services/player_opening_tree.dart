@@ -303,8 +303,24 @@ class PlayerOpeningTreeMove {
       draws: resolved.draws,
       total: resolved.total,
       gameId: sampleGameId,
-      lastPlayed: lastPlayed,
+      lastPlayed: stats == null ? lastPlayed : _filteredLastPlayed(filters),
     );
+  }
+
+  /// The latest date among the games [f] keeps. Snapshots built before buckets
+  /// carried dates only know the move's own date, so that stands in for them.
+  DateTime? _filteredLastPlayed(PlayerOpeningTreeFilterCriteria f) {
+    var hasGames = false;
+    DateTime? latest;
+    for (final bucket in filterBuckets) {
+      if (bucket.stats.total <= 0 || !_bucketMatches(bucket, f)) continue;
+      hasGames = true;
+      final played = bucket.lastPlayed;
+      if (played != null && (latest == null || played.isAfter(latest))) {
+        latest = played;
+      }
+    }
+    return hasGames ? latest ?? lastPlayed : null;
   }
 
   PlayerOpeningTreeStats _filteredStats(PlayerOpeningTreeFilterCriteria f) {
@@ -335,12 +351,16 @@ class PlayerOpeningTreeFilterBucket {
     required this.timeControl,
     required this.isOnline,
     required this.stats,
+    this.lastPlayed,
   });
 
   final String? color;
   final String? timeControl;
   final bool? isOnline;
   final PlayerOpeningTreeStats stats;
+
+  /// Null in snapshots built before buckets carried dates.
+  final DateTime? lastPlayed;
 
   factory PlayerOpeningTreeFilterBucket.fromLegacyJson(
     String key,
@@ -352,6 +372,9 @@ class PlayerOpeningTreeFilterBucket {
       timeControl: _normalizeBucketTimeControl(bucket['timeControl']),
       isOnline: _parseBucketBool(bucket['isOnline']),
       stats: PlayerOpeningTreeStats.fromJson(json),
+      lastPlayed: DateTime.tryParse(
+        (json['lp'] ?? json['lastPlayed'])?.toString() ?? '',
+      ),
     );
   }
 
@@ -367,6 +390,10 @@ class PlayerOpeningTreeFilterBucket {
         black: _readInt(tuple[5]),
         draws: _readInt(tuple[6]),
       ),
+      lastPlayed:
+          tuple.length >= 8
+              ? DateTime.tryParse(tuple[7]?.toString() ?? '')
+              : null,
     );
   }
 }

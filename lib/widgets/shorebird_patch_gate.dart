@@ -6,6 +6,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/services/background_grace.dart';
+import 'package:chessever2/services/code_version.dart';
 import 'package:chessever2/services/device_lock.dart';
 import 'package:chessever2/services/process_exit.dart';
 import 'package:chessever2/services/restart_place.dart';
@@ -683,7 +684,9 @@ class _ShorebirdPatchGateState extends State<ShorebirdPatchGate>
       final current = await _patchNumber(_updater.readCurrentPatch) ?? 0;
       if (!mounted) return;
       await Sentry.configureScope(
-        (scope) => scope.setTag('shorebird_patch', '$current'),
+        (scope) => scope
+          ..setTag('shorebird_patch', '$current')
+          ..setTag('code_version', codeVersion),
       );
       if (!mounted) return;
       final prefs = await _preferences();
