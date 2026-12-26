@@ -1,5 +1,6 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { favoriteBoardCopy, groupFavoriteBoardCopy } from "./favorite_copy.ts";
+import { boardAlertCategory, boardAlertData } from "./board_alert.ts";
 
 const board = {
   white: "Caruana, Fabiano",
@@ -126,4 +127,21 @@ Deno.test("dispatcher source must not contain UTF-8 decoded as Windows-1252", as
       entry.name,
     );
   }
+});
+
+Deno.test("only a push about one board carries the watch's position and category", () => {
+  const game = { fen: "8/8/8/8/8/8/8/8 w - - 0 1", last_move: "e2e4" };
+  assertEquals(boardAlertData("Open - Round 1", game), {
+    event: "Open - Round 1",
+    fen: game.fen,
+    last_move: "e2e4",
+  });
+  assertEquals(boardAlertData(null, { fen: null, last_move: "" }), {});
+  const type = "game_finished";
+  assertEquals(boardAlertCategory({ type, game_id: "a" }), "game");
+  assertEquals(boardAlertCategory({ type, game_id: null }), null);
+  assertEquals(
+    boardAlertCategory({ type: "round_started", game_id: "a" }),
+    null,
+  );
 });

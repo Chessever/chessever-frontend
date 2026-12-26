@@ -19,7 +19,7 @@ data class Evaluation(val cp: Int? = null, val mate: Int? = null) {
     /** `+1.3`, `−0.4`, `#3`, `#−2`. */
     val label: String
         get() = if (mate != null) (if (mate > 0) "#$mate" else "#−${-mate}")
-        else (if (cp!! < 0) "−" else "+") + String.format(java.util.Locale.ROOT, "%.1f", abs(cp / 100.0))
+        else (if (abs(cp!!) < 5) "" else if (cp < 0) "−" else "+") + String.format(java.util.Locale.ROOT, "%.1f", abs(cp / 100.0))
 }
 
 /** The part of a `games` row the watch needs. Missing values stay missing. */

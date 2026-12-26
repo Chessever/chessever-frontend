@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ChessEverWatchApp: App {
+    @WKApplicationDelegateAdaptor(AlertTaps.self) private var taps
     @State private var model = WatchModel()
 
     var body: some Scene {
@@ -12,6 +13,7 @@ struct ChessEverWatchApp: App {
             root
             #endif
         }
+        WKNotificationScene(controller: BoardAlertController.self, category: BoardAlertController.category)
     }
 
     private var root: some View { RootView().environment(model).environment(\.boardLook, model.look)
@@ -24,13 +26,14 @@ private struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.isLuminanceReduced) private var dimmed
 
-    private struct Run: Equatable { let awake: Bool, revision: Int? }
+    private struct Run: Equatable { let awake: Bool, revision: Int?, asked: String? }
 
     var body: some View {
         HomeView()
-            .task(id: Run(awake: phase == .active && !dimmed, revision: model.phone.account?.revision)) {
+            .task(id: Run(awake: phase == .active && !dimmed, revision: model.phone.account?.revision, asked: model.asked?.id)) {
                 if phase == .active && !dimmed { await model.listen() }
             }
+            .onAppear { AlertTaps.open = { model.ask(for: $0) } }
     }
 }
 

@@ -32,9 +32,9 @@ struct HomeView: View {
             }
         }
         .onOpenURL { url in
-            let id = url.lastPathComponent
-            if url.host() == "game", model.games.contains(where: { $0.id == id }) { open = [id] } else { open = [] }
+            if url.host() == "game" { model.ask(for: url.lastPathComponent) } else { open = [] }
         }
+        .onChange(of: model.askedGame, initial: true) { if let id = model.askedGame?.id { open = [id] } }
         #if DEBUG
         .onChange(of: model.games.isEmpty) {
             if let i = UserDefaults.standard.object(forKey: "open").flatMap({ Int("\($0)") }), open.isEmpty, model.games.count > i {

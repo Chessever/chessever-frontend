@@ -78,6 +78,14 @@ final class WatchModel {
     private(set) var nextRound: Feed.NextRound?
     private(set) var quiet: Feed.QuietPosition?
 
+    /// The game of a tapped alert or watch face. It joins the list even when
+    /// it is over or none of its players is followed.
+    struct Asked: Equatable { let id: String, at = Date.now }
+    private(set) var asked: Asked?
+    func ask(for id: String) { asked = Asked(id: id) }
+    /// The same, once the game has been read.
+    var askedGame: Asked? { asked.flatMap { a in games.contains { $0.id == a.id } ? a : nil } }
+
     var feed: Feed { SharedStore.feed() }
     var games: [GameRow] { live?.games ?? [] }
     var look: BoardLook { BoardLook(theme: phone.account?.boardThemeIndex, pieces: phone.account?.pieceStyleIndex) }
@@ -93,7 +101,7 @@ final class WatchModel {
             live = games
         }
         phone.askForNews()
-        await live?.run(followed: followed)
+        await live?.run(followed: followed, also: asked?.id)
         // The wrist is going down: leave the face with what was just seen.
         // Reloads asked for by the app in front do not count against its share.
         if let game = games.first, !followed.isEmpty { SharedStore.lastGameId = game.id }

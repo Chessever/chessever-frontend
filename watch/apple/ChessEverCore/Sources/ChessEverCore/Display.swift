@@ -26,7 +26,8 @@ public enum Evaluation: Hashable, Codable, Sendable {
         switch self {
         case .mate(let moves): return moves > 0 ? "#\(moves)" : "#−\(-moves)"
         case .centipawns(let cp):
-            return (cp < 0 ? "−" : "+") + String(format: "%.1f", abs(Double(cp) / 100))
+            // An even position has no better side, so no sign.
+            return (abs(cp) < 5 ? "" : cp < 0 ? "−" : "+") + String(format: "%.1f", abs(Double(cp) / 100))
         }
     }
 }

@@ -26,6 +26,8 @@ class WatchEval {
     if (m != null) return m > 0 ? '#$m' : '#−${-m}';
     final pawns = (cp ?? 0) / 100;
     final text = pawns.abs().toStringAsFixed(1);
+    // An even position has no better side, so no sign.
+    if (text == '0.0') return text;
     return pawns < 0 ? '−$text' : '+$text';
   }
 }

@@ -247,3 +247,12 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     let moved = timestamp("2026-12-25T14:00:00Z")!
     #expect(!FaceState.isStale(clocks(4330, 900), now: moved + 600) && FaceState.isStale(clocks(4330, 900), now: moved + 1500))
 }
+
+@Test func readsAPushAboutAGame() {
+    let fields: [String: Any] = ["type": "game_finished", "game_id": "abc", "fen": "8/8/8/8/8/8/8/8 w - - 0 1", "last_move": "e2e4", "event": "Open - Round 1"]
+    let alert = BoardAlert(["aps": ["category": "game"], "custom": ["i": "x", "a": fields]])
+    #expect(alert?.gameId == "abc" && alert?.isOver == true && alert?.lastMove == "e2e4" && alert?.event == "Open - Round 1")
+    #expect(BoardAlert(fields) == alert)
+    #expect(BoardAlert(["custom": ["a": ["game_id": "abc"]]])?.fen == nil)
+    #expect(BoardAlert(["custom": ["a": ["game_id": "../x"]]]) == nil && BoardAlert([:]) == nil)
+}

@@ -68,6 +68,7 @@ import {
 } from "./match_play.ts";
 import { chunk, packForUrlBudget } from "./postgrest_in.ts";
 import { pushImageUrl } from "./push_image.ts";
+import { boardAlertCategory, boardAlertData } from "./board_alert.ts";
 import {
   describeError,
   isTransientError,
@@ -625,6 +626,7 @@ async function processItem(item: OutboxItem) {
                 ...buildRoundStartedNotificationData(context, roundId),
                 type: "game_started",
                 game_id: gameId,
+                ...boardAlertData(title),
               },
               androidChannelId: channelForEvent("round_started"),
             });
@@ -1219,7 +1221,14 @@ async function processItem(item: OutboxItem) {
         await sendOneSignal(group.userIds, {
           ...group.copy,
           url: null,
-          data: { type: "game_finished", game_id: item.game_id },
+          data: {
+            type: "game_finished",
+            game_id: item.game_id,
+            ...boardAlertData(
+              buildEventHeader(context.eventName, context.round?.name),
+              context.game,
+            ),
+          },
           androidChannelId: channelForEvent("game_finished"),
         });
       }
@@ -3526,7 +3535,11 @@ function buildNotification(
         `${formatPlayerName(white)} vs ${formatPlayerName(black)}`,
       body: playerLine,
       url: null,
-      data: { type: "game_started", game_id: item.game_id },
+      data: {
+        type: "game_started",
+        game_id: item.game_id,
+        ...boardAlertData(eventHeader, context.game),
+      },
       androidChannelId,
     };
   }
@@ -3653,6 +3666,9 @@ function buildOneSignalPayload(notification: NotificationPayload) {
   if (notificationType && TIME_CRITICAL_TYPES.has(notificationType)) {
     payload.ttl = TIME_CRITICAL_TTL_SECONDS;
   }
+
+  const category = boardAlertCategory(notification.data);
+  if (category) payload.ios_category = category;
 
   const collapseId = notificationCollapseId(notification);
   if (collapseId) {

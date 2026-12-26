@@ -28,12 +28,14 @@ public final class LiveGames {
         self.pause = pause
     }
 
-    public func run(followed: [Int]) async {
+    /// `also`: one more game to show, live or over.
+    public func run(followed: [Int], also: String? = nil) async {
         defer { isCurrent = false }
         var failures = 0
         while !Task.isCancelled {
             do {
-                let found = try await feed.liveGames(followed: followed)
+                var found = try await feed.liveGames(followed: followed)
+                if let also, !found.contains(where: { $0.id == also }) { found += try await feed.games([also]) }
                 // A game that ended while the wrist was down shows its result
                 // instead of vanishing.
                 let gone = games.filter { old in !old.isFinished && !found.contains { $0.id == old.id } }
@@ -43,8 +45,9 @@ public final class LiveGames {
                 isCurrent = true
                 isOffline = false
                 // Nothing to listen to: the next look at the wrist asks again.
-                guard !found.isEmpty else { return }
-                for try await change in source.changes(gameIds: found.map(\.id)) {
+                let playing = found.filter { !$0.isFinished }
+                guard !playing.isEmpty else { return }
+                for try await change in source.changes(gameIds: playing.map(\.id)) {
                     switch change {
                     case .game(let row):
                         let old = games.first { $0.id == row.id }
