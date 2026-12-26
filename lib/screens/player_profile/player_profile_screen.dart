@@ -901,7 +901,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         pixelRatio: 3.0,
         child: PlayerProfileShareImageCard(
           width: logicalWidth,
-          playerName: displayShareName,
+          // As the source writes it: the comma tells the poster which name is
+          // the family name, so "Ding, Liren" stays "Ding Liren".
+          playerName: shareName,
           title: shareTitle,
           countryCode: shareFederation,
           photo: photo,
