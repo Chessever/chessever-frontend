@@ -298,8 +298,7 @@ class HomeTopBarFrame extends StatelessWidget {
 /// has its row, and nothing is cut at the list's edge.
 ///
 /// It leaves with the shell's chrome as a bar does, so the page runs on
-/// behind the clock under the same fade. [name] is the page's heading for a
-/// screen reader.
+/// behind the clock. [name] is the page's heading for a screen reader.
 class HomeTopEdge extends StatelessWidget {
   const HomeTopEdge({super.key, required this.name});
 
