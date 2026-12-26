@@ -16,23 +16,30 @@ docs local, so the shared guide lives here).
 
 ## How a mobile version ships
 
-The owner's routine since 2026-12-25: a patch first, the store right after.
+The owner's rule since 2026-12-26: phone changes ship as regular App Store and
+Google Play releases. A Shorebird patch is only for an extreme situation, or for
+a fix that is really needed.
 
 1. Finished work lands on `stable` with its version bump.
 2. The owner tests it on a phone (a local install or a `store: testing` build).
-3. With their yes for that patch, it goes to the version the public has as a
-   Shorebird patch ([below](#shorebird-patches-mobile-patchyml)), first on the
-   `staging` track, then, with their yes again, to everyone: **Mobile update
-   control**, `promote`, moves the very patch that was tested.
-4. With their yes for the submission, the same version goes to store review, so
-   new installs get it too.
-5. Phones that have the patch see no update dialog: they already run that
-   version ([docs/phone_update_reminder.md](../phone_update_reminder.md)).
+3. With their yes for the submission, that version goes to store review.
+4. With their yes for the release, it goes out to everyone.
 
-**Version and build number.** The store gets the exact `version:` the patch was
-made from, best the very build testers had: a patch made from `40.12.0+4294`
-is followed by build 4294 as 40.12.0 in the stores. A higher store version is a
-new version to patched phones, and they are offered it.
+**The exception: a patch.** It needs the owner's yes for that exact patch.
+
+1. Keep it small: only the fix, not a whole version ([why](#slow-ios-patches)).
+2. Publish it on the `staging` track ([how](#shorebird-patches-mobile-patchyml))
+   and try it on a real phone, on an iPhone too when it is for iOS.
+3. With the owner's yes again, give it to everyone: **Mobile update control**,
+   `promote`, moves the very patch that was tested.
+4. The fix also goes into the next store release, so new installs get it.
+
+**If a whole version ever goes out as a patch**, the store gets the exact
+`version:` the patch was made from, best the very build testers had: a patch made
+from `40.12.0+4294` is followed by build 4294 as 40.12.0 in the stores. Phones
+that have the patch then see no update dialog, because they already run that
+version ([docs/phone_update_reminder.md](../phone_update_reminder.md)). A higher
+store version is a new version to patched phones, and they are offered it.
 
 **What cannot be a patch** (see the table below) goes to the store only.
 Patched phones are then offered it by themselves: the patch tool refuses native
@@ -144,6 +151,9 @@ A patch replaces the app's Dart code on phones without a store review. It
 belongs to exactly one release (version+build); patch numbers start at 1 for
 each release, and a phone only ever gets patches of its own release.
 
+Only for the exception described [above](#how-a-mobile-version-ships): phone
+changes normally ship as store releases.
+
 **Can this fix be a patch?**
 
 | The fix changes | Ship it as |
@@ -198,7 +208,7 @@ version bump). Then Actions -> **Mobile patch** -> Run workflow on `stable`:
 | `allow_slow_ios` | off | iOS: go on below 90% shared code ([why not](#slow-ios-patches)) |
 | `dry_run` | off | Build and verify the patch, publish nothing |
 
-**A whole version as a patch** (the routine above). Point the release's branch
+**A whole version as a patch** (not the routine, see [above](#how-a-mobile-version-ships)). Point the release's branch
 at the commit of `stable` that was tested, and leave `fix_commits` empty:
 
 ```bash
