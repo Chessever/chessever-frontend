@@ -104,9 +104,12 @@ const _row = 32.0;
 /// position; that one is there from the start when the reader wants less
 /// motion.
 class WelcomeGame extends StatefulWidget {
-  const WelcomeGame({super.key, required this.room});
+  const WelcomeGame({super.key, required this.room, this.margin = 0});
 
   final Size room;
+
+  /// See [SceneGame.margin].
+  final double margin;
 
   @override
   State<WelcomeGame> createState() => _WelcomeGameState();
@@ -114,8 +117,6 @@ class WelcomeGame extends StatefulWidget {
 
 class _WelcomeGameState extends State<WelcomeGame> {
   static const _pace = Duration(milliseconds: 1400);
-  static const _bar = 13.0;
-  static const _sides = 12.0;
 
   int _at = 0;
   Timer? _timer;
@@ -148,15 +149,58 @@ class _WelcomeGameState extends State<WelcomeGame> {
 
   @override
   Widget build(BuildContext context) {
-    final room = widget.room;
-    final widest = math.min(room.width * .58, 400.0);
-    // A small phone shows the board without its players, or the scene alone.
-    var size = math.min(widest, room.height - _row * 2 - 18);
-    final players = size >= 190;
-    if (!players) size = math.min(widest, room.height - _sides * 2 - 12);
-    if (size < 110) return const SizedBox.shrink();
     final moment = _moments[_at];
     final whiteToMove = moment.fen.split(' ')[1] == 'w';
+    return SceneGame(
+      room: widget.room,
+      margin: widget.margin,
+      fen: moment.fen,
+      move: moment.move,
+      cp: moment.cp,
+      above: _PlayerRow(_black, moment.black, toMove: !whiteToMove),
+      below: _PlayerRow(_white, moment.white, toMove: whiteToMove),
+    );
+  }
+}
+
+/// A position on the phone's own board, with its score bar and, where there is
+/// room for them, the two players.
+class SceneGame extends StatelessWidget {
+  const SceneGame({
+    super.key,
+    required this.room,
+    required this.fen,
+    required this.move,
+    required this.cp,
+    this.margin = 0,
+    this.above,
+    this.below,
+  });
+
+  static const _bar = 13.0;
+  static const _sides = 12.0;
+
+  final Size room;
+  final String fen;
+  final String move;
+  final int cp;
+
+  /// Kept free at both sides, for controls that stand beside the picture.
+  final double margin;
+  final Widget? above;
+  final Widget? below;
+
+  @override
+  Widget build(BuildContext context) {
+    final widest = math.min(
+      math.min(room.width * .58, 400.0),
+      room.width - margin * 2 - _bar - _sides * 2,
+    );
+    // A small phone shows the board without its players, or the scene alone.
+    var size = math.min(widest, room.height - _row * 2 - 18);
+    final players = above != null && below != null && size >= 190;
+    if (!players) size = math.min(widest, room.height - _sides * 2 - 12);
+    if (size < 110) return const SizedBox.shrink();
     return ExcludeSemantics(
       child: Center(
         child: MediaQuery.withNoTextScaling(
@@ -170,8 +214,7 @@ class _WelcomeGameState extends State<WelcomeGame> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  if (players)
-                    _PlayerRow(_black, moment.black, toMove: !whiteToMove),
+                  if (players) above!,
                   ClipRRect(
                     borderRadius: BorderRadius.circular(5),
                     child: Row(
@@ -182,26 +225,25 @@ class _WelcomeGameState extends State<WelcomeGame> {
                           child: EvaluationBarWidgetForGames(
                             width: _bar,
                             height: size,
-                            fen: moment.fen,
+                            fen: fen,
                             playerView: PlayerView.gridView,
                             recordedEval: CloudEval(
-                              fen: moment.fen,
+                              fen: fen,
                               knodes: 0,
                               depth: 0,
-                              pvs: [Pv(moves: '', cp: moment.cp)],
+                              pvs: [Pv(moves: '', cp: cp)],
                             ),
                           ),
                         ),
                         PictureBoard(
                           size: size,
-                          fen: moment.fen,
-                          move: NormalMove.fromUci(moment.move),
+                          fen: fen,
+                          move: NormalMove.fromUci(move),
                         ),
                       ],
                     ),
                   ),
-                  if (players)
-                    _PlayerRow(_white, moment.white, toMove: whiteToMove),
+                  if (players) below!,
                 ],
               ),
             ),

@@ -43,6 +43,32 @@ Future<bool> showRewardedAccessChoice(
   }
 }
 
+/// Shows an ad and waits for its ten minutes. Null once they run, else what to
+/// tell the reader, on the page that asked.
+Future<({String text, bool failed})?> watchAdForPremium(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final reward = ref.read(rewardedAccessProvider.notifier);
+  bool pending() => context.mounted && ref.read(rewardedAccessProvider).pending;
+  try {
+    if (await reward.unlock(context)) return null;
+    return (
+      text: pending()
+          ? 'Your reward is still being confirmed. Tap Retry confirmation.'
+          : 'Complete the ad to unlock 10 minutes of Premium.',
+      failed: false,
+    );
+  } catch (_) {
+    return (
+      text: pending()
+          ? 'Could not confirm your reward. Retry without watching another ad.'
+          : 'The ad is unavailable. Please try again later.',
+      failed: true,
+    );
+  }
+}
+
 class _AccessChoice extends ConsumerStatefulWidget {
   const _AccessChoice({required this.upgrade, required this.expired});
   final PremiumUpgrade upgrade;
@@ -60,39 +86,18 @@ class _AccessChoiceState extends ConsumerState<_AccessChoice> {
       _busy = true;
       _upgrading = false;
     });
-    try {
-      final unlocked = await ref
-          .read(rewardedAccessProvider.notifier)
-          .unlock(context);
-      if (!mounted) {
-        return;
-      }
-      if (unlocked) {
-        Navigator.of(context).pop(true);
-      } else if (ref.read(rewardedAccessProvider).pending) {
-        showAppSnack(
-          context,
-          'Your reward is still being confirmed. Tap Retry confirmation.',
-        );
-      } else {
-        showAppSnack(
-          context,
-          'Complete the ad to unlock 10 minutes of Premium.',
-        );
-      }
-    } catch (_) {
-      if (mounted) {
-        showAppSnack(
-          context,
-          ref.read(rewardedAccessProvider).pending
-              ? 'Could not confirm your reward. Retry without watching another ad.'
-              : 'The ad is unavailable. Please try again later.',
-          tone: AppSnackTone.danger,
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    final problem = await watchAdForPremium(context, ref);
+    if (!mounted) return;
+    if (problem == null) {
+      Navigator.of(context).pop(true);
+    } else {
+      showAppSnack(
+        context,
+        problem.text,
+        tone: problem.failed ? AppSnackTone.danger : AppSnackTone.neutral,
+      );
     }
+    setState(() => _busy = false);
   }
 
   Future<void> _upgrade() async {

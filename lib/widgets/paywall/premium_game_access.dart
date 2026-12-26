@@ -54,6 +54,7 @@ Future<bool> ensureCountrymenGameAccess(BuildContext context) =>
       context,
       featureId: 'countrymen',
       returnTo: 'countrymen/games',
+      trigger: PaywallTrigger.countrymen,
     );
 
 /// Every Favorites game, live ones included, asks a viewer without Premium to
@@ -63,6 +64,7 @@ Future<bool> ensureFavoritesGameAccess(BuildContext context) =>
       context,
       featureId: 'favorites_games',
       returnTo: 'favorites/games',
+      trigger: PaywallTrigger.favoriteGames,
     );
 
 /// Building and browsing a Smart Event is free; opening any of its games,

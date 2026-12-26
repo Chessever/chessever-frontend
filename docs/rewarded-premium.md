@@ -233,7 +233,30 @@ Editor PGN paste, and opening a PGN from Files. Dismissing the chooser must
 prevent the import; completing an ad or subscribing must resume it. Let access
 expire on the preview, then tap a game or Save and verify another prompt.
 
+## One paywall, two ways in (40.10.9)
+
+A locked feature opens the paywall itself: Get Premium, and under it a small
+gray button, "Watch an ad for 10 free minutes" (owner, 2026-12-23: the ad must
+not dominate, but must look like something to press). The Watch ad / Upgrade popup that used to stand before
+it is gone from the way in; it remains for the end of the ten minutes ("Your
+Premium time is up"), and "the chooser" elsewhere in this file means the
+paywall.
+
+- A guest can watch an ad without an account. Get Premium, Restore and Have a
+  code? ask a guest to sign in first, then check that the account has no
+  Premium yet, before anything is sold (`_checkBuyer`).
+- While an ad loads, plays or is being confirmed nothing else on the paywall
+  answers: not the plans, the close button, Back or a swipe.
+- What went wrong with an ad is said on the paywall, since a snack would lie
+  under it. A reward that is still pending turns the button into Retry
+  confirmation.
+- The ad is not offered (`allowRewarded: false`) where ten minutes do not help:
+  a fourth followed player, one more saved game or database, home
+  customization, and buying a plan from Settings.
+
 ## Premium chooser design
+
+This is the popup at the end of the ten minutes.
 
 The chooser is a centred popup on the popups' own glass (`GlassDialog`,
 `colors.popup`), in the reader's theme, over the popups' scrim. It carries no
