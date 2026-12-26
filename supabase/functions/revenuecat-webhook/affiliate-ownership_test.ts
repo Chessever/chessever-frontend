@@ -30,6 +30,7 @@ async function deliver(
     duplicate?: boolean;
     installAt?: string;
     ledger?: Record<string, unknown>[];
+    reports?: { event_key: string; transaction_id: string }[];
     referral?: Record<string, unknown> | null;
     mapping?: Record<string, unknown> | null;
     mappingFails?: boolean;
@@ -92,7 +93,7 @@ async function deliver(
       (options.dbFailure === "affiliate" &&
         url.pathname === "/rest/v1/affiliates") ||
       (options.dbFailure === "refund" &&
-        url.pathname === "/rest/v1/affiliate_conversions" && method === "PATCH")
+        url.pathname === "/rest/v1/affiliate_conversions")
     ) {
       return Promise.resolve(
         Response.json({ message: "temporary database failure" }, {
@@ -151,6 +152,15 @@ async function deliver(
         commission_rate: 0.15,
       }]));
     }
+    if (url.pathname === "/rest/v1/payment_analytics_outbox") {
+      const wanted = url.searchParams.get("transaction_id");
+      return Promise.resolve(Response.json(
+        (options.reports ?? []).filter((row) =>
+          wanted === `eq.${row.transaction_id}` &&
+          url.searchParams.get("event_key")?.includes(row.event_key)
+        ),
+      ));
+    }
     if (url.pathname === "/rest/v1/affiliate_conversions") {
       if (options.duplicate && method === "POST") {
         return Promise.resolve(
@@ -159,6 +169,7 @@ async function deliver(
       }
       const matching = ledger.filter((row) =>
         [
+          "id",
           "referred_user_id",
           "affiliate_code",
           "is_trial_period",
@@ -183,7 +194,7 @@ async function deliver(
       } else if (method === "POST") {
         ledger.push(body as Record<string, unknown>);
       }
-      return Promise.resolve(Response.json(method === "GET" ? matching : []));
+      return Promise.resolve(Response.json(method === "POST" ? [] : matching));
     }
     throw new Error(`Unexpected request: ${method} ${url}`);
   };
@@ -205,6 +216,7 @@ async function deliver(
             store: "STRIPE",
             type: "INITIAL_PURCHASE",
             product_id: "test-only-product",
+            transaction_id: "test-only-transaction",
             purchased_at_ms: purchasedAt,
             price: 10,
             currency: "USD",
@@ -309,21 +321,85 @@ for (const store of ["STRIPE", "APP_STORE", "PLAY_STORE"]) {
       store,
       type: "CANCELLATION",
       cancel_reason: "REFUND",
+    }, {
+      ledger: [commission(false), {
+        ...commission(false),
+        id: "lifetime-row",
+        event_type: "NON_RENEWING_PURCHASE",
+      }],
     });
     equal(result.status, 200);
-    const updates = result.calls.filter((call) => call.method === "PATCH");
-    equal(updates.length, 1);
-    equal(updates[0].body, { status: "refunded" });
     equal(
-      updates[0].url.searchParams.get("product_id"),
-      "eq.test-only-product",
-    );
-    equal(
-      updates[0].url.searchParams.get("event_type"),
-      store === "STRIPE" ? "eq.NON_RENEWING_PURCHASE" : null,
+      result.ledger.map((row) => row.status),
+      [store === "STRIPE" ? "pending" : "refunded", "refunded"],
     );
   });
 }
+
+Deno.test("a refund takes back only the refunded month's commission", async () => {
+  const month = (id: string, status: string, kept = true) => ({
+    ...commission(false, status),
+    id,
+    rc_event_id: `event-${id}`,
+    event_type: "RENEWAL",
+    purchase_metadata: kept
+      ? { revenuecat: { transaction_id: `transaction-${id}` } }
+      : {},
+  });
+  const refund = (transaction: string | null) => ({
+    store: "APP_STORE",
+    type: "CANCELLATION",
+    cancel_reason: "CUSTOMER_SUPPORT",
+    price: -10,
+    transaction_id: transaction,
+    event_timestamp_ms: purchasedAt,
+  });
+  const statuses = (result: { ledger: Record<string, unknown>[] }) =>
+    result.ledger.map((row) => row.status);
+  const ledger = [month("1", "cleared"), month("2", "pending")];
+
+  let result = await deliver(refund("transaction-2"), { ledger });
+  equal(statuses(result), ["cleared", "refunded"]);
+  equal(result.body.message, "Refund processed");
+
+  // An older row without its transaction: the payment report names it.
+  result = await deliver(refund("transaction-2"), {
+    ledger: [month("1", "cleared", false), month("2", "pending", false)],
+    reports: [
+      { event_key: "revenuecat:event-1", transaction_id: "transaction-1" },
+      { event_key: "revenuecat:event-2", transaction_id: "transaction-2" },
+    ],
+  });
+  equal(statuses(result), ["cleared", "refunded"]);
+
+  // No sure match: nothing changes, and the answer asks for a person.
+  for (const transaction of ["transaction-3", null]) {
+    result = await deliver(refund(transaction), { ledger });
+    equal(result.status, 200);
+    equal(result.ledger, ledger);
+    equal(String(result.body.message).startsWith("Refund needs review"), true);
+  }
+
+  // Already paid out: it stays paid and carries a note.
+  result = await deliver(refund("transaction-1"), {
+    ledger: [month("1", "paid"), month("2", "pending")],
+  });
+  equal(statuses(result), ["paid", "pending"]);
+  equal(result.ledger[0].purchase_metadata, {
+    revenuecat: { transaction_id: "transaction-1" },
+    refund_after_payout: {
+      rc_event_id: "test-only-event",
+      transaction_id: "transaction-1",
+      refunded_at: new Date(purchasedAt).toISOString(),
+    },
+  });
+
+  // And a new commission keeps its transaction for a later refund.
+  result = await deliver({ store: "APP_STORE", transaction_id: "new" });
+  equal(result.ledger[0].purchase_metadata, {
+    revenuecat: { transaction_id: "new" },
+  });
+});
 
 Deno.test("Stripe refund without a product cannot reverse unrelated commissions", async () => {
   const result = await deliver({
@@ -342,6 +418,10 @@ function commission(isSandbox: boolean, status = "pending") {
     affiliate_code: "partner",
     product_id: "test-only-product",
     event_type: "INITIAL_PURCHASE",
+    rc_event_id: isSandbox ? "sandbox-event" : "production-event",
+    purchase_metadata: {
+      revenuecat: { transaction_id: "test-only-transaction" },
+    },
     is_trial_period: status === "trial",
     status,
     is_sandbox: isSandbox,

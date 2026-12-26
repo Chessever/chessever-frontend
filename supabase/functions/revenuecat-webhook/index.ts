@@ -155,6 +155,118 @@ async function findActiveAffiliate(
   return data as AffiliateRow | null;
 }
 
+type CommissionRow = {
+  id: string;
+  status: string;
+  rc_event_id: string;
+  purchase_metadata: Record<string, unknown> | null;
+};
+
+/** Reverses the commission of the one refunded store transaction. Every renewal
+ * has its own transaction, and the partner keeps the other months. A refund
+ * that names no commission for sure changes nothing: the log and the answer
+ * (RevenueCat keeps it with the event) say that a person has to look. */
+async function refundCommission(
+  supabase: ReturnType<typeof createClient>,
+  refund: {
+    eventId: string;
+    userId: string;
+    transactionId: string | null;
+    refundedAt: string;
+    isSandbox: boolean;
+    lifetimeOnly: boolean;
+  },
+): Promise<string> {
+  let query = supabase
+    .from("affiliate_conversions")
+    .select("id, status, rc_event_id, purchase_metadata")
+    .eq("referred_user_id", refund.userId)
+    .eq("is_sandbox", refund.isSandbox)
+    .eq("is_trial_period", false)
+    .not("rc_event_id", "is", null);
+  if (refund.lifetimeOnly) {
+    query = query.eq("event_type", "NON_RENEWING_PURCHASE");
+  }
+  const { data, error } = await query;
+  if (error) throw error;
+  const rows = (data ?? []) as CommissionRow[];
+  if (!rows.length) return "No commission for this customer";
+
+  const { transactionId } = refund;
+  let matched: CommissionRow[] = [];
+  if (transactionId) {
+    matched = rows.filter((row) =>
+      (row.purchase_metadata?.revenuecat as
+        | { transaction_id?: unknown }
+        | undefined)?.transaction_id === transactionId
+    );
+    if (!matched.length) {
+      // Commissions from before the row kept its transaction: the payment
+      // report of the same purchase event has it.
+      const { data: reports, error: reportError } = await supabase
+        .from("payment_analytics_outbox")
+        .select("event_key")
+        .in("event_key", rows.map((row) => `revenuecat:${row.rc_event_id}`))
+        .eq("event_name", "purchase")
+        .eq("transaction_id", transactionId);
+      if (reportError) throw reportError;
+      const keys = new Set(
+        (reports as { event_key: string }[] ?? []).map((report) =>
+          report.event_key
+        ),
+      );
+      matched = rows.filter((row) => keys.has(`revenuecat:${row.rc_event_id}`));
+    }
+  }
+
+  if (!matched.length) {
+    if (rows.every((row) => row.status === "refunded")) {
+      return "No open commission for this refund";
+    }
+    console.error(
+      `REFUND NEEDS REVIEW: event ${refund.eventId}, transaction ${transactionId} matches none of the customer's ${rows.length} commissions. Nothing was changed.`,
+    );
+    return "Refund needs review: no commission matched, nothing changed";
+  }
+
+  let needsReview = false;
+  for (const row of matched) {
+    if (row.status === "refunded") continue;
+    const paid = row.status === "paid";
+    const { data: updated, error: updateError } = await supabase
+      .from("affiliate_conversions")
+      .update(
+        paid
+          ? {
+            purchase_metadata: {
+              ...row.purchase_metadata,
+              refund_after_payout: {
+                rc_event_id: refund.eventId,
+                transaction_id: transactionId,
+                refunded_at: refund.refundedAt,
+              },
+            },
+          }
+          : { status: "refunded" },
+      )
+      .eq("id", row.id)
+      .eq("status", row.status)
+      .select("id");
+    if (updateError) throw updateError;
+    // Paid out or cleared in this moment: RevenueCat's retry reads it again.
+    if (!updated?.length) throw new Error("Commission changed during refund");
+    if (paid) {
+      needsReview = true;
+      console.error(
+        `REFUND NEEDS REVIEW: event ${refund.eventId}, commission ${row.id} was already paid out. It stays paid, with a note.`,
+      );
+    }
+  }
+  return needsReview
+    ? "Refund needs review: the commission was already paid out"
+    : "Refund processed";
+}
+
 Deno.serve(async (req) => {
   let analyticsEvent: PaymentAnalyticsEvent | null = null;
   try {
@@ -336,20 +448,18 @@ Deno.serve(async (req) => {
     }
 
     if (isRefund) {
-      let query = supabase
-        .from("affiliate_conversions")
-        .update({ status: "refunded" })
-        .eq("referred_user_id", appUserId)
-        .eq("is_sandbox", isSandbox)
-        .in("status", ["pending", "cleared"]);
-      if (productId) query = query.eq("product_id", productId);
-      // A Stripe subscription refund belongs to its invoice handler. Only
-      // reverse RevenueCat's lifetime purchase here, never recurring invoices.
-      if (isStripe) query = query.eq("event_type", "NON_RENEWING_PURCHASE");
-      const { error } = await query;
-      if (error) throw error;
-
-      return new Response(JSON.stringify({ message: "Refund processed" }), {
+      const message = await refundCommission(supabase, {
+        eventId,
+        userId: appUserId,
+        transactionId: nonEmpty(event.transaction_id),
+        refundedAt: (dateFromMillis(event.event_timestamp_ms) ?? new Date())
+          .toISOString(),
+        isSandbox,
+        // A Stripe subscription refund belongs to its invoice handler. Only
+        // RevenueCat's lifetime purchase is reversed here.
+        lifetimeOnly: isStripe,
+      });
+      return new Response(JSON.stringify({ message }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -596,6 +706,10 @@ Deno.serve(async (req) => {
           commission_usd: commissionAmount,
           product_id: productId,
           rc_event_id: eventId,
+          // A refund names this and not the event: see refundCommission.
+          purchase_metadata: {
+            revenuecat: { transaction_id: nonEmpty(event.transaction_id) },
+          },
           status: "pending",
           is_trial_period: false,
           is_sandbox: isSandbox,
