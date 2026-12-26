@@ -54,11 +54,11 @@ final Curve _scrollTopCurve = _scrollTopMotion.toCurve;
 /// Events and Botvinnik (while it is on) have slots of their own on the dock
 /// and no row here; Collections opens from Discovery's first tile.
 ///
-/// One quiet page in My Profile's language under the bar every root wears
-/// ([HomeTopBarFrame], its name set as every root's is): the reader at the
-/// top, then rows of stacked surface slabs in three runs (places to go, the
-/// app, the account), each with a bare mark, on the bar's own gutter. The
-/// bars step away as it scrolls, and back.
+/// One quiet page in My Profile's language, with no bar of its own
+/// ([HomeTopEdge]): the reader at the top, then rows of stacked surface
+/// slabs in three runs (places to go, the app, the account), each with a bare
+/// mark, on the other roots' gutter. The dock steps away as it scrolls, and
+/// back.
 class ProfileHubScreen extends HookConsumerWidget {
   const ProfileHubScreen({super.key});
 
@@ -200,23 +200,18 @@ class ProfileHubScreen extends HookConsumerWidget {
           constraints: BoxConstraints(
             maxWidth: ResponsiveHelper.contentMaxWidth,
           ),
-          // As on every root: the bar leaves as the rows scroll away, and
-          // they run on behind the clock.
+          // As on every root, the rows run on behind the clock.
           child: Column(
             children: [
-              const HomeTopBarFrame(
-                child: HomeTopBarTitleRow(title: HomeTopBarTitle('Profile')),
-              ),
+              const HomeTopEdge(name: 'Profile'),
               Expanded(
                 child: ListView(
                   controller: scroll,
-                  // Every root's lead-in: the reader lands on the line
-                  // Home's first card does.
                   // The home dock floats over the page's foot: the last
                   // row clears it ([MediaQuery.paddingOf] is its slot).
                   padding: EdgeInsets.fromLTRB(
                     side,
-                    HomeTopBarMetrics.contentGap,
+                    HomeTopEdge.contentGap,
                     side,
                     32.h + MediaQuery.paddingOf(context).bottom,
                   ),
