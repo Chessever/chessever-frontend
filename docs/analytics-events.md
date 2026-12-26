@@ -191,7 +191,7 @@ These names are triggers for in-app message publications. Never rename them.
 | `Learn Opened`, `Learn Lesson Opened`, `Learn Show Me` | `learn/learn_screen.dart` |
 | `In-app Message <action>` | `services/in_app_messaging/host.dart` |
 | `paywall_shown`, `paywall_dismissed`, `paywall_plan_selected`, `paywall_purchase_started`, `paywall_purchase_succeeded` | Existing calls in `widgets/paywall/`. Amplitude-only context in `services/analytics/paywall_funnel.dart` |
-| `Subscription Purchased`, `Collection Purchase Popup Shown`, `Collection Purchase Started`, `Collection Purchase Completed`, `Collection Purchase Failed`, `Collection Purchased`, `Rewarded Ad` | `revenue_cat_service/`, `services/collection_purchase/`, `services/rewarded_premium/` |
+| `Subscription Purchased` (paid at once), `Subscription Trial Started` (free trial, `renewal_price`, nothing paid yet), `Collection Purchase Popup Shown`, `Collection Purchase Started`, `Collection Purchase Completed`, `Collection Purchase Failed`, `Collection Purchased`, `Rewarded Ad` | `revenue_cat_service/`, `services/collection_purchase/`, `services/rewarded_premium/` |
 
 ## Adding an event
 

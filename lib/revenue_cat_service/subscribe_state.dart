@@ -852,6 +852,41 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     _pendingRedemption = null;
   }
 
+  /// Tells Amplitude and AppsFlyer of a new subscription. A free trial is its
+  /// own event and carries no sale price: nothing was paid yet, and many end
+  /// before the first charge.
+  ///
+  /// The price of a sale is the plan's list price, an upper bound: RevenueCat's
+  /// webhook holds what was really paid for a discounted first period.
+  void _trackNewSubscription(
+    Package package, {
+    required bool startedTrial,
+    String? offerId,
+  }) {
+    final product = package.storeProduct;
+    final packageType = package.packageType.toString();
+    AnalyticsService.instance.trackEventDetached(
+      startedTrial ? 'Subscription Trial Started' : 'Subscription Purchased',
+      properties: {
+        'product_id': product.identifier,
+        'package_type': packageType,
+        (startedTrial ? 'renewal_price' : 'price'): product.price,
+        'currency_code': product.currencyCode,
+        'offer_id': ?offerId,
+      },
+    );
+    // Drives partner payout reporting and store-level ROAS dashboards.
+    unawaited(
+      AppsflyerService.instance.logSubscriptionPurchase(
+        productId: product.identifier,
+        price: product.price,
+        currency: product.currencyCode,
+        packageType: packageType,
+        isTrial: startedTrial,
+      ),
+    );
+  }
+
   /// Purchase a subscription package
   /// Returns the result indicating success, cancellation, or error
   Future<PurchaseAttemptResult> purchaseSubscription(Package package) async {
@@ -876,32 +911,7 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
         );
         _rememberPremium();
 
-        final productId = package.storeProduct.identifier;
-        final price = package.storeProduct.price;
-        final currency = package.storeProduct.currencyCode;
-        final packageType = package.packageType.toString();
-
-        AnalyticsService.instance.trackEventDetached(
-          'Subscription Purchased',
-          properties: {
-            'product_id': productId,
-            'package_type': packageType,
-            'price': price,
-            'currency_code': currency,
-          },
-        );
-
-        // AppsFlyer predefined revenue event — drives partner payout reporting
-        // and store-level ROAS dashboards. Sent alongside the generic analytics
-        // event above so Amplitude and AppsFlyer both receive the purchase.
-        unawaited(
-          AppsflyerService.instance.logSubscriptionPurchase(
-            productId: productId,
-            price: price,
-            currency: currency,
-            packageType: packageType,
-          ),
-        );
+        _trackNewSubscription(package, startedTrial: result.startedTrial);
       } else if (result.wasCancelled) {
         // User cancelled - not an error, just reset loading state
         state = state.copyWith(isLoading: false);
@@ -953,33 +963,10 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
         );
         _rememberPremium();
 
-        final productId = package.storeProduct.identifier;
-        // The base-plan price is what AppsFlyer's revenue dashboards expect as
-        // an upper-bound for the subscription. The actual charged amount for
-        // the offer's first cycle is lower; partners reconcile against
-        // RevenueCat's webhook for the authoritative figure.
-        final price = package.storeProduct.price;
-        final currency = package.storeProduct.currencyCode;
-        final packageType = package.packageType.toString();
-
-        AnalyticsService.instance.trackEventDetached(
-          'Subscription Purchased',
-          properties: {
-            'product_id': productId,
-            'package_type': packageType,
-            'price': price,
-            'currency_code': currency,
-            'offer_id': option.id,
-          },
-        );
-
-        unawaited(
-          AppsflyerService.instance.logSubscriptionPurchase(
-            productId: productId,
-            price: price,
-            currency: currency,
-            packageType: packageType,
-          ),
+        _trackNewSubscription(
+          package,
+          startedTrial: result.startedTrial,
+          offerId: option.id,
         );
       } else if (result.wasCancelled) {
         state = state.copyWith(isLoading: false);

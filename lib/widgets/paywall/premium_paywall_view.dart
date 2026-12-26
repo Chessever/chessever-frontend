@@ -1,4 +1,5 @@
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
+import 'package:chessever2/revenue_cat_service/free_trial.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -75,6 +76,8 @@ class PremiumPaywallView extends StatefulWidget {
     required this.plan,
     required this.annual,
     required this.monthly,
+    this.annualTrial,
+    this.monthlyTrial,
     required this.busy,
     required this.loadingProducts,
     this.error,
@@ -94,6 +97,10 @@ class PremiumPaywallView extends StatefulWidget {
   final PaywallTrigger trigger;
   final PlanType plan;
   final Package? annual, monthly;
+
+  /// The free trial this reader can start on each plan; null where the store
+  /// charges at once.
+  final FreeTrial? annualTrial, monthlyTrial;
   final bool busy, loadingProducts, pricingOnly;
   final String? error, productsError;
   final ValueChanged<PlanType> onSelect;
@@ -136,6 +143,11 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
   Package? get _annual => widget.annual;
   Package? get _monthly => widget.monthly;
   Package? get _selected => _package(_plan);
+  FreeTrial? get _trial => _subscriber
+      ? null
+      : _plan == PlanType.annual
+      ? widget.annualTrial
+      : widget.monthlyTrial;
   bool get _purchasing => widget.busy;
   bool get _loadingOffer => widget.loadingProducts;
   String? get productsError => widget.productsError;
@@ -194,6 +206,15 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
     final price = _selected?.storeProduct.priceString;
     if (price != null) {
       final per = _plan == PlanType.annual ? 'year' : 'month';
+      final trial = _trial;
+      if (trial != null) {
+        // Google Play's subscription policy asks for the way to cancel here.
+        final store = Theme.of(context).platform == TargetPlatform.android
+            ? 'Google Play'
+            : 'the App Store';
+        return '${trial.duration} free, then $price/$per.\n'
+            'Cancel anytime in $store.';
+      }
       return 'Renews at $price/$per. Cancel anytime.';
     }
     if (_loadingOffer) return 'Loading prices…';
@@ -689,7 +710,10 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
     Widget inactive(String label) =>
         PremiumButton(label: label, onTap: null, height: height);
     final current = this.current;
-    var label = 'Get Premium';
+    final trial = _trial;
+    var label = trial == null
+        ? 'Get Premium'
+        : 'Start ${trial.adjective} free trial';
     if (current != null) {
       if (current.isLifetime) return inactive('Included in Lifetime');
       if (!current.canSwitch) {

@@ -12,6 +12,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
+import 'package:chessever2/revenue_cat_service/free_trial.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -526,6 +527,10 @@ class _PaywallContent extends HookConsumerWidget {
       }
     }
 
+    final trials = ref.watch(freeTrialsProvider).value ?? const {};
+    FreeTrial? trialOf(Package? package) =>
+        package == null ? null : trials[package.storeProduct.identifier];
+
     // Sentry CHESSEVER-1GT: tapping X crashed with "Null check operator used
     // on a null value" — 95 events / 19 users since 2026-05-30, still firing on
     // 34.7.3+3344. `Navigator.maybeOf` was NOT the fix: maybeOf only returns
@@ -587,7 +592,11 @@ class _PaywallContent extends HookConsumerWidget {
 
       AnalyticsService.instance.trackEventDetached(
         "paywall_purchase_started",
-        properties: {"trigger": trigger.name, "plan": selectedPlan.value.name},
+        properties: {
+          "trigger": trigger.name,
+          "plan": selectedPlan.value.name,
+          "trial_offered": trialOf(package) != null,
+        },
       );
       isLoading.value = true;
       final result = await ref
@@ -599,6 +608,7 @@ class _PaywallContent extends HookConsumerWidget {
           properties: {
             "trigger": trigger.name,
             "plan": selectedPlan.value.name,
+            "started_trial": result.startedTrial,
           },
         );
       }
@@ -664,6 +674,8 @@ class _PaywallContent extends HookConsumerWidget {
       plan: selectedPlan.value,
       annual: annualPackage,
       monthly: monthlyPackage,
+      annualTrial: trialOf(annualPackage),
+      monthlyTrial: trialOf(monthlyPackage),
       busy: isLoading.value || subscriptionState.isLoading,
       loadingProducts: subscriptionState.isLoadingProducts,
       error: _paywallErrorMessage(subscriptionState.error),

@@ -15,17 +15,21 @@ class PurchaseAttemptResult {
   final bool success;
   final bool wasCancelled;
   final bool isPending;
+
+  /// The purchase began with the store's free trial: nothing was paid yet.
+  final bool startedTrial;
   final String? errorMessage;
 
   const PurchaseAttemptResult({
     required this.success,
     this.wasCancelled = false,
     this.isPending = false,
+    this.startedTrial = false,
     this.errorMessage,
   });
 
-  factory PurchaseAttemptResult.success() =>
-      const PurchaseAttemptResult(success: true);
+  factory PurchaseAttemptResult.success({bool startedTrial = false}) =>
+      PurchaseAttemptResult(success: true, startedTrial: startedTrial);
 
   factory PurchaseAttemptResult.cancelled() =>
       const PurchaseAttemptResult(success: false, wasCancelled: true);
@@ -662,6 +666,27 @@ class RevenueCatService {
   /// configured yet" and "fetch failed" from "the catalog is empty".
   Future<List<Package>> getProducts() async => (await fetchProducts()).packages;
 
+  /// Which of [productIds] this Apple Account can still take the introductory
+  /// offer of. Anything unsure counts as no: Google Play always answers
+  /// "unknown", as it lists only the offers a reader can have.
+  Future<Set<String>> introOfferEligible(List<String> productIds) async {
+    if (!_sdkReady) return const {};
+    try {
+      final answers = await Purchases.checkTrialOrIntroductoryPriceEligibility(
+        productIds,
+      ).timeout(const Duration(seconds: 10));
+      return {
+        for (final MapEntry(:key, :value) in answers.entries)
+          if (value.status ==
+              IntroEligibilityStatus.introEligibilityStatusEligible)
+            key,
+      };
+    } catch (e) {
+      debugPrint('RevenueCatService: intro offer eligibility: $e');
+      return const {};
+    }
+  }
+
   /// Purchase subscription with proper error handling
   Future<PurchaseAttemptResult> purchaseSubscription(Package package) async {
     return _runPurchase(
@@ -790,11 +815,11 @@ class RevenueCatService {
         requirePermanentAccount: true,
       );
 
-      final isActive = purchaseResult.customerInfo.entitlements.active
-          .containsKey(premiumEntitlement);
-      debugPrint('✅ Purchase completed. Active: $isActive');
+      final entitlement =
+          purchaseResult.customerInfo.entitlements.active[premiumEntitlement];
+      debugPrint('✅ Purchase completed. Active: ${entitlement != null}');
 
-      if (!isActive) {
+      if (entitlement == null) {
         unawaited(
           Sentry.captureMessage(
             'Subscription purchase completed without activating entitlement',
@@ -807,7 +832,9 @@ class RevenueCatService {
         );
       }
 
-      return PurchaseAttemptResult.success();
+      return PurchaseAttemptResult.success(
+        startedTrial: entitlement.periodType == PeriodType.trial,
+      );
     } catch (e, stackTrace) {
       final classified = classifyPurchaseError(e);
       if (classified.isCancelled) {

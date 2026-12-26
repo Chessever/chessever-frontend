@@ -1,6 +1,7 @@
 // A subscriber's own plan is marked and never buyable again; other plans are
 // switches only where the store that bills the subscription can change it.
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
+import 'package:chessever2/revenue_cat_service/free_trial.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/store_ratings.dart';
@@ -856,6 +857,84 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsOneWidget);
       await tester.tap(find.byType(CircularProgressIndicator));
       expect(purchases, isEmpty);
+    });
+  });
+
+  group('freeTrialOf promises only what the store will give', () {
+    StoreProduct apple({double introPrice = 0}) => StoreProduct(
+      'rc_chessever_annual',
+      '',
+      '',
+      119.99,
+      r'$119.99',
+      'USD',
+      introductoryPrice: IntroductoryPrice(
+        introPrice,
+        '',
+        'P1W',
+        1,
+        PeriodUnit.week,
+        1,
+      ),
+    );
+    StoreProduct google({required bool free, int? cycles = 1}) {
+      const price = Price('', 0, 'USD');
+      final phase = PricingPhase(
+        const Period(PeriodUnit.day, 7, 'P7D'),
+        null,
+        cycles,
+        price,
+        null,
+      );
+      return StoreProduct(
+        'rc_chessever_annual:annual-plan',
+        '',
+        '',
+        119.99,
+        r'$119.99',
+        'USD',
+        defaultOption: SubscriptionOption(
+          'annual-plan',
+          '',
+          '',
+          const [],
+          const [],
+          !free,
+          null,
+          false,
+          null,
+          free ? phase : null,
+          null,
+          null,
+          null,
+        ),
+      );
+    }
+
+    test('App Store: a week reads as 7 days, only for an eligible account', () {
+      final trial = freeTrialOf(apple(), appStoreEligible: true);
+      expect(trial?.adjective, '7-day');
+      expect(trial?.duration, '7 days');
+      expect(freeTrialOf(apple(), appStoreEligible: false), isNull);
+      // A discounted first period is not free.
+      expect(
+        freeTrialOf(apple(introPrice: 1.99), appStoreEligible: true),
+        isNull,
+      );
+      expect(freeTrialOf(annual.storeProduct, appStoreEligible: true), isNull);
+    });
+
+    test('Google Play: the free phase of the option a purchase takes', () {
+      for (final cycles in [1, 0, null]) {
+        expect(
+          freeTrialOf(
+            google(free: true, cycles: cycles),
+            appStoreEligible: false,
+          )?.duration,
+          '7 days',
+        );
+      }
+      expect(freeTrialOf(google(free: false), appStoreEligible: true), isNull);
     });
   });
 }
