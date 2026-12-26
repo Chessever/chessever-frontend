@@ -10,6 +10,11 @@ class InAppMessageRoutes extends NavigatorObserver {
 
   bool get isPageCurrent => page != null && top == page;
 
+  /// Whether this launch went through sign-in or onboarding: the reader has
+  /// only just arrived, and an ad can wait for the next launch.
+  bool get hadSignIn => _hadSignIn;
+  bool _hadSignIn = false;
+
   String? get screen {
     final current = page;
     if (current == null) return null;
@@ -29,19 +34,22 @@ class InAppMessageRoutes extends NavigatorObserver {
         };
   }
 
+  static const _signInPages = {
+    '/auth_screen',
+    '/onboarding',
+    '/player_selection_screen',
+  };
+
   bool get ordinaryPage =>
       page != null &&
-      !{
-        '/',
-        '/auth_screen',
-        '/onboarding',
-        '/player_selection_screen',
-      }.contains(page!.settings.name);
+      page!.settings.name != '/' &&
+      !_signInPages.contains(page!.settings.name);
 
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
     top = topRoute;
     if (topRoute is PageRoute<dynamic>) page = topRoute;
+    if (_signInPages.contains(topRoute.settings.name)) _hadSignIn = true;
     _changes.value++;
   }
 
