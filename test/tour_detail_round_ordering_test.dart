@@ -3,6 +3,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_ba
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 GamesAppBarModel _round({
@@ -48,6 +49,59 @@ void main() {
 
       expect(status, RoundStatus.live);
     });
+  });
+
+  test('a late round stays the next one until it begins or 6 hours pass', () {
+    // World Rapid 2026: Open round 5, planned 16:25Z, began at 17:31Z.
+    Round round(String id, String name, DateTime startsAt) => Round(
+      id: id,
+      slug: id,
+      tourId: id.split('-').first,
+      tourSlug: '',
+      name: name,
+      createdAt: DateTime.utc(2026, 12),
+      startsAt: startsAt,
+      url: '',
+    );
+    final late = DateTime.utc(2026, 12, 26, 16, 25);
+    final rounds = [
+      round('open-4', 'Round 4', DateTime.utc(2026, 12, 26, 15, 5)),
+      round('open-6', 'Round 6', DateTime.utc(2026, 12, 27, 11, 5)),
+      round('open-5', 'Round 5', late),
+      round('women-4', 'Round 4', DateTime.utc(2026, 12, 26, 15, 5)),
+      round('women-5', 'Round 5', DateTime.utc(2026, 12, 27, 11, 5)),
+    ];
+    NextRoundInfo? next(DateTime now, Set<String> begun) =>
+        pickNextRound(rounds, begunRoundIds: begun, now: now);
+    const played = {'open-4', 'women-4'};
+
+    final between = next(DateTime.utc(2026, 12, 26, 17, 20), played)!;
+    expect(between.name, 'Round 5');
+    expect(between.startsAt.isAtSameMomentAs(late), isTrue);
+    expect(between.isLate(DateTime.utc(2026, 12, 26, 17, 20)), isTrue);
+
+    // Being played: not next. Two sections start together: the first one.
+    final live = next(DateTime.utc(2026, 12, 26, 17, 40), {
+      ...played,
+      'open-5',
+    })!;
+    expect(live.name, 'Round 6');
+    expect(live.isLate(DateTime.utc(2026, 12, 26, 17, 40)), isFalse);
+
+    // Both sections late: the one that has not begun is still next.
+    expect(
+      next(DateTime.utc(2026, 12, 27, 11, 30), {
+        ...played,
+        'open-5',
+        'open-6',
+      })!.name,
+      'Round 5',
+    );
+
+    // Never played: gone after 6 hours, and nothing is left at the end.
+    expect(next(DateTime.utc(2026, 12, 26, 22, 25), played)!.name, 'Round 5');
+    expect(next(DateTime.utc(2026, 12, 26, 22, 26), played)!.name, 'Round 6');
+    expect(next(DateTime.utc(2026, 12, 27, 17, 6), played), isNull);
   });
 
   group('sortRoundsForDisplay', () {

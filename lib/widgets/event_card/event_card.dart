@@ -1299,9 +1299,10 @@ final _eventCountdownTickProvider = StreamProvider.autoDispose<DateTime>((ref) {
   );
 });
 
-/// Third line of the event card: "Round N · {when}" for the nearest upcoming
-/// round. Hidden for completed events, community/calendar events, and when no
-/// round has a known future `starts_at`.
+/// Third line of the event card: "Round N · {when}" for the next round, or
+/// "Round N · starting soon" once its planned start has passed ([pickNextRound]).
+/// Hidden for completed events, community/calendar events, and when there is
+/// no next round with a known `starts_at`.
 class _NextRoundLine extends ConsumerWidget {
   const _NextRoundLine({
     required this.eventId,
@@ -1341,13 +1342,13 @@ class _NextRoundLine extends ConsumerWidget {
     }
 
     final nextRoundAsync = ref.watch(eventNextRoundProvider(eventId));
-    final nextRound = nextRoundAsync.valueOrNull;
+    final nextRound = nextRoundToShow(nextRoundAsync);
     // Invalidations keep the previous value, so only the very first resolve
     // renders the placeholder skeleton shape below.
     final isInitialLoading =
         nextRoundAsync.isLoading && !nextRoundAsync.hasValue;
 
-    // Once the fetch has settled (or is re-resolving) with no future round,
+    // Once the fetch has settled (or is re-resolving) with no next round,
     // hide the line.
     if (!isInitialLoading && nextRound == null) return const SizedBox.shrink();
 
@@ -1358,14 +1359,8 @@ class _NextRoundLine extends ConsumerWidget {
         nextRound?.startsAt ?? now.add(const Duration(hours: 4));
     final remaining = resolvedStartsAt.difference(now);
 
-    if (nextRound != null) {
-      if (!remaining.isNegative && remaining.inSeconds == 0) {
-        return const SizedBox.shrink();
-      }
-      if (remaining.isNegative) return const SizedBox.shrink();
-    }
-
-    final isCountdown = remaining < _countdownThreshold;
+    final isLate = nextRound?.isLate(now) ?? false;
+    final isCountdown = !isLate && remaining < _countdownThreshold;
 
     // Only subscribe to the 1Hz ticker when we're actually rendering a real
     // live countdown — far-out rounds and placeholder/shimmer states don't
@@ -1374,7 +1369,9 @@ class _NextRoundLine extends ConsumerWidget {
       ref.watch(_eventCountdownTickProvider);
     }
 
-    final label = _formatTrailing(resolvedStartsAt, isCountdown);
+    final label = isLate
+        ? lateRoundLabel
+        : _formatTrailing(resolvedStartsAt, isCountdown);
     final roundName = (nextRound?.name ?? 'Round 1').trim();
     final showName = roundName.isNotEmpty;
 

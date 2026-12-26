@@ -910,7 +910,7 @@ class _EventTile extends ConsumerWidget {
               );
 
     final nextRound = !_isRound && !_isCommunity && !isLive && eventId != null
-        ? ref.watch(eventNextRoundProvider(eventId)).valueOrNull
+        ? nextRoundToShow(ref.watch(eventNextRoundProvider(eventId)))
         : null;
 
     final muted = context.colors.textPrimaryMuted;
@@ -939,7 +939,11 @@ class _EventTile extends ConsumerWidget {
                 color: context.colors.textPrimary,
               ),
             ),
-            TextSpan(text: '  ·  ${_when(nextRound.startsAt)}'),
+            TextSpan(
+              text: nextRound.isLate(DateTime.now())
+                  ? '  ·  $lateRoundLabel'
+                  : '  ·  ${_when(nextRound.startsAt)}',
+            ),
           ],
         ),
         style: line,
