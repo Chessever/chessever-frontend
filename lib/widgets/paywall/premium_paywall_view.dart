@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/free_trial.dart';
 import 'package:chessever2/screens/onboarding/notification_permission_step.dart'
@@ -374,7 +376,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
                         ),
                       ),
                     ),
-                    _topBar(sides),
+                    _topBar(sides, short: short),
                     if (_allBenefits) ..._benefits(copy.art.tint, box),
                   ],
                 );
@@ -389,10 +391,18 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
   static bool _large(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(10) > 12.5;
 
-  Widget _topBar(EdgeInsets sides) => Positioned(
-    top: widget.topInset + 10,
-    left: sides.left + 10,
-    right: sides.right + 14,
+  /// Where "Restore" and the close button start: right under the status bar,
+  /// and a little off the edge where there is none.
+  double get _barTop => math.max(widget.topInset + 2, 8);
+
+  /// The space beside the checkout card. The top bar keeps to the same edges.
+  static double _edge({required bool short}) => short ? 12 : 16;
+
+  Widget _topBar(EdgeInsets sides, {required bool short}) => Positioned(
+    top: _barTop,
+    // The word stands on the edge; the room to tap reaches over it.
+    left: sides.left + _edge(short: short) - PremiumTextLink.inset,
+    right: sides.right + _edge(short: short),
     child: ExcludeSemantics(
       excluding: _allBenefits,
       child: Row(
@@ -437,7 +447,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
           reverse: !large,
           child: PictureOverWords(
             height: box.maxHeight,
-            top: widget.topInset + 58,
+            top: _barTop + 48,
             children: [
               LayoutBuilder(
                 builder: (context, room) => PaywallPicture(
@@ -488,7 +498,7 @@ class _PremiumPaywallViewState extends State<PremiumPaywallView> {
       );
 
   Widget _checkout({required bool short, required bool large}) {
-    final margin = large ? 0.0 : (short ? 12.0 : 16.0);
+    final margin = large ? 0.0 : _edge(short: short);
     final safeBottom = MediaQuery.paddingOf(context).bottom;
     return Padding(
       padding: EdgeInsets.fromLTRB(
