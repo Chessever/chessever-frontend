@@ -437,6 +437,19 @@ void main() {
       },
     );
 
+    test('two games that never get through hold up none behind them', () async {
+      server.tables['user_saved_analyses']!.addAll([
+        for (final id in ['c', 'd', 'e'])
+          {..._game(id, 'own', source: id), 'user_id': _guest},
+      ]);
+      server.refused.addAll({'like': '57014', 'saved': '57014'});
+      await start().capture(_guest, _annaSignIn);
+      await start().deliver(_anna);
+      expect(games(_anna.id), 0);
+      await start().deliver(_anna);
+      expect(games(_anna.id), 3);
+    });
+
     test('nothing is written once the reader is someone else', () async {
       await start().capture(_guest, _annaSignIn);
       isCurrent = false;
@@ -730,6 +743,8 @@ void main() {
       expect(problems, isEmpty);
     });
 
+    void later(Duration time) => today = today.add(time);
+
     test('the second try goes on, with all that either could read', () async {
       final (client, guest, calls) = await authServer(linkCode: 'email_exists');
       server.broken['user_favorite_events'] = '57014';
@@ -741,8 +756,17 @@ void main() {
           'user_saved_analyses': '57014',
           'user_muted_events': '57014',
         });
+      // Tapping again right away is no second try, however often.
+      for (var taps = 0; taps < 2; taps++) {
+        later(const Duration(minutes: 1, seconds: -1));
+        await expectLater(
+          signIn(client, guest),
+          throwsA(isA<GuestServerBusy>()),
+        );
+      }
+      later(const Duration(minutes: 1));
       final response = await signIn(client, guest);
-      expect(calls, ['link', 'link', 'sign in']);
+      expect(calls.last, 'sign in');
       expect(problems, isEmpty);
       server.broken.clear();
       await start().deliver(guestReaderOf(response.user!));
@@ -754,9 +778,41 @@ void main() {
       final (client, guest, calls) = await authServer(linkCode: 'email_exists');
       server.broken['user_favorite_events'] = '57014';
       await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
+      later(const Duration(minutes: 2));
       await signIn(client, guest);
       expect(calls.last, 'sign in');
       expect(problems.single, 'not read: user_favorite_events (57014)');
+    });
+
+    test('when nothing can be read, no try goes on', () async {
+      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
+      for (final code in ['57014', '42P01', 'PGRST301']) {
+        server.broken.addAll({
+          for (final table in kGuestTables.keys) table: code,
+        });
+        for (var i = 0; i < 3; i++) {
+          await expectLater(
+            signIn(client, guest),
+            throwsA(isA<GuestServerBusy>()),
+          );
+          later(const Duration(minutes: 5));
+        }
+      }
+      expect(calls, isNot(contains('sign in')));
+      expect(client.auth.currentUser!.isAnonymous, isTrue);
+    });
+
+    test('an old save does not hide a busy table', () async {
+      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
+      await start().capture(_guest, _annaSignIn);
+      later(const Duration(days: 3));
+      server.tables['user_favorite_events']!.add({
+        ..._star('ev-new', 'Tata Steel'),
+        'user_id': _guest,
+      });
+      server.broken['user_favorite_events'] = '57014';
+      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
+      expect(calls, ['link']);
     });
 
     test('too many requests is no answer about the guest', () async {

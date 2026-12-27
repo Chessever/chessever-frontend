@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:io';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
+import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -10,6 +12,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/animated_brand_logo.dart';
 import 'package:chessever2/widgets/app_button.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth_button.dart';
 import 'package:chessever2/widgets/auth_state_listener.dart';
 import 'package:chessever2/widgets/blur_background.dart';
@@ -211,6 +214,23 @@ class _AuthButtonWidget extends ConsumerWidget {
   /// Guest window is over — say so instead of showing bare sign-in buttons.
   final bool isForcedGuestUpgrade;
 
+  Future<void> _signIn(
+    BuildContext context,
+    WidgetRef ref,
+    Future<AppUser?> Function(AuthScreenNotifier auth) signIn,
+  ) async {
+    try {
+      await signIn(ref.read(authScreenProvider.notifier));
+    } on GuestServerBusy {
+      if (!context.mounted) return;
+      showAppSnack(
+        context,
+        'Could not sign in. Please try again.',
+        tone: AppSnackTone.danger,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isIos = Platform.isIOS;
@@ -257,7 +277,7 @@ class _AuthButtonWidget extends ConsumerWidget {
             signInTitle: 'Continue with Apple',
             svgIconPath: SvgAsset.appleIcon,
             onPressed: () async {
-              await ref.read(authScreenProvider.notifier).signInWithApple();
+              await _signIn(context, ref, (auth) => auth.signInWithApple());
             },
           ),
           SizedBox(height: 12.h),
@@ -266,7 +286,7 @@ class _AuthButtonWidget extends ConsumerWidget {
           signInTitle: 'Continue with Google',
           svgIconPath: SvgAsset.googleIcon,
           onPressed: () async {
-            await ref.read(authScreenProvider.notifier).signInWithGoogle();
+            await _signIn(context, ref, (auth) => auth.signInWithGoogle());
           },
         ),
       ],

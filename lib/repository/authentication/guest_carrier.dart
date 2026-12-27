@@ -337,31 +337,37 @@ class GuestCarrier {
   /// saved here is out of reach afterwards.
   ///
   /// So it throws, and the sign-in stops with the guest still there, without a
-  /// connection, and once when the server is too busy to give everything. The
-  /// next try goes on with what there is, and a table that is broken is left
-  /// out at once: neither may keep the guest out of their account.
+  /// connection, when nothing at all can be read, and when the server is too
+  /// busy to give everything. A try some minutes later goes on with what there
+  /// is, and a table that is broken is left out at once: neither may keep the
+  /// guest out of their account.
   Future<void> capture(String guestId, GuestSignIn signIn) => _queued(() async {
     GuestSnapshot? former;
     for (final snapshot in await store.all()) {
       if (snapshot.guestId == guestId) former = snapshot;
     }
     final read = await rows.readGuest(guestId);
-    // What an earlier try could read and this one could not is not given up.
-    final tables = {...?former?.rows.tables, ...read.rows.tables};
+
+    final age = former == null ? null : now().difference(former.savedAt);
+    final isRecent =
+        age != null && !age.isNegative && age < const Duration(days: 1);
+    // Not a second tap: a busy server gets time to recover.
+    final isSecondTry = isRecent && age >= const Duration(minutes: 2);
+    // What an earlier try could read and this one could not is kept, but
+    // counts only for the second.
+    final kept = {...?former?.rows.tables, ...read.rows.tables};
+    final known = isSecondTry ? kept : read.rows.tables;
     await store.write(
       GuestSnapshot(
         guestId: guestId,
         signIn: signIn,
-        savedAt: now(),
-        rows: GuestRows(tables),
+        savedAt: isRecent ? former!.savedAt : now(),
+        rows: GuestRows(kept),
       ),
     );
 
-    bool isMissing(String table) => !tables.containsKey(table);
-    final isSecondTry =
-        former != null &&
-        now().difference(former.savedAt) < const Duration(days: 1);
-    if (read.busy.keys.any(isMissing) && !isSecondTry) {
+    bool isMissing(String table) => !known.containsKey(table);
+    if (known.isEmpty || (read.busy.keys.any(isMissing) && !isSecondTry)) {
       throw const GuestServerBusy();
     }
     final missing = [
@@ -481,6 +487,9 @@ class GuestRowsSupabase implements GuestRowsRemote {
   SupabaseClient get _client => _clientOf();
 
   static const _page = 500;
+
+  /// Saved games are whole games, and a page must fit in [_patience].
+  static const _gamesPage = 50;
   static const _chunk = 10;
 
   /// How long one request may take.
@@ -498,14 +507,15 @@ class GuestRowsSupabase implements GuestRowsRemote {
     where,
   }) async {
     final rows = <GuestRow>[];
-    for (var from = 0; ; from += _page) {
+    final size = table == 'user_saved_analyses' ? _gamesPage : _page;
+    for (var from = 0; ; from += size) {
       final query = _client.from(table).select(columns).eq(owner, userId);
       final page = await (where?.call(query) ?? query)
           .order(order)
-          .range(from, from + _page - 1)
+          .range(from, from + size - 1)
           .timeout(_patience);
       rows.addAll(page);
-      if (page.length < _page) return rows;
+      if (page.length < size) return rows;
     }
   }
 
@@ -750,10 +760,16 @@ class GuestRowsSupabase implements GuestRowsRemote {
           keep(batch.single, refused: false);
           todo = todo.sublist(1);
           if (++faultsInARow == 2) {
-            for (final row in todo) {
-              keep(row, refused: false);
-            }
+            final untried = todo;
             todo = const [];
+            if (isFolders) {
+              for (final row in untried) {
+                keep(row, refused: false);
+              }
+            } else {
+              // First next time, or the same two would stop it again.
+              kept.insertAll(0, untried);
+            }
           }
         } else {
           if (error is PostgrestException) {
