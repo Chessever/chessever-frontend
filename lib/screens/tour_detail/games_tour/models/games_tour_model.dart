@@ -606,95 +606,36 @@ class GamesTourModel {
     }
   }
 
-  /// Effective game status with fallback detection for finished games
-  /// When DB hasn't updated but game is actually finished (clock at 00:00 with moves played)
-  GameStatus get effectiveGameStatus {
-    // Stored PGNs keep their supplied result; missing clocks cannot decide it.
-    if (gameStatus.isFinished || source != GameSource.supabase) {
-      return gameStatus;
-    }
+  /// The entered result, or before there is one, what the board itself
+  /// proves: checkmate, stalemate, a dead position. Desktop has the same
+  /// rule. Neither the clocks nor the pieces say who won: every other game
+  /// stays unfinished until its result is entered.
+  GameStatus get effectiveGameStatus => gameStatus.isFinished
+      ? gameStatus
+      : _provenByBoard(fen) ?? gameStatus;
 
-    // Check if this looks like a finished game but DB hasn't updated
-    final hasMovesPlayed = lastMove != null && lastMove!.isNotEmpty;
-    final whiteClockZero = (whiteClockSeconds ?? 0) <= 0;
-    final blackClockZero = (blackClockSeconds ?? 0) <= 0;
+  /// Lists ask for every game many times over, so each position is read once.
+  static final Map<String, GameStatus?> _provenResults = {};
 
-    // If clock is at 00:00 and at least one move was played, evaluate position
-    if (hasMovesPlayed && (whiteClockZero || blackClockZero)) {
-      return _evaluateGameResult();
-    }
-
-    // Otherwise return the current status
-    return gameStatus;
-  }
-
-  /// Evaluates the current position to determine the game result
-  GameStatus _evaluateGameResult() {
-    // If no FEN available, can't evaluate
-    if (fen == null || fen!.isEmpty) {
-      return gameStatus;
-    }
-
-    try {
-      final setup = Setup.parseFen(fen!);
-      final position = Chess.fromSetup(setup);
-
-      // Check if position is checkmate
-      if (position.isCheckmate) {
-        // The player whose turn it is got checkmated
-        return setup.turn == Side.white
-            ? GameStatus.blackWins
-            : GameStatus.whiteWins;
+  static GameStatus? _provenByBoard(String? fen) {
+    if (fen == null || fen.isEmpty) return null;
+    if (_provenResults.length >= 4000) _provenResults.clear();
+    return _provenResults.putIfAbsent(fen, () {
+      try {
+        final position = Chess.fromSetup(Setup.parseFen(fen));
+        if (position.isCheckmate) {
+          return position.turn == Side.white
+              ? GameStatus.blackWins
+              : GameStatus.whiteWins;
+        }
+        if (position.isStalemate || position.isInsufficientMaterial) {
+          return GameStatus.draw;
+        }
+      } catch (_) {
+        // A partial or broken position proves nothing.
       }
-
-      // Check if position is stalemate or insufficient material
-      if (position.isStalemate || position.isInsufficientMaterial) {
-        return GameStatus.draw;
-      }
-
-      // Evaluate material to determine likely winner
-      final materialEval = _evaluateMaterial(setup);
-
-      // If material difference is significant (> 3 points), declare winner
-      if (materialEval > 3) {
-        return GameStatus.whiteWins;
-      } else if (materialEval < -3) {
-        return GameStatus.blackWins;
-      }
-
-      // If material is close or equal, it's a draw
-      return GameStatus.draw;
-    } catch (e) {
-      // If evaluation fails, return current status
-      return gameStatus;
-    }
-  }
-
-  /// Evaluates material balance (positive = white ahead, negative = black ahead)
-  int _evaluateMaterial(Setup setup) {
-    int whiteScore = 0;
-    int blackScore = 0;
-
-    final pieceValues = {
-      Role.pawn: 1,
-      Role.knight: 3,
-      Role.bishop: 3,
-      Role.rook: 5,
-      Role.queen: 9,
-      Role.king: 0, // King doesn't count in material
-    };
-
-    for (final (_, piece) in setup.board.pieces) {
-      final value = pieceValues[piece.role] ?? 0;
-
-      if (piece.color == Side.white) {
-        whiteScore += value;
-      } else {
-        blackScore += value;
-      }
-    }
-
-    return whiteScore - blackScore;
+      return null;
+    });
   }
 
   @override

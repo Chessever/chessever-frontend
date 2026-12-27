@@ -791,7 +791,8 @@ void main() {
       );
 
       final headers = headersOf(layout);
-      expect(headers.first.hasLiveGame, isTrue);
+      expect(headers.first.hasLiveGame, isFalse,
+          reason: 'a board left open since November is not being played');
       expect(headers.first.playedAt, isNull,
           reason: 'a latest-move stamp is not a known match kickoff');
       for (final header in headers.skip(1)) {
@@ -1049,12 +1050,7 @@ items {x-g2: 2, x-g1: 2, y-g2: 4, y-g1: 4, z-tb: 7, z-g2: 7, z-g1: 8, s-1: 10, s
       for (final header
           in layout.entries.whereType<GamesTourMatchHeaderEntry>()) {
         expect(header.matchHeader.isMatchPlay, isFalse);
-        expect(
-          header.matchHeader.hasLiveGame,
-          header.matchHeader.games.any(
-            (game) => !game.effectiveGameStatus.isFinished,
-          ),
-        );
+        expect(header.matchHeader.hasLiveGame, isFalse);
       }
     }
   });

@@ -785,7 +785,6 @@ class _ResultOrEvalBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Use effectiveGameStatus to handle DB update lag
     final effectiveStatus = game.effectiveGameStatus;
 
     // Favorites and Countrymen list broadcast games through this card, so it

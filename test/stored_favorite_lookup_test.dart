@@ -1,5 +1,8 @@
 import 'package:chessever2/providers/event_favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/repository/local_storage/favorite/favourate_standings_player_services.dart';
+import 'package:chessever2/screens/standings/player_standing_model.dart';
+import 'package:chessever2/utils/favorites_migration.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +25,32 @@ void main() {
       updatedAt: now,
     );
   }
+
+  test('a player with and without the title in the name is one favourite', () {
+    PlayerStandingModel player(String name, int? fideId) => PlayerStandingModel(
+      name: name,
+      countryCode: 'NOR',
+      score: 2839,
+      scoreChange: 0,
+      matchScore: null,
+      fideId: fideId,
+    );
+    final plain = player('Carlsen, Magnus', 1503014);
+    expect(sameFavoritePlayer(plain, player('GM Carlsen, Magnus', 1503014)), isTrue);
+    expect(sameFavoritePlayer(plain, player('Carlsen, Magnus', 42)), isFalse);
+    expect(sameFavoritePlayer(plain, player('Carlsen, Magnus', null)), isTrue);
+
+    final rows = <Map<String, dynamic>>[
+      {'fide_id': '1503014', 'player_name': 'GM Carlsen, Magnus'},
+      {'fide_id': '4100018', 'player_name': 'GM Kasparov, Garry'},
+      {'fide_id': '4100018', 'player_name': 'Kasparov, Garry'},
+      {'fide_id': null, 'player_name': 'Club Player'},
+    ];
+    expect(
+      favoritesNotYetStored(rows, ['1503014']).map((row) => row['player_name']),
+      ['GM Kasparov, Garry', 'Club Player'],
+    );
+  });
 
   group('stored favourite lookup', () {
     test('matches on FIDE id when both sides have one', () {

@@ -4,6 +4,22 @@ import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// The [rows] whose player is not in [storedFideIds] yet, each player once.
+/// The old storage kept the title in the name, so a name check misses them.
+@visibleForTesting
+List<Map<String, dynamic>> favoritesNotYetStored(
+  List<Map<String, dynamic>> rows,
+  Iterable<String> storedFideIds,
+) {
+  final seen = storedFideIds.toSet();
+  return [
+    for (final row in rows)
+      if ((int.tryParse('${row['fide_id']}') ?? 0) <= 0 ||
+          seen.add('${row['fide_id']}'))
+        row,
+  ];
+}
+
 /// Migrates old SharedPreferences favorites to Supabase
 /// This ensures backwards compatibility for users updating the app
 class FavoritesMigration {
@@ -148,10 +164,19 @@ class FavoritesMigration {
       );
 
       // Insert to Supabase (use upsert with onConflict to handle duplicates)
+      final stored = await supabase
+          .from('user_favorite_players')
+          .select('fide_id')
+          .eq('user_id', userId)
+          .not('fide_id', 'is', null);
+      final missing = favoritesNotYetStored(playersToMigrate, [
+        for (final row in stored) '${row['fide_id']}',
+      ]);
+      if (missing.isEmpty) return true;
       await supabase
           .from('user_favorite_players')
           .upsert(
-            playersToMigrate,
+            missing,
             onConflict: 'user_id,player_name',
             ignoreDuplicates: true,
           );
