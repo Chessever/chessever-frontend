@@ -76,7 +76,6 @@ class EventTimelineChart extends ConsumerStatefulWidget {
     super.key,
     required this.handle,
     required this.liveIds,
-    required this.liveFirst,
     required this.now,
     required this.endClearance,
     required this.onOpen,
@@ -84,9 +83,6 @@ class EventTimelineChart extends ConsumerStatefulWidget {
 
   final EventTimelineChartHandle handle;
   final Set<String> liveIds;
-
-  /// Whether live events lead each section, as the Live first button says.
-  final bool liveFirst;
   final DateTime now;
   final double endClearance;
   final ValueChanged<EventCardData> onOpen;
@@ -110,7 +106,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       ValueNotifier<List<EventTimelineEntry>>(const []);
   final Map<EventTimelineGroup, List<EventTimelineEntry>> _lanedEntries = {};
   Set<String> _lanedLiveIds = const {};
-  bool _lanedLiveFirst = true;
   final Set<EventTimelineGroup> _collapsed = {
     EventTimelineGroup.longRunning,
     EventTimelineGroup.other,
@@ -252,8 +247,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       final entries = entriesByGroup[group]!;
       final lanes = _laneCaches.putIfAbsent(group, EventTimelineLanes.new);
       if (!identical(_lanedEntries[group], entries) ||
-          !setEquals(_lanedLiveIds, widget.liveIds) ||
-          _lanedLiveFirst != widget.liveFirst) {
+          !setEquals(_lanedLiveIds, widget.liveIds)) {
         lanes.clear();
         lanes.add(
           _liveFirst(entries),
@@ -271,7 +265,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       }
     }
     _lanedLiveIds = Set<String>.of(widget.liveIds);
-    _lanedLiveFirst = widget.liveFirst;
 
     _applyVisibleDerived(fromBuild: true, settled: _settled);
     _scheduleInitialize();
@@ -564,7 +557,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   /// Places live-via-stream entries right after pinned ones, keeping the
   /// importance order everywhere else.
   List<EventTimelineEntry> _liveFirst(List<EventTimelineEntry> entries) {
-    if (!widget.liveFirst) return entries;
     final pinned = <EventTimelineEntry>[];
     final live = <EventTimelineEntry>[];
     final rest = <EventTimelineEntry>[];

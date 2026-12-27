@@ -344,15 +344,15 @@ class EventsDirectoryScreen extends HookConsumerWidget {
             ...currentPage.chesscom,
             ...currentPage.other,
           ].where((card) => card.isLiveAmong(liveIds)).length;
-    // Live first belongs to Current alone and stays reachable even when
-    // nothing is live: it switches between activity ordering and the
-    // favourites ranking.
-    final liveFirstShown = activePeriod == EventPeriod.current;
+    // Live first belongs to the list of Current alone and stays reachable
+    // even when nothing is live: it switches between activity ordering and
+    // the favourites ranking. The calendar always puts live events first.
+    final liveFirstShown =
+        view == EventsView.list && activePeriod == EventPeriod.current;
     final showMonthButton = activePeriod != EventPeriod.current;
-    // On Current (in either view) Live first sits above the view button;
-    // the month filter belongs to the list alone.
-    final buttonsAboveSearch =
-        1 + ((view == EventsView.calendar && !liveFirstShown) ? 0 : 1);
+    // The list has Live first or the month filter above the view button; the
+    // calendar has the view button alone.
+    final buttonsAboveSearch = view == EventsView.calendar ? 1 : 2;
 
     void pressLiveFirst() {
       ref.read(eventsDirectoryLiveFirstProvider.notifier).state = !liveFirst;
@@ -425,7 +425,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
               key: const ValueKey('events_timeline_chart'),
               handle: timelineHandle,
               liveIds: liveIds,
-              liveFirst: liveFirst,
               now: now.value,
               endClearance: _EventDirectoryListState._endClearance(
                 context,
