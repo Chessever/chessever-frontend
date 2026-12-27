@@ -349,9 +349,10 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     // favourites ranking.
     final liveFirstShown = activePeriod == EventPeriod.current;
     final showMonthButton = activePeriod != EventPeriod.current;
-    // The view button and one period button (Live first, Month or Today)
-    // always sit above the search button.
-    const buttonsAboveSearch = 2;
+    // On Current (in either view) Live first sits above the view button;
+    // the month filter belongs to the list alone.
+    final buttonsAboveSearch =
+        1 + ((view == EventsView.calendar && !liveFirstShown) ? 0 : 1);
 
     void pressLiveFirst() {
       ref.read(eventsDirectoryLiveFirstProvider.notifier).state = !liveFirst;
@@ -379,32 +380,20 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       },
     );
 
-    final todayButton = InkFab(
-      key: const ValueKey('events_today_fab'),
-      label: 'Go to today',
-      glyph: (color, size) =>
-          Icon(Icons.today_outlined, size: size, color: color),
-      onTap: () => timelineHandle.goToDay(timelineDay(DateTime.now())),
-    );
-
     final Widget fabs = SlidingFabs(
       controller: chrome,
       child: InkFabStack(
         children: [
-          if (view == EventsView.calendar)
-            todayButton
-          else ...[
-            if (liveFirstShown)
-              LiveFirstCapsule(
-                key: const ValueKey(kHomeLiveFirstButtonKey),
-                subject: 'events',
-                size: InkFabSize.regular,
-                on: liveFirst,
-                liveCount: liveCount,
-                onTap: pressLiveFirst,
-              ),
-            if (showMonthButton) monthButton,
-          ],
+          if (liveFirstShown)
+            LiveFirstCapsule(
+              key: const ValueKey(kHomeLiveFirstButtonKey),
+              subject: 'events',
+              size: InkFabSize.regular,
+              on: liveFirst,
+              liveCount: liveCount,
+              onTap: pressLiveFirst,
+            ),
+          if (showMonthButton && view == EventsView.list) monthButton,
           EventViewButton(view: view, onChanged: changeView),
           SearchInkFab(
             key: e2eKey(E2eIds.eventsSearchButton),
@@ -436,6 +425,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
               key: const ValueKey('events_timeline_chart'),
               handle: timelineHandle,
               liveIds: liveIds,
+              liveFirst: liveFirst,
               now: now.value,
               endClearance: _EventDirectoryListState._endClearance(
                 context,
