@@ -4,6 +4,7 @@ import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.da
 import 'package:chessever2/screens/for_you/discovery/news_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart'
     show BottomNavBarItem, openHomeSection;
+import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart'
     show GroupEventCategory, eventsScreenRoute, selectedGroupCategoryProvider;
 import 'package:chessever2/screens/my_space/actions/space_star_pin.dart'
@@ -68,6 +69,8 @@ Future<void> openSearchSectionPage(
     case SearchSectionId.comingUp:
       container.read(selectedGroupCategoryProvider.notifier).state =
           GroupEventCategory.upcoming;
+      container.read(eventsDirectoryQueryProvider.notifier).state = '';
+      container.read(eventsDirectoryMonthsProvider.notifier).state = const {};
       // The dock holds Events: Search closes onto it, on Upcoming. Only
       // with no home shell under Search is a page of its own pushed.
       if (openHomeSection(

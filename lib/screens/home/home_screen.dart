@@ -9,7 +9,7 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/feed/feed_screen.dart';
-import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/screens/group_event/directory/events_directory_screen.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/my_profile/profile_hub_screen.dart';
 import 'package:chessever2/screens/my_space/widgets/space_add_fab.dart';
@@ -724,10 +724,9 @@ class BottomNavBarView extends HookConsumerWidget {
       case BottomNavBarItem.forYou:
         return const ForYouScreen();
       case BottomNavBarItem.tournaments:
-        // The root: the bar every root wears, no way back
-        // ([openEventsScreen] pushes a copy with its back only when no home
-        // shell stands under the navigator).
-        return const GroupEventScreen(root: true);
+        // The root: the bar every root wears, no way back. The desktop
+        // Events directory's structure, on the website's public timeline.
+        return const EventsDirectoryScreen(root: true);
       case BottomNavBarItem.feed:
         return const FeedScreen(embedded: true);
       case BottomNavBarItem.botvinnik:

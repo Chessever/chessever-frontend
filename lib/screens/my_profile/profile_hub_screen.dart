@@ -4,7 +4,6 @@ import 'package:chessever2/providers/app_version_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/authentication/auth_screen_provider.dart';
-import 'package:chessever2/screens/calendar/calendar_screen.dart';
 import 'package:chessever2/screens/favorites/favorites_tab_screen.dart';
 import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
 import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
@@ -114,13 +113,6 @@ class ProfileHubScreen extends HookConsumerWidget {
           if (!allowed || !context.mounted) return;
           push(GamebaseExplorerScreen.scoped());
         },
-      ),
-      _HubRow(
-        key: e2eKey(E2eIds.drawerFullCalendar),
-        title: 'Calendar',
-        dotId: 'drawer.calendar',
-        mark: _svgMark(context, SvgAsset.calendarNavIcon),
-        onTap: () => openCalendarScreen(context, source: 'profile'),
       ),
       _HubRow(
         key: const ValueKey('profile-rankings'),
