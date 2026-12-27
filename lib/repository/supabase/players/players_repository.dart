@@ -1,3 +1,4 @@
+import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
 import 'package:chessever2/utils/country_utils.dart';
 
 import '../base_repository.dart';
@@ -120,41 +121,60 @@ class PlayersRepository extends BaseRepository {
     });
   }
 
-  /// Search players by name with pagination
+  /// The titles a search can name on their own ("GM").
+  static const _titles = {'GM', 'IM', 'FM', 'CM', 'WGM', 'WIM', 'WFM', 'WCM'};
+
+  /// Players for [query]: by name, as the main search finds them
+  /// ([lookupPlayersByName]). A country ("India", "IND") or a title ("GM")
+  /// also brings its strongest players, and then the list is by rating.
   Future<List<Map<String, dynamic>>> searchPlayers({
     required String query,
-    int offset = 0,
-    int pageSize = 20,
+    int limit = 25,
   }) async {
     return handleApiCall(() async {
-      if (query.trim().isEmpty) return [];
+      final text = query.trim();
+      if (text.isEmpty) return [];
 
-      final term = '%${query.trim()}%';
-      final fedCode = CountryUtils.resolveFideCode(query);
+      final country = CountryUtils.resolveFideCode(text);
+      final title = _titles.contains(text.toUpperCase())
+          ? text.toUpperCase()
+          : null;
+      final group = country != null || title != null;
 
-      final orFilters = StringBuffer('name.ilike.$term,title.ilike.$term');
-      if (fedCode != null) {
-        orFilters.write(',country.eq.$fedCode');
+      final found = await Future.wait([
+        lookupPlayersByName(supabase, text, limit: limit),
+        if (group)
+          supabase
+              .from('chess_players')
+              .select('fideid, name, title, rating, country')
+              .eq(country != null ? 'country' : 'title', country ?? title!)
+              .gt('rating', 0)
+              .lt('rating', 3300)
+              .order('rating', ascending: false)
+              .limit(limit)
+              .then((rows) => rows),
+      ]);
+
+      final players = <Object?, Map<String, dynamic>>{
+        for (final rows in found)
+          for (final row in rows) row['fideid']: row,
+      }.values.toList();
+      if (group) {
+        int rating(Map<String, dynamic> row) =>
+            (row['rating'] as num?)?.toInt() ?? 0;
+        players.sort((a, b) => rating(b).compareTo(rating(a)));
       }
 
-      final data = await supabase
-          .from('chess_players')
-          .select('fideid, name, title, rating, country')
-          .or(orFilters.toString())
-          .or('rating.lt.3300,rating.is.null')
-          .order('rating', ascending: false, nullsFirst: false)
-          .range(offset, offset + pageSize - 1);
-
-      return (data as List<dynamic>).map((row) {
-        final map = row as Map<String, dynamic>;
-        return {
-          'fideId': map['fideid']?.toString(),
-          'name': map['name'],
-          'title': map['title'],
-          'rating': map['rating'] ?? 0,
-          'fed': map['country'],
-        };
-      }).toList();
+      return [
+        for (final row in players.take(limit))
+          {
+            'fideId': row['fideid']?.toString(),
+            'name': row['name'],
+            'title': row['title'],
+            'rating': row['rating'] ?? 0,
+            'fed': row['country'],
+          },
+      ];
     });
   }
 }

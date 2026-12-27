@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:chessever2/repository/local_storage/favorite/favourate_standings_player_services.dart';
+import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
@@ -225,12 +226,8 @@ final filteredFavoritePlayersProvider = Provider.family
       if (query.isEmpty) {
         return players;
       }
-      String normalize(String s) =>
-          s.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
-
-      return players.where((player) {
-        final name = normalize(player.name);
-        final q = normalize(query);
-        return name.contains(q);
-      }).toList();
+      // Words in any order: names are stored as "Nakamura, Hikaru".
+      return players
+          .where((p) => playerLookupScore(p.name, query) > 0)
+          .toList();
     });

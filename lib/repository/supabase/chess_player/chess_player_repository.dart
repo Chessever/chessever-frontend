@@ -1,6 +1,8 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
+import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
 import 'package:chessever2/screens/favorites/rankings/ranking_filters.dart';
+import 'package:chessever2/screens/standings/standings_search_text.dart';
 import 'package:chessever2/utils/country_utils.dart';
 
 // --- Model ---
@@ -103,6 +105,10 @@ class ChessPlayerRepository extends BaseRepository {
   /// [countryCode] is a FIDE federation code (`USA`, `TUR`, …), not ISO-2. Pass
   /// it to scope the whole ranking — filters, search and pagination included —
   /// to one federation; leave it null for the world list.
+  ///
+  /// [searchQuery] takes the words of a name in any order. When that finds
+  /// nobody or takes too long, the main search ([lookupPlayersByName]) names
+  /// the players, misspelled ones included, and the filters still apply.
   Future<List<ChessPlayer>> getRankedPlayers({
     required RankingFilters filters,
     String? countryCode,
@@ -112,42 +118,64 @@ class ChessPlayerRepository extends BaseRepository {
     DateTime? now,
   }) async {
     final ratingColumn = filters.timeControl.ratingColumn;
-    var query = supabase
-        .from('chess_players')
-        .select(
-          'fideid, name, title, rating, rapid_rating, blitz_rating, '
-          'country, sex, birthday, flag',
-        )
-        .not(ratingColumn, 'is', null)
-        .gt(ratingColumn, 0)
-        .lt(ratingColumn, 3300);
+    final spelled = standingsSearchForms(searchQuery);
+    final words = spelled.isEmpty ? const <String>[] : spelled.first.split(' ');
 
-    final federation = countryCode?.trim().toUpperCase();
-    if (federation != null && federation.isNotEmpty) {
-      query = query.eq('country', federation);
+    Future<List<ChessPlayer>> page({
+      Iterable<String> words = const [],
+      List<int>? fideIds,
+    }) async {
+      var query = supabase
+          .from('chess_players')
+          .select(
+            'fideid, name, title, rating, rapid_rating, blitz_rating, '
+            'country, sex, birthday, flag',
+          )
+          .not(ratingColumn, 'is', null)
+          .gt(ratingColumn, 0)
+          .lt(ratingColumn, 3300);
+
+      final federation = countryCode?.trim().toUpperCase();
+      if (federation != null && federation.isNotEmpty) {
+        query = query.eq('country', federation);
+      }
+
+      if (filters.activity == RankingActivity.active) {
+        query = query.or('flag.is.null,flag.not.ilike.*i*');
+      }
+      if (filters.category.requiresFemale) {
+        query = query.eq('sex', 'F');
+      }
+      if (filters.category.requiresJunior) {
+        query = query.gte('birthday', (now ?? DateTime.now()).year - 20);
+      }
+      for (final word in words) {
+        query = query.ilike('name', '%$word%');
+      }
+      if (fideIds != null) query = query.inFilter('fideid', fideIds);
+
+      final data = await query
+          .order(ratingColumn, ascending: false)
+          .order('fideid', ascending: true)
+          .range(offset, offset + limit - 1);
+
+      return (data as List).map((row) => ChessPlayer.fromMap(row)).toList();
     }
 
-    if (filters.activity == RankingActivity.active) {
-      query = query.or('flag.is.null,flag.not.ilike.*i*');
-    }
-    if (filters.category.requiresFemale) {
-      query = query.eq('sex', 'F');
-    }
-    if (filters.category.requiresJunior) {
-      query = query.gte('birthday', (now ?? DateTime.now()).year - 20);
-    }
+    if (words.isEmpty) return page();
 
-    final normalizedSearch = searchQuery.trim();
-    if (normalizedSearch.isNotEmpty) {
-      query = query.ilike('name', '%$normalizedSearch%');
+    try {
+      final players = await page(
+        words: words,
+      ).timeout(const Duration(seconds: 3));
+      if (players.isNotEmpty || offset > 0) return players;
+    } catch (_) {
+      // Sorted by rating, a rare name can read most of the table and run into
+      // the server's time limit. The lookup below reads names by their index.
     }
-
-    final data = await query
-        .order(ratingColumn, ascending: false)
-        .order('fideid', ascending: true)
-        .range(offset, offset + limit - 1);
-
-    return (data as List).map((row) => ChessPlayer.fromMap(row)).toList();
+    final found = await lookupPlayersByName(supabase, searchQuery, limit: 100);
+    final ids = [for (final row in found) ?(row['fideid'] as num?)?.toInt()];
+    return ids.isEmpty ? const [] : page(fideIds: ids);
   }
 
   /// Search all players by name

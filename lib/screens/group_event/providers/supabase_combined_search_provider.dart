@@ -11,6 +11,7 @@ import 'package:chessever2/widgets/search/enhanced_group_broadcast_local_storage
 import 'package:chessever2/widgets/search/search_result_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
+import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
 import 'package:chessever2/utils/player_name_search.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:chessever2/repository/gamebase/memorial_player.dart';
@@ -841,12 +842,8 @@ Future<List<SearchResult>> _fetchTopCountryPlayers({
   }
 }
 
-/// Fetches players by name search via the `search_chess_players` RPC.
-/// Word-order insensitive ("guy gov" == "gov, guy") with a server-side
-/// trigram fallback for typos/diacritics when no strict match exists.
-///
-/// Multi-word queries also run a word-wise `ilike` fallback so reordered
-/// fragments like "Imran Md" still surface "Md Imran" / "Imran, Md".
+/// Fetches players by name ([lookupPlayersByName], shared with onboarding,
+/// the Players screen and Favorites).
 Future<List<SearchResult>> _fetchPlayersByName({
   required String query,
   int limit = 10,
@@ -854,65 +851,12 @@ Future<List<SearchResult>> _fetchPlayersByName({
   if (query.trim().length < 2) return [];
 
   try {
-    final supabase = Supabase.instance.client;
     final searchQuery = query.trim();
-    final byFideId = <int, Map<String, dynamic>>{};
-    final byName = <String, Map<String, dynamic>>{};
-
-    void collectRows(dynamic rows) {
-      if (rows is! List) return;
-      for (final row in rows) {
-        if (row is! Map) continue;
-        final map = Map<String, dynamic>.from(row);
-        final name = map['name'] as String?;
-        if (name == null || name.isEmpty) continue;
-        final fideId = map['fideid'] as int?;
-        if (fideId != null && fideId > 0) {
-          byFideId.putIfAbsent(fideId, () => map);
-        } else {
-          byName.putIfAbsent(name.toLowerCase(), () => map);
-        }
-      }
-    }
-
-    try {
-      final rows = await supabase
-          .rpc(
-            'search_chess_players',
-            params: {'search_query': searchQuery, 'max_results': limit},
-          )
-          .timeout(const Duration(seconds: 5));
-      collectRows(rows);
-    } catch (_) {
-      // RPC can fail or be missing in some envs; fall through to ilike.
-    }
-
-    final words =
-        searchQuery
-            .replaceAll(',', ' ')
-            .split(RegExp(r'\s+'))
-            .where((word) => word.length >= 2)
-            .toList();
-
-    // Word-order fallback when the RPC is sparse or order-sensitive.
-    if (words.length >= 2 && byFideId.length + byName.length < limit) {
-      try {
-        var builder = supabase
-            .from('chess_players')
-            .select('fideid, name, title, rating, country');
-        for (final word in words) {
-          builder = builder.ilike('name', '%$word%');
-        }
-        final fallbackRows = await builder
-            .or('rating.lt.3300,rating.is.null')
-            .order('rating', ascending: false, nullsFirst: false)
-            .limit(limit)
-            .timeout(const Duration(seconds: 5));
-        collectRows(fallbackRows);
-      } catch (_) {
-        // Ignore fallback failures; RPC results (if any) still apply.
-      }
-    }
+    final rows = await lookupPlayersByName(
+      Supabase.instance.client,
+      searchQuery,
+      limit: limit,
+    );
 
     final placeholderTournament = GroupEventCardModel(
       id: 'player_search',
@@ -929,12 +873,12 @@ Future<List<SearchResult>> _fetchPlayersByName({
     );
 
     final results = <SearchResult>[];
-    for (final row in [...byFideId.values, ...byName.values]) {
+    for (final row in rows) {
       final fideId = row['fideid'] as int?;
       final name = row['name'] as String?;
       if (name == null || name.isEmpty) continue;
 
-      final matchScore = playerNameSearchMatchScore(name, searchQuery);
+      final matchScore = playerLookupScore(name, searchQuery);
       if (matchScore <= 0) continue;
 
       final player = SearchPlayer(

@@ -17,14 +17,13 @@ typedef FavoritePlayerSearchFetcher =
 final favoritePlayerSearchFetcherProvider =
     Provider<FavoritePlayerSearchFetcher>((ref) {
       final repository = PlayersRepository();
-      return (query) => repository.searchPlayers(query: query, pageSize: 12);
+      return (query) => repository.searchPlayers(query: query, limit: 12);
     });
 
 /// Global player lookup for a Favorites search that matched nothing local.
 ///
-/// `searchPlayers` does the matching and the ordering in Postgres (name/title
-/// ilike, federation code equality, rating descending) — this only maps rows
-/// and drops the ones that cannot be acted on.
+/// `searchPlayers` does the matching and the ordering, as the main search
+/// does — this only maps rows and drops the ones that cannot be acted on.
 ///
 /// `autoDispose` plus the leading delay is the debounce: each keystroke makes a
 /// new family entry and disposes the previous one, so an abandoned query is
