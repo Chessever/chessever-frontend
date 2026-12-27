@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
 import 'package:chessever2/screens/my_prep/models/prep_models.dart';
 import 'package:chessever2/screens/my_prep/prep_space_shortcut.dart';
 import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/my_prep/services/prep_cloud_sync.dart';
 import 'package:chessever2/screens/my_prep/services/prep_repository.dart';
+import 'package:chessever2/screens/my_prep/services/prep_watch.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -168,6 +170,21 @@ class PrepCloudFile {
 
   PrepCloudState stateOf(String userId) =>
       _states.putIfAbsent(userId, PrepCloudState.new);
+
+  /// Gives [userId] the profiles of the guests who became them, and returns
+  /// those profiles' ids.
+  Set<String> takeGuests(String userId, GuestOwners guests) {
+    final taken = {
+      for (final entry in owners.entries)
+        if (entry.value != userId &&
+            guests.isForAccount(entry.value, userId) == true)
+          entry.key,
+    };
+    for (final id in taken) {
+      owners[id] = userId;
+    }
+    return taken;
+  }
 
   Future<void> save() {
     final json = jsonEncode({
@@ -387,6 +404,8 @@ final prepCloudSyncProvider = Provider<void>((ref) {
       return;
     }
     if (disposed || ref.read(prepCloudUserProvider) != userId) return;
+    final taken = opened.takeGuests(userId, ref.read(guestOwnersProvider));
+    if (taken.isNotEmpty) await opened.save();
     final here = _Device(ref, opened, userId);
     device = here;
     sync = PrepCloudSync(
@@ -396,6 +415,14 @@ final prepCloudSyncProvider = Provider<void>((ref) {
       save: (_) => opened.save(),
     );
     await run();
+    // The new-game alerts of these are still the guest's on the server.
+    final list = ref.read(prepProfilesProvider).valueOrNull ?? const [];
+    for (final profile in list) {
+      if (disposed || ref.read(prepCloudUserProvider) != userId) return;
+      if (taken.contains(profile.id) && prepWatchSignature(profile) != null) {
+        await ref.read(prepWatchRemoteProvider).watch(profile);
+      }
+    }
   }
 
   ref.listen(prepCloudUserProvider, (_, userId) => unawaited(start(userId)));

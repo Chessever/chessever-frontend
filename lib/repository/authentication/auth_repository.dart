@@ -4,8 +4,10 @@ import 'dart:math';
 import 'dart:io' show Platform;
 
 import 'package:chessever2/services/restart_safety.dart';
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/error_logger_provider.dart';
 import 'package:chessever2/config/app_environment.dart';
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/repository/authentication/model/exceptions.dart';
@@ -52,6 +54,10 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
   late final SessionManager _sessionManager;
   StreamSubscription<AuthState>? _authSubscription;
 
+  /// A guest is being signed in: their own user changing meanwhile is not an
+  /// answer yet.
+  bool _signingInGuest = false;
+
   @override
   bool updateShouldNotify(
     AsyncValue<AppAuthState> previous,
@@ -94,6 +100,8 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     _sessionManager = ref.read(sessionManagerProvider);
 
     _startAuthListener();
+    // What a guest had and could not be joined yet, tried again.
+    ref.listen(appResumedSignalProvider, (_, _) => _deliverGuestThings());
 
     // Presence of a session = authenticated, even if the access token is
     // currently expired. A pending/failed refresh (e.g. no network / DNS) must
@@ -192,6 +200,12 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     });
   }
 
+  void _deliverGuestThings() {
+    final user = _supabase.auth.currentUser;
+    if (user == null || user.isAnonymous) return;
+    unawaited(ref.read(guestCarrierProvider).deliver(guestReaderOf(user)));
+  }
+
   Future<void> _handleAuthStateChange(AuthState data) async {
     final session = data.session;
     final supabaseUser = session?.user;
@@ -201,9 +215,11 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       case AuthChangeEvent.signedIn:
       case AuthChangeEvent.userUpdated:
         if (supabaseUser != null && session != null) {
+          if (_signingInGuest && supabaseUser.isAnonymous) break;
           final appUser = AppUser.fromSupabaseUser(supabaseUser);
           await _sessionManager.saveSession(session, supabaseUser);
           state = AsyncValue.data(AppAuthState.authenticated(appUser));
+          _deliverGuestThings();
 
           if (data.event == AuthChangeEvent.signedIn) {
             _maybeFireRegistrationEvent(supabaseUser, appUser);
@@ -275,8 +291,6 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
         return appUser;
       } catch (e, st) {
         await ref.read(errorLoggerProvider).logError(e, st);
-        // _linkProviderForAnonymous for Google now handles the switch internally via signInWithIdToken
-        // If it throws, it means something else failed.
         state = AsyncValue.data(AppAuthState.error(_exceptionMessage(e)));
         unawaited(
           AnalyticsService.instance.trackAuthEvent(
@@ -608,8 +622,8 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
   ///
   /// A guest is a normal free account as far as the app is concerned — the only
   /// difference is that the identity lives on this device until they upgrade.
-  /// Upgrading later goes through [signInWithGoogle] / [signInWithApple],
-  /// which snapshot and merge the guest's favorites into the new account.
+  /// Upgrading later goes through [signInWithGoogle] / [signInWithApple], and
+  /// everything the guest made comes along ([GuestCarrier.signIn]).
   ///
   /// Reuses any existing session instead of minting a second one, so replaying
   /// onboarding can never orphan a guest's data.
@@ -724,75 +738,36 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     }
   }
 
-  /// Snapshot of anonymous user's favorites captured before auth upgrade.
-  /// Used by [mergeAnonymousFavorites] to carry them forward.
-  List<Map<String, dynamic>>? _anonymousFavoritesSnapshot;
-
-  /// Captures all favorite players for the given anonymous user so they can
-  /// be merged into the new authenticated account after [signInWithIdToken].
-  Future<List<Map<String, dynamic>>> _snapshotAnonymousFavorites(
-    String anonUserId,
-  ) async {
+  /// Signs [guest] in with a provider's token ([GuestCarrier.signIn]).
+  Future<AuthResponse> _signInGuest(
+    User guest,
+    OAuthProvider provider, {
+    required String idToken,
+    String? nonce,
+    String? fullName,
+  }) async {
+    _signingInGuest = true;
     try {
-      final rows = await _supabase
-          .from('user_favorite_players')
-          .select()
-          .eq('user_id', anonUserId);
-      debugPrint(
-        '[Auth] Captured ${rows.length} anonymous favorites for migration',
-      );
-      return List<Map<String, dynamic>>.from(rows);
-    } catch (e) {
-      debugPrint('[Auth] Failed to snapshot anonymous favorites: $e');
-      return [];
-    }
-  }
-
-  /// Merges the previously captured anonymous favorites into [newUserId].
-  /// Deduplicates by fide_id first, then player_name as fallback.
-  /// Clears the snapshot only after a successful merge.
-  Future<void> mergeAnonymousFavorites(String newUserId) async {
-    final snapshot = _anonymousFavoritesSnapshot;
-    if (snapshot == null || snapshot.isEmpty) return;
-
-    try {
-      for (final row in snapshot) {
-        final fideId = row['fide_id']?.toString() ?? '';
-        final playerName = row['player_name']?.toString() ?? '';
-
-        // Deduplicate by fide_id
-        if (fideId.isNotEmpty) {
-          final existing = await _supabase
-              .from('user_favorite_players')
-              .select('id')
-              .eq('user_id', newUserId)
-              .eq('fide_id', fideId)
-              .maybeSingle();
-          if (existing != null) continue;
-        }
-
-        // Upsert with player_name conflict resolution as fallback
-        await _supabase
-            .from('user_favorite_players')
-            .upsert(
-              {
-                'user_id': newUserId,
-                'fide_id': fideId.isNotEmpty ? fideId : null,
-                'player_name': playerName,
-                'metadata': row['metadata'],
-              },
-              onConflict: 'user_id,player_name',
-              ignoreDuplicates: true,
-            );
-      }
-
-      debugPrint(
-        '[Auth] Merged ${snapshot.length} anonymous favorites into $newUserId',
-      );
-      _anonymousFavoritesSnapshot = null;
-    } catch (e) {
-      debugPrint('[Auth] Failed to merge anonymous favorites: $e');
-      // Keep the snapshot so it can be retried on next sync
+      return await ref
+          .read(guestCarrierProvider)
+          .signIn(
+            _supabase.auth,
+            guest,
+            provider,
+            idToken: idToken,
+            nonce: nonce,
+            fullName: fullName,
+            // The sign-up of someone the server has known since they were a
+            // guest: [_maybeFireRegistrationEvent] sees no new user.
+            onSignedUp: () => unawaited(
+              AppsflyerService.instance.logSignUp(
+                method: provider.name,
+                userId: guest.id,
+              ),
+            ),
+          );
+    } finally {
+      _signingInGuest = false;
     }
   }
 
@@ -804,13 +779,6 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     if (currentUser == null || currentUser.isAnonymous != true) {
       throw Exception('No anonymous session to upgrade.');
     }
-
-    // Capture anonymous favorites before switching user —
-    // signInWithIdToken may switch to a different user_id,
-    // orphaning the anonymous user's data.
-    _anonymousFavoritesSnapshot = await _snapshotAnonymousFavorites(
-      currentUser.id,
-    );
 
     // For Google, we use the native flow to avoid stuck webviews
     if (provider == OAuthProvider.google) {
@@ -825,15 +793,12 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
           throw Exception('Failed to get Google ID token.');
         }
 
-        // 2. Attempt to link/sign-in using the ID token
-        // Note: signInWithIdToken will switch the user if the account exists.
-        // It does NOT link to the current anonymous user automatically in most cases,
-        // but it avoids the browser flow entirely.
-        final response = await _supabase.auth.signInWithIdToken(
-          provider: OAuthProvider.google,
+        // 2. Sign in with it. An access token is not required, and
+        // GoogleSignInAuthentication (v7.0.0+) no longer has one.
+        final response = await _signInGuest(
+          currentUser,
+          OAuthProvider.google,
           idToken: idToken,
-          // accessToken is not strictly required for ID token sign-in and is no longer
-          // directly available in GoogleSignInAuthentication (v7.0.0+)
         );
 
         final user = response.user;
@@ -855,8 +820,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       }
     }
 
-    // For Apple, use native flow with signInWithIdToken (same as Google)
-    // This handles both new accounts AND existing accounts properly
+    // For Apple, the native flow too, for new and existing accounts
     if (provider == OAuthProvider.apple) {
       try {
         final available = await SignInWithApple.isAvailable();
@@ -880,12 +844,15 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
           throw Exception('Failed to get Apple ID token.');
         }
 
-        // Use signInWithIdToken - this will sign into existing Apple account
-        // or create a new one (switching from anonymous)
-        final response = await _supabase.auth.signInWithIdToken(
-          provider: OAuthProvider.apple,
+        final fullName =
+            '${credential.givenName ?? ''} ${credential.familyName ?? ''}'
+                .trim();
+        final response = await _signInGuest(
+          currentUser,
+          OAuthProvider.apple,
           idToken: idToken,
           nonce: rawNonce,
+          fullName: fullName.isEmpty ? null : fullName,
         );
 
         final user = response.user;
@@ -897,9 +864,6 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
         await _sessionManager.saveSession(session, user);
 
         // Update user metadata with Apple credential info if available
-        final fullName =
-            '${credential.givenName ?? ''} ${credential.familyName ?? ''}'
-                .trim();
         final data = <String, dynamic>{};
         if (fullName.isNotEmpty) data['full_name'] = fullName;
         if (credential.email != null) data['email'] = credential.email;
@@ -982,6 +946,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
   Future<void> deleteAccount() async {
     state = const AsyncValue.data(AppAuthState.loading());
 
+    final deleted = _supabase.auth.currentUser;
     try {
       // Sign out from Google first (best effort)
       await _signOutGoogle();
@@ -1001,6 +966,10 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
           success: true,
         ),
       );
+
+      if (deleted != null) {
+        await ref.read(guestCarrierProvider).forget(guestReaderOf(deleted));
+      }
 
       // Clear ALL local data (SharedPreferences) for complete wipe
       await _sessionManager.clearAllUserData();
