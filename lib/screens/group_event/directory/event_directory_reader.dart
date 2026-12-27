@@ -152,8 +152,8 @@ final eventsDirectoryMonthsProvider = StateProvider<Map<EventPeriod, String?>>(
 );
 
 /// How the Events page draws its events: the list, or one endless
-/// horizontal calendar at week or month zoom.
-enum EventsView { list, weeks, months }
+/// horizontal calendar.
+enum EventsView { list, calendar }
 
 /// Whether Current shows live events first and orders each section by
 /// activity (Live now, Playing later today, Playing tomorrow, Between

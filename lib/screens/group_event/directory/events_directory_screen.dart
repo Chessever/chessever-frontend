@@ -54,9 +54,8 @@ import 'package:skeletonizer/skeletonizer.dart';
 /// Periods (Past, Current, Upcoming), the month filter on Past and Upcoming,
 /// Live first on Current, and four collapsible sections: Pinned, Major
 /// Events, Chess.com and More Events (the FIDE calendar and community
-/// entries) at the bottom. A floating button cycles the list, the week chart
-/// and the month chart, the two charts sharing one endless horizontal
-/// calendar.
+/// entries) at the bottom. A floating button switches between the list and
+/// one endless horizontal calendar.
 ///
 /// With [root] true it is the dock's Events section in the home shell. With
 /// [root] false it has its own back button and scroll chrome, and it is what
@@ -99,19 +98,17 @@ class EventsDirectoryScreen extends HookConsumerWidget {
           ),
       [pageController],
     );
-    int chartDayFor(EventPeriod period, EventsView chartView) =>
-        EventTimelineChartHandle.dayFor(
-          period,
-          months: chartView == EventsView.months,
-          width: MediaQuery.sizeOf(context).width,
-        );
+    int chartDayFor(EventPeriod period) => EventTimelineChartHandle.dayFor(
+      period,
+      width: MediaQuery.sizeOf(context).width,
+    );
 
     final timelineHandle = useMemoized(() {
       final handle = EventTimelineChartHandle();
       // The dock builds the page anew on each visit; a chart opens on the
       // period its tabs show.
-      if (view != EventsView.list) {
-        handle.goToDay(chartDayFor(activePeriod, view));
+      if (view == EventsView.calendar) {
+        handle.goToDay(chartDayFor(activePeriod));
       }
       return handle;
     });
@@ -159,7 +156,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       if (!root || next.item != BottomNavBarItem.tournaments) return;
       if (previous != null && previous.sequence == next.sequence) return;
       chrome.show();
-      if (ref.read(viewProvider) != EventsView.list) {
+      if (ref.read(viewProvider) == EventsView.calendar) {
         timelineHandle.goToDay(timelineDay(DateTime.now()));
         return;
       }
@@ -219,13 +216,13 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     }, [activePeriod]);
 
     void selectChartPeriod(EventPeriod period) {
-      timelineHandle.goToDay(chartDayFor(period, view));
+      timelineHandle.goToDay(chartDayFor(period));
       ref.read(selectedGroupCategoryProvider.notifier).state =
           categoryForEventPeriod(period);
     }
 
     void selectPeriod(EventPeriod period) {
-      if (view != EventsView.list) {
+      if (view == EventsView.calendar) {
         Telemetry.screenTab(context, 'events_${period.name}', method: 'tap');
         selectChartPeriod(period);
         return;
@@ -254,8 +251,8 @@ class EventsDirectoryScreen extends HookConsumerWidget {
         'filter_value': next.name,
       });
       chrome.show();
-      if (view == EventsView.list && next != EventsView.list) {
-        timelineHandle.goToDay(chartDayFor(activePeriod, next));
+      if (view == EventsView.list && next == EventsView.calendar) {
+        timelineHandle.goToDay(chartDayFor(activePeriod));
       }
       ref.read(viewProvider.notifier).state = next;
     }
@@ -394,7 +391,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       controller: chrome,
       child: InkFabStack(
         children: [
-          if (view != EventsView.list)
+          if (view == EventsView.calendar)
             todayButton
           else ...[
             if (liveFirstShown)
@@ -434,10 +431,9 @@ class EventsDirectoryScreen extends HookConsumerWidget {
               ),
             );
           }
-          if (view != EventsView.list && words.isEmpty) {
+          if (view == EventsView.calendar && words.isEmpty) {
             return EventTimelineChart(
               key: const ValueKey('events_timeline_chart'),
-              months: view == EventsView.months,
               handle: timelineHandle,
               liveIds: liveIds,
               now: now.value,

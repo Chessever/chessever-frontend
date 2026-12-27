@@ -35,8 +35,7 @@ const double timelineDotSpace = 9;
 const double timelineStickyLeft = 12;
 const double timelineDotDiameter = 5;
 
-/// How wide a title may run: a long bar gives it more room. [dayWidth] is the
-/// zoom's own, not one on the way to it.
+/// How wide a title may run: a long bar gives it more room.
 double timelineTitleRoom(
   EventTimelineEntry entry, {
   required double dayWidth,
@@ -131,7 +130,6 @@ List<TimelineBarLayout> layoutTimelineBars({
   required double lanePitch,
   required double topPad,
   required double titleMaxWidth,
-  required double zoomDayWidth,
   required TextScaler textScaler,
   required TimelineTitleCache titleCache,
   required TimelineBarState Function(EventTimelineEntry) stateOf,
@@ -158,7 +156,7 @@ List<TimelineBarLayout> layoutTimelineBars({
       textScaler: textScaler,
       maxWidth: timelineTitleRoom(
         entry,
-        dayWidth: zoomDayWidth,
+        dayWidth: dayWidth,
         least: titleMaxWidth,
       ),
     );
@@ -210,7 +208,7 @@ List<TimelineBarLayout> layoutTimelineBars({
   return out;
 }
 
-/// Draws one section's weekend tints, month and today rules and its bars.
+/// Draws one section's month and today rules and its bars.
 class TimelineSectionPainter extends CustomPainter {
   TimelineSectionPainter({
     required this.group,
@@ -218,7 +216,6 @@ class TimelineSectionPainter extends CustomPainter {
     required this.lanes,
     required this.anchorDay,
     required this.todayDay,
-    required this.months,
     required this.liveIds,
     required this.now,
     required this.offsetListenable,
@@ -228,7 +225,6 @@ class TimelineSectionPainter extends CustomPainter {
     required this.lanePitch,
     required this.topPad,
     required this.titleMaxWidth,
-    required this.zoomDayWidth,
     required this.textScaler,
     required this.colors,
     required this.isLight,
@@ -242,7 +238,6 @@ class TimelineSectionPainter extends CustomPainter {
   final EventTimelineLanes lanes;
   final int anchorDay;
   final int todayDay;
-  final bool months;
   final Set<String> liveIds;
   final DateTime now;
   final ValueListenable<double> offsetListenable;
@@ -252,7 +247,6 @@ class TimelineSectionPainter extends CustomPainter {
   final double lanePitch;
   final double topPad;
   final double titleMaxWidth;
-  final double zoomDayWidth;
   final TextScaler textScaler;
   final AppColors colors;
   final bool isLight;
@@ -281,7 +275,6 @@ class TimelineSectionPainter extends CustomPainter {
     lanePitch: lanePitch,
     topPad: topPad,
     titleMaxWidth: titleMaxWidth,
-    zoomDayWidth: zoomDayWidth,
     textScaler: textScaler,
     titleCache: titleCache,
     stateOf: _stateOf,
@@ -319,19 +312,6 @@ class TimelineSectionPainter extends CustomPainter {
     final first = leftDay.floor() - 1;
     final last = rightDay.ceil() + 1;
     double xOf(int day) => (day - anchorDay) * dayWidth - offset + width / 4;
-
-    if (!months) {
-      final tint = Paint()..color = colors.textPrimary.withValues(alpha: 0.03);
-      for (var day = first; day <= last; day++) {
-        final weekday = timelineDate(day).weekday;
-        if (weekday == DateTime.saturday || weekday == DateTime.sunday) {
-          canvas.drawRect(
-            Rect.fromLTWH(xOf(day), 0, dayWidth, size.height),
-            tint,
-          );
-        }
-      }
-    }
 
     final monthLine = Paint()
       ..color = colors.divider.withValues(alpha: 0.85)
@@ -475,7 +455,6 @@ class TimelineSectionPainter extends CustomPainter {
         oldDelegate.lanes != lanes ||
         oldDelegate.anchorDay != anchorDay ||
         oldDelegate.todayDay != todayDay ||
-        oldDelegate.months != months ||
         !setEquals(oldDelegate.liveIds, liveIds) ||
         oldDelegate.now != now ||
         oldDelegate.offsetListenable != offsetListenable ||
@@ -485,7 +464,6 @@ class TimelineSectionPainter extends CustomPainter {
         oldDelegate.lanePitch != lanePitch ||
         oldDelegate.topPad != topPad ||
         oldDelegate.titleMaxWidth != titleMaxWidth ||
-        oldDelegate.zoomDayWidth != zoomDayWidth ||
         oldDelegate.textScaler.scale(12) != textScaler.scale(12) ||
         oldDelegate.colors != colors ||
         oldDelegate.isLight != isLight ||
@@ -504,12 +482,10 @@ DateTime _localDateOfDay(int day) {
 }
 
 final _monthYearFormat = DateFormat.yMMMM('en_US');
-final _weekdayNarrowFormat = DateFormat('EEEEE', 'en_US');
 
 class TimelineDateHeader extends StatelessWidget {
   const TimelineDateHeader({
     super.key,
-    required this.months,
     required this.width,
     required this.anchorDay,
     required this.todayDay,
@@ -519,7 +495,6 @@ class TimelineDateHeader extends StatelessWidget {
     required this.loading,
   });
 
-  final bool months;
   final double width;
   final int anchorDay;
   final int todayDay;
@@ -535,9 +510,6 @@ class TimelineDateHeader extends StatelessWidget {
     final monthStyle = AppTypography.textSmSemiBold.copyWith(
       color: colors.textPrimary,
     );
-    final weekdayStyle = AppTypography.textXxsMedium.copyWith(
-      color: colors.textSecondary,
-    );
     final dayStyle = AppTypography.textXsMedium.copyWith(
       color: colors.textSecondary,
       fontWeight: FontWeight.w600,
@@ -548,12 +520,7 @@ class TimelineDateHeader extends StatelessWidget {
     final monthProbe = _measure('December 2026', monthStyle, textScaler);
     final monthRowHeight = monthProbe.height + 8.sp;
     final circle = math.max(24.sp, textScaler.scale(12.f) + 10.sp);
-    final weekdayProbe = months
-        ? 0.0
-        : _measure('M', weekdayStyle, textScaler).height;
-    final dayRowHeight = months
-        ? circle + 10.sp
-        : weekdayProbe + 2.sp + circle + 8.sp;
+    final dayRowHeight = circle + 10.sp;
     final monthPad = 12.0;
     final cellWidth = math.max(48.0, circle + 16);
 
@@ -672,58 +639,29 @@ class TimelineDateHeader extends StatelessWidget {
                     final first = leftDay.floor();
                     final last = rightDay.ceil();
                     final children = <Widget>[];
-                    if (months) {
-                      for (var day = first - 7; day <= last + 7; day++) {
-                        final date = timelineDate(day);
-                        final isMonday = date.weekday == DateTime.monday;
-                        if (!isMonday && day != todayDay) continue;
-                        // Today's circle takes the place of a Monday it
-                        // would touch.
-                        if (day != todayDay &&
-                            (day - todayDay).abs() * dayWidth < circle) {
-                          continue;
-                        }
-                        final center = xOf(day) + dayWidth / 2;
-                        if (center < -cellWidth || center > width + cellWidth) {
-                          continue;
-                        }
-                        children.add(
-                          Positioned(
-                            left: center - cellWidth / 2,
-                            top: 0,
-                            bottom: 0,
-                            width: cellWidth,
-                            child: Center(child: dayCircle(day)),
-                          ),
-                        );
+                    for (var day = first - 7; day <= last + 7; day++) {
+                      final date = timelineDate(day);
+                      final isMonday = date.weekday == DateTime.monday;
+                      if (!isMonday && day != todayDay) continue;
+                      // Today's circle takes the place of a Monday it would
+                      // touch.
+                      if (day != todayDay &&
+                          (day - todayDay).abs() * dayWidth < circle) {
+                        continue;
                       }
-                    } else {
-                      for (var day = first; day <= last; day++) {
-                        final x = xOf(day);
-                        if (x + dayWidth < 0 || x > width) continue;
-                        final date = timelineDate(day);
-                        children.add(
-                          Positioned(
-                            left: x,
-                            top: 0,
-                            bottom: 0,
-                            width: dayWidth,
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Text(
-                                  _weekdayNarrowFormat.format(date),
-                                  style: weekdayStyle,
-                                  maxLines: 1,
-                                  softWrap: false,
-                                ),
-                                SizedBox(height: 2.sp),
-                                dayCircle(day),
-                              ],
-                            ),
-                          ),
-                        );
+                      final center = xOf(day) + dayWidth / 2;
+                      if (center < -cellWidth || center > width + cellWidth) {
+                        continue;
                       }
+                      children.add(
+                        Positioned(
+                          left: center - cellWidth / 2,
+                          top: 0,
+                          bottom: 0,
+                          width: cellWidth,
+                          child: Center(child: dayCircle(day)),
+                        ),
+                      );
                     }
                     return Stack(
                       clipBehavior: Clip.hardEdge,

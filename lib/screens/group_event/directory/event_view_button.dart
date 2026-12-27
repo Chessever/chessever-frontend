@@ -2,8 +2,8 @@ import 'package:chessever2/screens/group_event/directory/event_directory_reader.
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:flutter/material.dart';
 
-/// Cycles the Events page through the list, the week chart and the month
-/// chart. The glyph shows the view that is on now.
+/// Switches the Events page between the list and the calendar. The glyph
+/// shows the view that is on now.
 class EventViewButton extends StatelessWidget {
   const EventViewButton({
     super.key,
@@ -15,21 +15,18 @@ class EventViewButton extends StatelessWidget {
   final ValueChanged<EventsView> onChanged;
 
   static EventsView _next(EventsView view) => switch (view) {
-    EventsView.list => EventsView.weeks,
-    EventsView.weeks => EventsView.months,
-    EventsView.months => EventsView.list,
+    EventsView.list => EventsView.calendar,
+    EventsView.calendar => EventsView.list,
   };
 
   static IconData _icon(EventsView view) => switch (view) {
     EventsView.list => Icons.view_agenda_outlined,
-    EventsView.weeks => Icons.view_timeline_outlined,
-    EventsView.months => Icons.calendar_view_month_outlined,
+    EventsView.calendar => Icons.calendar_view_month_outlined,
   };
 
   static String _label(EventsView view) => switch (view) {
-    EventsView.list => 'Events as a list. Show the week chart',
-    EventsView.weeks => 'Week chart. Show the month chart',
-    EventsView.months => 'Month chart. Show the list',
+    EventsView.list => 'Events as a list. Show the calendar',
+    EventsView.calendar => 'Event calendar. Show the list',
   };
 
   @override
