@@ -13,6 +13,7 @@ import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
+import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -155,6 +156,13 @@ void main() {
     );
     await entry.run(enter);
     expect(guests, 2, reason: 'A failed try can be repeated.');
+  });
+
+  test('oddly spelled names in the player picker have initials', () {
+    expect(getPlayerInitials('Carlsen, Magnus'), 'MC');
+    for (final name in ['Doig, , Alexander', 'LI  ZHI', ', John', ',', 'X', '']) {
+      expect(getPlayerInitials(name), isNotEmpty, reason: name);
+    }
   });
 
   testWidgets('failed guest sign-in routes to auth without a false success', (
