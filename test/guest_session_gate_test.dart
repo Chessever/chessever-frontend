@@ -767,7 +767,7 @@ void main() {
       later(const Duration(minutes: 1));
       final response = await signIn(client, guest);
       expect(calls.last, 'sign in');
-      expect(problems, isEmpty);
+      expect(problems.single, startsWith('from an earlier save: '));
       server.broken.clear();
       await start().deliver(guestReaderOf(response.user!));
       expect(games(_anna.id), 2);
@@ -802,17 +802,27 @@ void main() {
       expect(client.auth.currentUser!.isAnonymous, isTrue);
     });
 
-    test('an old save does not hide a busy table', () async {
+    test('an earlier save does not hide a table that is busy now', () async {
       final (client, guest, calls) = await authServer(linkCode: 'email_exists');
       await start().capture(_guest, _annaSignIn);
-      later(const Duration(days: 3));
       server.tables['user_favorite_events']!.add({
         ..._star('ev-new', 'Tata Steel'),
         'user_id': _guest,
       });
+      // The same day, and nothing has stopped for the server yet.
+      later(const Duration(hours: 5));
       server.broken['user_favorite_events'] = '57014';
       await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
       expect(calls, ['link']);
+
+      // It recovers, and a later fault starts from the beginning.
+      server.broken.clear();
+      later(const Duration(minutes: 3));
+      await start().capture(_guest, _annaSignIn);
+      server.broken['user_favorite_events'] = '57014';
+      later(const Duration(minutes: 3));
+      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
+      expect(problems, isEmpty);
     });
 
     test('too many requests is no answer about the guest', () async {

@@ -348,33 +348,43 @@ class GuestCarrier {
     }
     final read = await rows.readGuest(guestId);
 
-    final age = former == null ? null : now().difference(former.savedAt);
-    final isRecent =
-        age != null && !age.isNegative && age < const Duration(days: 1);
-    // Not a second tap: a busy server gets time to recover.
-    final isSecondTry = isRecent && age >= const Duration(minutes: 2);
+    // The second try is one after a try that stopped because the server was
+    // busy, and not a second tap: the server gets time to recover.
+    final time = now();
+    var busySince = former?.busySince;
+    if (busySince != null) {
+      final age = time.difference(busySince);
+      if (age.isNegative || age >= const Duration(days: 1)) busySince = null;
+    }
+    final isSecondTry =
+        busySince != null &&
+        time.difference(busySince) >= const Duration(minutes: 2);
     // What an earlier try could read and this one could not is kept, but
     // counts only for the second.
     final kept = {...?former?.rows.tables, ...read.rows.tables};
     final known = isSecondTry ? kept : read.rows.tables;
+    final stops = known.isEmpty || (read.busy.isNotEmpty && !isSecondTry);
     await store.write(
       GuestSnapshot(
         guestId: guestId,
         signIn: signIn,
-        savedAt: isRecent ? former!.savedAt : now(),
+        savedAt: time,
+        busySince: stops ? busySince ?? time : null,
         rows: GuestRows(kept),
       ),
     );
+    if (stops) throw const GuestServerBusy();
 
-    bool isMissing(String table) => !known.containsKey(table);
-    if (known.isEmpty || (read.busy.keys.any(isMissing) && !isSecondTry)) {
-      throw const GuestServerBusy();
+    final unread = {...read.busy, ...read.broken};
+    void report(String what, Iterable<String> tables) {
+      if (tables.isEmpty) return;
+      onProblem?.call(
+        '$what: ${[for (final t in tables) '$t (${unread[t]})'].join(', ')}',
+      );
     }
-    final missing = [
-      for (final entry in {...read.busy, ...read.broken}.entries)
-        if (isMissing(entry.key)) '${entry.key} (${entry.value})',
-    ];
-    if (missing.isNotEmpty) onProblem?.call('not read: ${missing.join(', ')}');
+
+    report('not read', unread.keys.where((t) => !kept.containsKey(t)));
+    report('from an earlier save', unread.keys.where(kept.containsKey));
   });
 
   /// Joins what waits on this phone for [reader] into their account. What

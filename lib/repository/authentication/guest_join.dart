@@ -138,6 +138,7 @@ class GuestSnapshot {
     required this.guestId,
     required this.signIn,
     required this.savedAt,
+    this.busySince,
     this.rows = const GuestRows(),
     GuestJoinPlan? rest,
     this.moved = const {},
@@ -149,6 +150,10 @@ class GuestSnapshot {
   final String guestId;
   final GuestSignIn signIn;
   final DateTime savedAt;
+
+  /// When a sign-in first stopped because the server was too busy to give all
+  /// of [rows]; null once a save was enough.
+  final DateTime? busySince;
 
   /// What the guest had, without the tables that are planned already.
   final GuestRows rows;
@@ -181,6 +186,7 @@ class GuestSnapshot {
     guestId: guestId,
     signIn: signIn,
     savedAt: savedAt,
+    busySince: busySince,
     rows: rows ?? this.rows,
     rest: rest ?? this.rest,
     moved: moved ?? this.moved,
@@ -225,6 +231,7 @@ class GuestSnapshot {
     'guest': guestId,
     'signIn': signIn.toJson(),
     'savedAt': savedAt.toUtc().toIso8601String(),
+    'busySince': busySince?.toUtc().toIso8601String(),
     'rows': rows.tables,
     'rest': rest.tables,
     'moved': moved,
@@ -242,6 +249,7 @@ class GuestSnapshot {
         guestId: guestId,
         signIn: GuestSignIn.fromJson(json['signIn'] as Map),
         savedAt: DateTime.tryParse(_text(json['savedAt'])) ?? DateTime.now(),
+        busySince: DateTime.tryParse(_text(json['busySince'])),
         rows: GuestRows.fromJson(json['rows'] as Map),
         rest: json['rest'] is Map
             ? GuestJoinPlan.fromJson(json['rest'] as Map)
@@ -399,6 +407,7 @@ const List<String> kGuestGameColumns = [
   'move_nags',
   'last_opened_at',
   'created_at',
+  'updated_at',
 ];
 
 /// `share_token` stays with the guest's folder: it is one public link.

@@ -219,12 +219,14 @@ class _AuthButtonWidget extends ConsumerWidget {
     WidgetRef ref,
     Future<AppUser?> Function(AuthScreenNotifier auth) signIn,
   ) async {
+    // The loading state replaces these buttons, so this context is gone by the
+    // time the answer comes.
+    final messenger = ScaffoldMessenger.of(context);
     try {
       await signIn(ref.read(authScreenProvider.notifier));
     } on GuestServerBusy {
-      if (!context.mounted) return;
-      showAppSnack(
-        context,
+      showAppSnackOn(
+        messenger,
         'Could not sign in. Please try again.',
         tone: AppSnackTone.danger,
       );
