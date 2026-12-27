@@ -15,6 +15,7 @@ class GamesSectionHeader extends StatelessWidget {
     required this.title,
     this.detail,
     this.gameCount,
+    this.countNoun = 'game',
     this.subtitle,
     this.titleMaxLines = 1,
     this.trailing = const [],
@@ -34,6 +35,9 @@ class GamesSectionHeader extends StatelessWidget {
   /// "12 games" at the end of the title's line; never cut, the title gives
   /// way to it.
   final int? gameCount;
+
+  /// The noun [gameCount] counts ("game", "event").
+  final String countNoun;
 
   /// A second, quieter line.
   final String? subtitle;
@@ -95,7 +99,7 @@ class GamesSectionHeader extends StatelessWidget {
         ),
         if (gameCount case final count?)
           Text(
-            '  ${countLabel(count, 'game')}',
+            '  ${countLabel(count, countNoun)}',
             style: detailStyle,
             maxLines: 1,
             softWrap: false,

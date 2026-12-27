@@ -31,6 +31,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/live_first_capsule.dart';
@@ -44,14 +45,13 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:skeletonizer/skeletonizer.dart';
 
-/// The dock's Events section: the desktop Events directory's structure, on
-/// the website's public `/api/events/directory` timeline.
+/// The dock's Events section: every event the website's public timeline
+/// lists, grouped in one scroll instead of behind scope choices.
 ///
-/// Scopes (Major Events, All Events, Chess.com), periods (Past, Current,
-/// Upcoming), the month filter on Past and Upcoming, Live first on Current,
-/// grouped sections (Pinned, Live now, Playing later today, Playing tomorrow,
-/// Between rounds, months, Coming up, Latest results), poster cards and
-/// paging. The old Past/Current/Upcoming list stays in
+/// Periods (Past, Current, Upcoming), the month filter on Past and Upcoming,
+/// Live first on Current, and four collapsible sections: Pinned, Major
+/// Events, Chess.com and More Events (the FIDE calendar and community
+/// entries) at the bottom. The old Past/Current/Upcoming list stays in
 /// [GroupEventScreen], reached from Discovery's Events tile.
 class EventsDirectoryScreen extends HookConsumerWidget {
   const EventsDirectoryScreen({super.key, this.root = true});
@@ -91,7 +91,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     final searchScrollController = useScrollController();
     final pagingFlights = useRef(0);
 
-    final filter = ref.watch(eventsDirectoryFilterProvider);
     final months = ref.watch(eventsDirectoryMonthsProvider);
     final query = ref.watch(eventsDirectoryQueryProvider);
     final liveFirst = ref.watch(eventsDirectoryLiveFirstProvider);
@@ -101,7 +100,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     );
     final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
 
-    // A minute clock keeps the countdowns and the current activity sections
+    // A minute clock keeps the countdowns and the current activity ordering
     // honest while the page is visible.
     final now = useState(DateTime.now());
     final foreground = TickerMode.valuesOf(context).enabled;
@@ -139,7 +138,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       if (activePeriod != EventPeriod.current) return;
       final selection = eventDirectorySelection(
         period: EventPeriod.current,
-        filter: filter,
         months: months,
         query: query,
       );
@@ -184,16 +182,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       Telemetry.screenTab(context, 'events_${period.name}', method: 'tap');
       ref.read(selectedGroupCategoryProvider.notifier).state =
           categoryForEventPeriod(period);
-    }
-
-    void selectFilter(EventDirectoryFilter next) {
-      if (next == filter) return;
-      Telemetry.log(TelemetryEvents.listFilterChanged, {
-        'list': 'events_directory',
-        'filter_key': 'scope',
-        'filter_value': next.name,
-      });
-      ref.read(eventsDirectoryFilterProvider.notifier).state = next;
     }
 
     void selectMonth(String? month) {
@@ -270,7 +258,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
 
     final currentSelection = eventDirectorySelection(
       period: EventPeriod.current,
-      filter: filter,
       months: months,
       query: query,
     );
@@ -279,33 +266,23 @@ class EventsDirectoryScreen extends HookConsumerWidget {
         : null;
     final liveCount = currentPage == null
         ? (liveIds.isNotEmpty ? liveIds.length : null)
-        : currentPage.groups.values
-              .expand((cards) => cards)
-              .where((card) => card.isLiveAmong(liveIds))
-              .length;
+        : [
+            ...currentPage.major,
+            ...currentPage.chesscom,
+            ...currentPage.other,
+          ].where((card) => card.isLiveAmong(liveIds)).length;
     // Live first belongs to Current alone and stays reachable even when
-    // nothing is live: it switches between activity sections and the
+    // nothing is live: it switches between activity ordering and the
     // favourites ranking.
     final liveFirstShown = activePeriod == EventPeriod.current;
     final showMonthButton = activePeriod != EventPeriod.current;
-    // The scope and the period's own filter (Live first or Month) float
-    // above the search button; the list clears all three.
+    // One period button (Live first or Month) sits above the search button.
     final buttonsAboveSearch =
-        (liveFirstShown ? 1 : 0) + (showMonthButton ? 1 : 0) + 1;
+        (liveFirstShown ? 1 : 0) + (showMonthButton ? 1 : 0);
 
     void pressLiveFirst() {
       ref.read(eventsDirectoryLiveFirstProvider.notifier).state = !liveFirst;
     }
-
-    final scopeButton = InkFab(
-      key: const ValueKey('events_scope_fab'),
-      label:
-          'Events: ${filter.label}. Switch to '
-          '${nextEventDirectoryFilter(filter).label}',
-      glyph: (color, size) =>
-          Icon(eventDirectoryFilterIcon(filter), size: size, color: color),
-      onTap: () => selectFilter(nextEventDirectoryFilter(filter)),
-    );
 
     final monthLabel = eventMonthLabel(months[activePeriod]);
     final monthButton = InkFab(
@@ -343,7 +320,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
               onTap: pressLiveFirst,
             ),
           if (showMonthButton) monthButton,
-          scopeButton,
           SearchInkFab(
             key: e2eKey(E2eIds.eventsSearchButton),
             label: 'Search events',
@@ -360,15 +336,12 @@ class EventsDirectoryScreen extends HookConsumerWidget {
             return Material(
               color: colors.background,
               child: _EventDirectorySearchList(
-                filter: filter,
                 query: query,
                 now: now.value,
                 liveIds: liveIds,
                 scrollController: searchScrollController,
                 onOpen: openCard,
                 onClearSearch: resetSearch,
-                onSearchAllEvents: () =>
-                    selectFilter(EventDirectoryFilter.fide),
               ),
             );
           }
@@ -393,7 +366,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
               final period = EventPeriod.values[index];
               final selection = eventDirectorySelection(
                 period: period,
-                filter: filter,
                 months: months,
                 query: query,
               );
@@ -408,7 +380,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
                 scrollController: scrollControllers[period]!,
                 onOpen: openCard,
                 onClearSearch: resetSearch,
-                onSeePast: () => selectPeriod(EventPeriod.past),
               );
             },
           );
@@ -497,7 +468,8 @@ class _OwnChromeRegion extends StatelessWidget {
       owned ? ScrollChromeRegion(controller: controller, child: child) : child;
 }
 
-/// One period's list on the website's directory timeline.
+/// One period's list: Pinned, Major Events, Chess.com and More Events as
+/// collapsible sections in one scroll.
 class _EventDirectoryList extends ConsumerStatefulWidget {
   const _EventDirectoryList({
     super.key,
@@ -510,7 +482,6 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
     required this.scrollController,
     required this.onOpen,
     required this.onClearSearch,
-    required this.onSeePast,
   });
 
   final EventPeriod period;
@@ -522,7 +493,6 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
   final ScrollController scrollController;
   final ValueChanged<EventCardData> onOpen;
   final VoidCallback onClearSearch;
-  final VoidCallback onSeePast;
 
   @override
   ConsumerState<_EventDirectoryList> createState() =>
@@ -531,12 +501,13 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
 
 class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     with AutomaticKeepAliveClientMixin {
-  List<EventDirectoryPage> _more = const [];
+  List<EventDirectoryMergedPage> _more = const [];
   bool _loadingMore = false;
   bool _failedMore = false;
   int _generation = 0;
-  EventDirectoryPage? _lastFirst;
+  EventDirectoryMergedPage? _lastFirst;
   late DateTime _lastNow;
+  final Set<String> _collapsed = {};
 
   @override
   bool get wantKeepAlive => true;
@@ -556,6 +527,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
       _loadingMore = false;
       _failedMore = false;
       _lastFirst = null;
+      _collapsed.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.scrollController.hasClients) {
           widget.scrollController.jumpTo(0);
@@ -590,8 +562,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
       _failedMore = false;
     });
     try {
-      final page = await ref.read(eventDirectoryReaderProvider).directory((
-        filter: selection.filter,
+      final page = await ref.read(eventDirectoryReaderProvider).directoryAll((
         period: selection.period,
         query: selection.query,
         date: selection.date,
@@ -638,6 +609,52 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     }
   }
 
+  void _toggleSection(String title) {
+    HapticFeedbackService.buttonPress();
+    setState(() {
+      if (!_collapsed.remove(title)) _collapsed.add(title);
+    });
+  }
+
+  List<EventCardData> _collect(
+    List<EventDirectoryMergedPage> pages,
+    List<EventCardData> Function(EventDirectoryMergedPage) pick,
+  ) {
+    final out = <EventCardData>[];
+    final seen = <(String, String?)>{};
+    for (final page in pages) {
+      for (final card in pick(page)) {
+        if (seen.add((card.slug, card.edition))) out.add(card);
+      }
+    }
+    return out;
+  }
+
+  List<EventCardData> _orderByDate(
+    List<EventCardData> cards, {
+    required bool past,
+  }) {
+    final copy = [...cards];
+    DateTime? day(EventCardData card) => eventDirectoryCalendarDay(
+      past
+          ? (card.end ?? card.start ?? card.startsAt)
+          : (card.start ?? card.startsAt ?? card.end),
+    );
+    copy.sort((a, b) {
+      final da = day(a);
+      final db = day(b);
+      if (da == null && db == null) {
+        return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+      }
+      if (da == null) return 1;
+      if (db == null) return -1;
+      final byDate = past ? db.compareTo(da) : da.compareTo(db);
+      if (byDate != 0) return byDate;
+      return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    });
+    return copy;
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -650,58 +667,66 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     final pages = [if (shownFirst != null) shownFirst, ..._more];
     final next = pages.lastOrNull?.nextPage;
 
-    final groups = <String, List<EventCardData>>{};
-    final seen = <(String, String?)>{};
-    for (final page in pages) {
-      for (final entry in page.groups.entries) {
-        for (final card in entry.value) {
-          if (seen.add((card.slug, card.edition))) {
-            (groups[entry.key] ??= []).add(card);
-          }
-        }
-      }
-    }
+    var major = _collect(pages, (page) => page.major);
+    var chesscom = _collect(pages, (page) => page.chesscom);
+    var other = _collect(pages, (page) => page.other);
+
     final current = selection.period == EventPeriod.current;
     final now = widget.now;
     final live = current ? widget.liveIds : const <String>{};
-    if (current && groups.isNotEmpty) {
-      final coming = <EventCardData>[];
-      final finished = <EventCardData>[];
-      final cards = <EventCardData>[];
-      final chesscom = selection.filter == EventDirectoryFilter.chesscom;
-      for (final card in groups.values.expand((list) => list)) {
-        (!chesscom || card.isLiveAmong(live)
-                ? cards
-                : switch (card.state) {
-                    'upcoming' => coming,
-                    'past' => finished,
-                    _ => cards,
-                  })
-            .add(card);
+
+    // Pinned events lead Current and Upcoming whichever group they came from.
+    final pinned = <EventCardData>[];
+    if (selection.period != EventPeriod.past) {
+      List<EventCardData> stripPinned(List<EventCardData> cards) {
+        final rest = <EventCardData>[];
+        for (final card in cards) {
+          if (card.pinnedAt != null) {
+            pinned.add(card);
+          } else {
+            rest.add(card);
+          }
+        }
+        return rest;
       }
-      final ordered = {
-        if (widget.liveFirst)
-          ...currentEventGroups(cards, now, liveEventIds: live)
-        else if (cards.isNotEmpty)
-          selection.period.label: rankCurrent(ref, cards, live),
-        if (coming.isNotEmpty) 'Coming up': coming,
-        if (finished.isNotEmpty) 'Latest results': finished,
-      };
-      groups
-        ..clear()
-        ..addAll(ordered);
+
+      major = stripPinned(major);
+      chesscom = stripPinned(chesscom);
+      other = stripPinned(other);
+      pinned.sort((a, b) {
+        final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
+        return byPin != 0 ? byPin : a.slug.compareTo(b.slug);
+      });
     }
-    if (!current && groups.isNotEmpty && selection.month == null) {
-      final sections = monthSections(
-        selection.period,
-        groups.values.expand((list) => list),
-      );
-      groups
-        ..clear()
-        ..addAll(sections);
+
+    if (current) {
+      List<EventCardData> orderCurrent(List<EventCardData> cards) {
+        if (cards.isEmpty) return cards;
+        if (widget.liveFirst) {
+          final groups = currentEventGroups(cards, now, liveEventIds: live);
+          return [for (final group in groups.values) ...group];
+        }
+        return rankCurrent(ref, cards, live);
+      }
+
+      major = orderCurrent(major);
+      chesscom = orderCurrent(chesscom);
+      other = orderCurrent(other);
+    } else {
+      final past = selection.period == EventPeriod.past;
+      major = _orderByDate(major, past: past);
+      chesscom = _orderByDate(chesscom, past: past);
+      other = _orderByDate(other, past: past);
     }
+
+    final sections = <({String title, List<EventCardData> cards})>[
+      if (pinned.isNotEmpty) (title: 'Pinned', cards: pinned),
+      if (major.isNotEmpty) (title: 'Major Events', cards: major),
+      if (chesscom.isNotEmpty) (title: 'Chess.com', cards: chesscom),
+      if (other.isNotEmpty) (title: 'More Events', cards: other),
+    ];
+
     final showMore = next != null;
-    final latestResults = groups.containsKey('Latest results');
     final endClearance = _endClearance(
       context,
       clearsFloatingButtons: true,
@@ -749,7 +774,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
         shownFirst == null &&
         !firstAsync.isLoading) {
       body = message(
-        'Couldn\'t load ${selection.filter.label}',
+        "Couldn't load events",
         action: actionButton(
           'Retry',
           () => ref.invalidate(eventDirectoryPageProvider(selection)),
@@ -757,65 +782,48 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
       );
     } else if (pages.isEmpty) {
       body = _DirectorySkeleton(endClearance: endClearance);
-    } else if (groups.isEmpty) {
-      final emptyText =
-          selection.filter == EventDirectoryFilter.chesscom &&
-              selection.period == EventPeriod.upcoming &&
-              selection.query.isEmpty
-          ? 'No upcoming Chess.com events are announced yet.'
-          : 'No events match these filters.';
+    } else if (sections.isEmpty) {
       body = message(
-        emptyText,
+        'No events match these filters.',
         action: selection.query.isNotEmpty
             ? actionButton('Clear search', widget.onClearSearch)
-            : selection.filter == EventDirectoryFilter.chesscom &&
-                  selection.period != EventPeriod.past
-            ? actionButton('See past events', widget.onSeePast)
             : null,
       );
     } else {
       final slivers = <Widget>[];
-      for (final entry in groups.entries) {
-        if (entry.key != selection.period.label) {
+      for (final section in sections) {
+        final expanded = !_collapsed.contains(section.title);
+        slivers.add(
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: expanded ? 6.sp : 2.sp),
+              child: GamesSectionHeader(
+                title: section.title,
+                gameCount: section.cards.length,
+                countNoun: 'event',
+                isExpanded: expanded,
+                toggleLabel: section.title,
+                onToggle: () => _toggleSection(section.title),
+              ),
+            ),
+          ),
+        );
+        if (expanded) {
           slivers.add(
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(2.sp, 7.h, 2.sp, 10.h),
-                child: Text(
-                  entry.key,
-                  style: AppTypography.textSmMedium.copyWith(
-                    color: colors.textPrimary,
-                    fontSize: 15.f,
-                    fontWeight: FontWeight.w600,
-                  ),
+            SliverList.builder(
+              itemCount: section.cards.length,
+              itemBuilder: (context, index) => Padding(
+                padding: EdgeInsets.only(bottom: 12.sp),
+                child: EventDirectoryCard(
+                  card: section.cards[index],
+                  now: now,
+                  live: section.cards[index].isLiveAmong(live),
+                  onOpen: () => widget.onOpen(section.cards[index]),
                 ),
               ),
             ),
           );
         }
-        slivers.add(
-          SliverList.builder(
-            itemCount: entry.value.length,
-            itemBuilder: (context, index) => Padding(
-              padding: EdgeInsets.only(bottom: 12.sp),
-              child: EventDirectoryCard(
-                card: entry.value[index],
-                now: now,
-                live: entry.value[index].isLiveAmong(live),
-                onOpen: () => widget.onOpen(entry.value[index]),
-              ),
-            ),
-          ),
-        );
-      }
-      if (latestResults) {
-        slivers.add(
-          SliverToBoxAdapter(
-            child: Center(
-              child: actionButton('All past events', widget.onSeePast),
-            ),
-          ),
-        );
       }
       if (showMore) {
         slivers.add(
@@ -893,28 +901,24 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
   }
 }
 
-/// The full-page search: all three periods in the chosen scope, Current,
-/// Upcoming then Past, ignoring the month. Paging is per period.
+/// The full-page search: all three periods, Current, Upcoming then Past,
+/// ignoring the month. Paging is per period.
 class _EventDirectorySearchList extends ConsumerStatefulWidget {
   const _EventDirectorySearchList({
-    required this.filter,
     required this.query,
     required this.now,
     required this.liveIds,
     required this.scrollController,
     required this.onOpen,
     required this.onClearSearch,
-    required this.onSearchAllEvents,
   });
 
-  final EventDirectoryFilter filter;
   final String query;
   final DateTime now;
   final Set<String> liveIds;
   final ScrollController scrollController;
   final ValueChanged<EventCardData> onOpen;
   final VoidCallback onClearSearch;
-  final VoidCallback onSearchAllEvents;
 
   @override
   ConsumerState<_EventDirectorySearchList> createState() =>
@@ -929,15 +933,15 @@ class _EventDirectorySearchListState
     EventPeriod.past,
   ];
 
-  final Map<EventPeriod, List<EventDirectoryPage>> _more = {};
+  final Map<EventPeriod, List<EventDirectoryMergedPage>> _more = {};
   final Set<EventPeriod> _loading = {};
   final Set<EventPeriod> _failed = {};
+  final Set<EventPeriod> _collapsed = {};
   int _generation = 0;
 
   EventDirectorySelection _selection(EventPeriod period) =>
       eventDirectorySelection(
         period: period,
-        filter: widget.filter,
         months: const {},
         query: widget.query,
       );
@@ -945,11 +949,12 @@ class _EventDirectorySearchListState
   @override
   void didUpdateWidget(covariant _EventDirectorySearchList oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.filter != widget.filter || oldWidget.query != widget.query) {
+    if (oldWidget.query != widget.query) {
       _generation++;
       _more.clear();
       _loading.clear();
       _failed.clear();
+      _collapsed.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.scrollController.hasClients) {
           widget.scrollController.jumpTo(0);
@@ -967,8 +972,7 @@ class _EventDirectorySearchListState
       _failed.remove(period);
     });
     try {
-      final page = await ref.read(eventDirectoryReaderProvider).directory((
-        filter: selection.filter,
+      final page = await ref.read(eventDirectoryReaderProvider).directoryAll((
         period: selection.period,
         query: selection.query,
         date: selection.date,
@@ -988,13 +992,20 @@ class _EventDirectorySearchListState
     }
   }
 
+  void _togglePeriod(EventPeriod period) {
+    HapticFeedbackService.buttonPress();
+    setState(() {
+      if (!_collapsed.remove(period)) _collapsed.add(period);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final selections = {
       for (final period in _periods) period: _selection(period),
     };
-    final pages = <EventPeriod, List<EventDirectoryPage>>{};
+    final pages = <EventPeriod, List<EventDirectoryMergedPage>>{};
     var anyLoading = false;
     var anyError = false;
     var anyValue = false;
@@ -1061,7 +1072,7 @@ class _EventDirectorySearchListState
     }
     if (!anyValue && anyError) {
       return message(
-        'Couldn\'t search events',
+        "Couldn't search events",
         actions: [
           actionButton('Retry', () {
             for (final selection in selections.values) {
@@ -1075,10 +1086,10 @@ class _EventDirectorySearchListState
     final seen = <(String, String?)>{};
     final sections = <(EventPeriod, List<EventCardData>, int?)>[];
     for (final period in _periods) {
-      final list = pages[period] ?? const <EventDirectoryPage>[];
+      final list = pages[period] ?? const <EventDirectoryMergedPage>[];
       final cards = <EventCardData>[];
       for (final page in list) {
-        for (final card in page.groups.values.expand((items) => items)) {
+        for (final card in [...page.major, ...page.chesscom, ...page.other]) {
           if (seen.add((card.slug, card.edition))) cards.add(card);
         }
       }
@@ -1088,47 +1099,48 @@ class _EventDirectorySearchListState
     }
 
     if (sections.isEmpty) {
-      final actions = <Widget>[
-        if (widget.filter == EventDirectoryFilter.all)
-          actionButton('Search All Events', widget.onSearchAllEvents),
-        actionButton('Clear search', widget.onClearSearch),
-      ];
-      return message('No events match these filters.', actions: actions);
+      return message(
+        'No events match these filters.',
+        actions: [actionButton('Clear search', widget.onClearSearch)],
+      );
     }
 
     final slivers = <Widget>[];
     for (final (period, cards, next) in sections) {
+      final expanded = !_collapsed.contains(period);
       slivers.add(
         SliverToBoxAdapter(
           child: Padding(
-            padding: EdgeInsets.fromLTRB(2.sp, 7.h, 2.sp, 10.h),
-            child: Text(
-              period.label,
-              style: AppTypography.textSmMedium.copyWith(
-                color: colors.textPrimary,
-                fontSize: 15.f,
-                fontWeight: FontWeight.w600,
+            padding: EdgeInsets.only(bottom: expanded ? 6.sp : 2.sp),
+            child: GamesSectionHeader(
+              title: period.label,
+              gameCount: cards.length,
+              countNoun: 'event',
+              isExpanded: expanded,
+              toggleLabel: period.label,
+              onToggle: () => _togglePeriod(period),
+            ),
+          ),
+        ),
+      );
+      if (expanded) {
+        slivers.add(
+          SliverList.builder(
+            itemCount: cards.length,
+            itemBuilder: (context, index) => Padding(
+              padding: EdgeInsets.only(bottom: 12.sp),
+              child: EventDirectoryCard(
+                card: cards[index],
+                now: widget.now,
+                live: period == EventPeriod.current
+                    ? cards[index].isLiveAmong(widget.liveIds)
+                    : false,
+                onOpen: () => widget.onOpen(cards[index]),
               ),
             ),
           ),
-        ),
-      );
-      slivers.add(
-        SliverList.builder(
-          itemCount: cards.length,
-          itemBuilder: (context, index) => Padding(
-            padding: EdgeInsets.only(bottom: 12.sp),
-            child: EventDirectoryCard(
-              card: cards[index],
-              now: widget.now,
-              live: period == EventPeriod.current
-                  ? cards[index].isLiveAmong(widget.liveIds)
-                  : false,
-              onOpen: () => widget.onOpen(cards[index]),
-            ),
-          ),
-        ),
-      );
+        );
+      }
       if (next != null) {
         slivers.add(
           SliverToBoxAdapter(

@@ -1,26 +1,8 @@
-import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-
-/// The scope cycle behind the Events page's floating tristate button:
-/// Major Events -> All Events -> Chess.com -> Major Events.
-EventDirectoryFilter nextEventDirectoryFilter(EventDirectoryFilter filter) =>
-    switch (filter) {
-      EventDirectoryFilter.all => EventDirectoryFilter.fide,
-      EventDirectoryFilter.fide => EventDirectoryFilter.chesscom,
-      EventDirectoryFilter.chesscom => EventDirectoryFilter.all,
-    };
-
-/// The icon the scope's floating button wears for each choice.
-IconData eventDirectoryFilterIcon(EventDirectoryFilter filter) =>
-    switch (filter) {
-      EventDirectoryFilter.all => Icons.emoji_events_outlined,
-      EventDirectoryFilter.fide => Icons.public,
-      EventDirectoryFilter.chesscom => Icons.bolt,
-    };
 
 /// Opens the Past and Upcoming month picker. Resolves to `YYYY-MM`, an
 /// empty string for "All months", or null when dismissed.
