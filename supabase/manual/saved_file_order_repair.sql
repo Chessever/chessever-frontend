@@ -32,20 +32,34 @@
 --
 -- One failed test leaves the whole upload as it is.
 --
--- A game's new created_at is its upload's last created_at minus one
--- microsecond per place, what the apps write now. updated_at follows only on
--- rows nobody changed since. Nothing else is touched, and the plan keeps the
--- old times.
+-- WHAT IT CHANGES. A game's created_at becomes its upload's last created_at
+-- minus one microsecond per place, what the apps write now. updated_at becomes
+-- the same, on purpose, on games nobody changed since: installed desktop
+-- versions list by it. A game somebody changed keeps its updated_at. Nothing
+-- else is touched, and the plan keeps the old times.
 --
--- Published books are snapshots and do not change. The next time an owner
--- refreshes a book's games, its source reads as changed and the book is
--- imported once more, in the file's order. People following a shared database
--- see the new order at once.
+-- WHO NOTICES. No push goes out. Realtime does send every changed row to the
+-- owner's open apps, up to 16,500 for the named file, and they reload their
+-- list, so run it at a quiet hour. Published books are snapshots and do not
+-- change; the next time an owner refreshes a book's games it is imported once
+-- more, in the file's order. People following a shared database see the new
+-- order at once.
+--
+-- STEPS. Run directly after planning. Every run takes a batch number of its
+-- own, so that each can be undone alone.
 --
 --   select * from saved_file_order_count();     -- reads only
 --   select saved_file_order_prepare();          -- replaces an open plan
---   select saved_file_order_run(1, 5000);       -- until uploads = 0
---   select saved_file_order_revert(1);
+--   select saved_file_order_run(1, 5000);       -- then 2, 3, ... until uploads = 0
+--   select saved_file_order_revert(1);          -- undoes run 1
+--
+-- When nobody needs the undo any more, remove it all: the plan holds account
+-- ids.
+--
+--   drop function saved_file_order_count(), saved_file_order_prepare(uuid),
+--     saved_file_order_run(integer, integer), saved_file_order_revert(integer),
+--     saved_file_order_judge(uuid);
+--   drop table saved_file_order_repairs;
 
 begin;
 set local lock_timeout = '3s';
@@ -93,6 +107,7 @@ create or replace function public.saved_file_order_judge(
     where p_user is null or t.user_id = p_user
   ), read as (
     select s.id, s.user_id, s.folder_id, s.created_at, s.updated_at,
+           s.ctid as tid,
            case when s.source_game_id is null then s.chess_game ->> 'id' end as game_id
     from public.user_saved_analyses s
     where s.user_id in (select a.user_id from account a)
@@ -107,6 +122,8 @@ create or replace function public.saved_file_order_judge(
            bool_and(g.placed) as placed, bool_or(g.placed) as ours,
            min(g.place) as lo, max(g.place) as hi,
            count(distinct g.place) as places,
+           (array_agg(g.tid order by g.place))[1]
+             > (array_agg(g.tid order by g.place desc))[1] as low_last,
            array_position(array[
              '8db42606372d34cd3ed08b9ad630d17adff079528c6457fedb5539159085f963',
              'e87979c201aa5afc0d25d3768bc84477a8823e70946908dc68a501fbe57c342f',
@@ -156,10 +173,14 @@ create or replace function public.saved_file_order_judge(
                           or m.until < interval '1 millisecond')
                then 'already in order, or a new upload beside it'
              when not bool_and(m.placed) then 'other games saved in between'
-             when bool_or(m.is_last and m.n = 250
+             when bool_or(m.is_last and m.n + m.missing >= 250
                           and m.until < interval '2 minutes')
                then 'may go on after a pause'
-             when bool_or(h.two_files) then 'two files in it'
+             -- In a lone request the lowest place written after the highest may
+             -- be a second file's start. Disk order proves nothing, so it only
+             -- ever leaves an upload out.
+             when bool_or(h.two_files) or (count(*) = 1 and bool_or(m.low_last))
+               then 'two files in it'
              when min(m.lo) > 2 then 'starts after place 2'
              when bool_or(m.lo < m.before_hi
                           or (m.lo = m.before_hi and not h.repeats))
@@ -171,7 +192,8 @@ create or replace function public.saved_file_order_judge(
              when sum(m.missing) > greatest(2, sum(m.n) / 50)
                then 'too many places missing'
              when count(m.part) > 0 and (count(m.part) <> 3
-                    or min(m.lo) <> 0 or max(m.hi) <> 16500)
+                    or min(m.lo) <> 0 or max(m.hi) <> 16500
+                    or sum(m.places) <> 16500)
                then 'the named file is not whole'
            end as left_out
     from measured m join held h using (user_id, upload_no)
@@ -241,12 +263,17 @@ declare
   v_n integer;
   v_games integer := 0;
   v_uploads integer := 0;
-  v_changed integer := 0;
+  v_gone integer := 0;
+  v_skipped integer := 0;
 begin
   if current_setting('saved_file_order.approved', true) is distinct from 'yes' then
     raise exception 'saved_file_order_repair is prepared, not approved';
   end if;
-  -- Keeps updated_at, and queues no notifications for the change.
+  if exists (select 1 from public.saved_file_order_repairs r where r.batch = p_batch) then
+    raise exception 'batch % was used before: a step needs its own number', p_batch;
+  end if;
+  -- No trigger runs: updated_at is only what this sets, and no notification is
+  -- queued.
   set local session_replication_role = replica;
   set local lock_timeout = '3s';
   for v_upload in
@@ -256,6 +283,23 @@ begin
     group by 1, 2 order by 1, 2
   loop
     exit when v_games >= p_rows;
+    -- A game removed and put back since the plan has its old time and a new id:
+    -- it would fall behind the file. The next plan includes it.
+    if exists (
+      select 1 from public.user_saved_analyses s
+      where s.user_id = v_upload.user_id
+        and s.created_at in (
+          select r.old_created_at from public.saved_file_order_repairs r
+          where r.batch is null and r.user_id = v_upload.user_id
+            and r.upload = v_upload.upload)
+        and not exists (
+          select 1 from public.saved_file_order_repairs r
+          where r.analysis_id = s.id and r.batch is null
+            and r.upload = v_upload.upload)
+    ) then
+      v_skipped := v_skipped + 1;
+      continue;
+    end if;
     update public.user_saved_analyses s
     set created_at = r.new_created_at,
         updated_at = case when s.updated_at = r.old_updated_at
@@ -271,10 +315,10 @@ begin
     v_games := v_games + v_n;
     v_uploads := v_uploads + 1;
     -- Games removed since the plan was made.
-    v_changed := v_changed + v_upload.games - v_n;
+    v_gone := v_gone + v_upload.games - v_n;
   end loop;
   return jsonb_build_object('batch', p_batch, 'uploads', v_uploads,
-    'games', v_games, 'gone_since', v_changed);
+    'games', v_games, 'gone_since', v_gone, 'skipped', v_skipped);
 end;
 $$;
 
