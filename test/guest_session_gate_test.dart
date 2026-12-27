@@ -43,17 +43,26 @@ GuestRow _star(String id, String name, [Map<String, dynamic>? metadata]) => {
 };
 
 /// A guest with a like, a saved game with a note, a star and a player.
-final _guestRows = GuestRows(
-  players: const [
+final _guestRows = GuestRows({
+  for (final table in kGuestTables.keys) table: const [],
+  'user_favorite_players': const [
     {'player_name': 'Anand, Viswanathan', 'fide_id': '5000017'},
   ],
-  events: [_star('ev-1', 'World Blitz')],
-  folders: [_folder('likes', 'My Likes', liked: true), _folder('own', 'Prep')],
-  games: [
+  'user_favorite_events': [_star('ev-1', 'World Blitz')],
+  'user_folders': [
+    _folder('likes', 'My Likes', liked: true),
+    _folder('own', 'Prep'),
+  ],
+  'user_saved_analyses': [
     _game('like', 'likes', source: 'game-1'),
     _game('saved', 'own', source: 'game-2', notes: 'my idea'),
   ],
-);
+});
+
+/// An account that was read and holds nothing.
+final _nothing = GuestRows({
+  for (final table in kGuestTables.keys) table: const [],
+});
 
 GuestSnapshot _snapshot(GuestRows rows) => GuestSnapshot(
   guestId: _guest,
@@ -66,12 +75,7 @@ GuestSnapshot _snapshot(GuestRows rows) => GuestSnapshot(
 /// real client code talks to it.
 class _Server {
   _Server() {
-    for (final (table, rows) in [
-      ('user_favorite_players', _guestRows.players),
-      ('user_favorite_events', _guestRows.events),
-      ('user_folders', _guestRows.folders),
-      ('user_saved_analyses', _guestRows.games),
-    ]) {
+    for (final MapEntry(key: table, value: rows) in _guestRows.tables.entries) {
       tables[table] = [
         for (final row in rows) {...row, 'user_id': _guest},
       ];
@@ -86,8 +90,8 @@ class _Server {
   /// Rows refused, by their title or folder, and the server's reason.
   final refused = <String, String>{};
 
-  /// Tables that cannot be read.
-  final broken = <String>{};
+  /// Tables that cannot be read, and the server's reason.
+  final broken = <String, String>{};
 
   late final client = SupabaseClient(
     'http://local.test',
@@ -112,7 +116,7 @@ class _Server {
     final query = request.url.queryParameters;
     final table = request.url.pathSegments.last;
     if (request.method == 'GET') {
-      if (broken.contains(table)) return refuse('57014', 'timeout');
+      if (broken[table] case final code?) return refuse(code, 'broken');
       final user = (query['user_id'] ?? query['subscriber_id'])!.substring(3);
       return answer(of(user, table), 200);
     }
@@ -234,14 +238,20 @@ void main() {
     var joined = 0;
     var today = DateTime.utc(2026, 12, 27, 12);
     final problems = <String>[];
+    var pauses = 0;
+    var isCurrent = true;
 
     /// The app as it starts on [phone].
     GuestCarrier start() => GuestCarrier(
       store: GuestSnapshotFiles(directory: () async => phone),
-      rows: GuestRowsSupabase(() => server.client),
+      rows: GuestRowsSupabase(
+        () => server.client,
+        pause: (time) async => pauses++,
+      ),
       owners: const GuestOwners(),
       onJoined: () => joined++,
       onProblem: problems.add,
+      isCurrent: (_) => isCurrent,
       now: () => today,
     );
 
@@ -254,6 +264,8 @@ void main() {
       joined = 0;
       today = DateTime.utc(2026, 12, 27, 12);
       problems.clear();
+      pauses = 0;
+      isCurrent = true;
     });
 
     int games(String user) => server.of(user, 'user_saved_analyses').length;
@@ -347,19 +359,109 @@ void main() {
       for (var day = 0; day < 20; day++) {
         today = DateTime.utc(2026, 12, 27 + day, 12);
         await start().deliver(_anna);
+        await start().deliver(_anna);
       }
       expect(stars(_anna.id), 1);
+      expect(problems, hasLength(20), reason: 'once a day');
       server.refused.clear();
       await start().deliver(_anna);
       expect(games(_anna.id), 2);
     });
 
+    test(
+      'games whose folders cannot be read get a folder of their own',
+      () async {
+        server.broken['user_folders'] = '42P01';
+        await start().capture(_guest, _annaSignIn);
+        server.broken.clear();
+        await start().deliver(_anna);
+        final folder = server.of(_anna.id, 'user_folders').single;
+        expect(folder['name'], 'Guest games');
+        expect(
+          server.of(_anna.id, 'user_saved_analyses').map((g) => g['folder_id']),
+          [folder['id'], folder['id']],
+        );
+      },
+    );
+
+    test('a broken table of the account holds up only itself', () async {
+      final pin = {
+        'user_id': _guest,
+        'kind': 'folder',
+        'target_id': 'own',
+        'title': 'Prep',
+        'params': <String, Object?>{},
+      };
+      server.tables['user_space_shortcuts'] = [pin];
+      await start().capture(_guest, _annaSignIn);
+      server.broken.addAll({
+        'user_space_shortcuts': '42P01',
+        'user_favorite_events': '57014',
+      });
+      for (var i = 0; i < 3; i++) {
+        await start().deliver(_anna);
+      }
+      expect(games(_anna.id), 2);
+      expect(stars(_anna.id), 0);
+      expect(problems, hasLength(1), reason: 'once a day');
+
+      // The game removed meanwhile stays away; the rest arrives, and the pin
+      // finds the folder's copy.
+      server.tables['user_saved_analyses']!.removeWhere(
+        (row) => row['user_id'] == _anna.id,
+      );
+      server.broken.clear();
+      await start().deliver(_anna);
+      expect(games(_anna.id), 0);
+      expect(stars(_anna.id), 1);
+      final prep = server
+          .of(_anna.id, 'user_folders')
+          .firstWhere((folder) => folder['name'] == 'Prep');
+      expect(
+        server.of(_anna.id, 'user_space_shortcuts').single['target_id'],
+        prep['id'],
+      );
+      expect(waits(), isFalse);
+    });
+
+    test(
+      'one game that never gets through does not hold up the next',
+      () async {
+        server.refused['like'] = '57014';
+        await start().capture(_guest, _annaSignIn);
+        await start().deliver(_anna);
+        expect(
+          server.of(_anna.id, 'user_saved_analyses').single['title'],
+          'saved',
+        );
+      },
+    );
+
+    test('nothing is written once the reader is someone else', () async {
+      await start().capture(_guest, _annaSignIn);
+      isCurrent = false;
+      await start().deliver(_anna);
+      expect(folders(_anna.id) + stars(_anna.id) + games(_anna.id), 0);
+      expect(waits(), isTrue);
+    });
+
+    test('what nobody comes back for is forgotten after 90 days', () async {
+      await start().capture(_guest, _annaSignIn);
+      today = DateTime.utc(2027, 3, 20);
+      await start().deliver(_ben);
+      expect(waits(), isTrue);
+      today = DateTime.utc(2027, 3, 30);
+      await start().deliver(_ben);
+      expect(waits(), isFalse);
+      expect(games(_ben.id), 0);
+    });
+
     test('the likes go into the Likes the app made meanwhile', () {
       final plan = planGuestJoin(
         guest: _snapshot(_guestRows),
-        account: const GuestRows(),
+        account: _nothing,
         reader: _anna,
-      );
+      ).plan;
       final own = [
         _folder('a-likes', 'My Likes', liked: true),
         _folder('a-prep', 'Prep'),
@@ -398,41 +500,44 @@ void main() {
     test('nothing of the account is replaced or doubled', () {
       final plan = planGuestJoin(
         guest: _snapshot(
-          GuestRows(
-            players: const [
+          GuestRows({
+            ..._guestRows.tables,
+            'user_favorite_players': const [
               {'player_name': 'Carlsen, Magnus', 'fide_id': '1503014'},
             ],
-            events: [
+            'user_favorite_events': [
               _star('gb-7', 'Tata Steel', {
                 'cal_event_alias': 'cal_event_tata_steel',
               }),
             ],
-            folders: _guestRows.folders,
-            games: _guestRows.games,
-            settings: const {'board_theme_index': 3},
-          ),
+            'user_engine_settings': const [
+              {'board_theme_index': 3},
+            ],
+          }),
         ),
-        account: GuestRows(
-          players: const [
+        account: GuestRows({
+          'user_favorite_players': const [
             {'player_name': 'Magnus Carlsen', 'fide_id': '1503014'},
           ],
-          events: [_star('cal_event_tata_steel', 'Tata Steel')],
-          folders: [
+          'user_favorite_events': [_star('cal_event_tata_steel', 'Tata Steel')],
+          'user_folders': [
             _folder('a-likes', 'Liked Games', liked: true),
             _folder('a-prep', 'Prep'),
           ],
-          games: [
+          'user_saved_analyses': [
             _game('a-like', 'a-likes', source: 'game-1'),
             _game('a-saved', 'a-prep', source: 'game-2'),
           ],
-          settings: const {
-            'board_theme_index': 1,
-            'created_at': '2026-01-01T00:00:00Z',
-            'updated_at': '2026-05-01T00:00:00Z',
-          },
-        ),
+          'user_engine_settings': const [
+            {
+              'board_theme_index': 1,
+              'created_at': '2026-01-01T00:00:00Z',
+              'updated_at': '2026-05-01T00:00:00Z',
+            },
+          ],
+        }),
         reader: _anna,
-      );
+      ).plan;
       expect(plan.tables.keys, ['user_saved_analyses']);
       // The same game, with the guest's own note: both are kept.
       final game = plan.of('user_saved_analyses').single;
@@ -443,9 +548,12 @@ void main() {
     test('a guest\'s games never go into a folder others follow', () {
       final plan = planGuestJoin(
         guest: _snapshot(_guestRows),
-        account: GuestRows(folders: [_folder('a-prep', 'Prep', share: 'tok')]),
+        account: GuestRows({
+          ..._nothing.tables,
+          'user_folders': [_folder('a-prep', 'Prep', share: 'tok')],
+        }),
         reader: _anna,
-      );
+      ).plan;
       final copy = plan
           .of('user_folders')
           .firstWhere((f) => f['name'] == 'Prep 2');
@@ -455,15 +563,23 @@ void main() {
 
     test('settings the app wrote at the sign-in are not the reader\'s', () {
       GuestJoinPlan plan(String created) => planGuestJoin(
-        guest: _snapshot(const GuestRows(settings: {'board_theme_index': 3})),
-        account: GuestRows(
-          settings: {'created_at': created, 'updated_at': created},
+        guest: _snapshot(
+          const GuestRows({
+            'user_engine_settings': [
+              {'board_theme_index': 3},
+            ],
+          }),
         ),
+        account: GuestRows({
+          'user_engine_settings': [
+            {'created_at': created, 'updated_at': created},
+          ],
+        }),
         reader: GuestReader(
           id: _anna.id,
           signedInAt: DateTime.utc(2026, 12, 27, 12),
         ),
-      );
+      ).plan;
       expect(plan('2026-12-27T12:00:02Z').isEmpty, isFalse);
       expect(plan('2026-12-20T12:00:00Z').isEmpty, isTrue);
     });
@@ -484,6 +600,7 @@ void main() {
       bool offline = false,
       Map<String, Object?> known = const {},
       bool sessionOver = false,
+      bool tooMany = false,
     }) async {
       final calls = <String>[];
       String part(Object value) =>
@@ -518,6 +635,9 @@ void main() {
           if (path == 'signup') return answer(session(_guest, guest: true));
           if (offline) throw const SocketException('offline');
           if (path == 'user') {
+            if (tooMany) {
+              return answer({'error_code': 'over_request_rate_limit'}, 429);
+            }
             if (sessionOver) {
               return answer({'error_code': 'session_not_found'}, 403);
             }
@@ -571,22 +691,78 @@ void main() {
       }
     });
 
-    test('a table that cannot be read keeps nobody out', () async {
-      server.broken.add('user_space_shortcuts');
+    test('a broken table keeps nobody out', () async {
+      server.broken['user_space_shortcuts'] = '42P01';
       final (client, guest, calls) = await authServer(linkCode: 'email_exists');
       final response = await signIn(client, guest);
       expect(calls, ['link', 'sign in']);
-      expect(problems.single, 'not read: user_space_shortcuts (57014)');
+      expect(problems.single, 'not read: user_space_shortcuts (42P01)');
+      expect(pauses, 0);
       server.broken.clear();
       await start().deliver(guestReaderOf(response.user!));
       expect(games(_anna.id), 2);
     });
 
-    test('a server that gives nothing at all stops the sign-in', () async {
-      server.broken.addAll(kGuestTables.keys);
+    test('a busy server stops the sign-in once, and loses nothing', () async {
       final (client, guest, calls) = await authServer(linkCode: 'email_exists');
-      await expectLater(signIn(client, guest), throwsA(anything));
-      expect(calls, ['link']);
+      for (final code in ['57014', '53300', 'PGRST002', '503']) {
+        server = _Server();
+        pauses = 0;
+        calls.clear();
+        final all = kGuestTables.keys.toSet()..remove('user_favorite_players');
+        server.broken.addAll({for (final table in all) table: code});
+        await expectLater(
+          signIn(client, guest),
+          throwsA(isA<GuestServerBusy>()),
+        );
+        expect(calls, ['link'], reason: code);
+        expect(client.auth.currentUser!.isAnonymous, isTrue);
+        expect(pauses, all.length);
+
+        for (final file in phone.listSync(recursive: true).whereType<File>()) {
+          file.deleteSync();
+        }
+      }
+      server.broken.clear();
+      final response = await signIn(client, guest);
+      await start().deliver(guestReaderOf(response.user!));
+      expect(games(_anna.id) + stars(_anna.id), 3);
+      expect(problems, isEmpty);
+    });
+
+    test('the second try goes on, with all that either could read', () async {
+      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
+      server.broken['user_favorite_events'] = '57014';
+      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
+      server.broken
+        ..clear()
+        ..addAll({
+          'user_folders': '57014',
+          'user_saved_analyses': '57014',
+          'user_muted_events': '57014',
+        });
+      final response = await signIn(client, guest);
+      expect(calls, ['link', 'link', 'sign in']);
+      expect(problems, isEmpty);
+      server.broken.clear();
+      await start().deliver(guestReaderOf(response.user!));
+      expect(games(_anna.id), 2);
+      expect(stars(_anna.id), 1);
+    });
+
+    test('a table that stays busy locks nobody out', () async {
+      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
+      server.broken['user_favorite_events'] = '57014';
+      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
+      await signIn(client, guest);
+      expect(calls.last, 'sign in');
+      expect(problems.single, 'not read: user_favorite_events (57014)');
+    });
+
+    test('too many requests is no answer about the guest', () async {
+      final (client, guest, calls) = await authServer(tooMany: true);
+      await expectLater(signIn(client, guest), throwsA(isA<AuthException>()));
+      expect(calls, isEmpty);
       expect(client.auth.currentUser!.isAnonymous, isTrue);
     });
 
