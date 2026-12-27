@@ -12453,10 +12453,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       reviewController.configure(
         game: navigatorState.game,
         active: isActivePage,
-        // Game Review stays off while the game is live. The clock heuristic
-        // in [GamesTourModel.effectiveGameStatus] reads a broadcast row whose
-        // clocks are missing or at 0:00 as decided, which used to open a
-        // review of the game so far, mid-game.
+        // Game Review stays off while the game is live.
         finished: !liveGame && widget.game.effectiveGameStatus.isFinished,
         whiteRating: widget.game.whitePlayer.rating,
         blackRating: widget.game.blackPlayer.rating,

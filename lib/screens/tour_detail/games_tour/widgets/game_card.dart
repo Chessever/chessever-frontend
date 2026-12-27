@@ -539,7 +539,6 @@ class _CenterContent extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Use effectiveGameStatus to handle DB update lag
     final effectiveStatus = matchWithComparison.game.effectiveGameStatus;
 
     // Check if engine gauge is enabled in settings
@@ -553,8 +552,6 @@ class _CenterContent extends ConsumerWidget {
 
     // If game is not ongoing, show result text unless this event is spoiler-free.
     if (effectiveStatus != GameStatus.ongoing) {
-      // The effective status, as printed below: a game that has just lost on
-      // the clock is finished here before the database says so.
       if (hideSpoilers && effectiveStatus.isFinished) {
         return const SizedBox.shrink();
       }
@@ -1192,7 +1189,6 @@ class _TimerWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Use effectiveGameStatus to detect if game is actually finished
     final effectiveStatus = gamesTourModel.effectiveGameStatus;
     final isGameFinished = effectiveStatus.isFinished;
 
@@ -1516,7 +1512,6 @@ String? formatGameCardLastMoveNotation({
 }
 
 String _displayTextSupporter(MatchWithComparison game) {
-  // Use effectiveGameStatus to show correct result even if DB hasn't updated
   final effectiveStatus = game.game.effectiveGameStatus;
 
   if (game.comparison == MatchComparison.sameOrder) {

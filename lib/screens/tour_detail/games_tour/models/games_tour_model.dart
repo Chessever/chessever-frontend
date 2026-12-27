@@ -606,96 +606,10 @@ class GamesTourModel {
     }
   }
 
-  /// Effective game status with fallback detection for finished games
-  /// When DB hasn't updated but game is actually finished (clock at 00:00 with moves played)
-  GameStatus get effectiveGameStatus {
-    // Stored PGNs keep their supplied result; missing clocks cannot decide it.
-    if (gameStatus.isFinished || source != GameSource.supabase) {
-      return gameStatus;
-    }
-
-    // Check if this looks like a finished game but DB hasn't updated
-    final hasMovesPlayed = lastMove != null && lastMove!.isNotEmpty;
-    final whiteClockZero = (whiteClockSeconds ?? 0) <= 0;
-    final blackClockZero = (blackClockSeconds ?? 0) <= 0;
-
-    // If clock is at 00:00 and at least one move was played, evaluate position
-    if (hasMovesPlayed && (whiteClockZero || blackClockZero)) {
-      return _evaluateGameResult();
-    }
-
-    // Otherwise return the current status
-    return gameStatus;
-  }
-
-  /// Evaluates the current position to determine the game result
-  GameStatus _evaluateGameResult() {
-    // If no FEN available, can't evaluate
-    if (fen == null || fen!.isEmpty) {
-      return gameStatus;
-    }
-
-    try {
-      final setup = Setup.parseFen(fen!);
-      final position = Chess.fromSetup(setup);
-
-      // Check if position is checkmate
-      if (position.isCheckmate) {
-        // The player whose turn it is got checkmated
-        return setup.turn == Side.white
-            ? GameStatus.blackWins
-            : GameStatus.whiteWins;
-      }
-
-      // Check if position is stalemate or insufficient material
-      if (position.isStalemate || position.isInsufficientMaterial) {
-        return GameStatus.draw;
-      }
-
-      // Evaluate material to determine likely winner
-      final materialEval = _evaluateMaterial(setup);
-
-      // If material difference is significant (> 3 points), declare winner
-      if (materialEval > 3) {
-        return GameStatus.whiteWins;
-      } else if (materialEval < -3) {
-        return GameStatus.blackWins;
-      }
-
-      // If material is close or equal, it's a draw
-      return GameStatus.draw;
-    } catch (e) {
-      // If evaluation fails, return current status
-      return gameStatus;
-    }
-  }
-
-  /// Evaluates material balance (positive = white ahead, negative = black ahead)
-  int _evaluateMaterial(Setup setup) {
-    int whiteScore = 0;
-    int blackScore = 0;
-
-    final pieceValues = {
-      Role.pawn: 1,
-      Role.knight: 3,
-      Role.bishop: 3,
-      Role.rook: 5,
-      Role.queen: 9,
-      Role.king: 0, // King doesn't count in material
-    };
-
-    for (final (_, piece) in setup.board.pieces) {
-      final value = pieceValues[piece.role] ?? 0;
-
-      if (piece.color == Side.white) {
-        whiteScore += value;
-      } else {
-        blackScore += value;
-      }
-    }
-
-    return whiteScore - blackScore;
-  }
+  /// The result as the broadcast or the PGN gives it, never one worked out
+  /// here. A clock that is missing or at zero says nothing about who won, so
+  /// the game stays unfinished until its result is entered.
+  GameStatus get effectiveGameStatus => gameStatus;
 
   @override
   bool operator ==(Object other) {
