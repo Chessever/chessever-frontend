@@ -24,44 +24,39 @@ double _titleWidthFor() => 270.w;
 class EventTimelineChartHandle extends ChangeNotifier {
   _EventTimelineChartState? _state;
   EventPeriod _period = EventPeriod.current;
-  int? _pendingDay;
+  EventPeriod? _pendingPeriod;
+  double? _pendingAt;
 
   /// Where the viewport is against today, for the tabs.
-  EventPeriod get period => _state?._period ?? _period;
+  EventPeriod get period => _period;
 
-  void goToDay(int day) {
+  /// Takes the chart to [period]'s own place ([timelineStretch]). The tabs
+  /// show it at once, before the chart has slid there.
+  void goToPeriod(EventPeriod period) {
     final state = _state;
     if (state != null) {
-      state._goToDay(day);
+      state._goToPeriod(period);
     } else {
-      _pendingDay = day;
+      _pendingPeriod = period;
+      _pendingAt = null;
     }
+    _setPeriod(period);
   }
 
   void _attach(_EventTimelineChartState state) {
     _state = state;
-    final pending = _pendingDay;
-    _pendingDay = null;
-    if (pending != null) state._pendingDay = pending;
+    state._pendingPeriod = _pendingPeriod;
+    state._pendingAt = _pendingAt;
+    _pendingPeriod = null;
+    _pendingAt = null;
   }
 
   void _detach(_EventTimelineChartState state) {
     if (!identical(_state, state)) return;
     _state = null;
     // Search results stand in for the chart; it comes back where it was.
-    _pendingDay = state._quarterDay;
-  }
-
-  /// The day to open [period] on: far enough from today that today is off
-  /// screen on Past and Upcoming, whatever the [width].
-  static int dayFor(EventPeriod period, {required double width}) {
-    final today = timelineDay(DateTime.now());
-    final away = math.max(45, (width * 0.75 / timelineDayWidth).ceil() + 1);
-    return switch (period) {
-      EventPeriod.past => today - away,
-      EventPeriod.current => today,
-      EventPeriod.upcoming => today + away,
-    };
+    _pendingPeriod = state._pendingPeriod;
+    _pendingAt = state._quarterAt;
   }
 
   void _setPeriod(EventPeriod period) {
@@ -131,12 +126,15 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   bool _adjusting = false;
   int _glides = 0;
   bool _suppressCentreCapture = false;
-  int? _pendingDay;
+  EventPeriod? _pendingPeriod;
+  double? _pendingAt;
   late int _anchorDay;
   late int _todayDay;
-  late EventPeriod _period;
   double _centreDays = 0;
   double? _viewportWidth;
+
+  /// The width the position was last set for.
+  double? _placedWidth;
   int? _lastVisibleFirst;
   int? _lastVisibleLast;
 
@@ -145,7 +143,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     super.initState();
     _anchorDay = timelineDay(widget.now);
     _todayDay = _anchorDay;
-    _period = EventPeriod.current;
     _repaint = Listenable.merge([_offset, _pressed]);
     widget.handle._attach(this);
     _scheduleInitialize();
@@ -184,11 +181,22 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     super.dispose();
   }
 
-  /// The day at a quarter of the width, where [_goToDay] puts its day.
-  int? get _quarterDay {
+  /// The day at a quarter of the width, with its fraction.
+  double? get _quarterAt {
     final pos = _position;
-    if (pos == null || !pos.hasPixels) return _pendingDay;
-    return _anchorDay + (pos.pixels / timelineDayWidth).round();
+    if (pos == null || !pos.hasPixels) return _pendingAt;
+    return _anchorDay + pos.pixels / timelineDayWidth;
+  }
+
+  /// The scroll position of [period]'s own place in a [width] wide view.
+  double _placeOf(EventPeriod period, double width) {
+    final left = timelineStretch(
+      period,
+      today: _todayDay,
+      width: width,
+      dayWidth: timelineDayWidth,
+    ).left;
+    return (left - _anchorDay) * timelineDayWidth + width / 4;
   }
 
   @override
@@ -887,32 +895,27 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     });
   }
 
-  EventPeriod _computePeriod() {
-    final pos = _position;
-    final width = _viewportWidth;
-    if (pos == null || !pos.hasViewportDimension || width == null) {
-      return _period;
-    }
-    // Current holds until most of today's column has left the view.
+  /// The tab for a [width] wide view at [pixels]: Current holds until most of
+  /// today's column has left the view.
+  EventPeriod _periodAt(double pixels, double width) {
     final todayCentre =
-        (_todayDay + 0.5 - _anchorDay) * timelineDayWidth -
-        pos.pixels +
-        width / 4;
+        (_todayDay + 0.5 - _anchorDay) * timelineDayWidth - pixels + width / 4;
     if (todayCentre < 0) return EventPeriod.upcoming;
     if (todayCentre > width) return EventPeriod.past;
     return EventPeriod.current;
   }
 
   void _updatePeriod() {
-    // A jump from Past to Upcoming passes Current without picking it.
-    if (_glides > 0) return;
-    final next = _computePeriod();
-    _period = next;
+    // A slide to a tab passes others without picking them, and a new width
+    // is not a move: [_applyGeometryFix] keeps the tab.
+    if (_glides > 0 || _geometryFixScheduled) return;
+    final pos = _position;
+    final width = _viewportWidth;
+    if (pos == null || !pos.hasViewportDimension || width == null) return;
+    final next = _periodAt(pos.pixels, width);
     if (widget.handle._period == next) return;
     if (_inFrame) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.handle._setPeriod(_period);
-      });
+      _schedulePostFrame(_updatePeriod);
     } else {
       widget.handle._setPeriod(next);
     }
@@ -943,7 +946,17 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     if (pos == null || !pos.hasViewportDimension || width == null) {
       return;
     }
-    final target = _centreDays * timelineDayWidth - width / 4;
+    // On a tab's own place the chart takes that tab's place in the new width.
+    // Anywhere else the middle day stays, unless that would change the tab.
+    final period = widget.handle.period;
+    final placedWidth = _placedWidth ?? width;
+    var target = _centreDays * timelineDayWidth - width / 4;
+    if (_glides > 0 ||
+        (pos.pixels - _placeOf(period, placedWidth)).abs() < 1 ||
+        _periodAt(target, width) != period) {
+      target = _placeOf(period, width);
+    }
+    _placedWidth = width;
     if ((target - pos.pixels).abs() > 0.5) {
       _suppressCentreCapture = true;
       _adjusting = true;
@@ -952,21 +965,23 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       _suppressCentreCapture = false;
       if (_offset.value != pos.pixels) _offset.value = pos.pixels;
     }
+    _centreDays = (pos.pixels + width / 4) / timelineDayWidth;
     _settled = true;
     _onSettled();
   }
 
-  void _goToDay(int day) {
+  void _goToPeriod(EventPeriod period) {
     if (!mounted) return;
     final pos = _position;
     if (pos == null || !pos.hasViewportDimension) {
-      _pendingDay = day;
+      _pendingPeriod = period;
+      _pendingAt = null;
       return;
     }
-    final target = (day - _anchorDay) * timelineDayWidth;
     final width = pos.viewportDimension;
+    final target = _placeOf(period, width);
     final delta = target - pos.pixels;
-    if (delta.abs() < 0.5) {
+    if (delta.abs() < 0.5 && !pos.isScrollingNotifier.value) {
       _schedulePostFrame(_onSettled);
       return;
     }
@@ -1025,9 +1040,15 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     final width = pos.viewportDimension;
     _viewportWidth = width;
     _offset.value = pos.pixels;
-    if (_pendingDay case final pending?) {
-      _pendingDay = null;
-      final target = (pending - _anchorDay) * timelineDayWidth;
+    final target = switch ((_pendingPeriod, _pendingAt)) {
+      (final period?, _) => _placeOf(period, width),
+      (_, final at?) => (at - _anchorDay) * timelineDayWidth,
+      _ => null,
+    };
+    _pendingPeriod = null;
+    _pendingAt = null;
+    _placedWidth = width;
+    if (target != null) {
       _suppressCentreCapture = true;
       _adjusting = true;
       _scrollController.jumpTo(target);
