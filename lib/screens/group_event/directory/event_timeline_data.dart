@@ -18,9 +18,12 @@ int timelineMonthOfDay(int day) {
   return date.year * 12 + date.month - 1;
 }
 
+const int kLongRunningEventDays = 30;
+
 enum EventTimelineGroup {
   major('Major Events'),
   chesscom('Chess.com'),
+  longRunning('Long-Running'),
   other('More Events');
 
   const EventTimelineGroup(this.label);
@@ -77,6 +80,7 @@ class _Unit {
 const _emptyEntries = <EventTimelineGroup, List<EventTimelineEntry>>{
   EventTimelineGroup.major: <EventTimelineEntry>[],
   EventTimelineGroup.chesscom: <EventTimelineEntry>[],
+  EventTimelineGroup.longRunning: <EventTimelineEntry>[],
   EventTimelineGroup.other: <EventTimelineEntry>[],
 };
 
@@ -114,6 +118,15 @@ class EventTimelineController extends StateNotifier<EventTimelineState> {
   final Map<EventTimelineGroup, List<EventTimelineEntry>> _lists = {
     for (final group in EventTimelineGroup.values) group: _emptyEntries[group]!,
   };
+  final Map<
+    (String, String?),
+    ({
+      EventDirectoryFilter source,
+      EventTimelineGroup group,
+      EventTimelineEntry entry,
+    })
+  >
+  _byKey = {};
   final Set<EventTimelineGroup> _dirty = {};
   final Set<(String, String?)> _otherKnown = {};
   Map<EventTimelineGroup, List<EventTimelineEntry>> _entriesView =
@@ -183,6 +196,7 @@ class EventTimelineController extends StateNotifier<EventTimelineState> {
     _queue.clear();
     _units.clear();
     _running.clear();
+    _byKey.clear();
     super.dispose();
   }
 
@@ -353,12 +367,10 @@ class EventTimelineController extends StateNotifier<EventTimelineState> {
       for (final card in cards) {
         final entry = _entryFor(card, group, today);
         if (entry == null) continue;
-        switch (group) {
-          case EventTimelineGroup.major:
-          case EventTimelineGroup.chesscom:
-            _publishHigher(entry);
-          case EventTimelineGroup.other:
-            _acceptOther(unit, entry);
+        if (unit.key.filter == EventDirectoryFilter.fide) {
+          _acceptOther(unit, entry);
+        } else {
+          _publish(unit.key.filter, entry);
         }
       }
     }
@@ -384,43 +396,51 @@ class EventTimelineController extends StateNotifier<EventTimelineState> {
     final end = eventDirectoryCalendarDay(card.end);
     var lastDay = end == null ? firstDay : timelineDay(end);
     if (lastDay < firstDay) lastDay = firstDay;
-    if ((card.state == 'live' || card.state == 'current') && lastDay < today) {
+    if (card.state == 'live' && lastDay < today) {
       lastDay = today;
     }
+    final longRunning =
+        card.pinnedAt == null && lastDay - firstDay + 1 > kLongRunningEventDays;
     return EventTimelineEntry(
       card: card,
-      group: group,
+      group: longRunning ? EventTimelineGroup.longRunning : group,
       firstDay: firstDay,
       lastDay: lastDay,
     );
   }
 
-  bool _higherKnown((String, String?) key) =>
-      _maps[EventTimelineGroup.major]!.containsKey(key) ||
-      _maps[EventTimelineGroup.chesscom]!.containsKey(key);
+  bool _higherKnown((String, String?) key) {
+    final existing = _byKey[key];
+    return existing != null && existing.source != EventDirectoryFilter.fide;
+  }
 
-  void _publishHigher(EventTimelineEntry entry) {
+  bool _isRicher(EventTimelineEntry next, EventTimelineEntry prev) {
+    int score(EventTimelineEntry e) =>
+        (e.card.pinnedAt != null ? 8 : 0) +
+        (e.card.state == 'live' ? 4 : 0) +
+        (e.card.state == 'current' ? 2 : 0) +
+        (e.card.maxAvgElo > 0 ? 1 : 0);
+    final nextScore = score(next);
+    final prevScore = score(prev);
+    if (nextScore != prevScore) return nextScore > prevScore;
+    return next.card.maxAvgElo > prev.card.maxAvgElo;
+  }
+
+  void _publish(EventDirectoryFilter source, EventTimelineEntry entry) {
     final key = entry.key;
-    final group = entry.group;
-    if (group == EventTimelineGroup.major) {
-      if (_maps[EventTimelineGroup.major]!.containsKey(key)) return;
-      if (_maps[EventTimelineGroup.chesscom]!.remove(key) != null) {
-        _dirty.add(EventTimelineGroup.chesscom);
+    final existing = _byKey[key];
+    if (existing != null) {
+      final existingRank = _filterRank(existing.source);
+      final rank = _filterRank(source);
+      if (rank > existingRank) return;
+      if (rank == existingRank && !_isRicher(entry, existing.entry)) return;
+      if (_maps[existing.group]!.remove(key) != null) {
+        _dirty.add(existing.group);
       }
-      if (_maps[EventTimelineGroup.other]!.remove(key) != null) {
-        _dirty.add(EventTimelineGroup.other);
-      }
-      _maps[EventTimelineGroup.major]![key] = entry;
-      _dirty.add(EventTimelineGroup.major);
-    } else if (group == EventTimelineGroup.chesscom) {
-      if (_maps[EventTimelineGroup.major]!.containsKey(key)) return;
-      if (_maps[EventTimelineGroup.chesscom]!.containsKey(key)) return;
-      if (_maps[EventTimelineGroup.other]!.remove(key) != null) {
-        _dirty.add(EventTimelineGroup.other);
-      }
-      _maps[EventTimelineGroup.chesscom]![key] = entry;
-      _dirty.add(EventTimelineGroup.chesscom);
     }
+    _byKey[key] = (source: source, group: entry.group, entry: entry);
+    _maps[entry.group]![key] = entry;
+    _dirty.add(entry.group);
   }
 
   void _acceptOther(_Unit unit, EventTimelineEntry entry) {
@@ -435,11 +455,8 @@ class EventTimelineController extends StateNotifier<EventTimelineState> {
   }
 
   void _publishOther(EventTimelineEntry entry) {
-    final key = entry.key;
-    if (_higherKnown(key)) return;
-    if (_maps[EventTimelineGroup.other]!.containsKey(key)) return;
-    _maps[EventTimelineGroup.other]![key] = entry;
-    _dirty.add(EventTimelineGroup.other);
+    if (_higherKnown(entry.key)) return;
+    _publish(EventDirectoryFilter.fide, entry);
   }
 
   void _flushDirty() {
@@ -456,10 +473,28 @@ class EventTimelineController extends StateNotifier<EventTimelineState> {
   }
 
   int _compareEntries(EventTimelineEntry a, EventTimelineEntry b) {
-    final byFirst = a.firstDay.compareTo(b.firstDay);
-    if (byFirst != 0) return byFirst;
+    final aPin = a.card.pinnedAt;
+    final bPin = b.card.pinnedAt;
+    if (aPin != null && bPin != null) {
+      final byPin = bPin.compareTo(aPin);
+      if (byPin != 0) return byPin;
+    } else if (aPin != null) {
+      return -1;
+    } else if (bPin != null) {
+      return 1;
+    }
+    final aLive = a.card.state == 'live';
+    final bLive = b.card.state == 'live';
+    if (aLive != bLive) return aLive ? -1 : 1;
+    final byElo = b.card.maxAvgElo.compareTo(a.card.maxAvgElo);
+    if (byElo != 0) return byElo;
+    final aCalendar = a.card.slug.startsWith('calendar~');
+    final bCalendar = b.card.slug.startsWith('calendar~');
+    if (aCalendar != bCalendar) return aCalendar ? 1 : -1;
     final byLength = (b.lastDay - b.firstDay).compareTo(a.lastDay - a.firstDay);
     if (byLength != 0) return byLength;
+    final byFirst = a.firstDay.compareTo(b.firstDay);
+    if (byFirst != 0) return byFirst;
     final byTitle = a.card.title.compareTo(b.card.title);
     if (byTitle != 0) return byTitle;
     final bySlug = a.card.slug.compareTo(b.card.slug);

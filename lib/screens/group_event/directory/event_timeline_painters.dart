@@ -14,8 +14,8 @@ import 'package:intl/intl.dart' show DateFormat;
 
 typedef TimelineEntryKey = (String, String?);
 
-/// How a bar reads: running live, already finished, or ahead.
-enum TimelineBarState { live, past, regular }
+/// How a bar reads: running live, pinned, already finished, or ahead.
+enum TimelineBarState { live, pinned, past, regular }
 
 TextStyle timelineBarTitleStyle(AppColors colors, TimelineBarState state) =>
     AppTypography.textXsMedium.copyWith(
@@ -23,7 +23,8 @@ TextStyle timelineBarTitleStyle(AppColors colors, TimelineBarState state) =>
           ? colors.textSecondary
           : colors.textPrimary,
       fontSize: 12.f,
-      fontWeight: state == TimelineBarState.live
+      fontWeight:
+          state == TimelineBarState.live || state == TimelineBarState.pinned
           ? FontWeight.w600
           : FontWeight.w500,
       height: 1.2,
@@ -258,6 +259,7 @@ class TimelineSectionPainter extends CustomPainter {
     if (entry.card.state == 'past' || entry.lastDay < todayDay) {
       return TimelineBarState.past;
     }
+    if (entry.card.pinnedAt != null) return TimelineBarState.pinned;
     return TimelineBarState.regular;
   }
 
@@ -346,6 +348,7 @@ class TimelineSectionPainter extends CustomPainter {
     required bool pressed,
   }) {
     final live = bar.state == TimelineBarState.live;
+    final pinned = bar.state == TimelineBarState.pinned;
     final past = bar.state == TimelineBarState.past;
     Color fill;
     Color border;
@@ -355,25 +358,40 @@ class TimelineSectionPainter extends CustomPainter {
         final base = colors.accentText;
         final alpha = live
             ? (isLight ? 0.32 : 0.28)
+            : pinned
+            ? (isLight ? 0.22 : 0.19)
             : past
             ? 0.07
             : (isLight ? 0.16 : 0.13);
         fill = base.withValues(alpha: alpha);
-        border = base.withValues(alpha: live ? 0.55 : (past ? 0.16 : 0.26));
+        border = base.withValues(
+          alpha: live || pinned ? 0.55 : (past ? 0.16 : 0.26),
+        );
       case EventTimelineGroup.chesscom:
         final base = colors.success;
         final alpha = live
             ? (isLight ? 0.32 : 0.28)
+            : pinned
+            ? (isLight ? 0.22 : 0.19)
             : past
             ? 0.07
             : (isLight ? 0.16 : 0.13);
         fill = base.withValues(alpha: alpha);
-        border = base.withValues(alpha: live ? 0.55 : (past ? 0.16 : 0.26));
+        border = base.withValues(
+          alpha: live || pinned ? 0.55 : (past ? 0.16 : 0.26),
+        );
+      case EventTimelineGroup.longRunning:
       case EventTimelineGroup.other:
         final neutral = colors.surfaceElevated;
         if (live) {
           fill = Color.alphaBlend(
             colors.accentText.withValues(alpha: isLight ? 0.18 : 0.2),
+            neutral,
+          );
+          border = colors.accentText.withValues(alpha: 0.55);
+        } else if (pinned) {
+          fill = Color.alphaBlend(
+            colors.accentText.withValues(alpha: isLight ? 0.14 : 0.16),
             neutral,
           );
           border = colors.accentText.withValues(alpha: 0.55);

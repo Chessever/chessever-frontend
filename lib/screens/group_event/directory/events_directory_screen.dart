@@ -344,14 +344,15 @@ class EventsDirectoryScreen extends HookConsumerWidget {
             ...currentPage.chesscom,
             ...currentPage.other,
           ].where((card) => card.isLiveAmong(liveIds)).length;
-    // Live first belongs to Current alone and stays reachable even when
-    // nothing is live: it switches between activity ordering and the
-    // favourites ranking.
-    final liveFirstShown = activePeriod == EventPeriod.current;
+    // Live first belongs to the list of Current alone and stays reachable
+    // even when nothing is live: it switches between activity ordering and
+    // the favourites ranking. The calendar always puts live events first.
+    final liveFirstShown =
+        view == EventsView.list && activePeriod == EventPeriod.current;
     final showMonthButton = activePeriod != EventPeriod.current;
-    // The view button and one period button (Live first, Month or Today)
-    // always sit above the search button.
-    const buttonsAboveSearch = 2;
+    // The list has Live first or the month filter above the view button; the
+    // calendar has the view button alone.
+    final buttonsAboveSearch = view == EventsView.calendar ? 1 : 2;
 
     void pressLiveFirst() {
       ref.read(eventsDirectoryLiveFirstProvider.notifier).state = !liveFirst;
@@ -379,32 +380,20 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       },
     );
 
-    final todayButton = InkFab(
-      key: const ValueKey('events_today_fab'),
-      label: 'Go to today',
-      glyph: (color, size) =>
-          Icon(Icons.today_outlined, size: size, color: color),
-      onTap: () => timelineHandle.goToDay(timelineDay(DateTime.now())),
-    );
-
     final Widget fabs = SlidingFabs(
       controller: chrome,
       child: InkFabStack(
         children: [
-          if (view == EventsView.calendar)
-            todayButton
-          else ...[
-            if (liveFirstShown)
-              LiveFirstCapsule(
-                key: const ValueKey(kHomeLiveFirstButtonKey),
-                subject: 'events',
-                size: InkFabSize.regular,
-                on: liveFirst,
-                liveCount: liveCount,
-                onTap: pressLiveFirst,
-              ),
-            if (showMonthButton) monthButton,
-          ],
+          if (liveFirstShown)
+            LiveFirstCapsule(
+              key: const ValueKey(kHomeLiveFirstButtonKey),
+              subject: 'events',
+              size: InkFabSize.regular,
+              on: liveFirst,
+              liveCount: liveCount,
+              onTap: pressLiveFirst,
+            ),
+          if (showMonthButton && view == EventsView.list) monthButton,
           EventViewButton(view: view, onChanged: changeView),
           SearchInkFab(
             key: e2eKey(E2eIds.eventsSearchButton),
