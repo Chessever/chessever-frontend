@@ -1,0 +1,993 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
+import 'package:chessever2/screens/group_event/directory/event_timeline_data.dart';
+import 'package:chessever2/screens/group_event/directory/event_timeline_painters.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/games_section_header.dart';
+import 'package:chessever2/widgets/home_top_bar.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+double _dayWidthFor({required bool months}) => months ? 11.w : 46.w;
+
+/// The chart's handle for the page's tabs and Today button.
+class EventTimelineChartHandle extends ChangeNotifier {
+  _EventTimelineChartState? _state;
+  EventPeriod _period = EventPeriod.current;
+  int? _pendingDay;
+
+  /// Where the viewport is against today, for the tabs.
+  EventPeriod get period => _state?._period ?? _period;
+
+  void goToDay(int day) {
+    final state = _state;
+    if (state != null) {
+      state._goToDay(day);
+    } else {
+      _pendingDay = day;
+    }
+  }
+
+  void _attach(_EventTimelineChartState state) {
+    _state = state;
+    final pending = _pendingDay;
+    _pendingDay = null;
+    if (pending != null) state._pendingDay = pending;
+  }
+
+  void _detach(_EventTimelineChartState state) {
+    if (!identical(_state, state)) return;
+    _state = null;
+    // Search results stand in for the chart; it comes back where it was.
+    _pendingDay = state._quarterDay;
+  }
+
+  /// The day to open [period] on: far enough from today that today is off
+  /// screen on Past and Upcoming, whatever the [width].
+  static int dayFor(
+    EventPeriod period, {
+    required bool months,
+    required double width,
+  }) {
+    final today = timelineDay(DateTime.now());
+    final away = math.max(
+      months ? 45 : 14,
+      (width * 0.75 / _dayWidthFor(months: months)).ceil() + 1,
+    );
+    return switch (period) {
+      EventPeriod.past => today - away,
+      EventPeriod.current => today,
+      EventPeriod.upcoming => today + away,
+    };
+  }
+
+  void _setPeriod(EventPeriod period) {
+    if (period == _period) return;
+    _period = period;
+    notifyListeners();
+  }
+}
+
+/// One endless horizontal calendar chart of the directory's events.
+class EventTimelineChart extends ConsumerStatefulWidget {
+  const EventTimelineChart({
+    super.key,
+    required this.months,
+    required this.handle,
+    required this.liveIds,
+    required this.now,
+    required this.endClearance,
+    required this.onOpen,
+  });
+
+  final bool months;
+  final EventTimelineChartHandle handle;
+  final Set<String> liveIds;
+  final DateTime now;
+  final double endClearance;
+  final ValueChanged<EventCardData> onOpen;
+
+  @override
+  ConsumerState<EventTimelineChart> createState() => _EventTimelineChartState();
+}
+
+class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
+    with SingleTickerProviderStateMixin {
+  final _scrollController = ScrollController();
+  final _offset = ValueNotifier<double>(0);
+  final _pressed = ValueNotifier<TimelineEntryKey?>(null);
+  final _titleCache = TimelineTitleCache();
+  final Map<(EventTimelineGroup, bool), EventTimelineLanes> _laneCaches = {};
+  final Map<EventTimelineGroup, int> _laneCounts = {};
+  final Map<EventTimelineGroup, bool> _sectionAnimate = {};
+  final Map<EventTimelineGroup, ValueNotifier<int>> _countNotifiers = {
+    for (final group in EventTimelineGroup.values) group: ValueNotifier<int>(0),
+  };
+  final Set<EventTimelineGroup> _collapsed = {EventTimelineGroup.other};
+
+  late final AnimationController _zoomController;
+  late final Listenable _repaint;
+  late final Listenable _headerRepaint;
+
+  ScrollPosition? _position;
+  Timer? _settleTimer;
+  Timer? _showTimer;
+  (int, int)? _shownMonths;
+  Object? _metricsKey;
+  Map<EventTimelineGroup, List<EventTimelineEntry>> _entriesByGroup = const {};
+  Map<EventTimelineGroup, int> _pendingCounts = const {};
+  bool _countsFlushScheduled = false;
+  bool _positionFrameScheduled = false;
+  bool _initScheduled = false;
+  bool _geometryFixScheduled = false;
+  bool _initialized = false;
+  bool _zooming = false;
+  bool _settled = false;
+  bool _adjusting = false;
+  int _glides = 0;
+  bool _suppressCentreCapture = false;
+  int? _pendingDay;
+  late int _anchorDay;
+  late int _todayDay;
+  late EventPeriod _period;
+  double _dayWidth = 0;
+  double _zoomFrom = 0;
+  double _zoomTo = 0;
+  double _centreDays = 0;
+  double? _viewportWidth;
+  int? _lastVisibleFirst;
+  int? _lastVisibleLast;
+  bool? _lastVisibleMonths;
+
+  @override
+  void initState() {
+    super.initState();
+    _anchorDay = timelineDay(widget.now);
+    _todayDay = _anchorDay;
+    _period = EventPeriod.current;
+    _zoomController =
+        AnimationController(
+            vsync: this,
+            duration: const Duration(milliseconds: 280),
+          )
+          ..addListener(_onZoomTick)
+          ..addStatusListener(_onZoomStatus);
+    _repaint = Listenable.merge([_offset, _zoomController, _pressed]);
+    _headerRepaint = Listenable.merge([_offset, _zoomController]);
+    widget.handle._attach(this);
+    _scheduleInitialize();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_dayWidth <= 0) {
+      _dayWidth = _targetDayWidth();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant EventTimelineChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.handle != widget.handle) {
+      oldWidget.handle._detach(this);
+      widget.handle._attach(this);
+    }
+    if (oldWidget.months != widget.months) {
+      _changeZoom();
+    }
+    if (oldWidget.now != widget.now) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _todayDay = timelineDay(widget.now);
+        _updatePeriod();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.handle._detach(this);
+    _settleTimer?.cancel();
+    _showTimer?.cancel();
+    _position?.removeListener(_onPositionChanged);
+    _zoomController
+      ..removeListener(_onZoomTick)
+      ..removeStatusListener(_onZoomStatus)
+      ..dispose();
+    _scrollController.dispose();
+    _offset.dispose();
+    _pressed.dispose();
+    for (final notifier in _countNotifiers.values) {
+      notifier.dispose();
+    }
+    _titleCache.dispose();
+    super.dispose();
+  }
+
+  double _targetDayWidth() => _dayWidthFor(months: widget.months);
+
+  /// The day at a quarter of the width, where [_goToDay] puts its day.
+  int? get _quarterDay {
+    final pos = _position;
+    if (pos == null || !pos.hasPixels || _dayWidth <= 0) return _pendingDay;
+    return _anchorDay + (pos.pixels / _dayWidth).round();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final titleFontSize = 12.f;
+    final maxTitleWidth = 170.w;
+    final metricsKey = (
+      textScaler.scale(titleFontSize),
+      maxTitleWidth,
+      titleFontSize,
+      context.isLightTheme,
+      colors,
+    );
+    if (_metricsKey != metricsKey) {
+      _metricsKey = metricsKey;
+      _titleCache.clear();
+      _laneCaches.clear();
+    }
+
+    final targetDayWidth = _targetDayWidth();
+    if (!_zooming && _dayWidth != targetDayWidth) {
+      _dayWidth = targetDayWidth;
+      _scheduleGeometryFix();
+    }
+
+    _todayDay = timelineDay(widget.now);
+    final timeline = ref.watch(eventTimelineProvider);
+    final entriesByGroup = <EventTimelineGroup, List<EventTimelineEntry>>{
+      for (final group in EventTimelineGroup.values)
+        group: timeline.entries[group] ?? const <EventTimelineEntry>[],
+    };
+    _entriesByGroup = entriesByGroup;
+
+    final barHeight = textScaler.scale(titleFontSize) + 12.h;
+    final lanePitch = barHeight + 6.h;
+    final topPad = 2.h;
+    final bottomPad = 12.h;
+
+    for (final group in EventTimelineGroup.values) {
+      final entries = entriesByGroup[group]!;
+      final lanes = _laneCaches.putIfAbsent((
+        group,
+        widget.months,
+      ), EventTimelineLanes.new);
+      lanes.add(
+        entries,
+        extentOf: (entry) => _extentOf(
+          entry,
+          context,
+          targetDayWidth,
+          textScaler,
+          maxTitleWidth,
+        ),
+      );
+    }
+
+    _applyVisibleDerived(fromBuild: true, settled: _settled);
+    _scheduleInitialize();
+
+    final painterBarHeight = barHeight;
+    final painterLanePitch = lanePitch;
+    final painterTopPad = topPad;
+
+    Widget sectionArea(EventTimelineGroup group, {required bool expanded}) {
+      if (!expanded) return const SizedBox.shrink();
+      final entries = entriesByGroup[group]!;
+      final lanes = _laneCaches[(group, widget.months)]!;
+      final laneCount = _laneCounts[group] ?? 1;
+      final height = painterTopPad + laneCount * painterLanePitch + bottomPad;
+      final animate = _sectionAnimate[group] ?? false;
+      final painter = TimelineSectionPainter(
+        group: group,
+        entries: entries,
+        lanes: lanes,
+        anchorDay: _anchorDay,
+        todayDay: _todayDay,
+        months: widget.months,
+        liveIds: widget.liveIds,
+        now: widget.now,
+        offsetListenable: _offset,
+        dayWidthOf: () => _dayWidth,
+        pressedListenable: _pressed,
+        barHeight: painterBarHeight,
+        lanePitch: painterLanePitch,
+        topPad: painterTopPad,
+        titleMaxWidth: maxTitleWidth,
+        zoomDayWidth: targetDayWidth,
+        textScaler: textScaler,
+        colors: colors,
+        isLight: context.isLightTheme,
+        titleCache: _titleCache,
+        onOpen: widget.onOpen,
+        repaint: _repaint,
+      );
+      return AnimatedContainer(
+        key: ValueKey('timeline_section_${group.name}'),
+        duration: animate ? const Duration(milliseconds: 180) : Duration.zero,
+        curve: Curves.easeOutCubic,
+        height: height,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTapDown: (details) => _press(group, details.localPosition),
+              onTapUp: (details) =>
+                  _releaseAndOpen(group, details.localPosition),
+              onTapCancel: _clearPressed,
+              child: CustomPaint(painter: painter),
+            ),
+            ValueListenableBuilder<int>(
+              valueListenable: _countNotifiers[group]!,
+              builder: (context, count, _) {
+                if (count > 0 || timeline.loading || !_initialized) {
+                  return const SizedBox.shrink();
+                }
+                return IgnorePointer(
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: HomeTopBarMetrics.horizontalPadding,
+                      ),
+                      child: Text(
+                        'No events on these days',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTypography.textXsMedium.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      );
+    }
+
+    Widget sectionHeader(EventTimelineGroup group, {required bool expanded}) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: expanded ? 6.sp : 2.sp),
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: HomeTopBarMetrics.horizontalPadding,
+          ),
+          child: ValueListenableBuilder<int>(
+            valueListenable: _countNotifiers[group]!,
+            builder: (context, count, _) => GamesSectionHeader(
+              title: group.label,
+              gameCount: count,
+              countNoun: 'event',
+              isExpanded: expanded,
+              toggleLabel: group.label,
+              onToggle: () => _toggleGroup(group),
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget buildContent(double width) {
+      final slivers = <Widget>[];
+      for (final group in EventTimelineGroup.values) {
+        final expanded = !_collapsed.contains(group);
+        slivers.add(
+          SliverToBoxAdapter(child: sectionHeader(group, expanded: expanded)),
+        );
+        if (expanded) {
+          slivers.add(
+            SliverToBoxAdapter(child: sectionArea(group, expanded: true)),
+          );
+        }
+      }
+      slivers.add(
+        SliverToBoxAdapter(child: SizedBox(height: widget.endClearance)),
+      );
+
+      return Column(
+        children: [
+          TimelineDateHeader(
+            months: widget.months,
+            width: width,
+            anchorDay: _anchorDay,
+            todayDay: _todayDay,
+            offsetListenable: _offset,
+            dayWidthOf: () => _dayWidth,
+            repaint: _headerRepaint,
+            loading: timeline.loading,
+          ),
+          if (timeline.failed)
+            TimelineFailedRow(
+              onRetry: () {
+                HapticFeedbackService.buttonPress();
+                ref.read(eventTimelineProvider.notifier).retry();
+              },
+            ),
+          Expanded(
+            child: CustomScrollView(
+              primary: true,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: slivers,
+            ),
+          ),
+        ],
+      );
+    }
+
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (notification) =>
+          notification.metrics.axis == Axis.horizontal,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _onScrollNotification,
+        child: Scrollable(
+          axisDirection: AxisDirection.right,
+          controller: _scrollController,
+          physics: const ClampingScrollPhysics(),
+          scrollBehavior: ScrollConfiguration.of(
+            context,
+          ).copyWith(scrollbars: false, overscroll: false),
+          viewportBuilder: (context, offset) => TimelineViewport(
+            offset: offset,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final width = constraints.maxWidth;
+                _noteWidth(width);
+                return buildContent(width);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  ({double leftDay, double rightDay, int firstDay, int lastDay})?
+  _visibleDays() {
+    final pos = _position;
+    final width = _viewportWidth;
+    if (pos == null || !pos.hasViewportDimension || width == null) {
+      return null;
+    }
+    if (_dayWidth <= 0) return null;
+    final offset = pos.pixels;
+    final leftDay = _anchorDay + (offset - width / 4) / _dayWidth;
+    final rightDay = _anchorDay + (width + offset - width / 4) / _dayWidth;
+    final first = leftDay.floor();
+    final last = math.max(first, rightDay.ceil() - 1);
+    return (
+      leftDay: leftDay,
+      rightDay: rightDay,
+      firstDay: first,
+      lastDay: last,
+    );
+  }
+
+  void _applyVisibleDerived({required bool fromBuild, required bool settled}) {
+    final visible = _visibleDays();
+    if (visible == null) return;
+    if (!fromBuild &&
+        !settled &&
+        visible.firstDay == _lastVisibleFirst &&
+        visible.lastDay == _lastVisibleLast &&
+        widget.months == _lastVisibleMonths) {
+      return;
+    }
+    _lastVisibleFirst = visible.firstDay;
+    _lastVisibleLast = visible.lastDay;
+    _lastVisibleMonths = widget.months;
+    final counts = <EventTimelineGroup, int>{};
+    var changed = false;
+    for (final group in EventTimelineGroup.values) {
+      final entries = _entriesByGroup[group] ?? const <EventTimelineEntry>[];
+      final lanes = _laneCaches[(group, widget.months)];
+      var count = 0;
+      var highest = 1;
+      for (final entry in entries) {
+        if (entry.firstDay <= visible.lastDay &&
+            entry.lastDay >= visible.firstDay) {
+          count++;
+          final lane = (lanes?.laneOf(entry) ?? 0) + 1;
+          if (lane > highest) highest = lane;
+        }
+      }
+      counts[group] = count;
+      final current = _laneCounts[group] ?? 1;
+      if (highest > current) {
+        _laneCounts[group] = highest;
+        _sectionAnimate[group] = false;
+        changed = true;
+      } else if (highest < current && settled) {
+        _laneCounts[group] = highest;
+        _sectionAnimate[group] = true;
+        changed = true;
+      }
+    }
+    _setCounts(counts, fromBuild: fromBuild);
+    if (changed && !fromBuild && mounted) {
+      setState(() {});
+    }
+  }
+
+  void _setCounts(
+    Map<EventTimelineGroup, int> counts, {
+    required bool fromBuild,
+  }) {
+    _pendingCounts = counts;
+    if (!fromBuild) {
+      _flushCounts();
+      return;
+    }
+    if (_countsFlushScheduled) return;
+    _countsFlushScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _countsFlushScheduled = false;
+      if (!mounted) return;
+      _flushCounts();
+    });
+  }
+
+  void _flushCounts() {
+    for (final group in EventTimelineGroup.values) {
+      final notifier = _countNotifiers[group]!;
+      final value = _pendingCounts[group] ?? 0;
+      if (notifier.value != value) notifier.value = value;
+    }
+  }
+
+  ({double left, double right}) _extentOf(
+    EventTimelineEntry entry,
+    BuildContext context,
+    double finalDayWidth,
+    TextScaler textScaler,
+    double maxTitleWidth,
+  ) {
+    final state = _barStateOf(entry);
+    final painter = _titleCache.painterFor(
+      entry: entry,
+      state: state,
+      style: timelineBarTitleStyle(context.colors, state),
+      textScaler: textScaler,
+      maxWidth: timelineTitleRoom(
+        entry,
+        dayWidth: finalDayWidth,
+        least: maxTitleWidth,
+      ),
+    );
+    final left = entry.firstDay * finalDayWidth;
+    final barRight = (entry.lastDay + 1) * finalDayWidth;
+    final textStart =
+        (state == TimelineBarState.live ? timelineDotSpace : 0) +
+        timelineTitlePad;
+    final titleRight = left + timelineBarInset + textStart + painter.width;
+    return (left: left, right: math.max(barRight, titleRight) + 8);
+  }
+
+  TimelineBarState _barStateOf(EventTimelineEntry entry) {
+    if (entry.card.isLiveAmong(widget.liveIds)) return TimelineBarState.live;
+    if (entry.card.state == 'past' || entry.lastDay < _todayDay) {
+      return TimelineBarState.past;
+    }
+    return TimelineBarState.regular;
+  }
+
+  bool _onScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.horizontal) return false;
+    switch (notification) {
+      case ScrollStartNotification():
+        if (!_zooming && !_adjusting) {
+          _settled = false;
+          _settleTimer?.cancel();
+          _settleTimer = null;
+        }
+      case ScrollEndNotification():
+        if (!_zooming && !_adjusting) _scheduleSettle();
+      case UserScrollNotification(direction: ScrollDirection.idle):
+        if (!_zooming && !_adjusting) _scheduleSettle();
+      default:
+        break;
+    }
+    return true;
+  }
+
+  void _scheduleSettle() {
+    _settleTimer?.cancel();
+    _settleTimer = Timer(const Duration(milliseconds: 200), () {
+      _settleTimer = null;
+      if (!mounted) return;
+      _onSettled();
+    });
+  }
+
+  void _onSettled() {
+    if (!mounted || _zooming) return;
+    _settled = true;
+    _applyVisibleDerived(fromBuild: false, settled: true);
+    _updatePeriod();
+    _callShow();
+    if (mounted) setState(() {});
+  }
+
+  void _callShow() {
+    final visible = _visibleDays();
+    if (visible == null) return;
+    final first = visible.leftDay.floor() - 14;
+    final last = visible.rightDay.ceil() + 14;
+    _shownMonths = (timelineMonthOfDay(first), timelineMonthOfDay(last));
+    ref
+        .read(eventTimelineProvider.notifier)
+        .show(
+          firstMonth: timelineMonthOfDay(first),
+          lastMonth: timelineMonthOfDay(last),
+          includeOther: !_collapsed.contains(EventTimelineGroup.other),
+        );
+  }
+
+  void _toggleGroup(EventTimelineGroup group) {
+    HapticFeedbackService.buttonPress();
+    final willExpand = _collapsed.contains(group);
+    setState(() {
+      if (willExpand) {
+        _collapsed.remove(group);
+      } else {
+        _collapsed.add(group);
+      }
+    });
+    if (willExpand && group == EventTimelineGroup.other) {
+      _schedulePostFrame(_callShow);
+    }
+  }
+
+  void _press(EventTimelineGroup group, Offset local) {
+    final entry = _barAt(group, local);
+    _pressed.value = entry?.key;
+  }
+
+  void _clearPressed() {
+    _pressed.value = null;
+  }
+
+  void _releaseAndOpen(EventTimelineGroup group, Offset local) {
+    final entry = _barAt(group, local);
+    _pressed.value = null;
+    if (entry == null) return;
+    HapticFeedbackService.cardTap();
+    widget.onOpen(entry.card);
+  }
+
+  EventTimelineEntry? _barAt(EventTimelineGroup group, Offset local) {
+    final width = _viewportWidth;
+    if (width == null) return null;
+    final entries = _entriesByGroup[group] ?? const <EventTimelineEntry>[];
+    if (entries.isEmpty) return null;
+    final lanes = _laneCaches[(group, widget.months)];
+    if (lanes == null) return null;
+    final textScaler = MediaQuery.textScalerOf(context);
+    final titleFontSize = 12.f;
+    final maxTitleWidth = 170.w;
+    final barHeight = textScaler.scale(titleFontSize) + 12.h;
+    final lanePitch = barHeight + 6.h;
+    final bars = layoutTimelineBars(
+      entries: entries,
+      lanes: lanes,
+      anchorDay: _anchorDay,
+      offset: _position?.pixels ?? _offset.value,
+      dayWidth: _dayWidth,
+      width: width,
+      barHeight: barHeight,
+      lanePitch: lanePitch,
+      topPad: 2.h,
+      titleMaxWidth: maxTitleWidth,
+      zoomDayWidth: _targetDayWidth(),
+      textScaler: textScaler,
+      titleCache: _titleCache,
+      stateOf: _barStateOf,
+      styleFor: (state) => timelineBarTitleStyle(context.colors, state),
+    );
+    for (final bar in bars) {
+      if (bar.hitRect.contains(local)) return bar.entry;
+    }
+    return null;
+  }
+
+  void _onPositionChanged() {
+    final pos = _position;
+    if (pos == null || !pos.hasPixels) return;
+    if (_inFrame) {
+      if (_positionFrameScheduled) return;
+      _positionFrameScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _positionFrameScheduled = false;
+        if (!mounted) return;
+        _handlePositionChange();
+      });
+      return;
+    }
+    _handlePositionChange();
+  }
+
+  bool get _inFrame {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    return phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks;
+  }
+
+  void _handlePositionChange() {
+    final pos = _position;
+    if (pos == null || !pos.hasPixels || !pos.hasViewportDimension) return;
+    final pixels = pos.pixels;
+    if (_offset.value != pixels) _offset.value = pixels;
+    if (_zooming) {
+      _updatePeriod();
+      return;
+    }
+    final width = _viewportWidth;
+    if (!_suppressCentreCapture && width != null && _dayWidth > 0) {
+      _centreDays = (pixels + width / 4) / _dayWidth;
+    }
+    _updatePeriod();
+    _applyVisibleDerived(fromBuild: false, settled: false);
+    _showWhileMoving();
+  }
+
+  /// A long fling asks for the months it reaches before it stops, a few
+  /// times a second at most; the ones it only passed are dropped again.
+  void _showWhileMoving() {
+    final shown = _shownMonths;
+    final visible = _visibleDays();
+    if (shown == null || visible == null || _showTimer != null) return;
+    if (timelineMonthOfDay(visible.firstDay) >= shown.$1 &&
+        timelineMonthOfDay(visible.lastDay) <= shown.$2) {
+      return;
+    }
+    _showTimer = Timer(const Duration(milliseconds: 350), () {
+      _showTimer = null;
+      if (mounted && !_zooming) _callShow();
+    });
+  }
+
+  EventPeriod _computePeriod() {
+    final pos = _position;
+    final width = _viewportWidth;
+    if (pos == null || !pos.hasViewportDimension || width == null) {
+      return _period;
+    }
+    final todayX =
+        (_todayDay - _anchorDay) * _dayWidth - pos.pixels + width / 4;
+    if (todayX < 0) return EventPeriod.upcoming;
+    if (todayX > width) return EventPeriod.past;
+    return EventPeriod.current;
+  }
+
+  void _updatePeriod() {
+    // A jump from Past to Upcoming passes Current without picking it.
+    if (_glides > 0) return;
+    final next = _computePeriod();
+    _period = next;
+    if (widget.handle._period == next) return;
+    if (_inFrame) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.handle._setPeriod(_period);
+      });
+    } else {
+      widget.handle._setPeriod(next);
+    }
+  }
+
+  void _noteWidth(double width) {
+    if (_viewportWidth == width) return;
+    final hadWidth = _viewportWidth != null;
+    _viewportWidth = width;
+    if (hadWidth && _initialized && !_zooming) {
+      _scheduleGeometryFix();
+    }
+  }
+
+  void _scheduleGeometryFix() {
+    if (_geometryFixScheduled) return;
+    _geometryFixScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _geometryFixScheduled = false;
+      if (!mounted) return;
+      _applyGeometryFix();
+    });
+  }
+
+  void _applyGeometryFix() {
+    final pos = _position;
+    final width = _viewportWidth;
+    if (pos == null ||
+        !pos.hasViewportDimension ||
+        width == null ||
+        _dayWidth <= 0) {
+      return;
+    }
+    final target = _centreDays * _dayWidth - width / 4;
+    if ((target - pos.pixels).abs() > 0.5) {
+      _suppressCentreCapture = true;
+      _adjusting = true;
+      _scrollController.jumpTo(target);
+      _adjusting = false;
+      _suppressCentreCapture = false;
+      if (_offset.value != pos.pixels) _offset.value = pos.pixels;
+    }
+    _settled = true;
+    _onSettled();
+  }
+
+  void _changeZoom() {
+    final target = _targetDayWidth();
+    final pos = _position;
+    if (pos != null && pos.hasViewportDimension && _dayWidth > 0) {
+      _centreDays = (pos.pixels + pos.viewportDimension / 4) / _dayWidth;
+    }
+    _settleTimer?.cancel();
+    _settleTimer = null;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce || pos == null || !pos.hasViewportDimension) {
+      _zooming = false;
+      _zoomController.stop();
+      _dayWidth = target;
+      _scheduleGeometryFix();
+      return;
+    }
+    _zooming = true;
+    _zoomFrom = _dayWidth;
+    _zoomTo = target;
+    _zoomController.forward(from: 0);
+  }
+
+  void _onZoomTick() {
+    if (!_zooming) return;
+    final t = Curves.easeOutCubic.transform(_zoomController.value);
+    final width = _zoomFrom + (_zoomTo - _zoomFrom) * t;
+    _dayWidth = width;
+    final pos = _position;
+    if (pos == null || !pos.hasViewportDimension) return;
+    final viewport = pos.viewportDimension;
+    final target = _centreDays * width - viewport / 4;
+    if ((target - pos.pixels).abs() > 0.01) {
+      _suppressCentreCapture = true;
+      _adjusting = true;
+      _scrollController.jumpTo(target);
+      _adjusting = false;
+      _suppressCentreCapture = false;
+    }
+    if (_offset.value != target) _offset.value = target;
+  }
+
+  void _onZoomStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !_zooming) return;
+    _zooming = false;
+    _dayWidth = _zoomTo;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final pos = _position;
+      final width = _viewportWidth;
+      if (pos != null && pos.hasViewportDimension && width != null) {
+        final target = _centreDays * _dayWidth - width / 4;
+        if ((target - pos.pixels).abs() > 0.5) {
+          _suppressCentreCapture = true;
+          _adjusting = true;
+          _scrollController.jumpTo(target);
+          _adjusting = false;
+          _suppressCentreCapture = false;
+          if (_offset.value != pos.pixels) _offset.value = pos.pixels;
+        }
+      }
+      _onSettled();
+    });
+  }
+
+  void _goToDay(int day) {
+    if (!mounted) return;
+    final pos = _position;
+    if (pos == null || !pos.hasViewportDimension) {
+      _pendingDay = day;
+      return;
+    }
+    if (_zooming) {
+      _zooming = false;
+      _zoomController.stop();
+      _dayWidth = _zoomTo;
+    }
+    final target = (day - _anchorDay) * _dayWidth;
+    final width = pos.viewportDimension;
+    final delta = target - pos.pixels;
+    if (delta.abs() < 0.5) {
+      _schedulePostFrame(_onSettled);
+      return;
+    }
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (reduce) {
+      _suppressCentreCapture = true;
+      _adjusting = true;
+      _scrollController.jumpTo(target);
+      _adjusting = false;
+      _suppressCentreCapture = false;
+      _offset.value = target;
+      _schedulePostFrame(_onSettled);
+      return;
+    }
+    _glides++;
+    if (delta.abs() > width * 3) {
+      final near = target - delta.sign * width * 0.6;
+      _adjusting = true;
+      _scrollController.jumpTo(near);
+      _adjusting = false;
+    }
+    unawaited(
+      _scrollController
+          .animateTo(
+            target,
+            duration: const Duration(milliseconds: 400),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+            _glides--;
+            if (mounted) _updatePeriod();
+          }),
+    );
+  }
+
+  void _scheduleInitialize() {
+    if (_initialized || _initScheduled) return;
+    _initScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initScheduled = false;
+      if (!mounted || _initialized) return;
+      _initialize();
+      if (!_initialized) _scheduleInitialize();
+    });
+  }
+
+  void _initialize() {
+    if (!mounted || _initialized) return;
+    final pos = _scrollController.hasClients
+        ? _scrollController.position
+        : null;
+    if (pos == null || !pos.hasViewportDimension) return;
+    _initialized = true;
+    _position = pos;
+    pos.addListener(_onPositionChanged);
+    final width = pos.viewportDimension;
+    _viewportWidth = width;
+    _offset.value = pos.pixels;
+    if (_pendingDay case final pending?) {
+      _pendingDay = null;
+      final target = (pending - _anchorDay) * _dayWidth;
+      _suppressCentreCapture = true;
+      _adjusting = true;
+      _scrollController.jumpTo(target);
+      _adjusting = false;
+      _suppressCentreCapture = false;
+      _offset.value = pos.pixels;
+    }
+    _centreDays = (pos.pixels + width / 4) / _dayWidth;
+    _settled = true;
+    _onSettled();
+  }
+
+  void _schedulePostFrame(VoidCallback callback) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) callback();
+    });
+  }
+}

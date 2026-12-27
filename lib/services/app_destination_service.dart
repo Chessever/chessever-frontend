@@ -5,7 +5,8 @@ import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dar
 
 import 'package:chessever2/chat/botvinnik_provider.dart';
 import 'package:chessever2/screens/collections/collection_author_screen.dart';
-import 'package:chessever2/screens/collections/collection_share.dart' show collectionInitialTab;
+import 'package:chessever2/screens/collections/collection_share.dart'
+    show collectionInitialTab;
 import 'package:chessever2/screens/collections/collections_tab_provider.dart';
 import 'package:chessever2/screens/countrymen/countrymen_tab_screen.dart';
 import 'package:chessever2/screens/countrymen/provider/countrymen_mode_provider.dart';
@@ -537,7 +538,8 @@ void _openHome(
   ref.read(homeChromeRevealRequestProvider.notifier).state++;
   if (destination.kind == AppDestinationKind.events) {
     ref.read(eventsListLinkRequestProvider.notifier).state++;
-    ref.read(eventsDirectoryQueryProvider.notifier).state = '';
+    ref.read(eventsDirectoryViewProvider(true).notifier).state =
+        EventsView.list;
     ref.read(eventsDirectoryMonthsProvider.notifier).state = const {};
   }
   if (destination.kind == AppDestinationKind.events &&

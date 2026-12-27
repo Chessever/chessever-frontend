@@ -54,7 +54,7 @@ import 'package:chessever2/screens/standings/score_card_screen.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_score_card_screen.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/tournament_detail_screen.dart';
-import 'package:chessever2/screens/group_event/group_event_screen.dart';
+import 'package:chessever2/screens/group_event/directory/events_directory_screen.dart';
 import 'package:chessever2/screens/calendar/calendar_screen.dart';
 import 'package:chessever2/utils/audio_player_service.dart';
 import 'package:chessever2/utils/chessground_image_cache.dart';
@@ -1667,7 +1667,8 @@ class MyApp extends HookConsumerWidget {
             '/': (context) => const SplashScreen(),
             '/auth_screen': (context) => const AuthScreen(),
             '/home_screen': (context) => const HomeScreen(),
-            '/group_event_screen': (context) => const GroupEventScreen(),
+            '/group_event_screen': (context) =>
+                const EventsDirectoryScreen(root: false),
             '/tournament_detail_screen': (context) =>
                 const TournamentDetailScreen(),
             '/calendar_screen': (context) => const CalendarScreen(),

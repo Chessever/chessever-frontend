@@ -33,7 +33,7 @@ class EventDirectoryReader {
       selection.month == null &&
       selection.page == 0;
 
-  Future<EventDirectoryPage> _readFilter(
+  Future<EventDirectoryPage> readFilter(
     EventDirectoryFilter filter,
     EventDirectorySelection selection,
   ) async {
@@ -65,9 +65,9 @@ class EventDirectoryReader {
     final prefs = SharedPreferencesService.instance.prefsOrNull;
     try {
       final pages = await Future.wait([
-        _readFilter(EventDirectoryFilter.all, selection),
-        _readFilter(EventDirectoryFilter.fide, selection),
-        _readFilter(EventDirectoryFilter.chesscom, selection),
+        readFilter(EventDirectoryFilter.all, selection),
+        readFilter(EventDirectoryFilter.fide, selection),
+        readFilter(EventDirectoryFilter.chesscom, selection),
       ]);
       List<EventCardData> cards(EventDirectoryPage page) => [
         for (final group in page.groups.values) ...group,
@@ -151,13 +151,20 @@ final eventsDirectoryMonthsProvider = StateProvider<Map<EventPeriod, String?>>(
   (_) => const {},
 );
 
-/// The directory's search words. Empty when no search is open.
-final eventsDirectoryQueryProvider = StateProvider<String>((_) => '');
+/// How the Events page draws its events: the list, or one endless
+/// horizontal calendar at week or month zoom.
+enum EventsView { list, weeks, months }
 
 /// Whether Current shows live events first and orders each section by
 /// activity (Live now, Playing later today, Playing tomorrow, Between
 /// rounds). Current opens with it on, as on desktop.
 final eventsDirectoryLiveFirstProvider = StateProvider<bool>((_) => true);
+
+/// The view each copy of the page is on: the dock's (`true`) and the one
+/// pushed over it (`false`), which can be open at once.
+final eventsDirectoryViewProvider = StateProvider.family<EventsView, bool>(
+  (_, root) => EventsView.list,
+);
 
 /// Maps the dock's Events segment (which deep links and the start-screen
 /// preference still use) to the directory period.

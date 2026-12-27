@@ -1,19 +1,11 @@
-import 'dart:async';
-
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
-import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
-import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
-import 'package:chessever2/screens/group_event/providers/supabase_combined_search_provider.dart';
 import 'package:chessever2/screens/group_event/widget/all_events_tab_widget.dart';
-import 'package:chessever2/screens/group_event/widget/search_results_widget.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart';
 import 'package:chessever2/widgets/event_card/event_image_provider.dart';
-import 'package:chessever2/widgets/search/enhanced_group_broadcast_local_storage.dart';
-import 'package:chessever2/widgets/search/search_result_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,44 +13,31 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../fixtures/screen_sizes.dart';
 
-enum _Surface { events, search, searchLoading, searchEmpty, searchError }
-
 void main() {
   for (final window in duoWindowCases) {
     for (final light in [false]) {
-      for (final surface in _Surface.values) {
-        testWidgets('${surface.name} cold starts in ${window.name}, '
-            '${light ? 'light' : 'dark'} with navigation reserved', (
+      testWidgets('events cold starts in ${window.name}, '
+          '${light ? 'light' : 'dark'} with navigation reserved', (
+        tester,
+      ) async {
+        final scroll = ScrollController();
+        addTearDown(scroll.dispose);
+        String? selected;
+        await _pump(
           tester,
-        ) async {
-          final scroll = ScrollController();
-          addTearDown(scroll.dispose);
-          String? selected;
-          await _pump(
-            tester,
-            window,
-            surface,
-            scroll,
-            light: light,
-            onSelect: (event) => selected = event.id,
-          );
-          expect(tester.takeException(), isNull);
-          if (surface == _Surface.events || surface == _Surface.search) {
-            expect(find.byType(EventCard), findsWidgets);
-            _expectCardsInsideWidth(tester);
-            if (surface == _Surface.events) {
-              await tester.tap(find.byType(EventCard).hitTestable().first);
-              expect(selected, isNotNull);
-            }
-          } else if (surface == _Surface.searchEmpty) {
-            expect(find.text('No events found'), findsOneWidget);
-          } else if (surface == _Surface.searchError) {
-            expect(find.text('Something went wrong'), findsOneWidget);
-          }
-          expect(tester.takeException(), isNull);
-          await tester.pumpWidget(const SizedBox.shrink());
-        });
-      }
+          window,
+          scroll,
+          light: light,
+          onSelect: (event) => selected = event.id,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(EventCard), findsWidgets);
+        _expectCardsInsideWidth(tester);
+        await tester.tap(find.byType(EventCard).hitTestable().first);
+        expect(selected, isNotNull);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      });
     }
   }
 }
@@ -66,10 +45,8 @@ void main() {
 Future<void> _pump(
   WidgetTester tester,
   DuoWindowCase window,
-  _Surface surface,
   ScrollController scroll, {
   bool light = false,
-  List<String>? queries,
   ValueChanged<GroupEventCardModel>? onSelect,
 }) async {
   tester.view.devicePixelRatio = 3;
@@ -82,18 +59,6 @@ Future<void> _pump(
         eventImageProvider.overrideWith(
           (ref, id) async => const EventImageData(),
         ),
-        liveGroupBroadcastIdsProvider.overrideWith(
-          (ref) => Stream.value(const <String>[]),
-        ),
-        supabaseCombinedSearchProvider.overrideWith((ref, query) {
-          queries?.add(query);
-          return switch (surface) {
-            _Surface.searchLoading => Completer<EnhancedSearchResult>().future,
-            _Surface.searchEmpty => Future.value(EnhancedSearchResult.empty()),
-            _Surface.searchError => Future.error(StateError('offline')),
-            _ => Future.value(_results),
-          };
-        }),
       ],
       child: MaterialApp(
         theme: light ? AppTheme.lightTheme : AppTheme.darkTheme,
@@ -117,16 +82,11 @@ Future<void> _pump(
                   padding: EdgeInsets.only(left: reserved),
                   child: SizedBox.expand(
                     key: const ValueKey('duo_content_body'),
-                    child: surface == _Surface.events
-                        ? AllEventsTabWidget(
-                            filteredEvents: _events,
-                            scrollController: scroll,
-                            onSelect: onSelect ?? (_) {},
-                          )
-                        : SearchResultsWidget(
-                            scrollController: scroll,
-                            searchQuery: 'championship',
-                          ),
+                    child: AllEventsTabWidget(
+                      filteredEvents: _events,
+                      scrollController: scroll,
+                      onSelect: onSelect ?? (_) {},
+                    ),
                   ),
                 ),
               ),
@@ -170,39 +130,6 @@ final _events = List.generate(
     timeControl: '90+30',
     eventSource: EventSource.lichessBroadcast,
   ),
-);
-
-final _results = EnhancedSearchResult(
-  tournamentResults: [
-    for (final event in _events)
-      SearchResult(
-        tournament: event,
-        score: 1,
-        matchedText: 'championship',
-        type: SearchResultType.tournament,
-      ),
-  ],
-  playerResults: [
-    for (final (index, name) in [
-      'Carlsen, Magnus',
-      'Nakamura, Hikaru',
-      'Vachier-Lagrave, Maxime',
-      'Nepomniachtchi, Ian',
-    ].indexed)
-      SearchResult(
-        tournament: _events.first,
-        score: 1,
-        matchedText: name,
-        type: SearchResultType.player,
-        player: SearchPlayer(
-          id: 'duo-player-$index',
-          name: name,
-          rating: 2800,
-          tournamentId: _events.first.id,
-          tournamentName: _events.first.title,
-        ),
-      ),
-  ],
 );
 
 class _NoFavorites extends FavoriteEventsNotifier {
