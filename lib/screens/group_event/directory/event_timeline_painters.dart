@@ -30,6 +30,11 @@ TextStyle timelineBarTitleStyle(AppColors colors, TimelineBarState state) =>
       height: 1.2,
     );
 
+/// One day's column, the same on every screen: a wider one shows more days.
+/// Wide enough for a two-digit number, so a bar's ends can be read off the
+/// numbers above them.
+const double timelineDayWidth = 28;
+
 const double timelineBarInset = 1.5;
 const double timelineTitlePad = 8;
 const double timelineDotSpace = 9;
@@ -209,7 +214,8 @@ List<TimelineBarLayout> layoutTimelineBars({
   return out;
 }
 
-/// Draws one section's month and today rules and its bars.
+/// Draws one section's bars. The day columns behind them are
+/// [TimelineDayColumnsPainter]'s.
 class TimelineSectionPainter extends CustomPainter {
   TimelineSectionPainter({
     required this.group,
@@ -220,7 +226,7 @@ class TimelineSectionPainter extends CustomPainter {
     required this.liveIds,
     required this.now,
     required this.offsetListenable,
-    required this.dayWidthOf,
+    required this.dayWidth,
     required this.pressedListenable,
     required this.barHeight,
     required this.lanePitch,
@@ -242,7 +248,7 @@ class TimelineSectionPainter extends CustomPainter {
   final Set<String> liveIds;
   final DateTime now;
   final ValueListenable<double> offsetListenable;
-  final double Function() dayWidthOf;
+  final double dayWidth;
   final ValueListenable<TimelineEntryKey?> pressedListenable;
   final double barHeight;
   final double lanePitch;
@@ -271,7 +277,7 @@ class TimelineSectionPainter extends CustomPainter {
     lanes: lanes,
     anchorDay: anchorDay,
     offset: offsetListenable.value,
-    dayWidth: dayWidthOf(),
+    dayWidth: dayWidth,
     width: size.width,
     barHeight: barHeight,
     lanePitch: lanePitch,
@@ -287,59 +293,16 @@ class TimelineSectionPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.save();
     canvas.clipRect(Offset.zero & size);
-    final offset = offsetListenable.value;
-    final dayWidth = dayWidthOf();
     if (dayWidth <= 0 || size.width <= 0) {
       canvas.restore();
       return;
     }
-    _paintBackground(canvas, size, offset, dayWidth);
     final bars = _layout(size);
     final pressed = pressedListenable.value;
     for (final bar in bars) {
       _paintBar(canvas, bar, pressed: pressed == bar.entry.key);
     }
     canvas.restore();
-  }
-
-  void _paintBackground(
-    Canvas canvas,
-    Size size,
-    double offset,
-    double dayWidth,
-  ) {
-    final width = size.width;
-    final leftDay = anchorDay + (offset - width / 4) / dayWidth;
-    final rightDay = anchorDay + (width + offset - width / 4) / dayWidth;
-    final first = leftDay.floor() - 1;
-    final last = rightDay.ceil() + 1;
-    double xOf(int day) => (day - anchorDay) * dayWidth - offset + width / 4;
-
-    final monthLine = Paint()
-      ..color = colors.divider.withValues(alpha: 0.85)
-      ..strokeWidth = 1;
-    final firstMonth = timelineMonthOfDay(first);
-    final lastMonth = timelineMonthOfDay(last);
-    for (var month = firstMonth; month <= lastMonth; month++) {
-      final year = month ~/ 12;
-      final monthOfYear = month % 12 + 1;
-      final day = timelineDay(DateTime.utc(year, monthOfYear, 1));
-      if (day < first || day > last) continue;
-      final x = xOf(day);
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), monthLine);
-    }
-
-    final todayX = xOf(todayDay) + dayWidth / 2;
-    if (todayX >= -2 && todayX <= width + 2) {
-      final todayLine = Paint()
-        ..color = colors.accentText.withValues(alpha: 0.5)
-        ..strokeWidth = 1.5;
-      canvas.drawLine(
-        Offset(todayX, 0),
-        Offset(todayX, size.height),
-        todayLine,
-      );
-    }
   }
 
   void _paintBar(
@@ -412,7 +375,11 @@ class TimelineSectionPainter extends CustomPainter {
       bar.barRect,
       Radius.circular(math.max(0, bar.radius)),
     );
-    canvas.drawRRect(rrect, Paint()..color = fill);
+    // Opaque, so the day columns do not show through as stripes.
+    canvas.drawRRect(
+      rrect,
+      Paint()..color = Color.alphaBlend(fill, colors.background),
+    );
     canvas.drawRRect(
       rrect,
       Paint()
@@ -476,7 +443,7 @@ class TimelineSectionPainter extends CustomPainter {
         !setEquals(oldDelegate.liveIds, liveIds) ||
         oldDelegate.now != now ||
         oldDelegate.offsetListenable != offsetListenable ||
-        oldDelegate.dayWidthOf != dayWidthOf ||
+        oldDelegate.dayWidth != dayWidth ||
         oldDelegate.pressedListenable != pressedListenable ||
         oldDelegate.barHeight != barHeight ||
         oldDelegate.lanePitch != lanePitch ||
@@ -500,215 +467,417 @@ DateTime _localDateOfDay(int day) {
 }
 
 final _monthYearFormat = DateFormat.yMMMM('en_US');
+final _shortMonthYearFormat = DateFormat.yMMM('en_US');
+final _shortMonthFormat = DateFormat.MMM('en_US');
+const _weekdayLetters = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-class TimelineDateHeader extends StatelessWidget {
-  const TimelineDateHeader({
-    super.key,
-    required this.width,
+/// 1970-01-01 was a Thursday; Monday is 0.
+int _weekdayOf(int day) => (day + 3) % 7;
+
+/// The days a [width] wide view shows at [offset].
+(int, int) _daysInView({
+  required int anchorDay,
+  required double offset,
+  required double dayWidth,
+  required double width,
+}) => (
+  (anchorDay + (offset - width / 4) / dayWidth).floor(),
+  (anchorDay + (width * 3 / 4 + offset) / dayWidth).ceil(),
+);
+
+Paint _monthRule(AppColors colors) => Paint()
+  ..color = colors.textSecondary.withValues(alpha: 0.45)
+  ..strokeWidth = 1;
+
+/// The days behind every section, under the numbers of the date header:
+/// weekends lightly shaded, today softly tinted, a thin line where a month
+/// begins.
+class TimelineDayColumnsPainter extends CustomPainter {
+  TimelineDayColumnsPainter({
     required this.anchorDay,
     required this.todayDay,
     required this.offsetListenable,
-    required this.dayWidthOf,
-    required this.repaint,
-    required this.loading,
-  });
+    required this.dayWidth,
+    required this.colors,
+    required this.isLight,
+  }) : super(repaint: offsetListenable);
 
-  final double width;
   final int anchorDay;
   final int todayDay;
   final ValueListenable<double> offsetListenable;
-  final double Function() dayWidthOf;
-  final Listenable repaint;
+  final double dayWidth;
+  final AppColors colors;
+  final bool isLight;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (dayWidth <= 0 || size.isEmpty) return;
+    final offset = offsetListenable.value;
+    final (first, last) = _daysInView(
+      anchorDay: anchorDay,
+      offset: offset,
+      dayWidth: dayWidth,
+      width: size.width,
+    );
+    double xOf(int day) =>
+        (day - anchorDay) * dayWidth - offset + size.width / 4;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final weekend = Paint()
+      ..color = colors.textPrimary.withValues(alpha: isLight ? 0.045 : 0.05);
+    final today = Paint()
+      ..color = colors.brand.withValues(alpha: isLight ? 0.18 : 0.16);
+    final month = _monthRule(colors);
+    for (var day = first; day <= last; day++) {
+      final x = xOf(day);
+      final column = Rect.fromLTWH(x, 0, dayWidth, size.height);
+      if (day == todayDay) {
+        canvas.drawRect(column, today);
+      } else if (_weekdayOf(day) >= 5) {
+        canvas.drawRect(column, weekend);
+      }
+      if (timelineDate(day).day == 1) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), month);
+      }
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant TimelineDayColumnsPainter oldDelegate) =>
+      oldDelegate.anchorDay != anchorDay ||
+      oldDelegate.todayDay != todayDay ||
+      oldDelegate.offsetListenable != offsetListenable ||
+      oldDelegate.dayWidth != dayWidth ||
+      oldDelegate.colors != colors ||
+      oldDelegate.isLight != isLight;
+}
+
+/// The month names, and every day's weekday letter and number. It stays in
+/// place above the sections.
+class TimelineDateHeader extends StatefulWidget {
+  const TimelineDateHeader({
+    super.key,
+    required this.anchorDay,
+    required this.todayDay,
+    required this.offsetListenable,
+    required this.dayWidth,
+    required this.loading,
+  });
+
+  final int anchorDay;
+  final int todayDay;
+  final ValueListenable<double> offsetListenable;
+  final double dayWidth;
   final bool loading;
+
+  @override
+  State<TimelineDateHeader> createState() => _TimelineDateHeaderState();
+}
+
+class _TimelineDateHeaderState extends State<TimelineDateHeader> {
+  final _labels = _HeaderLabels();
+
+  @override
+  void dispose() {
+    _labels.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final textScaler = MediaQuery.textScalerOf(context);
-    final monthStyle = AppTypography.textSmSemiBold.copyWith(
-      color: colors.textPrimary,
-    );
     final dayStyle = AppTypography.textXsMedium.copyWith(
       color: colors.textSecondary,
       fontWeight: FontWeight.w600,
+      height: 1.2,
     );
-    final todayStyle = AppTypography.textXsBold.copyWith(
-      color: colors.inkOnAccent,
+    // The column does not grow, so past its width the numbers stop growing.
+    final size = dayStyle.fontSize ?? 12;
+    final widest = _measure('28', dayStyle, textScaler).width;
+    final fit = math.min(1.0, (widget.dayWidth - 9) / widest);
+    final dayScaler = TextScaler.linear(textScaler.scale(size) / size * fit);
+    _labels.update(
+      monthStyle: AppTypography.textSmSemiBold.copyWith(
+        color: colors.textPrimary,
+      ),
+      weekdayStyle: dayStyle.copyWith(fontSize: size * 0.8),
+      dayStyle: dayStyle,
+      todayStyle: dayStyle.copyWith(
+        color: colors.inkOnAccent,
+        fontWeight: FontWeight.w700,
+      ),
+      monthScaler: textScaler,
+      dayScaler: dayScaler,
     );
-    final monthProbe = _measure('December 2026', monthStyle, textScaler);
-    final monthRowHeight = monthProbe.height + 8.sp;
-    final circle = math.max(24.sp, textScaler.scale(12.f) + 10.sp);
-    final dayRowHeight = circle + 10.sp;
-    final monthPad = 12.0;
-    final cellWidth = math.max(48.0, circle + 16);
-
-    Widget dayCircle(int day) {
-      final date = timelineDate(day);
-      final today = day == todayDay;
-      if (today) {
-        return Container(
-          width: circle,
-          height: circle,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colors.brand,
-            shape: BoxShape.circle,
+    final monthRow =
+        _measure('December 2026', _labels.monthStyle!, textScaler).height +
+        6.sp;
+    final weekdayRow =
+        _measure('W', _labels.weekdayStyle!, dayScaler).height + 3.sp;
+    final circle = widget.dayWidth - 4;
+    final painter = _TimelineHeaderPainter(
+      anchorDay: widget.anchorDay,
+      todayDay: widget.todayDay,
+      offsetListenable: widget.offsetListenable,
+      dayWidth: widget.dayWidth,
+      labels: _labels,
+      labelsVersion: _labels.version,
+      colors: colors,
+      monthRow: monthRow,
+      weekdayRow: weekdayRow,
+      circle: circle,
+    );
+    return Stack(
+      children: [
+        RepaintBoundary(
+          child: CustomPaint(
+            size: Size(
+              double.infinity,
+              monthRow + weekdayRow + circle + 7.sp + 1,
+            ),
+            painter: painter,
           ),
-          child: Text('${date.day}', style: todayStyle, maxLines: 1),
+        ),
+        if (widget.loading)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 2,
+            child: IgnorePointer(
+              child: LinearProgressIndicator(
+                minHeight: 2,
+                backgroundColor: Colors.transparent,
+                color: colors.accentText,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The header's texts, laid out once and kept until the type or theme
+/// changes.
+class _HeaderLabels {
+  final Map<Object, TextPainter> _painters = {};
+  TextStyle? monthStyle;
+  TextStyle? weekdayStyle;
+  TextStyle? dayStyle;
+  TextStyle? todayStyle;
+  TextScaler _monthScaler = TextScaler.noScaling;
+  TextScaler _dayScaler = TextScaler.noScaling;
+  int version = 0;
+
+  void update({
+    required TextStyle monthStyle,
+    required TextStyle weekdayStyle,
+    required TextStyle dayStyle,
+    required TextStyle todayStyle,
+    required TextScaler monthScaler,
+    required TextScaler dayScaler,
+  }) {
+    if (this.monthStyle == monthStyle &&
+        this.weekdayStyle == weekdayStyle &&
+        this.dayStyle == dayStyle &&
+        this.todayStyle == todayStyle &&
+        _monthScaler == monthScaler &&
+        _dayScaler == dayScaler) {
+      return;
+    }
+    dispose();
+    this.monthStyle = monthStyle;
+    this.weekdayStyle = weekdayStyle;
+    this.dayStyle = dayStyle;
+    this.todayStyle = todayStyle;
+    _monthScaler = monthScaler;
+    _dayScaler = dayScaler;
+    version++;
+  }
+
+  TextPainter _of(
+    Object key,
+    String text,
+    TextStyle? style,
+    TextScaler scaler,
+  ) => _painters[key] ??= TextPainter(
+    text: TextSpan(text: text, style: style),
+    maxLines: 1,
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+  )..layout();
+
+  TextPainter weekday(int weekday) => _of(
+    ('weekday', weekday),
+    _weekdayLetters[weekday],
+    weekdayStyle,
+    _dayScaler,
+  );
+
+  TextPainter day(int number, {required bool today}) => _of(
+    (today, number),
+    '$number',
+    today ? todayStyle : dayStyle,
+    _dayScaler,
+  );
+
+  /// "December 2026", or the longest shorter form that fits [room].
+  TextPainter month(int month, {double room = double.infinity}) {
+    final date = DateTime.utc(month ~/ 12, month % 12 + 1);
+    late TextPainter painter;
+    for (final (form, format) in [
+      _monthYearFormat,
+      _shortMonthYearFormat,
+      _shortMonthFormat,
+    ].indexed) {
+      painter = _of(
+        ('month', month, form),
+        format.format(date),
+        monthStyle,
+        _monthScaler,
+      );
+      if (painter.width <= room) break;
+    }
+    return painter;
+  }
+
+  void dispose() {
+    for (final painter in _painters.values) {
+      painter.dispose();
+    }
+    _painters.clear();
+  }
+}
+
+class _TimelineHeaderPainter extends CustomPainter {
+  _TimelineHeaderPainter({
+    required this.anchorDay,
+    required this.todayDay,
+    required this.offsetListenable,
+    required this.dayWidth,
+    required this.labels,
+    required this.labelsVersion,
+    required this.colors,
+    required this.monthRow,
+    required this.weekdayRow,
+    required this.circle,
+  }) : super(repaint: offsetListenable);
+
+  static const _monthPad = 6.0;
+  static const _edgePad = 12.0;
+
+  final int anchorDay;
+  final int todayDay;
+  final ValueListenable<double> offsetListenable;
+  final double dayWidth;
+  final _HeaderLabels labels;
+  final int labelsVersion;
+  final AppColors colors;
+  final double monthRow;
+  final double weekdayRow;
+  final double circle;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (dayWidth <= 0 || size.isEmpty) return;
+    final offset = offsetListenable.value;
+    final (first, last) = _daysInView(
+      anchorDay: anchorDay,
+      offset: offset,
+      dayWidth: dayWidth,
+      width: size.width,
+    );
+    double xOf(int day) =>
+        (day - anchorDay) * dayWidth - offset + size.width / 4;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+
+    final firstMonth = timelineMonthOfDay(first);
+    for (var month = firstMonth; ; month++) {
+      final start = xOf(_monthStartDay(month));
+      if (month > firstMonth && start > size.width) break;
+      final end = xOf(_monthStartDay(month + 1)) - _monthPad;
+      if (start >= 0) {
+        canvas.drawLine(
+          Offset(start, 0),
+          Offset(start, size.height),
+          _monthRule(colors),
         );
       }
-      return SizedBox(
-        width: circle,
-        height: circle,
-        child: Center(child: Text('${date.day}', style: dayStyle, maxLines: 1)),
+      // The month at the left edge stays in view until the next one's line
+      // pushes it out.
+      final left = math.max(start + _monthPad, _edgePad);
+      final label = labels.month(month, room: end - left);
+      final x = math.min(left, end - label.width);
+      label.paint(canvas, Offset(x, (monthRow - label.height) / 2));
+    }
+
+    final numberCentre = monthRow + weekdayRow + circle / 2;
+    for (var day = first; day <= last; day++) {
+      final centre = xOf(day) + dayWidth / 2;
+      final today = day == todayDay;
+      if (today) {
+        canvas.drawCircle(
+          Offset(centre, numberCentre),
+          circle / 2,
+          Paint()..color = colors.brand,
+        );
+      }
+      final letter = labels.weekday(_weekdayOf(day));
+      letter.paint(canvas, Offset(centre - letter.width / 2, monthRow));
+      final number = labels.day(timelineDate(day).day, today: today);
+      number.paint(
+        canvas,
+        Offset(centre - number.width / 2, numberCentre - number.height / 2),
       );
     }
 
-    Widget monthLabel(String text) =>
-        Text(text, style: monthStyle, maxLines: 1, softWrap: false);
-
-    return SizedBox(
-      width: width,
-      child: Stack(
-        children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: width,
-                height: monthRowHeight,
-                child: AnimatedBuilder(
-                  animation: repaint,
-                  builder: (context, _) {
-                    final dayWidth = dayWidthOf();
-                    if (dayWidth <= 0 || width <= 0) {
-                      return const SizedBox.shrink();
-                    }
-                    final offset = offsetListenable.value;
-                    double xOf(int day) =>
-                        (day - anchorDay) * dayWidth - offset + width / 4;
-                    final leftDay = anchorDay + (offset - width / 4) / dayWidth;
-                    final firstMonth = timelineMonthOfDay(leftDay.floor());
-                    final label = _monthLabel(firstMonth);
-                    final labelWidth = _measure(
-                      label,
-                      monthStyle,
-                      textScaler,
-                    ).width;
-                    final nextX =
-                        xOf(_monthStartDay(firstMonth + 1)) + monthPad;
-                    final stickyX = math.min(
-                      monthPad,
-                      nextX - labelWidth - monthPad,
-                    );
-                    final children = <Widget>[
-                      Positioned(
-                        left: stickyX,
-                        top: 0,
-                        bottom: 0,
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          child: monthLabel(label),
-                        ),
-                      ),
-                    ];
-                    for (
-                      var month = firstMonth + 1;
-                      month < firstMonth + 36;
-                      month++
-                    ) {
-                      final x = xOf(_monthStartDay(month)) + monthPad;
-                      if (x > width) break;
-                      children.add(
-                        Positioned(
-                          left: x,
-                          top: 0,
-                          bottom: 0,
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: monthLabel(_monthLabel(month)),
-                          ),
-                        ),
-                      );
-                    }
-                    return Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: children,
-                    );
-                  },
-                ),
-              ),
-              SizedBox(
-                width: width,
-                height: dayRowHeight,
-                child: AnimatedBuilder(
-                  animation: repaint,
-                  builder: (context, _) {
-                    final dayWidth = dayWidthOf();
-                    if (dayWidth <= 0 || width <= 0) {
-                      return const SizedBox.shrink();
-                    }
-                    final offset = offsetListenable.value;
-                    double xOf(int day) =>
-                        (day - anchorDay) * dayWidth - offset + width / 4;
-                    final leftDay = anchorDay + (offset - width / 4) / dayWidth;
-                    final rightDay =
-                        anchorDay + (width + offset - width / 4) / dayWidth;
-                    final first = leftDay.floor();
-                    final last = rightDay.ceil();
-                    final children = <Widget>[];
-                    for (var day = first - 7; day <= last + 7; day++) {
-                      final date = timelineDate(day);
-                      final isMonday = date.weekday == DateTime.monday;
-                      if (!isMonday && day != todayDay) continue;
-                      // Today's circle takes the place of a Monday it would
-                      // touch.
-                      if (day != todayDay &&
-                          (day - todayDay).abs() * dayWidth < circle) {
-                        continue;
-                      }
-                      final center = xOf(day) + dayWidth / 2;
-                      if (center < -cellWidth || center > width + cellWidth) {
-                        continue;
-                      }
-                      children.add(
-                        Positioned(
-                          left: center - cellWidth / 2,
-                          top: 0,
-                          bottom: 0,
-                          width: cellWidth,
-                          child: Center(child: dayCircle(day)),
-                        ),
-                      );
-                    }
-                    return Stack(
-                      clipBehavior: Clip.hardEdge,
-                      children: children,
-                    );
-                  },
-                ),
-              ),
-              Container(height: 1, color: colors.divider),
-            ],
-          ),
-          if (loading)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 2,
-              child: IgnorePointer(
-                child: LinearProgressIndicator(
-                  minHeight: 2,
-                  backgroundColor: Colors.transparent,
-                  color: colors.accentText,
-                ),
-              ),
-            ),
-        ],
-      ),
+    canvas.drawRect(
+      Rect.fromLTWH(0, size.height - 1, size.width, 1),
+      Paint()..color = colors.divider,
     );
+    canvas.restore();
   }
+
+  @override
+  SemanticsBuilderCallback get semanticsBuilder => (Size size) {
+    final (first, last) = _daysInView(
+      anchorDay: anchorDay,
+      offset: offsetListenable.value,
+      dayWidth: dayWidth,
+      width: size.width,
+    );
+    final format = DateFormat.yMMMMd('en_US');
+    return [
+      CustomPainterSemantics(
+        rect: Offset.zero & size,
+        properties: SemanticsProperties(
+          label:
+              '${format.format(timelineDate(first))} to '
+              '${format.format(timelineDate(last - 1))}',
+          textDirection: TextDirection.ltr,
+        ),
+      ),
+    ];
+  };
+
+  @override
+  bool shouldRebuildSemantics(covariant _TimelineHeaderPainter oldDelegate) =>
+      true;
+
+  @override
+  bool shouldRepaint(covariant _TimelineHeaderPainter oldDelegate) =>
+      oldDelegate.anchorDay != anchorDay ||
+      oldDelegate.todayDay != todayDay ||
+      oldDelegate.offsetListenable != offsetListenable ||
+      oldDelegate.dayWidth != dayWidth ||
+      oldDelegate.labelsVersion != labelsVersion ||
+      oldDelegate.colors != colors ||
+      oldDelegate.monthRow != monthRow ||
+      oldDelegate.weekdayRow != weekdayRow ||
+      oldDelegate.circle != circle;
 }
 
 class TimelineFailedRow extends StatelessWidget {
@@ -822,12 +991,6 @@ int _monthStartDay(int month) {
   final year = month ~/ 12;
   final monthOfYear = month % 12 + 1;
   return timelineDay(DateTime.utc(year, monthOfYear, 1));
-}
-
-String _monthLabel(int month) {
-  final year = month ~/ 12;
-  final monthOfYear = month % 12 + 1;
-  return _monthYearFormat.format(DateTime.utc(year, monthOfYear, 1));
 }
 
 Size _measure(String text, TextStyle style, TextScaler textScaler) {
