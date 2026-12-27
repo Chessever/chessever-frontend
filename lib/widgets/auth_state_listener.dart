@@ -238,7 +238,12 @@ class AuthStateListener extends ConsumerWidget {
                   // (must run before flush/sync so it is visible)
                   final reader = _signedInReader(currentUserId);
                   if (reader != null) {
-                    await ref.read(guestCarrierProvider).deliver(reader);
+                    // It goes on by itself when it takes longer, and the lists
+                    // are read again then.
+                    await ref
+                        .read(guestCarrierProvider)
+                        .deliver(reader)
+                        .timeout(const Duration(seconds: 10), onTimeout: () {});
                   }
 
                   // Steps 1a+1b and step 2 are independent (different Supabase tables)

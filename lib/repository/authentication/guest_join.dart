@@ -111,128 +111,126 @@ class GuestReader {
   final DateTime? signedInAt;
 }
 
-/// One account's rows, by table.
+/// Someone's rows, by table. A table that is not in it was not read, which is
+/// not the same as being empty.
 class GuestRows {
-  const GuestRows({
-    this.players = const [],
-    this.events = const [],
-    this.folders = const [],
-    this.games = const [],
-    this.pins = const [],
-    this.mutes = const [],
-    this.books = const [],
-    this.settings,
-    this.notifications,
+  const GuestRows([this.tables = const {}]);
+
+  factory GuestRows.fromJson(Map<dynamic, dynamic> json) => GuestRows({
+    for (final table in kGuestTables.keys)
+      if (json[table] is List)
+        table: [
+          for (final row in json[table] as List)
+            if (row is Map) Map<String, dynamic>.from(row),
+        ],
   });
 
-  factory GuestRows.fromJson(Map<dynamic, dynamic> json) {
-    List<GuestRow> rows(String key) => [
-      if (json[key] is List)
-        for (final row in json[key] as List)
-          if (row is Map) Map<String, dynamic>.from(row),
-    ];
-    GuestRow? row(String key) =>
-        json[key] is Map ? Map<String, dynamic>.from(json[key] as Map) : null;
-    return GuestRows(
-      players: rows('players'),
-      events: rows('events'),
-      folders: rows('folders'),
-      games: rows('games'),
-      pins: rows('pins'),
-      mutes: rows('mutes'),
-      books: rows('books'),
-      settings: row('settings'),
-      notifications: row('notifications'),
-    );
-  }
+  final Map<String, List<GuestRow>> tables;
 
-  final List<GuestRow> players;
-  final List<GuestRow> events;
-  final List<GuestRow> folders;
-  final List<GuestRow> games;
-  final List<GuestRow> pins;
-  final List<GuestRow> mutes;
-  final List<GuestRow> books;
-  final GuestRow? settings;
-  final GuestRow? notifications;
+  bool has(String table) => tables.containsKey(table);
 
-  Map<String, dynamic> toJson() => {
-    'players': players,
-    'events': events,
-    'folders': folders,
-    'games': games,
-    'pins': pins,
-    'mutes': mutes,
-    'books': books,
-    'settings': settings,
-    'notifications': notifications,
-  };
+  List<GuestRow> of(String table) => tables[table] ?? const [];
 }
 
 /// Everything a guest had, and the person it belongs to.
 class GuestSnapshot {
-  const GuestSnapshot({
+  GuestSnapshot({
     required this.guestId,
     required this.signIn,
     required this.savedAt,
     this.rows = const GuestRows(),
-    this.rest,
+    GuestJoinPlan? rest,
+    this.moved = const {},
     this.refusedDays = 0,
     this.refusedOn,
-  });
+    this.reportedOn,
+  }) : rest = rest ?? GuestJoinPlan({});
 
   final String guestId;
   final GuestSignIn signIn;
   final DateTime savedAt;
 
-  /// All the guest had. Empty once [rest] is planned.
+  /// What the guest had, without the tables that are planned already.
   final GuestRows rows;
 
   /// The rows still to write into the account. It only shrinks: what reached
   /// the account and was removed there since must not come back.
-  final GuestJoinPlan? rest;
+  final GuestJoinPlan rest;
+
+  /// Where the guest's folders and games went, by their old ids; empty for a
+  /// folder that was not worth copying. My Space's pins follow them.
+  final Map<String, String> moved;
 
   /// On how many days the server refused all that is left, and the last one.
   final int refusedDays;
   final String? refusedOn;
 
-  GuestSnapshot withRest(GuestJoinPlan rest) => GuestSnapshot(
+  /// The day a fault was last reported.
+  final String? reportedOn;
+
+  bool get isDone => rows.tables.isEmpty && rest.isEmpty;
+
+  GuestSnapshot _copy({
+    GuestRows? rows,
+    GuestJoinPlan? rest,
+    Map<String, String>? moved,
+    int? refusedDays,
+    String? refusedOn,
+    String? reportedOn,
+  }) => GuestSnapshot(
     guestId: guestId,
     signIn: signIn,
     savedAt: savedAt,
-    rest: rest,
-    refusedDays: refusedDays,
-    refusedOn: refusedOn,
+    rows: rows ?? this.rows,
+    rest: rest ?? this.rest,
+    moved: moved ?? this.moved,
+    refusedDays: refusedDays ?? this.refusedDays,
+    refusedOn: refusedOn ?? this.refusedOn,
+    reportedOn: reportedOn ?? this.reportedOn,
   );
+
+  GuestSnapshot withRest(GuestJoinPlan rest) => _copy(rest: rest);
+
+  /// With what [join] planned moved from [rows] to [rest].
+  GuestSnapshot planned(GuestJoin join) => _copy(
+    rows: join.unplanned,
+    rest: GuestJoinPlan({
+      for (final table in kGuestTables.keys)
+        table: [...rest.of(table), ...join.plan.of(table)],
+    }),
+    moved: join.moved,
+  );
+
+  static String _day(DateTime time) =>
+      time.toUtc().toIso8601String().substring(0, 10);
 
   /// All of [rest] was refused at [now]. One sign-in asks several times, so a
   /// day counts once.
-  GuestSnapshot refusedAt(DateTime now) {
-    final day = now.toUtc().toIso8601String().substring(0, 10);
-    if (day == refusedOn) return this;
-    return GuestSnapshot(
-      guestId: guestId,
-      signIn: signIn,
-      savedAt: savedAt,
-      rest: rest,
-      refusedDays: refusedDays + 1,
-      refusedOn: day,
-    );
-  }
+  GuestSnapshot refusedAt(DateTime now) => _day(now) == refusedOn
+      ? this
+      : _copy(refusedDays: refusedDays + 1, refusedOn: _day(now));
+
+  /// This, marked as reported, when the last report was not today.
+  GuestSnapshot? toReport(DateTime now) =>
+      _day(now) == reportedOn ? null : _copy(reportedOn: _day(now));
 
   /// Whether asking again is over: refused on three days, and two weeks old,
   /// so that a fault on our side can be put right in time.
   bool isOver(DateTime now) =>
-      refusedDays >= 3 && now.difference(savedAt) >= const Duration(days: 14);
+      rows.tables.isEmpty &&
+      refusedDays >= 3 &&
+      now.difference(savedAt) >= const Duration(days: 14);
 
   String encode() => jsonEncode({
     'guest': guestId,
     'signIn': signIn.toJson(),
     'savedAt': savedAt.toUtc().toIso8601String(),
-    'rows': rows.toJson(),
-    'rest': rest?.tables,
+    'rows': rows.tables,
+    'rest': rest.tables,
+    'moved': moved,
     'refusedDays': refusedDays,
     'refusedOn': refusedOn,
+    'reportedOn': reportedOn,
   });
 
   static GuestSnapshot? tryDecode(String raw) {
@@ -243,13 +241,21 @@ class GuestSnapshot {
       return GuestSnapshot(
         guestId: guestId,
         signIn: GuestSignIn.fromJson(json['signIn'] as Map),
-        savedAt: DateTime.parse(json['savedAt'] as String),
+        savedAt: DateTime.tryParse(_text(json['savedAt'])) ?? DateTime.now(),
         rows: GuestRows.fromJson(json['rows'] as Map),
         rest: json['rest'] is Map
             ? GuestJoinPlan.fromJson(json['rest'] as Map)
             : null,
-        refusedDays: json['refusedDays'] as int,
+        moved: {
+          if (json['moved'] case final Map moved)
+            for (final entry in moved.entries)
+              entry.key.toString(): entry.value.toString(),
+        },
+        refusedDays: json['refusedDays'] is int
+            ? json['refusedDays'] as int
+            : 0,
         refusedOn: json['refusedOn'] as String?,
+        reportedOn: json['reportedOn'] as String?,
       );
     } catch (_) {
       return null;
@@ -309,9 +315,21 @@ class GuestJoinPlan {
       GuestJoinPlan({...tables, table: rows});
 }
 
+/// What a join made of the guest's rows: what to write, the tables that wait
+/// because the account's could not be read, and [GuestSnapshot.moved].
+typedef GuestJoin = ({
+  GuestJoinPlan plan,
+  GuestRows unplanned,
+  Map<String, String> moved,
+});
+
 /// What of a plan the account still lacks. [refused] when the server said no to
-/// all of that, rather than not now.
-typedef GuestWriteResult = ({GuestJoinPlan left, bool refused});
+/// all of that, rather than not now; [faults] are the tables it said that of.
+typedef GuestWriteResult = ({
+  GuestJoinPlan left,
+  bool refused,
+  List<String> faults,
+});
 
 /// [plan] after the account turned out to have a folder like [folder] already,
 /// made since the plan was: its own Likes take the guest's likes, and any other
@@ -462,20 +480,116 @@ bool _madeBySignIn(GuestRow row, DateTime? signedInAt) {
       updated.difference(created) < slack;
 }
 
-/// What [reader]'s account, holding [account], still lacks of [guest].
-GuestJoinPlan planGuestJoin({
+/// What [reader]'s account, holding [account], still lacks of [guest]. Each
+/// table goes on its own, and waits when the account's could not be read. Only
+/// folders and games belong together, and pins come after them.
+GuestJoin planGuestJoin({
   required GuestSnapshot guest,
   required GuestRows account,
   required GuestReader reader,
 }) {
   final target = reader.id;
-  if (target.isEmpty || target == guest.guestId) return GuestJoinPlan({});
-  final rows = guest.rows;
+  final waiting = {...guest.rows.tables};
+  final plan = <String, List<GuestRow>>{};
+  var moved = guest.moved;
 
-  final fideIds = {for (final p in account.players) _text(p['fide_id'])};
-  final names = {for (final p in account.players) _text(p['player_name'])};
+  void table(
+    String name,
+    List<GuestRow> Function(List<GuestRow> guest, List<GuestRow> own) lacks,
+  ) {
+    final rows = waiting[name];
+    if (rows == null || (rows.isNotEmpty && !account.has(name))) return;
+    waiting.remove(name);
+    plan[name] = lacks(rows, account.of(name));
+  }
+
+  for (final name in kGuestChoices) {
+    table(name, (rows, own) => _choices(rows, own, reader));
+  }
+  table(
+    'user_favorite_players',
+    (rows, own) => _lackingPlayers(rows, own, target),
+  );
+  table(
+    'user_favorite_events',
+    (rows, own) => _lackingEvents(rows, own, target),
+  );
+  table('user_muted_events', (rows, own) {
+    final muted = {for (final mute in own) _text(mute['group_broadcast_id'])};
+    return [
+      for (final mute in rows)
+        if (muted.add(_text(mute['group_broadcast_id'])))
+          {'user_id': target, 'group_broadcast_id': mute['group_broadcast_id']},
+    ];
+  });
+  table('book_subscriptions', (rows, own) {
+    final followed = {for (final book in own) _text(book['folder_id'])};
+    return [
+      for (final book in rows)
+        if (followed.add(_text(book['folder_id'])))
+          {'subscriber_id': target, 'folder_id': book['folder_id']},
+    ];
+  });
+
+  final folders = waiting['user_folders'];
+  final games = waiting['user_saved_analyses'];
+  final hasLibrary =
+      (folders?.isNotEmpty ?? false) || (games?.isNotEmpty ?? false);
+  if (!hasLibrary ||
+      (account.has('user_folders') && account.has('user_saved_analyses'))) {
+    waiting
+      ..remove('user_folders')
+      ..remove('user_saved_analyses');
+    final library = _lackingLibrary(
+      guestFolderRows: folders ?? const [],
+      guestGames: games ?? const [],
+      ownFolders: account.of('user_folders'),
+      ownGames: account.of('user_saved_analyses'),
+      target: target,
+    );
+    plan['user_folders'] = library.folders;
+    plan['user_saved_analyses'] = library.games;
+    moved = {...moved, ...library.moved};
+    table(
+      'user_space_shortcuts',
+      (rows, own) => _lackingPins(rows, own, target, moved),
+    );
+  }
+  return (
+    plan: GuestJoinPlan(plan),
+    unplanned: GuestRows(waiting),
+    moved: moved,
+  );
+}
+
+List<GuestRow> _choices(
+  List<GuestRow> guest,
+  List<GuestRow> own,
+  GuestReader reader,
+) {
+  if (own.isNotEmpty && !_madeBySignIn(own.first, reader.signedInAt)) {
+    return const [];
+  }
+  return [
+    for (final row in guest)
+      {
+        for (final entry in row.entries)
+          if (!const {'id', 'created_at', 'updated_at'}.contains(entry.key))
+            entry.key: entry.value,
+        'user_id': reader.id,
+      },
+  ];
+}
+
+List<GuestRow> _lackingPlayers(
+  List<GuestRow> guest,
+  List<GuestRow> own,
+  String target,
+) {
+  final fideIds = {for (final p in own) _text(p['fide_id'])};
+  final names = {for (final p in own) _text(p['player_name'])};
   final players = <GuestRow>[];
-  for (final player in rows.players) {
+  for (final player in guest) {
     final fideId = _text(player['fide_id']);
     final name = _text(player['player_name']);
     if (name.isEmpty || (fideId.isNotEmpty && fideIds.contains(fideId))) {
@@ -491,10 +605,17 @@ GuestJoinPlan planGuestJoin({
       'created_at': ?player['created_at'],
     });
   }
+  return players;
+}
 
-  final stars = [...account.events];
+List<GuestRow> _lackingEvents(
+  List<GuestRow> guest,
+  List<GuestRow> own,
+  String target,
+) {
+  final stars = [...own];
   final events = <GuestRow>[];
-  for (final event in rows.events) {
+  for (final event in guest) {
     final id = _text(event['event_id']);
     // One tournament can be starred under two ids.
     final held = stars.any(
@@ -510,10 +631,19 @@ GuestJoinPlan planGuestJoin({
       'created_at': ?event['created_at'],
     });
   }
+  return events;
+}
 
-  // ---- folders
-  final guestFolders = {for (final f in rows.folders) _text(f['id']): f};
-  final accountFolders = {for (final f in account.folders) _text(f['id']): f};
+({List<GuestRow> folders, List<GuestRow> games, Map<String, String> moved})
+_lackingLibrary({
+  required List<GuestRow> guestFolderRows,
+  required List<GuestRow> guestGames,
+  required List<GuestRow> ownFolders,
+  required List<GuestRow> ownGames,
+  required String target,
+}) {
+  final guestFolders = {for (final f in guestFolderRows) _text(f['id']): f};
+  final accountFolders = {for (final f in ownFolders) _text(f['id']): f};
   bool liked(GuestRow folder) => folder['is_liked_games'] == true;
 
   // The guest's folders that are worth having: they made it, or it holds a
@@ -525,12 +655,12 @@ GuestJoinPlan planGuestJoin({
     want(_text(folder['parent_id']));
   }
 
-  for (final folder in rows.folders) {
+  for (final folder in guestFolderRows) {
     if (!_starterFolders.contains(_text(folder['name']))) {
       want(_text(folder['id']));
     }
   }
-  for (final game in rows.games) {
+  for (final game in guestGames) {
     want(_text(game['folder_id']));
   }
 
@@ -546,7 +676,7 @@ GuestJoinPlan planGuestJoin({
     return false;
   }
 
-  final takenNames = {for (final f in account.folders) _text(f['name'])};
+  final takenNames = {for (final f in ownFolders) _text(f['name'])};
   final folderIds = <String, String>{};
   final folders = <GuestRow>[];
   final path = <String>{};
@@ -560,7 +690,7 @@ GuestJoinPlan planGuestJoin({
     final copy = guestCopyId(target, id);
     if (accountFolders.containsKey(copy)) return folderIds[id] = copy;
     // The account's own folder of that name, in that place, is the same one.
-    for (final own in account.folders) {
+    for (final own in ownFolders) {
       final same = liked(folder)
           ? liked(own)
           : !liked(own) &&
@@ -583,24 +713,38 @@ GuestJoinPlan planGuestJoin({
 
   guestFolders.keys.where(wanted.contains).forEach(place);
 
+  // Games whose folder is not known: the guest's folders could not be read.
+  // They get one of their own rather than being left behind.
+  final homeless = guestCopyId(target, 'guest-games');
+  if (guestGames.any((g) => !folderIds.containsKey(_text(g['folder_id']))) &&
+      !accountFolders.containsKey(homeless)) {
+    folders.add({
+      'id': homeless,
+      'user_id': target,
+      'parent_id': null,
+      'name': _freeName('Guest games', takenNames),
+      'node_type': 'database',
+    });
+  }
+
   // ---- saved and liked games
   final likedFolders = {
-    for (final f in rows.folders)
+    for (final f in guestFolderRows)
       if (liked(f)) _text(f['id']),
   };
-  final accountGameIds = {for (final g in account.games) _text(g['id'])};
+  final accountGameIds = {for (final g in ownGames) _text(g['id'])};
   final gameIds = <String, String>{};
   final games = <GuestRow>[];
-  for (final game in rows.games) {
-    final folderId = folderIds[_text(game['folder_id'])];
+  for (final game in guestGames) {
+    final folderId = folderIds[_text(game['folder_id'])] ?? homeless;
     final id = _text(game['id']);
-    if (folderId == null || id.isEmpty) continue;
+    if (id.isEmpty) continue;
     final copy = guestCopyId(target, id);
     gameIds[id] = copy;
     if (accountGameIds.contains(copy)) continue;
     final source = _text(game['source_game_id']);
     final isLike = likedFolders.contains(_text(game['folder_id']));
-    final held = account.games.where((own) {
+    final held = ownGames.where((own) {
       if (_text(own['folder_id']) != folderId ||
           _text(own['source_game_id']) != source) {
         return false;
@@ -622,18 +766,33 @@ GuestJoinPlan planGuestJoin({
     });
   }
 
-  // ---- My Space pins, muted events, followed books
+  return (
+    folders: folders,
+    games: games,
+    moved: {
+      for (final id in guestFolders.keys) id: folderIds[id] ?? '',
+      ...gameIds,
+    },
+  );
+}
+
+List<GuestRow> _lackingPins(
+  List<GuestRow> guest,
+  List<GuestRow> own,
+  String target,
+  Map<String, String> moved,
+) {
   String pinKey(GuestRow pin) => '${pin['kind']}:${pin['target_id']}';
   // A pin to a folder or a saved game points at the account's copy.
   Object? follow(Object? value) => switch (value) {
-    final String id => folderIds[id] ?? gameIds[id] ?? id,
+    final String id => (moved[id] ?? '').isEmpty ? id : moved[id],
     final Map map => {for (final e in map.entries) e.key: follow(e.value)},
     final List list => [for (final item in list) follow(item)],
     _ => value,
   };
-  final pinned = {for (final pin in account.pins) pinKey(pin)};
+  final pinned = {for (final pin in own) pinKey(pin)};
   final pins = <GuestRow>[];
-  for (final pin in rows.pins) {
+  for (final pin in guest) {
     // My Space's own first pins: the account got its own.
     final params = pin['params'];
     if (params is Map && params['seed'] != null && params['kept'] != true) {
@@ -641,10 +800,7 @@ GuestJoinPlan planGuestJoin({
     }
     final targetId = pin['target_id'];
     // A pin to a starter folder that was not worth copying leads nowhere.
-    if (guestFolders.containsKey(targetId) &&
-        !folderIds.containsKey(targetId)) {
-      continue;
-    }
+    if (moved[targetId] == '') continue;
     final row = {
       for (final column in const [
         'kind',
@@ -662,45 +818,5 @@ GuestJoinPlan planGuestJoin({
     };
     if (pinned.add(pinKey(row))) pins.add(row);
   }
-
-  final muted = {
-    for (final mute in account.mutes) _text(mute['group_broadcast_id']),
-  };
-  final mutes = [
-    for (final mute in rows.mutes)
-      if (muted.add(_text(mute['group_broadcast_id'])))
-        {'user_id': target, 'group_broadcast_id': mute['group_broadcast_id']},
-  ];
-
-  final followed = {for (final book in account.books) _text(book['folder_id'])};
-  final books = [
-    for (final book in rows.books)
-      if (followed.add(_text(book['folder_id'])))
-        {'subscriber_id': target, 'folder_id': book['folder_id']},
-  ];
-
-  GuestRow? choices(GuestRow? guest, GuestRow? own) {
-    if (guest == null) return null;
-    if (own != null && !_madeBySignIn(own, reader.signedInAt)) return null;
-    return {
-      for (final entry in guest.entries)
-        if (!const {'id', 'created_at', 'updated_at'}.contains(entry.key))
-          entry.key: entry.value,
-      'user_id': target,
-    };
-  }
-
-  return GuestJoinPlan({
-    'user_engine_settings': [?choices(rows.settings, account.settings)],
-    'user_notification_preferences': [
-      ?choices(rows.notifications, account.notifications),
-    ],
-    'user_favorite_players': players,
-    'user_favorite_events': events,
-    'user_muted_events': mutes,
-    'book_subscriptions': books,
-    'user_folders': folders,
-    'user_saved_analyses': games,
-    'user_space_shortcuts': pins,
-  });
+  return pins;
 }
