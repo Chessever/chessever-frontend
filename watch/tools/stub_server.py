@@ -115,6 +115,7 @@ def play():
             if game.at < len(game.moves) - 1:
                 game.at, game.since = game.at + 1, datetime.now(timezone.utc)
                 log.append(game)
+                print(f"{time.time():.2f} moved {game.id} to {game.moves[game.at]['label']}", flush=True)
                 moved.notify_all()
 
 
@@ -147,7 +148,10 @@ class Handler(BaseHTTPRequestHandler):
         print(f"{time.strftime('%H:%M:%S')} {self.command} {urlparse(self.path).path} {args[1]}", flush=True)
 
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        # As strict as the real service, which reads such a line as base64 and crashes.
+        if self.headers.get("Content-Type") == "application/x-ndjson" and not body.startswith(b"["):
+            return self.reply({}, 500)
         self.sessions[self.headers["X-Phoenix-Longpoll-Token"]] = None
         self.reply({"status": 200})
 

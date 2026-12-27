@@ -7,7 +7,6 @@ struct TournamentPage: View {
     let boards: RoundBoards
     let open: (String) -> Void
     @State private var at: String?
-    @Environment(WatchModel.self) private var model
     @Environment(\.glass) private var glass
     @Environment(\.displayScale) private var scale
     @Environment(\.dismiss) private var dismiss
@@ -58,7 +57,8 @@ struct TournamentPage: View {
             if let round, let at { Spine(games: round.games.map { ($0.id == at, boards.game($0.id)?.isPlaying == true) }).ignoresSafeArea() }
         }
         .background(.black)
-        .whileAwake { await boards.run(followed: model.followed) }
+        .onChange(of: at) { boards.look(at: at) }
+        .whileAwake(boards.listening) { await boards.run() }
         .environment(\.feedIsOffline, boards.live.isOffline)
     }
 

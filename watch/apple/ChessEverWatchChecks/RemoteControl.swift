@@ -3,7 +3,7 @@ import XCTest
 /// Drives the whole watch Simulator by hand, watch face and Smart Stack
 /// included: no command-line tool can. Runs only when /tmp/watch-remote exists.
 /// Write one command per line to /tmp/watch-remote/in, for example
-/// `tap 0.5 0.9`, `press 0.5 0.5 1.5`, `swipe 0.5 0.95 0.5 0.3`, `crown 0.5`,
+/// `tap 0.5 0.9`, `press 0.5 0.5 1.5`, `swipe 0.5 0.95 0.5 0.3`, `flick 0 0.5 0.9 0.5`, `crown 0.5`,
 /// `home`, `launch -follow 1`, `see`, `shot name`, `end`; answers go to `out`.
 final class RemoteControl: XCTestCase {
     @MainActor func testRemote() throws {
@@ -24,6 +24,7 @@ final class RemoteControl: XCTestCase {
                 case "tap": at(0).tap()
                 case "press": at(0).press(forDuration: n[2])
                 case "swipe": at(0).press(forDuration: 0.05, thenDragTo: at(2))
+                case "flick": at(0).press(forDuration: 0, thenDragTo: at(2), withVelocity: .fast, thenHoldForDuration: 0)
                 case "crown": XCUIDevice.shared.rotateDigitalCrown(delta: n[0], velocity: 0.6)
                 case "home": XCUIDevice.shared.press(.home)
                 case "launch": app.launchArguments = Array(word.dropFirst()); app.launch()

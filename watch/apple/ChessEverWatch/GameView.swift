@@ -23,7 +23,8 @@ struct GamePager: View {
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never)).ignoresSafeArea().background(.black)
-        .whileAwake { await boards.run(followed: model.followed) }
+        .onChange(of: shown, initial: true) { boards.look(at: shown) }
+        .whileAwake(boards.listening) { await boards.run() }
         .environment(\.feedIsOffline, boards.live.isOffline)
     }
 }
