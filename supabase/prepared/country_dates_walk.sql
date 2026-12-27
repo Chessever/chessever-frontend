@@ -14,6 +14,17 @@
 -- last move, the round and the start date: on Dec 27 25 games had none, and
 -- none of them had another date either, so both ways return the same days.
 -- Same signature and grants: installed apps get it without an update.
+--
+-- Timed on production, read only, Dec 27, 19:31Z-19:33Z.
+-- The walk: India 11 ms, Turkey 43 ms, Norway 50 ms, Serbia 149 ms; Malta
+-- hands over after 26-134 ms.
+-- Old and new side by side, first run / second run, the same days each time:
+--   Iceland              old  114 / 25 ms    new 117 / 54 ms
+--   Norway, floor 2600   old 1618 / 70 ms    new 122 / 95 ms
+--   Turkey, floor 2600   old 4078 / 93 ms    new 374 / 79 ms
+-- Slower only where it walks far and then hands over: Serbia with a floor of
+-- 2690 found 24 of 30 days, 565-610 ms on top of the old query (2.0 s cold,
+-- 71 ms warm). Accepted.
 create or replace function public.get_distinct_dates_for_country(
   country_code text,
   min_elo integer default 0,
