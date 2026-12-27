@@ -138,6 +138,25 @@ void main() {
     );
   });
 
+  test('several taps on Not now create one guest', () async {
+    final entry = SingleRun();
+    var guests = 0;
+    Future<void> enter() async {
+      await Future<void>.delayed(Duration.zero);
+      guests++;
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) entry.run(enter)]);
+    expect(guests, 1);
+
+    await expectLater(
+      entry.run(() async => throw StateError('offline')),
+      throwsStateError,
+    );
+    await entry.run(enter);
+    expect(guests, 2, reason: 'A failed try can be repeated.');
+  });
+
   testWidgets('failed guest sign-in routes to auth without a false success', (
     tester,
   ) async {
