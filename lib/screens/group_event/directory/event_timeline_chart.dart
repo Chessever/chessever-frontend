@@ -8,8 +8,10 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -100,7 +102,14 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   final Map<EventTimelineGroup, ValueNotifier<int>> _countNotifiers = {
     for (final group in EventTimelineGroup.values) group: ValueNotifier<int>(0),
   };
-  final Set<EventTimelineGroup> _collapsed = {EventTimelineGroup.other};
+  final ValueNotifier<List<EventTimelineEntry>> _visibleLongRunning =
+      ValueNotifier<List<EventTimelineEntry>>(const []);
+  final Map<EventTimelineGroup, List<EventTimelineEntry>> _lanedEntries = {};
+  Set<String> _lanedLiveIds = const {};
+  final Set<EventTimelineGroup> _collapsed = {
+    EventTimelineGroup.longRunning,
+    EventTimelineGroup.other,
+  };
 
   late final Listenable _repaint;
   late final Listenable _headerRepaint;
@@ -112,6 +121,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   Object? _metricsKey;
   Map<EventTimelineGroup, List<EventTimelineEntry>> _entriesByGroup = const {};
   Map<EventTimelineGroup, int> _pendingCounts = const {};
+  List<EventTimelineEntry> _pendingLongRunning = const [];
   bool _countsFlushScheduled = false;
   bool _positionFrameScheduled = false;
   bool _initScheduled = false;
@@ -179,6 +189,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     for (final notifier in _countNotifiers.values) {
       notifier.dispose();
     }
+    _visibleLongRunning.dispose();
     _titleCache.dispose();
     super.dispose();
   }
@@ -209,6 +220,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       _metricsKey = metricsKey;
       _titleCache.clear();
       _laneCaches.clear();
+      _lanedEntries.clear();
     }
 
     final targetDayWidth = _targetDayWidth();
@@ -231,19 +243,28 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     final bottomPad = 12.h;
 
     for (final group in EventTimelineGroup.values) {
+      if (group == EventTimelineGroup.longRunning) continue;
       final entries = entriesByGroup[group]!;
       final lanes = _laneCaches.putIfAbsent(group, EventTimelineLanes.new);
-      lanes.add(
-        entries,
-        extentOf: (entry) => _extentOf(
-          entry,
-          context,
-          targetDayWidth,
-          textScaler,
-          maxTitleWidth,
-        ),
-      );
+      if (!identical(_lanedEntries[group], entries) ||
+          !setEquals(_lanedLiveIds, widget.liveIds)) {
+        lanes.clear();
+        lanes.add(
+          _liveFirst(entries),
+          extentOf: (entry) => _extentOf(
+            entry,
+            context,
+            targetDayWidth,
+            textScaler,
+            maxTitleWidth,
+          ),
+        );
+        _lanedEntries[group] = entries;
+        _lastVisibleFirst = null;
+        _lastVisibleLast = null;
+      }
     }
+    _lanedLiveIds = Set<String>.of(widget.liveIds);
 
     _applyVisibleDerived(fromBuild: true, settled: _settled);
     _scheduleInitialize();
@@ -254,6 +275,9 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
 
     Widget sectionArea(EventTimelineGroup group, {required bool expanded}) {
       if (!expanded) return const SizedBox.shrink();
+      if (group == EventTimelineGroup.longRunning) {
+        return _longRunningArea(context, timeline);
+      }
       final entries = entriesByGroup[group]!;
       final lanes = _laneCaches[group]!;
       final laneCount = _laneCounts[group] ?? 1;
@@ -457,6 +481,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     _lastVisibleFirst = visible.firstDay;
     _lastVisibleLast = visible.lastDay;
     final counts = <EventTimelineGroup, int>{};
+    final longRunning = <EventTimelineEntry>[];
     var changed = false;
     for (final group in EventTimelineGroup.values) {
       final entries = _entriesByGroup[group] ?? const <EventTimelineEntry>[];
@@ -467,6 +492,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
         if (entry.firstDay <= visible.lastDay &&
             entry.lastDay >= visible.firstDay) {
           count++;
+          if (group == EventTimelineGroup.longRunning) longRunning.add(entry);
           final lane = (lanes?.laneOf(entry) ?? 0) + 1;
           if (lane > highest) highest = lane;
         }
@@ -483,6 +509,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
         changed = true;
       }
     }
+    _pendingLongRunning = _liveFirst(longRunning);
     _setCounts(counts, fromBuild: fromBuild);
     if (changed && !fromBuild && mounted) {
       setState(() {});
@@ -513,6 +540,37 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       final value = _pendingCounts[group] ?? 0;
       if (notifier.value != value) notifier.value = value;
     }
+    final longRunning = _pendingLongRunning;
+    if (!_sameKeys(longRunning, _visibleLongRunning.value)) {
+      _visibleLongRunning.value = longRunning;
+    }
+  }
+
+  bool _sameKeys(List<EventTimelineEntry> a, List<EventTimelineEntry> b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].key != b[i].key) return false;
+    }
+    return true;
+  }
+
+  /// Places live-via-stream entries right after pinned ones, keeping the
+  /// importance order everywhere else.
+  List<EventTimelineEntry> _liveFirst(List<EventTimelineEntry> entries) {
+    final pinned = <EventTimelineEntry>[];
+    final live = <EventTimelineEntry>[];
+    final rest = <EventTimelineEntry>[];
+    for (final entry in entries) {
+      if (entry.card.pinnedAt != null) {
+        pinned.add(entry);
+      } else if (entry.card.isLiveAmong(widget.liveIds)) {
+        live.add(entry);
+      } else {
+        rest.add(entry);
+      }
+    }
+    if (live.isEmpty) return entries;
+    return [...pinned, ...live, ...rest];
   }
 
   ({double left, double right}) _extentOf(
@@ -548,7 +606,124 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     if (entry.card.state == 'past' || entry.lastDay < _todayDay) {
       return TimelineBarState.past;
     }
+    if (entry.card.pinnedAt != null) return TimelineBarState.pinned;
     return TimelineBarState.regular;
+  }
+
+  Widget _longRunningArea(BuildContext context, EventTimelineState timeline) {
+    final colors = context.colors;
+    return ValueListenableBuilder<List<EventTimelineEntry>>(
+      valueListenable: _visibleLongRunning,
+      builder: (context, entries, _) {
+        if (entries.isEmpty) {
+          if (timeline.loading || !_initialized) {
+            return const SizedBox.shrink();
+          }
+          return Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: HomeTopBarMetrics.horizontalPadding,
+              vertical: 12.h,
+            ),
+            child: Text(
+              'No events on these days',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.textXsMedium.copyWith(
+                color: colors.textSecondary,
+              ),
+            ),
+          );
+        }
+        final rows = <Widget>[];
+        for (var i = 0; i < entries.length; i++) {
+          final entry = entries[i];
+          final card = entry.card;
+          final start =
+              eventDirectoryCalendarDay(card.start ?? card.startsAt) ??
+              _localDateOfDay(entry.firstDay);
+          final end =
+              eventDirectoryCalendarDay(card.end) ??
+              _localDateOfDay(entry.lastDay);
+          final dates = TimeUtils.shortDateRange(start, end, now: widget.now);
+          final isPast = card.state == 'past' || entry.lastDay < _todayDay;
+          final live = card.isLiveAmong(widget.liveIds);
+          if (i > 0) rows.add(SizedBox(height: 6.h));
+          rows.add(
+            Semantics(
+              button: true,
+              label: dates.isEmpty ? card.title : '${card.title}, $dates',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  HapticFeedbackService.cardTap();
+                  widget.onOpen(card);
+                },
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: 10.w,
+                    vertical: 8.h,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surface,
+                    borderRadius: BorderRadius.circular(8.br),
+                    border: context.isLightTheme
+                        ? Border.all(
+                            color: colors.divider.withValues(alpha: 0.4),
+                          )
+                        : null,
+                  ),
+                  child: Row(
+                    children: [
+                      if (live) ...[
+                        Container(
+                          width: 6.sp,
+                          height: 6.sp,
+                          decoration: BoxDecoration(
+                            color: colors.accentText,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        SizedBox(width: 6.w),
+                      ],
+                      Expanded(
+                        child: Text(
+                          card.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.textXsMedium.copyWith(
+                            color: isPast
+                                ? colors.textSecondary
+                                : colors.textPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      SizedBox(width: 8.w),
+                      Text(
+                        dates,
+                        maxLines: 1,
+                        style: AppTypography.textXsMedium.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            HomeTopBarMetrics.horizontalPadding,
+            2.h,
+            HomeTopBarMetrics.horizontalPadding,
+            12.h,
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: rows),
+        );
+      },
+    );
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
@@ -879,4 +1054,9 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       if (mounted) callback();
     });
   }
+}
+
+DateTime _localDateOfDay(int day) {
+  final date = timelineDate(day);
+  return DateTime(date.year, date.month, date.day);
 }
