@@ -127,7 +127,7 @@ final prepCloudRemoteProvider = Provider.family<PrepCloudRemote, String>(
 /// What the sync remembers on this device (`prep/cloud.json`): whose each
 /// profile is, and each reader's [PrepCloudState].
 class PrepCloudFile {
-  PrepCloudFile._(this._file, this.owners, this._states);
+  PrepCloudFile._(this._file, this.owners, this._states, this.alerts);
 
   final File _file;
 
@@ -137,6 +137,10 @@ class PrepCloudFile {
   /// signed in when it first syncs.
   final Map<String, String> owners;
   final Map<String, PrepCloudState> _states;
+
+  /// Profiles taken over from a guest ([takeGuests]) whose new-game alerts are
+  /// still the guest's on the server.
+  final Set<String> alerts;
   Future<void> _writing = Future.value();
 
   static Future<PrepCloudFile> open() async {
@@ -152,6 +156,7 @@ class PrepCloudFile {
     }
     final owners = json is Map ? json['owners'] : null;
     final users = json is Map ? json['users'] : null;
+    final alerts = json is Map ? json['guestAlerts'] : null;
     return PrepCloudFile._(
       file,
       {
@@ -165,30 +170,33 @@ class PrepCloudFile {
           for (final entry in users.entries)
             entry.key.toString(): PrepCloudState.fromJson(entry.value),
       },
+      {if (alerts is List) ...alerts.whereType<String>()},
     );
   }
 
   PrepCloudState stateOf(String userId) =>
       _states.putIfAbsent(userId, PrepCloudState.new);
 
-  /// Gives [userId] the profiles of the guests who became them, and returns
-  /// those profiles' ids.
-  Set<String> takeGuests(String userId, GuestOwners guests) {
+  /// Gives [userId] the profiles of the guests who became them.
+  Future<void> takeGuests(String userId, GuestOwners guests) async {
     final taken = {
       for (final entry in owners.entries)
         if (entry.value != userId &&
             guests.isForAccount(entry.value, userId) == true)
           entry.key,
     };
+    if (taken.isEmpty) return;
     for (final id in taken) {
       owners[id] = userId;
     }
-    return taken;
+    alerts.addAll(taken);
+    await save();
   }
 
   Future<void> save() {
     final json = jsonEncode({
       'version': 1,
+      if (alerts.isNotEmpty) 'guestAlerts': alerts.toList(),
       'owners': owners,
       'users': {
         for (final entry in _states.entries) entry.key: entry.value.toJson(),
@@ -355,6 +363,24 @@ final prepCloudSyncProvider = Provider<void>((ref) {
   var disposed = false;
   Timer? soon;
 
+  /// Asked again on every pass, until the server has them.
+  Future<void> renewAlerts(String userId) async {
+    final waiting = file;
+    final list = ref.read(prepProfilesProvider).valueOrNull;
+    if (waiting == null || list == null) return;
+    for (final id in waiting.alerts.toList()) {
+      if (disposed || ref.read(prepCloudUserProvider) != userId) return;
+      if (waiting.owners[id] != userId) continue;
+      final profile = list.where((p) => p.id == id).firstOrNull;
+      if (profile == null ||
+          prepWatchSignature(profile) == null ||
+          await ref.read(prepWatchRemoteProvider).watch(profile)) {
+        waiting.alerts.remove(id);
+        await waiting.save();
+      }
+    }
+  }
+
   Future<void> run() async {
     final engine = sync;
     final here = device;
@@ -365,6 +391,8 @@ final prepCloudSyncProvider = Provider<void>((ref) {
       debugPrint('[MyPrep] sync pass failed: $error');
       return;
     }
+    if (disposed || engine != sync) return;
+    await renewAlerts(here.userId);
     if (disposed || engine != sync) return;
     // The games of what was rebuilt, one source after another.
     final downloads = [...here.downloads];
@@ -404,8 +432,7 @@ final prepCloudSyncProvider = Provider<void>((ref) {
       return;
     }
     if (disposed || ref.read(prepCloudUserProvider) != userId) return;
-    final taken = opened.takeGuests(userId, ref.read(guestOwnersProvider));
-    if (taken.isNotEmpty) await opened.save();
+    await opened.takeGuests(userId, ref.read(guestOwnersProvider));
     final here = _Device(ref, opened, userId);
     device = here;
     sync = PrepCloudSync(
@@ -415,14 +442,6 @@ final prepCloudSyncProvider = Provider<void>((ref) {
       save: (_) => opened.save(),
     );
     await run();
-    // The new-game alerts of these are still the guest's on the server.
-    final list = ref.read(prepProfilesProvider).valueOrNull ?? const [];
-    for (final profile in list) {
-      if (disposed || ref.read(prepCloudUserProvider) != userId) return;
-      if (taken.contains(profile.id) && prepWatchSignature(profile) != null) {
-        await ref.read(prepWatchRemoteProvider).watch(profile);
-      }
-    }
   }
 
   ref.listen(prepCloudUserProvider, (_, userId) => unawaited(start(userId)));

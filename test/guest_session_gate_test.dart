@@ -55,8 +55,12 @@ final _guestRows = GuestRows(
   ],
 );
 
-GuestSnapshot _snapshot(GuestRows rows) =>
-    GuestSnapshot(guestId: _guest, signIn: _annaSignIn, rows: rows);
+GuestSnapshot _snapshot(GuestRows rows) => GuestSnapshot(
+  guestId: _guest,
+  signIn: _annaSignIn,
+  savedAt: DateTime.utc(2026, 12, 27),
+  rows: rows,
+);
 
 /// A server with production's keys and rules, as far as a join meets them. The
 /// real client code talks to it.
@@ -79,8 +83,11 @@ class _Server {
   /// Writes after which the line drops.
   int? writesUntilDrop;
 
-  /// Rows refused for good, by their title or folder.
-  final refused = <String>{};
+  /// Rows refused, by their title or folder, and the server's reason.
+  final refused = <String, String>{};
+
+  /// Tables that cannot be read.
+  final broken = <String>{};
 
   late final client = SupabaseClient(
     'http://local.test',
@@ -105,6 +112,7 @@ class _Server {
     final query = request.url.queryParameters;
     final table = request.url.pathSegments.last;
     if (request.method == 'GET') {
+      if (broken.contains(table)) return refuse('57014', 'timeout');
       final user = (query['user_id'] ?? query['subscriber_id'])!.substring(3);
       return answer(of(user, table), 200);
     }
@@ -121,8 +129,8 @@ class _Server {
       if (row.containsKey('primary_tag')) {
         return refuse('428C9', 'cannot insert into column "primary_tag"');
       }
-      if (refused.contains(row['title'] ?? row['folder_id'])) {
-        return refuse('42501', 'refused');
+      if (refused[row['title'] ?? row['folder_id']] case final code?) {
+        return refuse(code, 'refused');
       }
     }
     final held = tables[table] ??= [];
@@ -224,6 +232,8 @@ void main() {
     late Directory phone;
     late _Server server;
     var joined = 0;
+    var today = DateTime.utc(2026, 12, 27, 12);
+    final problems = <String>[];
 
     /// The app as it starts on [phone].
     GuestCarrier start() => GuestCarrier(
@@ -231,6 +241,8 @@ void main() {
       rows: GuestRowsSupabase(() => server.client),
       owners: const GuestOwners(),
       onJoined: () => joined++,
+      onProblem: problems.add,
+      now: () => today,
     );
 
     setUp(() async {
@@ -240,6 +252,8 @@ void main() {
       addTearDown(() => phone.deleteSync(recursive: true));
       server = _Server();
       joined = 0;
+      today = DateTime.utc(2026, 12, 27, 12);
+      problems.clear();
     });
 
     int games(String user) => server.of(user, 'user_saved_analyses').length;
@@ -276,12 +290,15 @@ void main() {
       }
     });
 
+    bool waits() =>
+        phone.listSync(recursive: true).whereType<File>().isNotEmpty;
+
     test('a refused row keeps nothing else away, and what the reader removes '
         'stays away', () async {
       server.tables['book_subscriptions'] = [
         {'subscriber_id': _guest, 'folder_id': 'gone-book'},
       ];
-      server.refused.addAll({'gone-book', 'saved'});
+      server.refused.addAll({'gone-book': '42501', 'saved': '23514'});
       await start().capture(_guest, _annaSignIn);
       await start().deliver(_anna);
       expect(stars(_anna.id), 1);
@@ -290,20 +307,69 @@ void main() {
         'like',
       );
 
-      // The like and the star are taken back; the game is still refused.
-      server.tables['user_saved_analyses']!.removeWhere(
-        (row) => row['user_id'] == _anna.id,
-      );
-      server.tables['user_favorite_events']!.removeWhere(
-        (row) => row['user_id'] == _anna.id,
-      );
+      // The reader removes all of it, folders too. Then the server takes the
+      // game after all: that one arrives, and no more.
+      for (final rows in server.tables.values) {
+        rows.removeWhere((row) => row['user_id'] == _anna.id);
+      }
       await start().deliver(_anna);
-      expect(games(_anna.id), 0);
-      expect(stars(_anna.id), 0);
+      expect(folders(_anna.id) + stars(_anna.id) + games(_anna.id), 0);
+      server.refused.clear();
+      await start().deliver(_anna);
+      expect(folders(_anna.id) + stars(_anna.id), 0);
+      expect(games(_anna.id), 1);
+      expect(waits(), isFalse);
+    });
 
-      // It is not asked for ever.
+    test('refused things are kept for two weeks, whatever one sign-in '
+        'asks', () async {
+      server.refused['saved'] = '23514';
+      await start().capture(_guest, _annaSignIn);
+      for (var i = 0; i < 5; i++) {
+        await start().deliver(_anna);
+      }
+      expect(waits(), isTrue);
+      for (final day in [1, 2, 13]) {
+        today = DateTime.utc(2026, 12, 27 + day, 12);
+        await start().deliver(_anna);
+        expect(waits(), isTrue, reason: 'day $day');
+      }
+      expect(problems, isEmpty);
+      today = DateTime.utc(2026, 12, 27 + 14, 13);
       await start().deliver(_anna);
-      expect(phone.listSync(recursive: true).whereType<File>(), isEmpty);
+      expect(waits(), isFalse);
+      expect(problems.single, 'given up: user_saved_analyses 1');
+    });
+
+    test('a fault on our side is not a refusal', () async {
+      server.refused['like'] = '42P01';
+      await start().capture(_guest, _annaSignIn);
+      for (var day = 0; day < 20; day++) {
+        today = DateTime.utc(2026, 12, 27 + day, 12);
+        await start().deliver(_anna);
+      }
+      expect(stars(_anna.id), 1);
+      server.refused.clear();
+      await start().deliver(_anna);
+      expect(games(_anna.id), 2);
+    });
+
+    test('the likes go into the Likes the app made meanwhile', () {
+      final plan = planGuestJoin(
+        guest: _snapshot(_guestRows),
+        account: const GuestRows(),
+        reader: _anna,
+      );
+      final own = [
+        _folder('a-likes', 'My Likes', liked: true),
+        _folder('a-prep', 'Prep'),
+      ];
+      var resolved = plan;
+      for (final folder in plan.of('user_folders')) {
+        resolved = resolveGuestFolderClash(resolved, folder, own);
+      }
+      expect(resolved.of('user_folders').single['name'], 'Prep 2');
+      expect(resolved.of('user_saved_analyses').first['folder_id'], 'a-likes');
     });
 
     test('the second person on the phone gets nothing of the first', () async {
@@ -411,17 +477,21 @@ void main() {
       expect(user(guest: true) == user(guest: false), isFalse);
     });
 
-    /// An auth server: [linkCode] refuses the link, and [calls] are the
-    /// sign-ins it was asked for.
-    Future<(GoTrueClient, User, List<String>)> authServer({
+    /// An auth server. [linkCode] refuses the link, [known] is what it says of
+    /// the guest, and [calls] are the sign-ins it was asked for.
+    Future<(SupabaseClient, User, List<String>)> authServer({
       String? linkCode,
       bool offline = false,
+      Map<String, Object?> known = const {},
+      bool sessionOver = false,
     }) async {
       final calls = <String>[];
-      final token =
-          'h.${base64Url.encode(utf8.encode(jsonEncode({'exp': 4102444800})))}.s';
+      String part(Object value) =>
+          base64Url.encode(utf8.encode(jsonEncode(value))).replaceAll('=', '');
       Map<String, Object?> session(String id, {required bool guest}) => {
-        'access_token': token,
+        'access_token':
+            '${part({'alg': 'HS256', 'typ': 'JWT'})}.'
+            '${part({'sub': id, 'guest': guest, 'exp': 4102444800})}.c2ln',
         'refresh_token': 'r',
         'token_type': 'bearer',
         'expires_in': 3600,
@@ -434,19 +504,27 @@ void main() {
           'is_anonymous': guest,
         },
       };
-      final auth = GoTrueClient(
-        url: 'http://local.test',
-        autoRefreshToken: false,
-        flowType: AuthFlowType.implicit,
+      final client = SupabaseClient(
+        'http://local.test',
+        'anon',
+        authOptions: const AuthClientOptions(
+          autoRefreshToken: false,
+          authFlowType: AuthFlowType.implicit,
+        ),
         httpClient: MockClient((request) async {
           http.Response answer(Object body, [int status = 200]) =>
               http.Response(jsonEncode(body), status, request: request);
-          if (request.url.path == '/signup') {
-            return answer(session(_guest, guest: true));
-          }
+          final path = request.url.pathSegments.last;
+          if (path == 'signup') return answer(session(_guest, guest: true));
           if (offline) throw const SocketException('offline');
-          if (request.url.path == '/user') {
-            return answer(session(_guest, guest: true)['user']!);
+          if (path == 'user') {
+            if (sessionOver) {
+              return answer({'error_code': 'session_not_found'}, 403);
+            }
+            return answer({
+              ...session(_guest, guest: true)['user']! as Map,
+              ...known,
+            });
           }
           final link = (jsonDecode(request.body) as Map)['link_identity'];
           calls.add(link == true ? 'link' : 'sign in');
@@ -458,32 +536,33 @@ void main() {
           );
         }),
       );
-      final guest = (await auth.signInAnonymously()).user!;
-      return (auth, guest, calls);
+      addTearDown(client.dispose);
+      final guest = (await client.auth.signInAnonymously()).user!;
+      return (client, guest, calls);
     }
 
-    test('a new account keeps the guest\'s id, so nothing moves', () async {
-      final (auth, guest, calls) = await authServer();
-      final response = await start().signIn(
-        auth,
-        guest,
-        OAuthProvider.google,
-        idToken: _token('sub-anna', 'anna@example.test'),
-      );
-      expect(response.user!.id, _guest);
-      expect(calls, ['link']);
-      expect(phone.listSync(), isEmpty);
-    });
-
-    test('an account that exists is joined after the switch', () async {
-      for (final code in ['identity_already_exists', 'email_exists']) {
-        final (auth, guest, calls) = await authServer(linkCode: code);
-        final response = await start().signIn(
-          auth,
+    Future<AuthResponse> signIn(SupabaseClient client, User guest) =>
+        start().signIn(
+          client,
           guest,
           OAuthProvider.google,
           idToken: _token('sub-anna', 'anna@example.test'),
         );
+
+    test('a new account keeps the guest\'s id, so nothing moves, and live '
+        'games go on', () async {
+      final (client, guest, calls) = await authServer();
+      final response = await signIn(client, guest);
+      expect(response.user!.id, _guest);
+      expect(calls, ['link']);
+      expect(waits(), isFalse);
+      expect(client.realtime.accessToken, response.session!.accessToken);
+    });
+
+    test('an account that exists is joined after the switch', () async {
+      for (final code in ['identity_already_exists', 'email_exists']) {
+        final (client, guest, calls) = await authServer(linkCode: code);
+        final response = await signIn(client, guest);
         expect(calls, ['link', 'sign in']);
         // Killed right here, before anything was joined.
         server = _Server();
@@ -492,19 +571,52 @@ void main() {
       }
     });
 
+    test('a table that cannot be read keeps nobody out', () async {
+      server.broken.add('user_space_shortcuts');
+      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
+      final response = await signIn(client, guest);
+      expect(calls, ['link', 'sign in']);
+      expect(problems.single, 'not read: user_space_shortcuts (57014)');
+      server.broken.clear();
+      await start().deliver(guestReaderOf(response.user!));
+      expect(games(_anna.id), 2);
+    });
+
+    test('a server that gives nothing at all stops the sign-in', () async {
+      server.broken.addAll(kGuestTables.keys);
+      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
+      await expectLater(signIn(client, guest), throwsA(anything));
+      expect(calls, ['link']);
+      expect(client.auth.currentUser!.isAnonymous, isTrue);
+    });
+
+    test(
+      'a guest session that is over leads straight to the account',
+      () async {
+        final (client, guest, calls) = await authServer(sessionOver: true);
+        expect((await signIn(client, guest)).user!.id, _anna.id);
+        expect(calls, ['sign in']);
+      },
+    );
+
+    test('a guest who became someone already gets no second sign-in', () async {
+      final (client, guest, calls) = await authServer(
+        known: {'is_anonymous': false, 'email': 'ben@example.test'},
+      );
+      expect((await signIn(client, guest)).user!.id, _anna.id);
+      expect(calls, ['sign in']);
+      // What this phone holds of the guest is not this reader's.
+      expect(const GuestOwners().isFor(_guest, _anna), isFalse);
+    });
+
     test('without a connection the guest stays a guest', () async {
-      final (auth, guest, calls) = await authServer(offline: true);
+      final (client, guest, calls) = await authServer(offline: true);
       await expectLater(
-        start().signIn(
-          auth,
-          guest,
-          OAuthProvider.google,
-          idToken: _token('sub-anna', 'anna@example.test'),
-        ),
+        signIn(client, guest),
         throwsA(isA<AuthRetryableFetchException>()),
       );
       expect(calls, isEmpty);
-      expect(auth.currentUser!.isAnonymous, isTrue);
+      expect(client.auth.currentUser!.isAnonymous, isTrue);
     });
   });
 }

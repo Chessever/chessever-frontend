@@ -751,7 +751,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       return await ref
           .read(guestCarrierProvider)
           .signIn(
-            _supabase.auth,
+            _supabase,
             guest,
             provider,
             idToken: idToken,

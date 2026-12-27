@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever2/providers/error_logger_provider.dart';
 import 'package:chessever2/repository/authentication/guest_join.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:flutter/foundation.dart';
@@ -26,8 +27,24 @@ final guestCarrierProvider = Provider<GuestCarrier>(
     rows: GuestRowsSupabase(() => Supabase.instance.client),
     owners: ref.watch(guestOwnersProvider),
     onJoined: () => ref.read(guestThingsJoinedProvider.notifier).state++,
+    onProblem: (problem) => unawaited(
+      ref
+          .read(errorLoggerProvider)
+          .logError(GuestProblem(problem), StackTrace.current),
+    ),
   ),
 );
+
+/// Something of a guest's could not be carried. Names tables and codes, never
+/// what is in them.
+class GuestProblem implements Exception {
+  const GuestProblem(this.message);
+
+  final String message;
+
+  @override
+  String toString() => 'GuestProblem: $message';
+}
 
 final guestOwnersProvider = Provider<GuestOwners>((ref) => const GuestOwners());
 
@@ -138,15 +155,22 @@ class GuestSnapshotFiles implements GuestSnapshots {
 
 /// The server's side of a join.
 abstract interface class GuestRowsRemote {
-  /// All of a guest's rows. Throws when they cannot be read.
-  Future<GuestRows> readGuest(String guestId);
+  /// A guest's rows, and the tables that could not be read. Throws without a
+  /// connection.
+  Future<({GuestRows rows, List<String> unread})> readGuest(String guestId);
 
   /// What planning needs of the account: whole lists of the small tables, and
   /// of the games only those the guest has too.
   Future<GuestRows> readAccount(String accountId, GuestSnapshot guest);
 
-  /// Writes what the server takes. A refused row does not keep the others away.
-  Future<GuestWriteResult> write(GuestJoinPlan plan);
+  /// Writes what the server takes. [save] is given what is left after each
+  /// write, and completes before the next. A plan is [fresh] when it was made
+  /// just now.
+  Future<GuestWriteResult> write(
+    GuestJoinPlan plan, {
+    required bool fresh,
+    required Future<void> Function(GuestJoinPlan left) save,
+  });
 }
 
 class GuestCarrier {
@@ -155,12 +179,16 @@ class GuestCarrier {
     required this.rows,
     required this.owners,
     this.onJoined,
+    this.onProblem,
+    this.now = DateTime.now,
   });
 
   final GuestSnapshots store;
   final GuestRowsRemote rows;
   final GuestOwners owners;
   final VoidCallback? onJoined;
+  final void Function(String problem)? onProblem;
+  final DateTime Function() now;
 
   Future<void> _last = Future.value();
 
@@ -177,7 +205,7 @@ class GuestCarrier {
   /// exists already, the guest's things are saved on the phone, the app
   /// switches to the account, and [deliver] joins them into it.
   Future<AuthResponse> signIn(
-    GoTrueClient auth,
+    SupabaseClient client,
     User guest,
     OAuthProvider provider, {
     required String idToken,
@@ -185,9 +213,34 @@ class GuestCarrier {
     String? fullName,
     VoidCallback? onSignedUp,
   }) async {
+    final auth = client.auth;
     final signIn = GuestSignIn.fromIdToken(provider.name, idToken);
+    Future<AuthResponse> switchTo() => auth.signInWithIdToken(
+      provider: provider,
+      idToken: idToken,
+      nonce: nonce,
+    );
+
+    final User? known;
+    try {
+      if (auth.currentSession?.isExpired ?? false) await auth.refreshSession();
+      known = (await auth.getUser()).user;
+    } on AuthRetryableFetchException {
+      rethrow;
+    } on AuthException catch (error) {
+      // The guest's session is over: nothing of theirs can be read any more,
+      // and that must not keep anyone out.
+      onProblem?.call('guest session refused: ${error.code}');
+      return switchTo();
+    }
+    if (known != null && !known.isAnonymous) {
+      // An earlier try added its sign-in, and the answer was lost. Signing in
+      // finds that user again, and someone else their own account.
+      await owners.note(guest.id, signIn.settled(guest.id));
+      if (signIn.isFor(guestReaderOf(known))) onSignedUp?.call();
+      return switchTo();
+    }
     await owners.note(guest.id, signIn);
-    if (auth.currentSession?.isExpired ?? false) await auth.refreshSession();
 
     // Adding a sign-in does not bring the name and photo along as a plain one
     // does, and the server picks the username from the name right then.
@@ -220,7 +273,16 @@ class GuestCarrier {
         idToken: idToken,
         nonce: nonce,
       );
-      await owners.note(guest.id, signIn.settled(guest.id));
+      final id = linked.user?.id ?? guest.id;
+      if (id != guest.id) onProblem?.call('linked to another user');
+      await owners.note(guest.id, signIn.settled(id));
+      // The client passes a new token on for a sign-in or a refresh, not for
+      // this: live games would stop with the guest's old one.
+      try {
+        await client.realtime.setAuth(linked.session?.accessToken);
+      } on FormatException catch (error) {
+        debugPrint('[Guest] live updates keep the old token: $error');
+      }
       onSignedUp?.call();
       return linked;
     } on AuthRetryableFetchException {
@@ -232,11 +294,7 @@ class GuestCarrier {
 
     await writeProfile({for (final key in profile.keys) key: null});
     await capture(guest.id, signIn);
-    final response = await auth.signInWithIdToken(
-      provider: provider,
-      idToken: idToken,
-      nonce: nonce,
-    );
+    final response = await switchTo();
     if (response.user case final user?) {
       await owners.note(guest.id, signIn.settled(user.id));
     }
@@ -244,17 +302,21 @@ class GuestCarrier {
   }
 
   /// Saves everything [guestId] has on this phone, for the person [signIn] is
-  /// for. Runs before the switch and throws when anything cannot be read: the
-  /// sign-in then stops, and the guest still has all of it.
-  Future<void> capture(String guestId, GuestSignIn signIn) => _queued(
-    () async => store.write(
+  /// for. Runs before the switch. Without a connection it throws: the sign-in
+  /// then stops, and the guest still has all of it. A table the server cannot
+  /// give is left out, for it must not keep the guest out of their account.
+  Future<void> capture(String guestId, GuestSignIn signIn) => _queued(() async {
+    final (:rows, :unread) = await this.rows.readGuest(guestId);
+    if (unread.isNotEmpty) onProblem?.call('not read: ${unread.join(', ')}');
+    await store.write(
       GuestSnapshot(
         guestId: guestId,
         signIn: signIn,
-        rows: await rows.readGuest(guestId),
+        savedAt: now(),
+        rows: rows,
       ),
-    ),
-  );
+    );
+  });
 
   /// Joins what waits on this phone for [reader] into their account. What
   /// waits for someone else stays. Never throws: what could not be written is
@@ -281,33 +343,37 @@ class GuestCarrier {
 
   Future<void> _join(GuestSnapshot snapshot, GuestReader reader) async {
     var waiting = snapshot;
-    var changed = false;
+    Future<void> keep(GuestJoinPlan rest) =>
+        store.write(waiting = waiting.withRest(rest));
+
+    final fresh = snapshot.rest == null;
+    if (fresh) {
+      await keep(
+        planGuestJoin(
+          guest: snapshot,
+          account: await rows.readAccount(reader.id, snapshot),
+          reader: reader,
+        ),
+      );
+    }
+    final plan = waiting.rest!;
     try {
-      for (var attempt = 1; attempt <= 3; attempt++) {
-        final plan =
-            waiting.rest ??
-            planGuestJoin(
-              guest: waiting,
-              account: await rows.readAccount(reader.id, waiting),
-              reader: reader,
-            );
-        final result = plan.isEmpty
-            ? GuestWriteResult(left: plan)
-            : await rows.write(plan);
-        int size(GuestJoinPlan plan) =>
-            plan.tables.values.fold(0, (sum, rows) => sum + rows.length);
-        changed |= size(result.left) < size(plan);
-        final next = waiting.after(plan, result);
-        if (next == null) {
-          await store.remove(waiting.guestId);
-          return;
-        }
-        // Kept at once, so that a stop here repeats nothing already done.
-        await store.write(waiting = next);
-        if (!result.replan) return;
-      }
+      final result = await rows.write(plan, fresh: fresh, save: keep);
+      if (result.refused) waiting = waiting.refusedAt(now());
     } finally {
-      if (changed) onJoined?.call();
+      if (waiting.rest!.length < plan.length) onJoined?.call();
+    }
+    final left = waiting.rest!;
+    if (left.isEmpty) {
+      await store.remove(waiting.guestId);
+    } else if (waiting.isOver(now())) {
+      onProblem?.call(
+        'given up: '
+        '${[for (final e in left.tables.entries) '${e.key} ${e.value.length}'].join(', ')}',
+      );
+      await store.remove(waiting.guestId);
+    } else {
+      await store.write(waiting);
     }
   }
 
@@ -358,32 +424,79 @@ class GuestRowsSupabase implements GuestRowsRemote {
       _client.from(table).select().eq('user_id', userId).maybeSingle();
 
   @override
-  Future<GuestRows> readGuest(String guestId) async {
-    final games = ['id', 'folder_id', ...kGuestGameColumns].join(',');
-    return _read(
+  Future<({GuestRows rows, List<String> unread})> readGuest(
+    String guestId,
+  ) async {
+    final unread = <String>[];
+    Object? last;
+    Future<T> read<T>(String table, Future<T> Function() query, T none) async {
+      for (var attempt = 1; ; attempt++) {
+        try {
+          return await query();
+        } on PostgrestException catch (error) {
+          if (attempt == 1) continue;
+          last = error;
+          unread.add('$table (${error.code})');
+          return none;
+        }
+      }
+    }
+
+    final rows = await _read(
       guestId,
-      games: _all('user_saved_analyses', guestId, columns: games),
+      games: (table) => _all(
+        table,
+        guestId,
+        columns: ['id', 'folder_id', ...kGuestGameColumns].join(','),
+      ),
+      read: read,
     );
+    // Nothing at all: the server is down, not a table broken.
+    if (unread.length == kGuestTables.length) throw last!;
+    return (rows: rows, unread: unread);
   }
 
   @override
-  Future<GuestRows> readAccount(String accountId, GuestSnapshot guest) =>
-      _read(accountId, games: _sharedGames(accountId, guest.rows.games));
+  Future<GuestRows> readAccount(String accountId, GuestSnapshot guest) => _read(
+    accountId,
+    games: (_) => _sharedGames(accountId, guest.rows.games),
+    read: <T>(_, query, _) => query(),
+  );
 
   Future<GuestRows> _read(
     String userId, {
-    required Future<List<GuestRow>> games,
+    required Future<List<GuestRow>> Function(String table) games,
+    required Future<T> Function<T>(
+      String table,
+      Future<T> Function() query,
+      T none,
+    )
+    read,
   }) async {
+    Future<List<GuestRow>> list(
+      String table, {
+      Future<List<GuestRow>> Function(String table)? query,
+    }) => read<List<GuestRow>>(
+      table,
+      () => query?.call(table) ?? _all(table, userId),
+      const [],
+    );
+    Future<GuestRow?> one(String table) =>
+        read<GuestRow?>(table, () => _one(table, userId), null);
+
     final results = await Future.wait<Object?>([
-      _all('user_favorite_players', userId),
-      _all('user_favorite_events', userId),
-      _all('user_folders', userId),
-      games,
-      _all('user_space_shortcuts', userId),
-      _all('user_muted_events', userId),
-      _all('book_subscriptions', userId, owner: 'subscriber_id'),
-      _one('user_engine_settings', userId),
-      _one('user_notification_preferences', userId),
+      list('user_favorite_players'),
+      list('user_favorite_events'),
+      list('user_folders'),
+      list('user_saved_analyses', query: games),
+      list('user_space_shortcuts'),
+      list('user_muted_events'),
+      list(
+        'book_subscriptions',
+        query: (table) => _all(table, userId, owner: 'subscriber_id'),
+      ),
+      one('user_engine_settings'),
+      one('user_notification_preferences'),
     ]);
     List<GuestRow> rows(int i) => results[i]! as List<GuestRow>;
     return GuestRows(
@@ -447,7 +560,11 @@ class GuestRowsSupabase implements GuestRowsRemote {
 
   /// Writes [rows], leaving out a column the server has begun to fill itself
   /// or no longer has.
-  Future<void> _upsert(String table, List<GuestRow> rows) async {
+  Future<void> _upsert(
+    String table,
+    List<GuestRow> rows, {
+    required bool replace,
+  }) async {
     var batch = rows;
     while (true) {
       try {
@@ -456,7 +573,7 @@ class GuestRowsSupabase implements GuestRowsRemote {
             .upsert(
               batch,
               onConflict: kGuestTables[table],
-              ignoreDuplicates: !kGuestChoices.contains(table),
+              ignoreDuplicates: !replace,
             );
       } on PostgrestException catch (error) {
         final column = const {'428C9', 'PGRST204'}.contains(error.code)
@@ -475,67 +592,97 @@ class GuestRowsSupabase implements GuestRowsRemote {
     }
   }
 
-  /// Whether asking again gives the same answer: bad data, a broken rule, no
-  /// right to it. Anything else can pass.
-  static bool _isRefusal(Object error) =>
+  /// Whether the server said no to these rows: bad data, a broken rule, no
+  /// right to it. Anything else, a missing column too, can be put right.
+  static bool _isRefusal(Object? error) =>
       error is PostgrestException &&
-      RegExp(r'^(22|23|42)...$').hasMatch(error.code ?? '');
-
-  Future<Object?> _errorOf(String table, List<GuestRow> rows) async {
-    try {
-      if (rows.isNotEmpty) await _upsert(table, rows);
-      return null;
-    } catch (error) {
-      debugPrint('[Guest] $table not written: $error');
-      return error;
-    }
-  }
+      RegExp(r'^((22|23)...|42501)$').hasMatch(error.code ?? '');
 
   @override
-  Future<GuestWriteResult> write(GuestJoinPlan plan) async {
-    final left = {...plan.tables};
-    for (final MapEntry(key: table, value: rows) in plan.tables.entries) {
+  Future<GuestWriteResult> write(
+    GuestJoinPlan plan, {
+    required bool fresh,
+    required Future<void> Function(GuestJoinPlan left) save,
+  }) async {
+    var left = plan;
+    var allRefused = true;
+    // Folders the account lacks, and whether each was refused.
+    final missing = <Object?, bool>{};
+    final renamed = <Object?>{};
+    for (final table in plan.tables.keys) {
       final isFolders = table == 'user_folders';
-      final refused = <GuestRow>[];
-      // A folder without its parent and a game without its folder would only
-      // be refused too.
-      final missing = <Object?>{
-        if (table == 'user_saved_analyses')
-          for (final folder in left['user_folders'] ?? const <GuestRow>[])
-            folder['id'],
-      };
-      final needs = isFolders ? 'parent_id' : 'folder_id';
+      final needs = isFolders
+          ? 'parent_id'
+          : table == 'user_saved_analyses'
+          ? 'folder_id'
+          : null;
+      // Folders one by one, for each waits for its parent. The others
+      // together, and one by one once the server refuses something in them.
+      var size = isFolders ? 1 : _chunk;
+      final kept = <GuestRow>[];
+      var todo = left.of(table);
+      void keep(GuestRow row, {required bool refused}) {
+        kept.add(row);
+        allRefused &= refused;
+        if (isFolders) missing[row['id']] = refused;
+      }
 
-      // Folders one by one, for each waits for its parent.
-      final chunk = isFolders ? 1 : _chunk;
-      for (var i = 0; i < rows.length; i += chunk) {
-        final open = <GuestRow>[];
-        for (final row in rows.skip(i).take(chunk)) {
-          (missing.contains(row[needs]) ? refused : open).add(row);
+      while (todo.isNotEmpty) {
+        final first = todo.first;
+        if (needs != null && missing.containsKey(first[needs])) {
+          keep(first, refused: missing[first[needs]]!);
+          todo = todo.sublist(1);
+          continue;
         }
-        final error = await _errorOf(table, open);
-        if (error == null) continue;
-        // One bad row refuses all it came with: find it.
-        for (final row in open) {
-          final why = open.length == 1 ? error : await _errorOf(table, [row]);
-          if (why == null) continue;
-          final replan =
-              isFolders && why is PostgrestException && why.code == '23505';
-          if (replan || !_isRefusal(why)) {
-            left[table] = [...refused, ...rows.skip(i)];
-            return GuestWriteResult(
-              left: GuestJoinPlan(left),
-              stopped: replan ? null : why,
-              replan: replan,
+        final batch = [
+          for (final row in todo.take(size))
+            if (needs == null || !missing.containsKey(row[needs])) row,
+        ];
+        Object? error;
+        try {
+          await _upsert(
+            table,
+            batch,
+            replace: fresh && kGuestChoices.contains(table),
+          );
+        } on PostgrestException catch (e) {
+          debugPrint('[Guest] $table not written: $e');
+          error = e;
+        }
+        if (error != null && !_isRefusal(error)) {
+          // Not now: the other tables may still go.
+          for (final row in todo) {
+            keep(row, refused: false);
+          }
+          break;
+        }
+        if (error != null && batch.length > 1) {
+          size = 1;
+          continue;
+        }
+        if (error is PostgrestException) {
+          final row = batch.single;
+          if (isFolders && error.code == '23505' && renamed.add(row['id'])) {
+            left = resolveGuestFolderClash(
+              left,
+              row,
+              await _all(table, row['user_id'] as String),
             );
+            todo = left.of(table).sublist(kept.length);
+            await save(left);
+            continue;
           }
           // A book its owner no longer shares is nobody's to follow.
-          if (table != 'book_subscriptions') refused.add(row);
-          if (isFolders) missing.add(row['id']);
+          if (table != 'book_subscriptions') keep(row, refused: true);
         }
+        todo = [
+          for (final row in todo)
+            if (!batch.contains(row)) row,
+        ];
+        left = left.withRows(table, [...kept, ...todo]);
+        await save(left);
       }
-      left[table] = refused;
     }
-    return GuestWriteResult(left: GuestJoinPlan(left));
+    return (left: left, refused: allRefused && !left.isEmpty);
   }
 }
