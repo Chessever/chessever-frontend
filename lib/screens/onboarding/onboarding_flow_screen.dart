@@ -127,6 +127,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
     // still in view under Home: it must not turn into another step then.
     final leaving =
         useRef<({List<NotificationStepPlayer> players, int count})?>(null);
+    final guestEntry = useMemoized(SingleRun.new);
     final isAuthenticated =
         leaving.value == null && user != null && user.isAnonymous != true;
 
@@ -338,14 +339,14 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                         onGoogle: () =>
                             signIn((auth) => auth.signInWithGoogle()),
                         onApple: () => signIn((auth) => auth.signInWithApple()),
-                        onNotNow: () async {
+                        onNotNow: () => guestEntry.run(() async {
                           journey.choose(
                             OnboardingPath.guest,
                             selected: selectedCount(),
                           );
                           hold();
                           await continueAsGuest(context, journey: journey);
-                        },
+                        }),
                       ),
                   ],
                 ),
@@ -456,7 +457,16 @@ Future<bool> signInFromOnboarding(
   return true;
 }
 
-/// Enters the app without signing in.
+/// Runs one thing at a time: a call while one is under way joins it.
+class SingleRun {
+  Future<void>? _running;
+
+  Future<void> run(Future<void> Function() body) =>
+      _running ??= body().whenComplete(() => _running = null);
+}
+
+/// Enters the app without signing in. Call it through a [SingleRun]: each
+/// call that starts before the first has its session creates another guest.
 ///
 /// Creates a guest (anonymous) session so everything that needs a user id —
 /// favorites, settings, saved analyses, the paywall — keeps working exactly as
