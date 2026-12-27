@@ -238,6 +238,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
             .select('id')
             .eq('user_id', userId)
             .eq('fide_id', fideId)
+            .limit(1)
             .maybeSingle();
 
         if (existing != null) {
@@ -303,25 +304,26 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       final analyticsEpoch = AnalyticsService.instance.identityEpoch;
 
       final currentPlayers = state.valueOrNull ?? const <FavoritePlayer>[];
-      FavoritePlayer? matchedFavorite;
-      for (final favorite in currentPlayers) {
-        if (favoritePlayerMatchesIdentity(
-          favorite,
-          fideId: fideId,
-          playerName: playerName,
-          memorialSourceIdentity: memorialSourceIdentity,
-        )) {
-          matchedFavorite = favorite;
-          break;
-        }
-      }
+      // Older builds could store a player twice, once with the title in the
+      // name; removing the player removes every row of theirs.
+      final matches = [
+        for (final favorite in currentPlayers)
+          if (favoritePlayerMatchesIdentity(
+            favorite,
+            fideId: fideId,
+            playerName: playerName,
+            memorialSourceIdentity: memorialSourceIdentity,
+          ))
+            favorite,
+      ];
+      final matchedFavorite = matches.firstOrNull;
 
-      if (matchedFavorite != null) {
+      if (matches.isNotEmpty) {
         await _supabase
             .from('user_favorite_players')
             .delete()
             .eq('user_id', userId)
-            .eq('id', matchedFavorite.id);
+            .inFilter('id', [for (final match in matches) match.id]);
       } else if ((fideId?.trim().isNotEmpty ?? false) ||
           (memorialSourceIdentity?.trim().isNotEmpty ?? false)) {
         // An identity-scoped removal must never degrade to deleting every row
