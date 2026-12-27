@@ -6,6 +6,7 @@
 -- in its name stays and takes over what only the other row knows. Left out:
 -- name, score, fideId, matchScore and scoreChange, the old storage's copies
 -- of the row's own fields. On Dec 27 no pair had anything else to add.
+-- A FIDE ID of "0" is none: two players stored with it are two people.
 
 -- Step 1, the dry run (read only): one line per pair.
 with ranked as (
@@ -15,7 +16,7 @@ with ranked as (
       order by (player_name ~ '^(GM|IM|FM|CM|WGM|WIM|WFM|WCM) '), created_at, id
     ) as place
   from public.user_favorite_players f
-  where coalesce(fide_id, '') <> ''
+  where fide_id ~ '^[1-9][0-9]*$'
 )
 select k.id as keeps, g.id as goes, k.player_name as keeps_name,
   g.player_name as goes_name, g.place as copy
@@ -38,7 +39,7 @@ begin
 
   if exists (
     select 1 from public.user_favorite_players
-    where coalesce(fide_id, '') <> ''
+    where fide_id ~ '^[1-9][0-9]*$'
     group by user_id, fide_id having count(*) > 2
   ) then
     raise exception 'A player is there three times: nothing changed.';
@@ -71,7 +72,7 @@ begin
           created_at, id
       ) as place
     from public.user_favorite_players f
-    where coalesce(fide_id, '') <> ''
+    where fide_id ~ '^[1-9][0-9]*$'
   )
   select g.id, g.user_id, g.fide_id, g.player_name, g.metadata, g.created_at,
     g.updated_at, k.id, k.metadata,
