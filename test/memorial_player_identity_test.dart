@@ -250,13 +250,18 @@ void main() {
     });
   });
 
-  group('Memorial profile tabs', () {
-    test('memorial profiles retain About, Games, and Events', () {
-      expect(playerProfileTabsFor(isMemorial: true), PlayerProfileTab.values);
-    });
-
-    test('regular profiles retain all existing tabs', () {
-      expect(playerProfileTabsFor(isMemorial: false), PlayerProfileTab.values);
+  group('Profile tabs', () {
+    test('a biography adds a tab and moves none of the others', () {
+      const today = [
+        PlayerProfileTab.about,
+        PlayerProfileTab.games,
+        PlayerProfileTab.events,
+      ];
+      expect(playerProfileTabsFor(), today);
+      expect(playerProfileTabsFor(hasBiography: true), [
+        ...today,
+        PlayerProfileTab.biography,
+      ]);
     });
   });
 

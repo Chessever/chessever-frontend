@@ -70,10 +70,7 @@ class MemorialPlayerAbout {
               Map<String, dynamic>.from(value as Map<dynamic, dynamic>),
             ),
           )
-          .where(
-            (achievement) =>
-                achievement.year.isNotEmpty && achievement.label.isNotEmpty,
-          )
+          .where((achievement) => achievement.label.isNotEmpty)
           .toList(growable: false),
       sources: (json['sources'] as List<dynamic>? ?? const <dynamic>[])
           .whereType<Map>()
