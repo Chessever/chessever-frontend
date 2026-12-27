@@ -1,8 +1,8 @@
 # App Store texts for the Apple Watch app
 
 Pictures: the files beside this one, 416 × 496 (Series 10 to 12, `APP_WATCH_SERIES_10`),
-in this order. Taken in the Simulator with real games of the World Rapid Championship,
-round 9, 27 December 2026.
+in this order. Taken in the Simulator with real games: the World Rapid Championship,
+round 9, 27 December 2026, and the table of the Gashimov Memorial.
 
 ## What's New (first line)
 
@@ -22,3 +22,11 @@ You do not need an account to test it. The watch app has no sign-in, no purchase
 6. Optional: sign in on the iPhone and follow a player there, then add the ChessEver complication to a watch face. It shows that player's game.
 
 The watch app does not ask for any permission. It uses no location, health or motion data, and its requests carry only public chess data, such as which games or players to load.
+
+## Description
+
+ON YOUR APPLE WATCH
+- Browse the current tournaments and follow live games board by board
+- Turn the Digital Crown to go through the moves
+- See standings and every player's results
+- Keep your favorite player's game on your watch face
