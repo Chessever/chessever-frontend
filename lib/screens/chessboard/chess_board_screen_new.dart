@@ -15945,8 +15945,8 @@ class _PrincipalVariationListState
       );
     }
 
-    // Reserve the configured rows while searching, then collapse to the usable
-    // results so cancelled/partial evaluations do not leave empty rows.
+    // Keep the notation below stationary between searches. Stepping through
+    // moves can briefly clear the results before the next search starts.
     // The lines sit directly on the page — no card, no fill, no border. Their
     // own row rhythm is the structure; boxing them added a container the
     // layout never needed.
@@ -15954,9 +15954,7 @@ class _PrincipalVariationListState
       padding: EdgeInsets.fromLTRB(16.sp, compact ? 0 : 8.sp, 16.sp, 4.h),
       child: EnginePvListView(
         items: items,
-        slotCount: compact || isEvaluating
-            ? multiPV
-            : math.max(1, items.length),
+        slotCount: multiPV,
         rowExtent: compact ? TobyPredictsLine.engineRowHeight(context) : null,
         maxRows: compact ? 5 : 3,
         isEvaluating: isEvaluating,
