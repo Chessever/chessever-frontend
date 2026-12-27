@@ -70,20 +70,19 @@ def main():
         return
     secret = os.environ['STORE_READING_SECRET'].encode()
     sign = lambda data: hmac.new(secret, data, hashlib.sha256).hexdigest()
-    body = json.dumps({'readAt': read_at, 'apps': apps,
-                       'chat': sign(os.environ.get('TELEGRAM_CHAT_ID', '').encode())}).encode()
+    # The Worker posts to the release updates' group, whose id only this secret holds.
+    body = json.dumps({'readAt': read_at, 'apps': apps, 'chat': os.environ['TELEGRAM_CHAT_ID'].strip(),
+                       'announce': os.environ.get('ANNOUNCE') == 'true'}).encode()
     request = urllib.request.Request(WORKER, data=body, headers={
         'Content-Type': 'application/json', 'User-Agent': 'store-status',
         'x-apple-signature': 'hmacsha256=' + sign(body)})
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
-            same_chat = json.load(response).get('sameChat')
+            posted = json.load(response).get('posted')
     except Exception as error:
         print(f'::warning::The Worker did not take the reading ({getattr(error, "code", type(error).__name__)}).')
         return
-    print('Reading delivered.')
-    if not same_chat:
-        print('::warning::The Worker posts to another chat than the release updates.')
+    print(f'Reading delivered, {posted} messages posted.')
 
 
 if __name__ == '__main__':

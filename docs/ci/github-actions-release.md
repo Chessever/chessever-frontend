@@ -523,7 +523,8 @@ command line.
 every 15 minutes, and after each Mobile release or promote run, and hands it to
 the `chessever-feedback` Worker (`apps/feedback` in `chessever_cloudflare`, whose
 README explains the rest). The Worker posts to the team group only when a state
-changed. It also gets Apple's webhook, so iPhone and Mac changes usually arrive
+changed, in the same group as the run updates above (this job hands it the
+group's id). It also gets Apple's webhook, so iPhone and Mac changes usually arrive
 at once; Android waits for this job. Both stores are only read. The logs are
 public, so `scripts/ci/store_status_reading.py` prints counts, never states.
 

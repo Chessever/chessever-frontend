@@ -12,6 +12,11 @@ on:
     workflows: [Mobile release, Mobile store promote]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      announce:
+        description: "Also post the reviews that are open right now, if the group was not told yet"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -54,5 +59,6 @@ jobs:
           APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
           GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           STORE_READING_SECRET: ${{ secrets.STORE_READING_SECRET }}
+          ANNOUNCE: ${{ inputs.announce }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scripts/ci/store_status_reading.py
