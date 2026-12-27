@@ -1,13 +1,19 @@
 -- PREPARED, NOT APPLIED (Dec 27, 2026). Needs Berkay's yes; apply outside
 -- 10:30Z-17:00Z on World Rapid & Blitz days.
+-- Way back: country_dates_walk_undo.sql, the live function of Dec 27.
 --
 -- get_distinct_dates_for_country read a federation's whole history to return
 -- its 30 newest days (India: 82,259 games, 14.5 s; Turkey: 3.4 s). It now
 -- steps from one day to the next older one on idx_games_game_day_last_move.
--- A federation that needs days older than 120 days is a small one, or a
--- reader far down the list: the old query answers those, and is quick for a
--- small federation. Same signature, same filters, same rows, so every
--- installed app gets it without an update.
+--
+-- That only pays where games are played on most days. As soon as fewer than
+-- about every second day has one (a small federation, a high rating floor),
+-- the old query answers, as it does for every filtered list.
+--
+-- The walk reads game_day alone. The trigger set_game_day fills it from the
+-- last move, the round and the start date: on Dec 27 25 games had none, and
+-- none of them had another date either, so both ways return the same days.
+-- Same signature and grants: installed apps get it without an update.
 create or replace function public.get_distinct_dates_for_country(
   country_code text,
   min_elo integer default 0,
@@ -32,7 +38,6 @@ as $function$
 #variable_conflict use_column
 declare
   v_fed text[] := array[upper(country_code)];
-  v_floor date := current_date - 120;
   v_before date := current_date + 1;
   v_day date;
   v_days date[] := '{}';
@@ -41,12 +46,12 @@ begin
   if p_status is null and p_result is null and p_time_control is null
      and p_min_year is null and p_max_year is null and p_max_rating is null
      and p_eco is null and p_color is null
-     and limit_count + offset_count <= 60 then
+     and limit_count + offset_count <= 120 then
     while cardinality(v_days) < limit_count + offset_count loop
       select g.game_day into v_day
       from public.games g
       where g.game_day < v_before
-        and g.game_day >= v_floor
+        and g.game_day >= current_date - 14 - 2 * cardinality(v_days)
         and not g.is_mirror
         and g.player_feds @> v_fed
         and g.player_max_rating >= min_elo
