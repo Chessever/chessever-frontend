@@ -64,7 +64,7 @@ stay separate: every submitted version must wait for a person to release it.
 |---|---|---|
 | `android` | on | Build the App Bundle on `ubuntu-24.04` |
 | `ios` | on | Build the IPA on the `xcode-27` image (newest Xcode 27: App Store Connect requires the iOS 27 SDK; `macos-26` has only Xcode 26.x) |
-| `watch` | off | Also build the Apple Watch app (`watch/apple`) and embed it in the IPA. Needs `ios`. Off, the IPA ships without the watch app |
+| `watch` | on | Include the Apple Watch app (`watch/apple`) in the IPA. Only matters with `ios`; Android-only runs ignore it. Leave it on: a public iPhone version without it removes the app from people's watches |
 | `store` | `testing` | `testing`: upload the IPA to TestFlight and the AAB to the Play `internal` track, no review. `review`: submit Google Play `production` and App Store versions for review, held for manual release. `build-only`: upload nothing and keep the AAB/IPA as run artifacts |
 | `managed_publishing_confirmed` | off | `review` only. Confirm Managed publishing is ON in the production app's Play Console; required for Android submissions on every run |
 | `android_draft` | off | `review` only. Upload Android to Play production as a draft, without review or rollout; does not require Managed publishing confirmation |
@@ -353,14 +353,15 @@ the iOS job also:
 1. registers `com.chessever.app.watchkitapp` and its `.widgets` extension if they
    are missing, so `fetch-signing-files` creates their App Store profiles and
    `use-profiles` assigns them and adds them to the export options;
-2. reads the real server once the way a watch does, then builds the watch app,
-   signed with those profiles;
+2. reads the real server once the way a watch does (only a warning when that fails),
+   then builds the watch app, signed with those profiles;
 3. builds the IPA with `CHESSEVER_WATCH=require`, so the embed phase refuses a
    missing or mismatched watch app, and checks the watch app inside the IPA.
 
 With `watch` off the embed phase is told `CHESSEVER_WATCH=skip` and the IPA is
-iPhone-only, as before. Once a build with the watch app has been released, keep
-`watch` on: an iPhone update without it removes the app from users' watches.
+iPhone-only; the run warns about it. The watch app is part of the iPhone app since
+40.13.1, so an iPhone update without it removes the app from users' watches: turn
+`watch` off only when the owner asked for it.
 App Store review (not TestFlight) also needs Apple Watch screenshots.
 
 The **Watch companion check** workflow builds the watch app for the Simulator and,

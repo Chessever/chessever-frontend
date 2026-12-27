@@ -33,8 +33,8 @@ has to be registered by hand at Apple. The release run creates the two bundle ID
 
 - The release run reads the real server once before it builds
   (`RealServerTests.swift`). It is the only place where that is checked.
-- Once a version with the watch app is out, every later iPhone release needs
-  `watch` on, or the app disappears from people's watches.
+- `watch` is on by default in Mobile release. Leave it on: a public iPhone version
+  without it removes the app from people's watches.
 - A tester with a real Apple Watch: vibration, battery, wrist movement, live moves
   without the phone.
 
