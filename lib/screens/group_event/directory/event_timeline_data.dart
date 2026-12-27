@@ -18,6 +18,36 @@ int timelineMonthOfDay(int day) {
   return date.year * 12 + date.month - 1;
 }
 
+/// Where the calendar stands on a tab: the day at the left edge, with the
+/// part of it that is cut off, and the first and last whole day in view.
+///
+/// The tabs are three neighbouring stretches of one line. Current has today
+/// at a quarter of the width; Upcoming starts with the day after Current's
+/// last whole one, Past ends with the day before Current's first whole one.
+({double left, int first, int last}) timelineStretch(
+  EventPeriod period, {
+  required int today,
+  required double width,
+  required double dayWidth,
+}) {
+  // A hair of tolerance, so a column that just fits counts as whole.
+  const hair = 1e-6;
+  final days = width / dayWidth;
+  final current = today - days / 4;
+  final firstWhole = (current - hair).ceil();
+  final lastWhole = (current + days + hair).floor() - 1;
+  final left = switch (period) {
+    EventPeriod.past => firstWhole - days,
+    EventPeriod.current => current,
+    EventPeriod.upcoming => lastWhole + 1.0,
+  };
+  return (
+    left: left,
+    first: (left - hair).ceil(),
+    last: (left + days + hair).floor() - 1,
+  );
+}
+
 const int kLongRunningEventDays = 30;
 
 enum EventTimelineGroup {

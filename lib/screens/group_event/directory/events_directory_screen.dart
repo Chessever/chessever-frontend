@@ -11,7 +11,6 @@ import 'package:chessever2/screens/group_event/directory/event_directory_models.
 import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
 import 'package:chessever2/screens/group_event/directory/event_timeline_chart.dart';
-import 'package:chessever2/screens/group_event/directory/event_timeline_data.dart';
 import 'package:chessever2/screens/group_event/directory/event_view_button.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart'
     show
@@ -98,17 +97,12 @@ class EventsDirectoryScreen extends HookConsumerWidget {
           ),
       [pageController],
     );
-    int chartDayFor(EventPeriod period) => EventTimelineChartHandle.dayFor(
-      period,
-      width: MediaQuery.sizeOf(context).width,
-    );
-
     final timelineHandle = useMemoized(() {
       final handle = EventTimelineChartHandle();
       // The dock builds the page anew on each visit; a chart opens on the
       // period its tabs show.
       if (view == EventsView.calendar) {
-        handle.goToDay(chartDayFor(activePeriod));
+        handle.goToPeriod(activePeriod);
       }
       return handle;
     });
@@ -157,7 +151,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       if (previous != null && previous.sequence == next.sequence) return;
       chrome.show();
       if (ref.read(viewProvider) == EventsView.calendar) {
-        timelineHandle.goToDay(timelineDay(DateTime.now()));
+        timelineHandle.goToPeriod(EventPeriod.current);
         return;
       }
       final list = scrollControllers[activePeriod]!;
@@ -216,7 +210,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     }, [activePeriod]);
 
     void selectChartPeriod(EventPeriod period) {
-      timelineHandle.goToDay(chartDayFor(period));
+      timelineHandle.goToPeriod(period);
       ref.read(selectedGroupCategoryProvider.notifier).state =
           categoryForEventPeriod(period);
     }
@@ -252,7 +246,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       });
       chrome.show();
       if (view == EventsView.list && next == EventsView.calendar) {
-        timelineHandle.goToDay(chartDayFor(activePeriod));
+        timelineHandle.goToPeriod(activePeriod);
       }
       ref.read(viewProvider.notifier).state = next;
     }
