@@ -204,10 +204,10 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                     ),
                     // Versus and Events close the hub. Events keeps the
                     // right column, under Likes, Feed and Miniatures. It
-                    // opens the dock's Events section, never a second copy
-                    // pushed over Home (a pushed page only with no dock
-                    // under Discovery). Neither has hold-to-share: neither
-                    // has a page on the web yet
+                    // opens the older Past/Current/Upcoming Events list,
+                    // pushed with its back over Home; the dock's Events
+                    // section is the desktop-structured directory. Neither
+                    // has hold-to-share: neither has a page on the web yet
                     // (test/app_share_url_contract_test.dart).
                     //
                     // Head to Head is hidden for this version: Events takes
@@ -233,10 +233,7 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView> {
                         onTap: () => _openTile(
                           'events',
                           6,
-                          () => openEventsScreen(
-                            context,
-                            navigationType: 'discovery',
-                          ),
+                          () => openEventsScreen(context),
                         ),
                       ),
                     ),

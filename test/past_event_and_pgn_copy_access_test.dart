@@ -2,6 +2,10 @@ import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.d
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
 import 'package:chessever2/screens/gamebase/models/gamebase_event_view.dart';
+import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
+import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
+import 'package:chessever2/screens/group_event/group_event_screen.dart'
+    show GroupEventCategory;
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart'
@@ -158,6 +162,46 @@ void main() {
       url: 'https://fixture.invalid',
       publishableKey: 'fixture-publishable-key',
     );
+  });
+
+  test('directory past cards ask Premium before the website opens', () async {
+    var asked = 0;
+    expect(
+      await eventDirectoryPastAccess(
+        isPast: false,
+        askPremium: () async {
+          asked++;
+          return true;
+        },
+      ),
+      isTrue,
+    );
+    expect(asked, 0);
+    expect(
+      await eventDirectoryPastAccess(
+        isPast: true,
+        askPremium: () async {
+          asked++;
+          return false;
+        },
+      ),
+      isFalse,
+    );
+    expect(asked, 1);
+    final past = EventCardData({
+      'slug': 'finished',
+      'title': 'Finished',
+      'state': 'past',
+    });
+    expect(eventDirectoryCardIsPast(past), isTrue);
+    expect(eventDirectoryCardCategory(past), GroupEventCategory.past);
+    final current = EventCardData({
+      'slug': 'running',
+      'title': 'Running',
+      'state': 'current',
+    });
+    expect(eventDirectoryCardIsPast(current), isFalse);
+    expect(eventDirectoryCardCategory(current), GroupEventCategory.current);
   });
 
   group('isPastEventWindow', () {

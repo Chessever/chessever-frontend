@@ -1480,8 +1480,12 @@ class DeepLinkService {
     final slug = target.slug;
     if (slug == null) {
       final query = uri.queryParameters;
+      final filter = query['filter'];
+      final appFilter = filter == 'chesscom' || filter == 'all'
+          ? filter
+          : null;
       if (isOwnWebHost(uri) &&
-          (query['filter'] == 'fide' ||
+          (filter == 'fide' ||
               const {'date', 'month', 'q', 'page'}.any(query.containsKey))) {
         _openUnroutedWebPage(uri, reason: 'filtered event directory');
         return;
@@ -1489,11 +1493,11 @@ class DeepLinkService {
       _addBreadcrumb('routing event link to the Events list');
       final period =
           uri.queryParameters['status'] ?? uri.queryParameters['tab'];
-      final events = parseAppDestination(
-        const {'current', 'past', 'upcoming'}.contains(period)
-            ? '/app/events/$period'
-            : '/app/events',
-      );
+      var path = const {'current', 'past', 'upcoming'}.contains(period)
+          ? '/app/events/$period'
+          : '/app/events';
+      if (appFilter != null) path = '$path?filter=$appFilter';
+      final events = parseAppDestination(path);
       if (events != null) {
         unawaited(
           _navigateToAppDestination(

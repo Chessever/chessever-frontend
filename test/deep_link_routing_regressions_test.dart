@@ -40,6 +40,8 @@ import 'package:chessever2/screens/for_you/discovery/likes_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_screen.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart'
     show GamebaseGame;
+import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
+import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
@@ -1169,7 +1171,6 @@ void main() {
     });
 
     for (final address in [
-      '/events?filter=fide',
       '/events?date=2026-12-12&filter=fide',
       '/events?q=sample&month=2026-11&page=2',
       '/databases/twic/?player=fixture',
@@ -1189,6 +1190,34 @@ void main() {
         await settle(tester);
         expect(generated, isEmpty);
         expect(launched, [(uri, LaunchMode.inAppBrowserView)]);
+      });
+    }
+
+    for (final (address, filter) in [
+      ('/events?filter=fide', EventDirectoryFilter.fide),
+      ('/events?filter=chesscom', EventDirectoryFilter.chesscom),
+      ('/events?filter=all', EventDirectoryFilter.all),
+    ]) {
+      testWidgets('filtered directory link $address opens that scope', (
+        tester,
+      ) async {
+        final ref = await pumpApp(
+          tester,
+          overrides: eventRepos(_Tours(), _Groups(), _Rounds()),
+        );
+        DeepLinkService.notifyAppReady();
+        DeepLinkService.instance.handleDeepLink(
+          Uri.parse('https://chessever.com$address'),
+          navigatorKey,
+          ref,
+        );
+        await settle(tester);
+        expect(launched, isEmpty);
+        expect(
+          container().read(selectedBottomNavBarItemProvider),
+          BottomNavBarItem.tournaments,
+        );
+        expect(container().read(eventsDirectoryFilterProvider), filter);
       });
     }
 

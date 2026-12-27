@@ -289,10 +289,16 @@ AppDestination? _parseAppDestination(String raw) {
         return target(AppDestinationKind.search, section: path[1]);
       }
     case 'events':
-      if (path.length == 2 &&
-          query.isEmpty &&
-          const {'past', 'current', 'upcoming'}.contains(path[1])) {
-        return target(AppDestinationKind.events, section: path[1]);
+      final period =
+          path.length == 2 &&
+              const {'past', 'current', 'upcoming'}.contains(path[1])
+          ? path[1]
+          : null;
+      if ((path.length == 1 || period != null) &&
+          only({'filter'}) &&
+          (query['filter'] == null ||
+              const {'all', 'fide', 'chesscom'}.contains(query['filter']))) {
+        return target(AppDestinationKind.events, section: period);
       }
     case 'versus':
       if (path.length == 2 &&

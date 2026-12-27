@@ -141,27 +141,21 @@ class GroupEventSearchTabController {
   }
 }
 
-/// Opens the Events lists: the dock's Events section ([openHomeSection]),
-/// never a second copy of it over the home shell. Discovery's Events tile,
-/// Search's Coming up section and anything else that used to push the page
-/// come through here.
-///
-/// Only with no home shell under [context]'s navigator (a page reached with
-/// no Home under it, a page pumped alone in a test) is the page pushed, with
-/// its back ([eventsScreenRoute]).
-Future<void> openEventsScreen(
-  BuildContext context, {
-  String navigationType = 'link',
-}) {
+/// Opens the older Past/Current/Upcoming Events list, pushed with its back
+/// ([eventsScreenRoute]). Discovery's Events tile comes through here; the
+/// dock's Events section is the desktop-structured directory
+/// (EventsDirectoryScreen).
+Future<void> openEventsScreen(BuildContext context) async {
   HapticFeedbackService.navigation();
-  if (openHomeSection(
-    context,
-    BottomNavBarItem.tournaments,
-    navigationType: navigationType,
-  )) {
-    return Future<void>.value();
+  final container = ProviderScope.containerOf(context, listen: false);
+  final previous = container.read(selectedGroupCategoryProvider);
+  final linkToken = container.read(eventsListLinkRequestProvider);
+  await Navigator.of(context).push(eventsScreenRoute());
+  // The old list shares the selected period with the dock; put the dock's
+  // back when the pushed list closes, unless a link chose a period meanwhile.
+  if (container.read(eventsListLinkRequestProvider) == linkToken) {
+    container.read(selectedGroupCategoryProvider.notifier).state = previous;
   }
-  return Navigator.of(context).push(eventsScreenRoute());
 }
 
 /// The pushed Events page's route, for a caller with no home shell to hand
@@ -384,7 +378,7 @@ class GroupEventScreen extends HookConsumerWidget {
         child: FilterPopup(
           onApplyFilters: (filterState) {
             Telemetry.log(TelemetryEvents.listFilterChanged, {
-              'list': 'events_directory',
+              'list': 'events_lists',
               'filter_key': 'filters',
               'filter_value': 'applied',
               'formats_count': filterState.formatsAndStates.length,
@@ -396,7 +390,7 @@ class GroupEventScreen extends HookConsumerWidget {
           },
           onResetFilters: () {
             Telemetry.log(TelemetryEvents.listFilterChanged, {
-              'list': 'events_directory',
+              'list': 'events_lists',
               'filter_key': 'filters',
               'filter_value': 'reset',
             });
