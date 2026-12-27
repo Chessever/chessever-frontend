@@ -178,7 +178,7 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     let waits = Waits()
     let live = LiveGames(feed: feed(server), source: Broken(), pause: { try await waits.add($0) })
     await live.run(followed: [1])
-    #expect(await waits.all == [2, 4, 8, 16, 30, 30])
+    #expect(await waits.all == [2, 4, 8, 10, 10, 10])
 }
 
 @Test func tapsOnlyForWhatConcernsTheReader() {

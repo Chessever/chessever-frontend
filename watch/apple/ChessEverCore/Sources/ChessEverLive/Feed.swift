@@ -6,7 +6,11 @@ import Foundation
 /// URLSession HTTP, which also goes through the iPhone when it is nearby.
 public typealias Send = @Sendable (URLRequest) async throws -> Data
 
-public enum FeedError: Error { case status(Int), noKey }
+public enum FeedError: Error {
+    case status(Int), noKey
+    /// The live service said no, in its own words.
+    case refused(String)
+}
 
 /// The game on chessever.com at the shown position. The phone app opens the
 /// same link on its board, so Handoff carries the exact move.

@@ -71,7 +71,8 @@ public final class LiveGames {
             }
             isCurrent = false
             guard !Task.isCancelled else { return }
-            do { try await pause(min(30, 1 << min(failures, 5))) } catch { return }
+            // While reading works, a missing stream costs seconds and not half minutes.
+            do { try await pause(min(hasRead ? 10 : 30, 1 << min(failures, 5))) } catch { return }
         }
     }
 

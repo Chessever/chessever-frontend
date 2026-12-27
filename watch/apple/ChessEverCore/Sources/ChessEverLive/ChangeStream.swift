@@ -103,7 +103,7 @@ public struct HeldRequests: ChangeSource {
         let event = try JSONDecoder().decode(Event.self, from: Data(text.utf8))
         switch event.event {
         case "system", "phx_reply":
-            if event.payload?.status == "error" { throw FeedError.status(500) }
+            if event.payload?.status == "error" { throw FeedError.refused(String(text.prefix(300))) }
             return event.event == "system" ? .joined : nil
         case "phx_error", "phx_close": throw FeedError.status(410)
         case "postgres_changes":
