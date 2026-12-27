@@ -268,39 +268,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       ),
     );
 
-    final categoriesRow = ColoredBox(
-      color: colors.background,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: HomeTopBarMetrics.horizontalPadding,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: EventScopeSelectorButton(
-                  filter: filter,
-                  onChanged: selectFilter,
-                ),
-              ),
-            ),
-            if (activePeriod != EventPeriod.current)
-              EventMonthFilterButton(
-                month: months[activePeriod],
-                today: today,
-                past: activePeriod == EventPeriod.past,
-                onChanged: selectMonth,
-              ),
-          ],
-        ),
-      ),
-    );
-    final headerColumn = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [header, categoriesRow],
-    );
-
     final currentSelection = eventDirectorySelection(
       period: EventPeriod.current,
       filter: filter,
@@ -320,10 +287,47 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     // nothing is live: it switches between activity sections and the
     // favourites ranking.
     final liveFirstShown = activePeriod == EventPeriod.current;
+    final showMonthButton = activePeriod != EventPeriod.current;
+    // The scope and the period's own filter (Live first or Month) float
+    // above the search button; the list clears all three.
+    final buttonsAboveSearch =
+        (liveFirstShown ? 1 : 0) + (showMonthButton ? 1 : 0) + 1;
 
     void pressLiveFirst() {
       ref.read(eventsDirectoryLiveFirstProvider.notifier).state = !liveFirst;
     }
+
+    final scopeButton = InkFab(
+      key: const ValueKey('events_scope_fab'),
+      label:
+          'Events: ${filter.label}. Switch to '
+          '${nextEventDirectoryFilter(filter).label}',
+      glyph: (color, size) =>
+          Icon(eventDirectoryFilterIcon(filter), size: size, color: color),
+      onTap: () => selectFilter(nextEventDirectoryFilter(filter)),
+    );
+
+    final monthLabel = eventMonthLabel(months[activePeriod]);
+    final monthButton = InkFab(
+      key: const ValueKey('events_month_fab'),
+      label: months[activePeriod] == null
+          ? 'Filter events by month'
+          : 'Events in $monthLabel. Change month',
+      on: months[activePeriod] != null,
+      glyph: (color, size) =>
+          Icon(Icons.calendar_month_outlined, size: size, color: color),
+      onTap: () async {
+        final selected = await showEventMonthPicker(
+          context,
+          month: months[activePeriod],
+          today: today,
+          past: activePeriod == EventPeriod.past,
+        );
+        if (context.mounted && selected != null) {
+          selectMonth(selected.isEmpty ? null : selected);
+        }
+      },
+    );
 
     final Widget fabs = SlidingFabs(
       controller: chrome,
@@ -338,6 +342,8 @@ class EventsDirectoryScreen extends HookConsumerWidget {
               liveCount: liveCount,
               onTap: pressLiveFirst,
             ),
+          if (showMonthButton) monthButton,
+          scopeButton,
           SearchInkFab(
             key: e2eKey(E2eIds.eventsSearchButton),
             label: 'Search events',
@@ -398,7 +404,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
                 liveFirst: liveFirst,
                 liveIds: liveIds,
                 now: now.value,
-                liveFirstShown: liveFirstShown,
+                buttonsAboveSearch: buttonsAboveSearch,
                 scrollController: scrollControllers[period]!,
                 onOpen: openCard,
                 onClearSearch: resetSearch,
@@ -441,7 +447,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
                   controller: chrome,
                   statusInset: MediaQuery.viewPaddingOf(context).top,
                   child: SearchModeHeaderSlot(
-                    header: headerColumn,
+                    header: header,
                     search: searchHeader,
                   ),
                 ),
@@ -500,7 +506,7 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
     required this.liveFirst,
     required this.liveIds,
     required this.now,
-    required this.liveFirstShown,
+    required this.buttonsAboveSearch,
     required this.scrollController,
     required this.onOpen,
     required this.onClearSearch,
@@ -512,7 +518,7 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
   final bool liveFirst;
   final Set<String> liveIds;
   final DateTime now;
-  final bool liveFirstShown;
+  final int buttonsAboveSearch;
   final ScrollController scrollController;
   final ValueChanged<EventCardData> onOpen;
   final VoidCallback onClearSearch;
@@ -699,7 +705,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     final endClearance = _endClearance(
       context,
       clearsFloatingButtons: true,
-      regularButtonsAbove: widget.liveFirstShown ? 1 : 0,
+      regularButtonsAbove: widget.buttonsAboveSearch,
     );
 
     Widget message(String text, {Widget? action}) => Center(
