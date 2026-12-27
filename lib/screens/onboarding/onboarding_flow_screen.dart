@@ -30,6 +30,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart'
     show PremiumArt, PremiumInk;
+import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/screens/onboarding/widgets/scene_step.dart'
@@ -486,7 +487,9 @@ Future<void> continueAsGuest(
   try {
     final user = await container
         .read(authStateProvider.notifier)
-        .signInAnonymously();
+        .signInAnonymously()
+        // Later taps on "Not now" wait for this one, so it must end.
+        .timeout(const Duration(seconds: 20));
     isGuest = user.isAnonymous;
   } catch (e) {
     journey.failed(OnboardingFailure.guestSignIn);
@@ -564,14 +567,7 @@ class _AuthenticatedUserStep extends HookWidget {
     return null;
   }
 
-  String get _initials {
-    final name = _displayName;
-    final parts = name.split(' ');
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    }
-    return name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
-  }
+  String get _initials => getPlayerInitials(_displayName);
 
   @override
   Widget build(BuildContext context) {
