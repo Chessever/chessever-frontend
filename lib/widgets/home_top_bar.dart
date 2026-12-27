@@ -16,8 +16,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// The one top bar every root (Home, Events, Botvinnik, Feed, Profile)
-/// wears, and the pages that borrow its geometry.
+/// The one top bar every root (Home, Events, Botvinnik, Feed) wears, Profile
+/// apart ([HomeTopEdge]), and the pages that borrow its geometry.
 ///
 /// Each root owns only its content slot (its page tabs, a title, the search
 /// field) and its side controls. Everything they share is fixed here, so
@@ -76,8 +76,8 @@ class HomeTopBarMetrics {
 
   /// From the top of a root's page to its first content, as the page's
   /// own scroll padding (so the content still scrolls up to the bar): the
-  /// lead-in Home's pages (My Space, Today, Discovery) open on, and Profile
-  /// and Search with them. One lead-in, so the first card lands on the same
+  /// lead-in Home's pages (My Space, Today, Discovery) open on, and Search
+  /// with them. One lead-in, so the first card lands on the same
   /// line on every root. Feed is the exception by design: a post is one
   /// framed page, composed by its own layout, not a list.
   static double get contentGap => 16.sp;
@@ -131,7 +131,7 @@ class HomeTopBarMetrics {
   static const double maxTextScale = 1.4;
 
   /// The one title voice: every root's name on its bar (Feed, Botvinnik,
-  /// Profile, Home's selected tab) and every pushed page's centred name
+  /// Home's selected tab) and every pushed page's centred name
   /// ([PageTitle]). Body ink, the medium size, bold. A page pushed from a
   /// root keeps the root's voice, so moving between them never changes how
   /// a page is named.
@@ -291,8 +291,38 @@ class HomeTopBarFrame extends StatelessWidget {
   }
 }
 
+/// The top of a root with no bar of its own (Profile, whose first line says
+/// whose page it is): the status bar's strip and half of
+/// [HomeTopBarMetrics.topGap]. The page's own scroll padding is the other
+/// half ([contentGap]), so its first line starts where the other roots' bar
+/// has its row, and nothing is cut at the list's edge.
+///
+/// It leaves with the shell's chrome as a bar does, so the page runs on
+/// behind the clock. [name] is the page's heading for a screen reader.
+class HomeTopEdge extends StatelessWidget {
+  const HomeTopEdge({super.key, required this.name});
+
+  final String name;
+
+  static double get contentGap => HomeTopBarMetrics.topGap / 2;
+
+  @override
+  Widget build(BuildContext context) {
+    final chrome = ScrollChromeScope.maybeOf(context);
+    final inset = MediaQuery.viewPaddingOf(context).top;
+    final Widget edge = Semantics(
+      header: true,
+      label: name,
+      child: SizedBox(width: double.infinity, height: contentGap),
+    );
+    return chrome == null
+        ? Padding(padding: EdgeInsets.only(top: inset), child: edge)
+        : CollapsingChrome(controller: chrome, statusInset: inset, child: edge);
+  }
+}
+
 /// A root's title, in the one style every root's bar sets its name in
-/// (Feed, Botvinnik, Profile): Home's selected page tab, so the words on the
+/// (Feed, Botvinnik): Home's selected page tab, so the words on the
 /// bar read as one family as the reader moves between tabs. It stops growing
 /// at [HomeTopBarMetrics.maxTextScale], like the rest of the bar's chrome.
 class HomeTopBarTitle extends StatelessWidget {

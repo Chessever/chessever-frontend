@@ -29,6 +29,7 @@ class _PlayerScreenState extends ConsumerState<PlayerListScreen> {
   late final TextEditingController _searchController;
   final ScrollController _scrollController = ScrollController();
   final double _scrollThreshold = 200.0;
+  Timer? _searchTimer;
   Timer? _searchAnalyticsTimer;
   String _previousSearch = '';
 
@@ -38,6 +39,12 @@ class _PlayerScreenState extends ConsumerState<PlayerListScreen> {
     _searchController = TextEditingController();
     _searchController.addListener(_onSearchChanged);
     _scrollController.addListener(_onScroll);
+    // The list outlives this page; its last search does not.
+    Future.microtask(() {
+      if (!mounted) return;
+      final players = ref.read(playerPaginationProvider.notifier);
+      if (players.isSearching) players.setSearchQuery('');
+    });
   }
 
   @override
@@ -46,6 +53,7 @@ class _PlayerScreenState extends ConsumerState<PlayerListScreen> {
     _searchController.dispose();
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _searchTimer?.cancel();
     _searchAnalyticsTimer?.cancel();
     super.dispose();
   }
@@ -58,6 +66,10 @@ class _PlayerScreenState extends ConsumerState<PlayerListScreen> {
     // Selection and focus changes also notify the text controller.
     if (normalized == _previousSearch) return;
     _previousSearch = normalized;
+    _searchTimer?.cancel();
+    _searchTimer = Timer(const Duration(milliseconds: 300), () {
+      ref.read(playerPaginationProvider.notifier).setSearchQuery(normalized);
+    });
     _searchAnalyticsTimer?.cancel();
     if (normalized.isEmpty) return;
 
@@ -180,8 +192,7 @@ class _PlayerList extends ConsumerWidget {
   Future<void> _handleRefresh(WidgetRef ref) async {
     HapticFeedbackService.medium();
     searchController.clear(); // Clear search on refresh
-    final notifier = ref.read(playerPaginationProvider.notifier);
-    await notifier.initFirstPage();
+    await ref.read(playerPaginationProvider.notifier).setSearchQuery('');
   }
 
   @override

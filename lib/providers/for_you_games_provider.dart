@@ -65,7 +65,7 @@ const int _kForYouRereadLimit = 60;
 const Duration _kForYouTopGamesGap = Duration(seconds: 30);
 
 /// "Round N, starts in X" is asked for again this often at most: it costs two
-/// requests per card on screen.
+/// requests per card on screen, three while a round is late.
 const Duration _kForYouNextRoundsAge = Duration(minutes: 15);
 
 /// A list this old, when reading it again fails, is shown as an old one.
@@ -691,8 +691,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   }
 
   /// Re-resolves the "Round N · starts in X" line for every event currently
-  /// in the feed. `eventNextRoundProvider` is deliberately non-autoDispose
-  /// (see its doc) and nothing else invalidates it, so a pre-play `starts_at`
+  /// in the feed. `eventNextRoundProvider` is deliberately kept alive
+  /// (see its doc) and by itself only follows the event going live and back
+  /// and a late round, so a pre-play `starts_at`
   /// ingestion estimate would otherwise stay frozen for the whole session.
   /// Piggybacking on the already-throttled refresh paths keeps it honest
   /// without extra polling; consumers keep the previous value while the

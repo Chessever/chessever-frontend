@@ -1,3 +1,6 @@
+# ONLY for an extreme situation or a fix that is really needed, with the owner's
+# yes for that exact patch: phone changes ship as regular store releases.
+#
 # Shorebird patches for production store releases: Dart-only fixes that
 # reach phones without a store review. Silent by default (downloaded in the
 # background, applied on the next cold start). Always published silently: check

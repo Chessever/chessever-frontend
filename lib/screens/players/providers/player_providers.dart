@@ -61,6 +61,8 @@ class PlayerPaginationNotifier
   /// Expose fetching state for UI loading indicators
   bool get isFetching => _isFetching;
 
+  bool get isSearching => _search.isNotEmpty;
+
   PlayerPaginationNotifier(
     this._viewModel,
     this._ref, {
@@ -89,7 +91,8 @@ class PlayerPaginationNotifier
 
       final enriched = _mergeWithFavorites(_filterRealPlayers(firstBatch));
       state = AsyncValue.data(enriched);
-      hasMore = enriched.isNotEmpty;
+      // A search answers with one list, best match first.
+      hasMore = _search.isEmpty && enriched.isNotEmpty;
     } catch (e) {
       // Only set error if this is still the current search
       if (currentVersion == _searchVersion) {
@@ -253,11 +256,9 @@ class PlayerPaginationNotifier
     List<Map<String, dynamic>> players,
   ) {
     return players.where((player) {
-      final name = (player['name'] ?? '').toString().toUpperCase();
+      // By rating alone: a name filter for bots hid Botez and Botvinnik.
       final rating = (player['rating'] ?? 0) as int? ?? 0;
-      final isBot = name.contains('BOT') || name.contains('STOCKFISH');
-      final isCrazyRating = rating >= 3300;
-      return !isBot && !isCrazyRating;
+      return rating < 3300;
     }).toList();
   }
 

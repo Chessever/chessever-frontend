@@ -437,6 +437,9 @@ class _WebNavigation extends PlatformNavigationDelegate {
   @override
   Future<void> setOnNavigationRequest(NavigationRequestCallback c) async {}
   @override
+  Future<void> setOnPageStarted(PageEventCallback callback) async {}
+
+  @override
   Future<void> setOnPageFinished(PageEventCallback c) async => finished = c;
   @override
   Future<void> setOnWebResourceError(WebResourceErrorCallback c) async =>

@@ -96,16 +96,11 @@ class PlayerViewModel {
     _currentSearchQuery = query;
     final generationAtStart = _searchGeneration;
 
-    // Reset for new search (offset is 0 after initialize(clear: true))
-    if (_offset == 0) {
-      _players.clear();
-    }
+    // One answer holds the best matches; there is no second page.
+    if (_offset > 0) return [];
+    _players.clear();
 
-    final players = await _repo.searchPlayers(
-      query: query,
-      offset: _offset,
-      pageSize: _pageSize,
-    );
+    final players = await _repo.searchPlayers(query: query, limit: 50);
 
     // Check if this search is still current (no newer search started)
     if (_searchGeneration != generationAtStart ||
@@ -115,8 +110,8 @@ class PlayerViewModel {
     }
 
     final enriched = _enrichWithFavorites(players);
-    _offset += _pageSize;
-    _hasMore = players.length == _pageSize;
+    _offset = enriched.length;
+    _hasMore = false;
 
     // Deduplicate
     final newPlayers = <Map<String, dynamic>>[];

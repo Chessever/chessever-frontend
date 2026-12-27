@@ -123,6 +123,26 @@ class RoundRepository extends BaseRepository {
     });
   }
 
+  /// The rounds among [roundIds] with a move or a result in any game.
+  /// Published pairings alone are not play. Reads one game id per round.
+  Future<Set<String>> getBegunRoundIds(List<String> roundIds) async {
+    if (roundIds.isEmpty) return <String>{};
+
+    return handleApiCall(() async {
+      final response = await supabase
+          .from('rounds')
+          .select('id,games!games_round_id_fkey(id)')
+          .inFilter('id', roundIds)
+          .or('last_move.neq."",status.neq.*', referencedTable: 'games')
+          .limit(1, referencedTable: 'games');
+
+      return {
+        for (final row in response)
+          if ((row['games'] as List).isNotEmpty) row['id'] as String,
+      };
+    });
+  }
+
   // Fetch rounds by tour slug
   Future<List<Round>> getRoundsByTourSlug(String tourSlug) async {
     return handleApiCall(() async {

@@ -29,7 +29,8 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 
 ## Releases
 
-- Shipping: work lands on `stable`, the owner tests it on a phone, then with their yes it goes out as a Shorebird patch to the public version, and with their yes the same version goes to store review. What cannot be patched goes to the store only.
+- Shipping: work lands on `stable`, the owner tests it on a phone, then with their yes it goes out as a regular App Store and Google Play release.
+- No Shorebird patches, except in an extreme situation or for a fix that is really needed: then with the owner's yes for that exact patch, first on `staging` and tried on a real phone.
 - Read `docs/ci/github-actions-release.md` before changing or triggering a release; store builds and Shorebird patches run only from its workflows.
 - Dispatching a release, patch, promote or store-products workflow starts it at once with store credentials (there is no approval step), so dispatch one only when the owner asked for it.
 - Never pass `--allow-native-diffs`: a change to `android/`, `ios/`, `watchos/`, native plugins or dart-defines ships as a store release.

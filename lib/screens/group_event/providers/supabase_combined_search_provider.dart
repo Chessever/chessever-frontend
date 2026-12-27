@@ -11,6 +11,7 @@ import 'package:chessever2/widgets/search/enhanced_group_broadcast_local_storage
 import 'package:chessever2/widgets/search/search_result_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
+import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
 import 'package:chessever2/utils/player_name_search.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:chessever2/repository/gamebase/memorial_player.dart';
@@ -122,6 +123,113 @@ int _tournamentMatchTier(double score) {
   if (score >= exactTitleScore) return 1000;
   if (score >= titleMatchFloor) return 999;
   return score.floor();
+}
+
+/// Words that tell no event from another: "chess" and "FIDE", but not the
+/// brand "Chess.com", and "and" however it is written.
+final _fillerEventWord = RegExp(r'\bfide\b|\bchess\b(?![.\s]?com\b)|\band\b|&');
+
+/// The edition a title opens with: "41st European Club Cup", "2023 FIDE World
+/// Rapid Championship".
+final _leadingEdition = RegExp(r'^(?:\d+(?:st|nd|rd|th)|(?:19|20)\d\d)\s+');
+
+final _eventWord = RegExp(r'[\p{L}\p{N}]+', unicode: true);
+
+/// An event that began this recently is the current edition of its series.
+const _currentEdition = Duration(days: 548);
+
+String _withoutFillerWords(String lowerName) => lowerName
+    .replaceAll(_fillerEventWord, ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+Iterable<String> _eventWords(String lowerName) =>
+    _eventWord.allMatches(lowerName).map((match) => match[0]!);
+
+/// Orders event [results] for [query], each group newest first:
+///
+/// 1. named by it (the title starts with it), of the last 18 months or ahead
+/// 2. running now, with every typed word in the title
+/// 3. named by it, but older
+/// 4. titles that contain it
+/// 5. the rest, better matches first
+///
+/// Readers type "world championship" for the "FIDE World Chess Championship",
+/// so filler words do not count, unless the query has no other. Nor does the
+/// edition a title opens with, unless the query opens with a number itself.
+/// The website orders by the same rule (`sortEventsForSearch` there).
+@visibleForTesting
+void sortTournamentSearchResults(
+  List<SearchResult> results,
+  String query, {
+  required DateTime now,
+}) {
+  final typed = query.toLowerCase().trim();
+  final typedKey = _withoutFillerWords(typed);
+  final wanted = typedKey.isEmpty ? typed : typedKey;
+  final wantedWords = _eventWords(wanted).toList();
+  final typedNumber = wanted.startsWith(RegExp(r'\d'));
+  DateTime? dayOf(DateTime? time) {
+    final utc = time?.toUtc();
+    return utc == null ? null : DateTime.utc(utc.year, utc.month, utc.day);
+  }
+
+  final today = dayOf(now)!;
+  final currentSince = today.subtract(_currentEdition);
+
+  int groupOf(GroupEventCardModel event) {
+    final lower = event.title.toLowerCase().trim();
+    var name = typedKey.isEmpty ? lower : _withoutFillerWords(lower);
+    if (!typedNumber) name = name.replaceFirst(_leadingEdition, '');
+    final start = dayOf(event.startDate);
+    final end = dayOf(event.endDate);
+
+    final named = name.startsWith(wanted);
+    if (named && start != null && !start.isBefore(currentSince)) return 1;
+    if (start != null &&
+        end != null &&
+        !start.isAfter(today) &&
+        !end.isBefore(today)) {
+      final words = _eventWords(name).toList();
+      if (wantedWords.every(
+        (wanted) => words.any((word) => word.startsWith(wanted)),
+      )) {
+        return 2;
+      }
+    }
+    if (named) return 3;
+    return name.contains(wanted) ? 4 : 5;
+  }
+
+  final groups = {
+    for (final result in results) result: groupOf(result.tournament),
+  };
+  results.sort((a, b) {
+    final byGroup = groups[a]!.compareTo(groups[b]!);
+    if (byGroup != 0) return byGroup;
+    // The phone's list also holds near misses from its saved events, which
+    // the website's does not: they stay under real matches.
+    if (groups[a] == 5) {
+      final byTier = _tournamentMatchTier(
+        b.score,
+      ).compareTo(_tournamentMatchTier(a.score));
+      if (byTier != 0) return byTier;
+    }
+
+    final aDate = a.tournament.startDate;
+    final bDate = b.tournament.startDate;
+    if (aDate != null && bDate != null) {
+      final byDate = bDate.compareTo(aDate);
+      if (byDate != 0) return byDate;
+    } else if (aDate != null) {
+      return -1;
+    } else if (bDate != null) {
+      return 1;
+    }
+    final byElo = b.tournament.maxAvgElo.compareTo(a.tournament.maxAvgElo);
+    if (byElo != 0) return byElo;
+    return a.tournament.title.compareTo(b.tournament.title);
+  });
 }
 
 int _tournamentPreferenceScore(SearchResult result) {
@@ -582,25 +690,11 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
   final dedupedTournamentResults = dedupeTournamentSearchResultsByLogicalEvent(
     tournamentResults,
   );
-  dedupedTournamentResults.sort((a, b) {
-    final tierCompare = _tournamentMatchTier(
-      b.score,
-    ).compareTo(_tournamentMatchTier(a.score));
-    if (tierCompare != 0) return tierCompare;
-
-    final aDate = a.tournament.startDate;
-    final bDate = b.tournament.startDate;
-    if (aDate != null && bDate != null) {
-      final dateCompare = bDate.compareTo(aDate);
-      if (dateCompare != 0) return dateCompare;
-    } else if (aDate != null) {
-      return -1;
-    } else if (bDate != null) {
-      return 1;
-    }
-
-    return a.tournament.title.compareTo(b.tournament.title);
-  });
+  sortTournamentSearchResults(
+    dedupedTournamentResults,
+    trimmedQuery,
+    now: DateTime.now(),
+  );
   final searchResult = EnhancedSearchResult(
     tournamentResults: dedupedTournamentResults,
     playerResults: playerResults,
@@ -748,12 +842,8 @@ Future<List<SearchResult>> _fetchTopCountryPlayers({
   }
 }
 
-/// Fetches players by name search via the `search_chess_players` RPC.
-/// Word-order insensitive ("guy gov" == "gov, guy") with a server-side
-/// trigram fallback for typos/diacritics when no strict match exists.
-///
-/// Multi-word queries also run a word-wise `ilike` fallback so reordered
-/// fragments like "Imran Md" still surface "Md Imran" / "Imran, Md".
+/// Fetches players by name ([lookupPlayersByName], shared with onboarding,
+/// the Players screen and Favorites).
 Future<List<SearchResult>> _fetchPlayersByName({
   required String query,
   int limit = 10,
@@ -761,65 +851,12 @@ Future<List<SearchResult>> _fetchPlayersByName({
   if (query.trim().length < 2) return [];
 
   try {
-    final supabase = Supabase.instance.client;
     final searchQuery = query.trim();
-    final byFideId = <int, Map<String, dynamic>>{};
-    final byName = <String, Map<String, dynamic>>{};
-
-    void collectRows(dynamic rows) {
-      if (rows is! List) return;
-      for (final row in rows) {
-        if (row is! Map) continue;
-        final map = Map<String, dynamic>.from(row);
-        final name = map['name'] as String?;
-        if (name == null || name.isEmpty) continue;
-        final fideId = map['fideid'] as int?;
-        if (fideId != null && fideId > 0) {
-          byFideId.putIfAbsent(fideId, () => map);
-        } else {
-          byName.putIfAbsent(name.toLowerCase(), () => map);
-        }
-      }
-    }
-
-    try {
-      final rows = await supabase
-          .rpc(
-            'search_chess_players',
-            params: {'search_query': searchQuery, 'max_results': limit},
-          )
-          .timeout(const Duration(seconds: 5));
-      collectRows(rows);
-    } catch (_) {
-      // RPC can fail or be missing in some envs; fall through to ilike.
-    }
-
-    final words =
-        searchQuery
-            .replaceAll(',', ' ')
-            .split(RegExp(r'\s+'))
-            .where((word) => word.length >= 2)
-            .toList();
-
-    // Word-order fallback when the RPC is sparse or order-sensitive.
-    if (words.length >= 2 && byFideId.length + byName.length < limit) {
-      try {
-        var builder = supabase
-            .from('chess_players')
-            .select('fideid, name, title, rating, country');
-        for (final word in words) {
-          builder = builder.ilike('name', '%$word%');
-        }
-        final fallbackRows = await builder
-            .or('rating.lt.3300,rating.is.null')
-            .order('rating', ascending: false, nullsFirst: false)
-            .limit(limit)
-            .timeout(const Duration(seconds: 5));
-        collectRows(fallbackRows);
-      } catch (_) {
-        // Ignore fallback failures; RPC results (if any) still apply.
-      }
-    }
+    final rows = await lookupPlayersByName(
+      Supabase.instance.client,
+      searchQuery,
+      limit: limit,
+    );
 
     final placeholderTournament = GroupEventCardModel(
       id: 'player_search',
@@ -836,12 +873,12 @@ Future<List<SearchResult>> _fetchPlayersByName({
     );
 
     final results = <SearchResult>[];
-    for (final row in [...byFideId.values, ...byName.values]) {
+    for (final row in rows) {
       final fideId = row['fideid'] as int?;
       final name = row['name'] as String?;
       if (name == null || name.isEmpty) continue;
 
-      final matchScore = playerNameSearchMatchScore(name, searchQuery);
+      final matchScore = playerLookupScore(name, searchQuery);
       if (matchScore <= 0) continue;
 
       final player = SearchPlayer(

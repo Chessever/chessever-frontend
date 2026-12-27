@@ -39,7 +39,11 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
   bool _loading = true;
   bool _failed = false;
   bool _canGoBack = false;
+  bool _goingBack = false;
   String _host = '';
+
+  /// The inert document that takes the session before a page's own start.
+  static const _bootstrapPath = '/favicon.ico';
 
   @override
   void initState() {
@@ -66,7 +70,7 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
               if (canShareWebViewSession(uri) &&
                   !_syncedOrigins.contains(uri.origin) &&
                   !(_pendingTarget?.origin == uri.origin &&
-                      uri.path == '/favicon.ico')) {
+                      uri.path == _bootstrapPath)) {
                 unawaited(_load(uri));
                 return NavigationDecision.prevent;
               }
@@ -77,6 +81,11 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
               }
             }
             return NavigationDecision.navigate;
+          },
+          onPageStarted: (url) {
+            if (mounted && _backAtBootstrap(url)) {
+              setState(() => _loading = true);
+            }
           },
           onPageFinished: (url) => unawaited(_pageFinished(url)),
           onWebResourceError: (error) {
@@ -100,6 +109,7 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
     if (canShareWebViewSession(uri) && !_syncedOrigins.contains(uri.origin)) {
       _pendingTarget = uri;
     }
+    _goingBack = false;
     if (mounted) {
       setState(() {
         _failed = false;
@@ -109,13 +119,35 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
     // An inert same-origin document lets us seed storage before any web app
     // JavaScript executes, including when another account used this WebView.
     await _controller.loadRequest(
-      _pendingTarget != null ? uri.resolve('/favicon.ico') : uri,
+      _pendingTarget != null ? uri.resolve(_bootstrapPath) : uri,
     );
+  }
+
+  /// Android loads `location.replace` as a new page, so the bootstrap document
+  /// stays in its history and Back would show it.
+  bool _backAtBootstrap(String url) =>
+      _goingBack && webViewUrl(url)?.path == _bootstrapPath;
+
+  Future<void> _goBack() async {
+    _goingBack = true;
+    await _controller.goBack();
   }
 
   Future<void> _pageFinished(String url) async {
     if (!mounted || _syncing) return;
     try {
+      if (_backAtBootstrap(url)) {
+        // Before the first page there is only the app. Before a page on
+        // another ChessEver host there is the page that linked to it.
+        _goingBack = false;
+        if (await _controller.canGoBack()) {
+          await _goBack();
+        } else if (mounted) {
+          Navigator.of(context).pop();
+        }
+        return;
+      }
+      _goingBack = false;
       final uri = webViewUrl(url);
       if (uri == null) return;
       if (canShareWebViewSession(uri) && !_syncedOrigins.contains(uri.origin)) {
@@ -195,7 +227,7 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
     return PopScope(
       canPop: !_canGoBack,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_controller.goBack());
+        if (!didPop) unawaited(_goBack());
       },
       child: Scaffold(
         appBar: AppBar(
