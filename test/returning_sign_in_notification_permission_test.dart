@@ -1,7 +1,10 @@
 import 'dart:async';
 
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/repository/authentication/auth_repository.dart';
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/authentication/auth_screen.dart';
@@ -31,6 +34,18 @@ class _Auth extends AuthScreenNotifier {
   Future<AppUser?> signInWithGoogle() async {
     state = AuthScreenState(user: _returningUser);
     return _returningUser;
+  }
+}
+
+/// A guest's sign-in that the server is too busy for.
+class _BusyAuth extends AuthController {
+  @override
+  FutureOr<AppAuthState> build() => const AppAuthState.unauthenticated();
+
+  @override
+  Future<AppUser> signInWithGoogle({bool allowAnonymousUpgrade = true}) async {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    throw const GuestServerBusy();
   }
 }
 
@@ -293,6 +308,35 @@ void main() {
       expect(native.requests, 0);
     });
   }
+
+  testWidgets('a sign-in the server is too busy for says so', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          authStateProvider.overrideWith(_BusyAuth.new),
+          countryDropdownProvider.overrideWith((_) => _Country()),
+        ],
+        child: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return MaterialApp(
+              theme: AppTheme.darkTheme,
+              home: const AuthScreen(),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Continue with Google'));
+    // The page swaps the buttons for their loading state meanwhile.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
+    expect(find.byType(SnackBar), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 10));
+  });
 
   testWidgets('new account goes to onboarding without the returning offer', (
     tester,

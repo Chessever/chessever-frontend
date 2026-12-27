@@ -116,11 +116,12 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
   int _localMutation = 0;
   final _removalOps = <Future<void>>{};
 
-  void _listenForAccountChanges(Future<LibraryFolder> folderFuture) {
+  /// False for a guest, who has no other device.
+  bool _listenForAccountChanges(Future<LibraryFolder> folderFuture) {
     final repo = _repo;
     final client = repo.supabase;
     final owner = client.auth.currentUser;
-    if (owner == null || owner.isAnonymous) return;
+    if (owner == null || owner.isAnonymous) return false;
 
     var active = true;
     Timer? timer;
@@ -182,6 +183,7 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
       timer?.cancel();
       stop();
     });
+    return true;
   }
 
   /// In-flight per-game-id toggle calls, so rapid re-taps don't race.
@@ -213,7 +215,16 @@ class LikedGamesNotifier extends AsyncNotifier<List<SavedAnalysis>> {
     ref.onDispose(moves.cancel);
 
     final folderFuture = ref.watch(likedGamesFolderProvider.future);
-    _listenForAccountChanges(folderFuture);
+    var listening = _listenForAccountChanges(folderFuture);
+    // A guest who signs up keeps the id, so the list is not built again.
+    ref.listen(currentUserProvider.select((user) => user?.isAnonymous), (
+      _,
+      isGuest,
+    ) {
+      if (isGuest == false && !listening) {
+        listening = _listenForAccountChanges(folderFuture);
+      }
+    });
     final folder = await folderFuture;
     final all = await _repo.getSavedAnalyses(folderId: folder.id);
     return all;
