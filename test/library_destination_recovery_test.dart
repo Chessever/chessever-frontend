@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/library/pgn_import_preview_screen.dart';
@@ -59,6 +60,10 @@ class _LibraryRepository extends LibraryRepository {
     folderReads++;
     return fetchFolders == null ? [_database] : await fetchFolders!();
   }
+
+  @override
+  Future<SavedGameFileOrder> startFileOrder() async =>
+      SavedGameFileOrder(DateTime.utc(2026));
 
   @override
   Future<void> createSavedAnalysesBulk(List<SavedAnalysis> analyses) async {
