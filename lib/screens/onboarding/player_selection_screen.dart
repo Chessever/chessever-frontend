@@ -850,18 +850,8 @@ class _PlayerTile extends HookWidget {
     return [title, name].where((part) => part.isNotEmpty).join(' ');
   }
 
-  String get _initials {
-    final name = (player['name'] ?? '').toString().trim();
-    final parts = name.split(', ');
-    if (parts.length >= 2) {
-      return '${parts[1][0]}${parts[0][0]}'.toUpperCase();
-    }
-    final words = name.split(' ');
-    if (words.length >= 2) {
-      return '${words[0][0]}${words[1][0]}'.toUpperCase();
-    }
-    return name.substring(0, name.length >= 2 ? 2 : name.length).toUpperCase();
-  }
+  String get _initials =>
+      getPlayerInitials((player['name'] ?? '').toString().trim());
 
   @override
   Widget build(BuildContext context) {
