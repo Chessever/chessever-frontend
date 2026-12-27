@@ -48,7 +48,7 @@ struct TablePage: View {
                             Text(player.name).type(16, .medium).foregroundStyle(Color.ink).lineLimit(2)
                             HStack(spacing: 6) {
                                 Flag(federation: player.fed, height: 14)
-                                Text(details(player)).type(12).foregroundStyle(Color.quiet).lineLimit(1)
+                                Text(details(player)).type(12).foregroundStyle(Color.quiet).lineLimit(1).minimumScaleFactor(0.75)
                             }
                         }
                         .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)

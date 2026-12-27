@@ -41,7 +41,7 @@ struct TournamentPage: View {
             .padding(.horizontal, 5)
         } }
         .contentMargins(.top, glass.band + 4, for: .scrollContent).contentMargins(.bottom, 16, for: .scrollContent)
-        .scrollTargetBehavior(.viewAligned).onScrollTargetVisibilityChange(idType: String.self, threshold: 0.6) { at = $0.first }.scrollIndicators(.hidden)
+        .scrollTargetBehavior(.viewAligned).onScrollTargetVisibilityChange(idType: String.self, threshold: 0.6) { if let first = $0.first { at = first } }.scrollIndicators(.hidden)
         .ignoresSafeArea()
         .overlay { ClockVeil().ignoresSafeArea() }
         .overlay(alignment: .topLeading) {
