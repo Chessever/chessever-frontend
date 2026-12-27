@@ -1,7 +1,9 @@
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/tablet_safe_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -16,40 +18,57 @@ class EventScopeSelectorButton extends StatelessWidget {
   final EventDirectoryFilter filter;
   final ValueChanged<EventDirectoryFilter> onChanged;
 
-  Future<void> _choose(BuildContext context) async {
-    final colors = context.colors;
-    final chosen = await showModalBottomSheet<EventDirectoryFilter>(
-      context: context,
-      backgroundColor: colors.surface,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(bottom: 12.sp),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final item in EventDirectoryFilter.values)
-                ListTile(
-                  title: Text(
-                    item.label,
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: item == filter
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                  trailing: item == filter
-                      ? Icon(Icons.check_rounded, color: colors.accentText)
+  Future<void> _choose(BuildContext anchorContext) async {
+    final colors = anchorContext.colors;
+    final box = anchorContext.findRenderObject() as RenderBox?;
+    final overlay =
+        Navigator.of(anchorContext).overlay?.context.findRenderObject()
+            as RenderBox?;
+    if (box == null || !box.hasSize || overlay == null) return;
+    final origin = box.localToGlobal(Offset.zero) & box.size;
+    HapticFeedbackService.buttonPress();
+    // A three-way choice belongs under the button, not in a full-height
+    // sheet: the shared glass popup menu, anchored at the control.
+    final chosen = await showTabletSafeMenu<EventDirectoryFilter>(
+      context: anchorContext,
+      position: RelativeRect.fromRect(origin, Offset.zero & overlay.size),
+      initialValue: filter,
+      constraints: const BoxConstraints(minWidth: 196, maxWidth: 260),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.br)),
+      items: [
+        for (final item in EventDirectoryFilter.values)
+          PopupMenuItem<EventDirectoryFilter>(
+            value: item,
+            height: 46,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                SizedBox(
+                  width: 22,
+                  child: item == filter
+                      ? Icon(
+                          Icons.check_rounded,
+                          size: 18.sp,
+                          color: colors.accentText,
+                        )
                       : null,
-                  onTap: () => Navigator.of(sheetContext).pop(item),
                 ),
-            ],
+                SizedBox(width: 6.w),
+                Text(
+                  item.label,
+                  style: AppTypography.textSmMedium.copyWith(
+                    color: colors.textPrimary,
+                    fontWeight: item == filter
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+      ],
     );
-    if (context.mounted && chosen != null && chosen != filter) {
+    if (anchorContext.mounted && chosen != null && chosen != filter) {
       onChanged(chosen);
     }
   }
@@ -61,35 +80,37 @@ class EventScopeSelectorButton extends StatelessWidget {
       button: true,
       label: 'Events: ${filter.label}. Change events category',
       excludeSemantics: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10.br),
-        onTap: () => _choose(context),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4.sp, vertical: 8.sp),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    filter.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: colors.textPrimary,
-                      fontSize: 15.f,
-                      fontWeight: FontWeight.w600,
+      child: Builder(
+        builder: (anchorContext) => InkWell(
+          borderRadius: BorderRadius.circular(10.br),
+          onTap: () => _choose(anchorContext),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 4.sp, vertical: 8.sp),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      filter.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.textSmMedium.copyWith(
+                        color: colors.textPrimary,
+                        fontSize: 15.f,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(width: 4.w),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 18.sp,
-                  color: colors.accentText,
-                ),
-              ],
+                  SizedBox(width: 4.w),
+                  Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 18.sp,
+                    color: colors.accentText,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
