@@ -39,6 +39,7 @@ import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/paywall/billing_issue_sheet.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/services/att_prompt_service.dart';
+import 'package:chessever2/services/in_app_messaging/picture.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
 import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
@@ -196,8 +197,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           // A notification or link that opened a page over Home in these
           // eight seconds owns the screen: never ask for a rating over it.
           if (ModalRoute.of(context)?.isCurrent == false) return;
-          // One question a launch: not right after the contest ad either.
-          if (contestAdShown) return;
+          // One question a launch: not right after a full-screen ad either.
+          if (FullScreenAds.opened) return;
           unawaited(
             ReviewPromptService.instance.maybePrompt(
               context: context,

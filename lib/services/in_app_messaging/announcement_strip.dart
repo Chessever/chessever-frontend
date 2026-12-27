@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
 
 import 'message.dart';
@@ -23,6 +25,17 @@ class InAppAnnouncementStrip extends StatelessWidget {
     final url = (content['url'] as String?)?.trim();
     final destination = url == null || url.isEmpty ? null : Uri.tryParse(url);
     final text = content['text'] as String;
+    // The colors, height and moving text beside a card are for builds that
+    // cannot draw one.
+    if (content['card'] == true) {
+      return _AnnouncementCard(
+        text: text,
+        line: (content['line'] as String?)?.trim() ?? '',
+        image: (content['image'] as String?)?.trim() ?? '',
+        open: destination == null ? null : () => open(destination),
+        dismiss: content['showCloseButton'] == false ? null : dismiss,
+      );
+    }
     final transparent = content['transparentBackground'] == true;
     final color = transparent
         ? Colors.transparent
@@ -96,6 +109,134 @@ class InAppAnnouncementStrip extends StatelessWidget {
                   ),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A picture, a headline and a line that stand still, in the app's colors.
+class _AnnouncementCard extends StatelessWidget {
+  const _AnnouncementCard({
+    required this.text,
+    required this.line,
+    required this.image,
+    required this.open,
+    required this.dismiss,
+  });
+
+  final String text;
+  final String line;
+  final String image;
+  final VoidCallback? open;
+  final VoidCallback? dismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return ColoredBox(
+      color: colors.background,
+      child: SafeArea(
+        left: false,
+        right: false,
+        bottom: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+          child: Material(
+            color: colors.surface,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.4,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      link: open != null,
+                      child: InkWell(
+                        onTap: open,
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(
+                            children: [
+                              if (image.isNotEmpty) ...[
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: CachedNetworkImage(
+                                    imageUrl: image,
+                                    width: 46,
+                                    height: 46,
+                                    memCacheWidth: 184,
+                                    fit: BoxFit.cover,
+                                    alignment: const Alignment(0, -.24),
+                                    placeholder: (_, _) => ColoredBox(
+                                      color: colors.surfaceRecessed,
+                                    ),
+                                    errorWidget: (_, _, _) => ColoredBox(
+                                      color: colors.surfaceRecessed,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                              ],
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      text,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontFamily: 'InterDisplay',
+                                        fontSize: 16,
+                                        height: 1.25,
+                                        fontWeight: FontWeight.w700,
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                    if (line.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 2),
+                                        child: Text(
+                                          line,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontFamily: 'InterDisplay',
+                                            fontSize: 14,
+                                            height: 1.3,
+                                            color: colors.textSecondary,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (dismiss case final dismiss?)
+                    IconButton(
+                      tooltip: 'Dismiss announcement',
+                      onPressed: dismiss,
+                      style: IconButton.styleFrom(
+                        fixedSize: const Size.square(44),
+                      ),
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 20,
+                        color: colors.iconSecondary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
