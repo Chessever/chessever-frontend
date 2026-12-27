@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chessever2/e2e/e2e_ids.dart';
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
@@ -499,6 +500,7 @@ Future<void> markOnboardingComplete(
       }
     }
 
+    await sendPendingEmailChoice();
     await container.read(onboardingRepositoryProvider).markCompleted(user.id);
     final favoritePlayers = container.read(favoritePlayersProviderNew);
     final favoriteCount = favoritePlayers.valueOrNull?.length;

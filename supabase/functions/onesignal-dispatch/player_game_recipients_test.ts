@@ -7,6 +7,7 @@ import {
   assertEquals,
 } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
+  alertChoiceFor,
   coveredBoardsByUser,
   filterGameStartedPlayerRecipients,
   GAME_START_WINDOW_PREFIX,
@@ -15,6 +16,8 @@ import {
   playerAllowedForGameNotification,
   shouldReceiveGameStartedForPlayerFavorite,
   usersCoveredForBoard,
+  splitRoundRecipients,
+  preferencesAfterChoices,
 } from "./player_game_recipients.ts";
 
 Deno.test("single-favorite user is kept for game_started (Scenario A)", () => {
@@ -196,4 +199,35 @@ Deno.test("start windows: old round-wide rows cover no board", () => {
   assertEquals(covered.size, 0);
   assertEquals(gameIdFromWindowFamily("game_start"), null);
   assertEquals(gameIdFromWindowFamily(gameStartWindowFamily("g1")), "g1");
+});
+
+Deno.test("a row asks for exactly the alert it is", () => {
+  const kind = (type: string, payload?: Record<string, unknown>) =>
+    alertChoiceFor(type, payload, "blitz")?.kind;
+  assertEquals(kind("game_started"), "start");
+  assertEquals(kind("game_finished"), "result");
+  // One game of a blitz day: only for those who want every game.
+  assertEquals(kind("game_started", { every_game_only: true }), "game_start");
+  assertEquals(kind("game_finished", { every_game_only: true }), "game_result");
+  assertEquals(
+    alertChoiceFor("round_heads_up", { lead_minutes: 5 }, null),
+    { kind: "reminder", speed: null, lead: 5 },
+  );
+  assertEquals(kind("collection_games_added"), undefined);
+});
+
+Deno.test("a player's own blitz passes an account with blitz off", () => {
+  const prefs = new Map([["u", {
+    push_enabled: true,
+    favorite_player_alerts: true,
+    fp_blitz: false,
+  }]]);
+  const split = (map: Map<string, Record<string, unknown>>) =>
+    splitRoundRecipients(new Set(), new Set(["u"]), map, "blitz")
+      .playerRecipients;
+  assertEquals(split(prefs), []);
+  assertEquals(split(preferencesAfterChoices(prefs)), ["u"]);
+  // The phone's own switch is not a choice about a player.
+  prefs.get("u")!.push_enabled = false;
+  assertEquals(split(preferencesAfterChoices(prefs)), []);
 });

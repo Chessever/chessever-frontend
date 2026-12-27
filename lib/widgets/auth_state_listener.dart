@@ -4,6 +4,7 @@ import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/screens/authentication/auth_screen_provider.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -219,6 +220,8 @@ class AuthStateListener extends ConsumerWidget {
                     ref
                         .read(pendingFavoriteSelectionsProvider.notifier)
                         .flushToSupabase(),
+                    // The answer to "Can we email you?" given before sign-in
+                    sendPendingEmailChoice(),
                   ]);
 
                   // Step 3: Sync from Supabase (fetch latest)

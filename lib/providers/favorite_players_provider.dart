@@ -355,6 +355,50 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     }
   }
 
+  Future<void> _metadataWrites = Future.value();
+
+  /// Merges [patch] into a favorite's `metadata`, as
+  /// `FavoriteEventsNotifier.updateMetadata` does for a starred event. Shown
+  /// at once; writes go out one after another, so quick taps land in order.
+  Future<void> updateMetadata(String id, Map<String, dynamic> patch) {
+    final userId = _supabase.auth.currentUser?.id;
+    final before = state.valueOrNull ?? const <FavoritePlayer>[];
+    if (userId == null || !before.any((p) => p.id == id)) return Future.value();
+
+    void show(Map<String, dynamic> Function(FavoritePlayer) metadata) {
+      final next = [
+        for (final p in state.valueOrNull ?? const <FavoritePlayer>[])
+          p.id == id
+              ? p.copyWith(metadata: metadata(p), updatedAt: DateTime.now())
+              : p,
+      ];
+      state = AsyncValue.data(next);
+      unawaited(_cachePlayers(next));
+    }
+
+    final old = before.firstWhere((p) => p.id == id).metadata;
+    final merged = {...old, ...patch};
+    show((_) => merged);
+
+    final write = _metadataWrites.catchError((Object _) {}).then((_) async {
+      try {
+        await _supabase
+            .from('user_favorite_players')
+            .update({'metadata': merged})
+            .eq('user_id', userId)
+            .eq('id', id);
+      } catch (_) {
+        // Only what this change set goes back; a later one stays.
+        if (_supabase.auth.currentUser?.id == userId) {
+          show((p) => {...p.metadata, for (final k in patch.keys) k: old[k]});
+        }
+        rethrow;
+      }
+    });
+    _metadataWrites = write;
+    return write;
+  }
+
   /// Toggle player favorite status
   Future<bool> toggleFavorite({
     String? fideId,

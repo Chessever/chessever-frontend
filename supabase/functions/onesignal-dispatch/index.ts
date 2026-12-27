@@ -42,14 +42,20 @@ import {
   repertoireLiveFromPayload,
 } from "./repertoire_copy.ts";
 import { timezoneFromOneSignalUser } from "./user_timezone.ts";
-import { collectFavoriteMatches } from "./favorite_match.ts";
 import {
+  collectFavoriteMatches,
+  FAVORITE_MATCH_PAGE,
+} from "./favorite_match.ts";
+import {
+  type AlertChoice,
+  alertChoiceFor,
   boardsForFavorite,
   coveredBoardsByUser,
   filterGameStartedPlayerRecipients,
   gameStartWindowFamily,
   indexRoundBoards,
   planRoundStartBoards,
+  preferencesAfterChoices,
   type RoundBoard,
   type RoundBoardRow,
   splitRoundRecipients,
@@ -500,9 +506,7 @@ async function processItem(item: OutboxItem) {
     }
 
     if (item.event_type === "round_started") {
-      const rsTimeControl = await resolveGameTimeControl(
-        buildTimeControlLookup(item, context),
-      );
+      const rsTimeControl = context.timeControl;
       const roundId = item.round_id ?? context.round?.id ?? "";
       // Match-play knockout round: only boards with a move that are not
       // finished may be called live (plus the boards this row announced
@@ -535,6 +539,7 @@ async function processItem(item: OutboxItem) {
         context.eventUserIds,
         roundStartPlayerUserIds,
         rsTimeControl,
+        context.choicesApplied,
       );
 
       if (playerRecipients.length === 0 && eventRecipients.length === 0) {
@@ -691,9 +696,7 @@ async function processItem(item: OutboxItem) {
       const timeStr = `~${leadMinutes} min`;
 
       // Only send to users whose preferred lead time and time-control filter match.
-      const huTimeControl = await resolveGameTimeControl(
-        buildTimeControlLookup(item, context),
-      );
+      const huTimeControl = context.timeControl;
       // Match-play knockout round of several matches: name only players of
       // the matches starting now (match_play.ts headsUpBoardScope). SCC XI
       // R16 named eight matches; one was played. A reader with no such
@@ -712,6 +715,7 @@ async function processItem(item: OutboxItem) {
           headsUp.playerUserIds,
           leadMinutes,
           huTimeControl,
+          context.choicesApplied,
         );
       let eventRecipients = headsUpEventRecipients;
       if (
@@ -1111,13 +1115,12 @@ async function processItem(item: OutboxItem) {
     //      digest: pass an empty player set so they are not demoted out of
     //      eventRecipients by filterRoundRecipients.
     if (item.event_type === "round_finished") {
-      const rfTimeControl = await resolveGameTimeControl(
-        buildTimeControlLookup(item, context),
-      );
+      const rfTimeControl = context.timeControl;
       const { eventRecipients } = await filterRoundRecipients(
         context.eventUserIds,
         new Set<string>(),
         rfTimeControl,
+        context.choicesApplied,
       );
 
       if (eventRecipients.length === 0) {
@@ -1182,15 +1185,14 @@ async function processItem(item: OutboxItem) {
         ...context.eventUserIds,
         ...context.playerUserIds,
       ]);
-      const timeControl = await resolveGameTimeControl(
-        buildTimeControlLookup(item, context),
-      );
+      const timeControl = context.timeControl;
       const filteredUserIds = await applyPreferences(
         item.event_type,
         allUserIds,
         context.eventUserIds,
         context.playerUserIds,
         timeControl,
+        context.choicesApplied,
       );
 
       if (filteredUserIds.size === 0) {
@@ -1251,15 +1253,14 @@ async function processItem(item: OutboxItem) {
       ...context.eventUserIds,
       ...context.playerUserIds,
     ]);
-    const gsTimeControl = await resolveGameTimeControl(
-      buildTimeControlLookup(item, context),
-    );
+    const gsTimeControl = context.timeControl;
     const filteredUserIds = await applyPreferences(
       item.event_type,
       allUserIds,
       context.eventUserIds,
       context.playerUserIds,
       gsTimeControl,
+      context.choicesApplied,
     );
 
     if (filteredUserIds.size === 0) {
@@ -1720,13 +1721,24 @@ async function buildContext(item: OutboxItem) {
     }
   }
 
-  const { eventUserIds, playerUserIds, playerFavoriteRows } =
+  const timeControl = await resolveGameTimeControl({
+    groupBroadcastId,
+    tourId,
+  });
+  const choice = alertChoiceFor(item.event_type, item.payload, timeControl);
+  const { eventUserIds, playerUserIds, playerFavoriteRows, choicesApplied } =
     await resolveRecipients({
       groupBroadcastId,
       eventName,
       fideIds: Array.from(fideIdSet),
       players: Array.from(playerNames),
+      choice,
     });
+  // Without the choices this row would reach everyone who favorites the
+  // players, not just those who asked for every game. Better late than wrong.
+  if (item.payload?.every_game_only === true && !choicesApplied) {
+    throw new Error("Alert choices unavailable for an every-game alert");
+  }
 
   // Per-user favorite names word board alerts as well as round heads-up.
   // game_started must not load every board in the round — Olympiad R1 Open is
@@ -1753,6 +1765,7 @@ async function buildContext(item: OutboxItem) {
       playerFavoriteMap = await resolvePlayerFavoriteMap(
         item.round_id,
         playerUserIds,
+        choicesApplied ? choice : null,
       );
     } catch (error) {
       console.error(
@@ -1780,6 +1793,8 @@ async function buildContext(item: OutboxItem) {
     matchPlay,
     matchPlayLiveBoards,
     matchPlayHeadsUpBoards,
+    timeControl,
+    choicesApplied,
   };
 }
 
@@ -1946,12 +1961,33 @@ function calendarEventFavoriteIdFromName(name: string): string {
 const STAR_ALERT_CHOICE =
   "metadata->>starAlertsOptIn.is.null,metadata->>starAlertsOptIn.neq.false";
 
+/** The database's favorites lookup, by the readers' own choices when the
+ * alert has a [choice]. */
+function matchFavoritePlayers(
+  params: Record<string, unknown>,
+  choice: AlertChoice | null,
+) {
+  return choice
+    ? supabase.rpc("match_alert_favorites", {
+      ...params,
+      p_kind: choice.kind,
+      p_speed: choice.speed,
+      p_lead: choice.lead,
+    })
+    : supabase.rpc("match_notification_favorite_players", params);
+}
+
 async function resolveRecipients(args: {
   groupBroadcastId: string | null;
   eventName?: string | null;
   fideIds: string[];
   players: string[];
+  choice?: AlertChoice | null;
 }) {
+  const choice = args.choice ?? null;
+  // False once a lookup had to fall back to the plain tables, which know the
+  // stars but not the choices: the account's switches then decide, as before.
+  let choicesApplied = choice !== null;
   const eventUserIds = new Set<string>();
   const playerUserIds = new Set<string>();
   const playerFavoriteRows = new Map<
@@ -1969,7 +2005,38 @@ async function resolveRecipients(args: {
       eventIds.add(calendarEventFavoriteIdFromName(name));
     }
 
-    const byId = await fetchAllPages<{ user_id: string | null }>(
+    if (choice) {
+      try {
+        for (let from = 0;; from += FAVORITE_MATCH_PAGE) {
+          const stars = await runQuery<Array<{ user_id: string }>>(
+            "Starred event match",
+            () =>
+              supabase.rpc("match_alert_stars", {
+                p_event_ids: Array.from(eventIds),
+                p_name: name || null,
+                p_offset: from,
+                p_limit: FAVORITE_MATCH_PAGE,
+                p_kind: choice.kind,
+                p_speed: choice.speed,
+                p_lead: choice.lead,
+              }),
+          );
+          for (const row of stars ?? []) eventUserIds.add(row.user_id);
+          if ((stars?.length ?? 0) < FAVORITE_MATCH_PAGE) break;
+        }
+      } catch (error) {
+        choicesApplied = false;
+        eventUserIds.clear();
+        console.error(
+          `[onesignal-dispatch] event choices unavailable, plain lookup: ${
+            describeError(error)
+          }`,
+        );
+      }
+    }
+    const plain = !choicesApplied;
+
+    const byId = !plain ? [] : await fetchAllPages<{ user_id: string | null }>(
       "Favorite event lookup",
       (from, to) =>
         supabase
@@ -1989,7 +2056,7 @@ async function resolveRecipients(args: {
     // collection or smart event that shares the name is not this event's
     // star: those rows send their own pushes (smart_event_digest,
     // collection_games_added), never this event's round alerts.
-    if (name) {
+    if (name && plain) {
       const byName = await fetchAllPages<{ user_id: string | null }>(
         "Favorite event name lookup",
         (from, to) =>
@@ -2013,16 +2080,17 @@ async function resolveRecipients(args: {
     const matches = await collectFavoriteMatches({
       fideIds: args.fideIds,
       names: args.players,
-      rpc: (params) =>
-        supabase.rpc("match_notification_favorite_players", params),
-      restPage: (column, values, from, to) =>
-        supabase
+      rpc: (params) => matchFavoritePlayers(params, choice),
+      restPage: (column, values, from, to) => {
+        choicesApplied = false;
+        return supabase
           .from("user_favorite_players")
           .select("user_id,fide_id,player_name")
           .or(STAR_ALERT_CHOICE)
           .in(column, values)
           .order("id")
-          .range(from, to),
+          .range(from, to);
+      },
     });
     for (const row of matches) {
       if (row.user_id) {
@@ -2070,29 +2138,13 @@ async function resolveRecipients(args: {
     }
   }
 
-  return { eventUserIds, playerUserIds, playerFavoriteRows };
+  return { eventUserIds, playerUserIds, playerFavoriteRows, choicesApplied };
 }
 
 type TimeControlLookup = {
   groupBroadcastId: string | null;
   tourId: string | null;
 };
-
-function buildTimeControlLookup(
-  item: OutboxItem,
-  context: {
-    game: GameRow | null;
-    round: RoundRow | null;
-    tourId: string | null;
-    groupBroadcastId: string | null;
-  },
-): TimeControlLookup {
-  return {
-    groupBroadcastId: context.groupBroadcastId ?? item.group_broadcast_id,
-    tourId: item.tour_id ?? context.tourId ?? context.game?.tour_id ??
-      context.round?.tour_id ?? null,
-  };
-}
 
 function pushUniqueId(ids: string[], id: string | null | undefined) {
   if (id && !ids.includes(id)) ids.push(id);
@@ -2316,17 +2368,19 @@ async function applyPreferences(
   // Canonical time control for the game/round being notified about.
   // null means "unknown — skip time-control filtering".
   gameTimeControl: "classical" | "rapid" | "blitz" | null = null,
+  choicesApplied = false,
 ) {
   const ids = Array.from(allUserIds);
   if (ids.length === 0) return allUserIds;
 
-  const prefsMap = await fetchPreferenceMap(
+  let prefsMap = await fetchPreferenceMap(
     ids,
     "user_id,push_enabled,favorite_event_alerts,favorite_player_alerts," +
       "call_to_action_alerts," +
       "fp_classical,fp_rapid,fp_blitz," +
       "se_classical,se_rapid,se_blitz",
   );
+  if (choicesApplied) prefsMap = preferencesAfterChoices(prefsMap);
 
   const filtered = new Set<string>();
 
@@ -2409,6 +2463,7 @@ async function filterRoundRecipients(
   eventUserIds: Set<string>,
   playerUserIds: Set<string>,
   gameTimeControl: "classical" | "rapid" | "blitz" | null = null,
+  choicesApplied = false,
 ) {
   const allUserIds = new Set([...eventUserIds, ...playerUserIds]);
   const ids = Array.from(allUserIds);
@@ -2426,7 +2481,7 @@ async function filterRoundRecipients(
   return splitRoundRecipients(
     eventUserIds,
     playerUserIds,
-    prefsMap,
+    choicesApplied ? preferencesAfterChoices(prefsMap) : prefsMap,
     gameTimeControl,
   );
 }
@@ -3078,10 +3133,11 @@ async function filterBookUpdateRecipients(
 async function filterHeadsUpRecipients(
   eventUserIds: Set<string>,
   playerUserIds: Set<string>,
-  // The lead time of this specific outbox row (10 or 30 minutes).
+  // The lead time of this specific outbox row (5, 10 or 30 minutes).
   // Only users whose heads_up_lead_minutes preference matches will be included.
   leadMinutes: number = 30,
   gameTimeControl: "classical" | "rapid" | "blitz" | null = null,
+  choicesApplied = false,
 ) {
   const allUserIds = new Set([...eventUserIds, ...playerUserIds]);
   const ids = Array.from(allUserIds);
@@ -3089,13 +3145,16 @@ async function filterHeadsUpRecipients(
     return { playerRecipients: [], eventRecipients: [] };
   }
 
-  const prefsMap = await fetchPreferenceMap(
+  let prefsMap = await fetchPreferenceMap(
     ids,
     "user_id,push_enabled,favorite_event_alerts,favorite_player_alerts," +
       "heads_up_alerts,heads_up_lead_minutes," +
       "fp_classical,fp_rapid,fp_blitz," +
       "se_classical,se_rapid,se_blitz",
   );
+  if (choicesApplied) {
+    prefsMap = preferencesAfterChoices(prefsMap, leadMinutes);
+  }
 
   const playerRecipients = new Set<string>();
   const eventRecipients = new Set<string>();
@@ -3323,6 +3382,7 @@ function buildResultsBody(
 async function resolvePlayerFavoriteMap(
   roundId: string,
   playerUserIds: Set<string>,
+  choice: AlertChoice | null,
 ): Promise<Map<string, string[]>> {
   // Returns Map<userId, playerName[]> — which specific round players each user favorited.
   const result = new Map<string, string[]>();
@@ -3372,8 +3432,7 @@ async function resolvePlayerFavoriteMap(
     fideIds: Array.from(roundFideIds),
     names: Array.from(roundPlayerNames),
     userIds: Array.from(playerUserIds),
-    rpc: (params) =>
-      supabase.rpc("match_notification_favorite_players", params),
+    rpc: (params) => matchFavoritePlayers(params, choice),
     restPage: (column, values, from, to) =>
       supabase
         .from("user_favorite_players")

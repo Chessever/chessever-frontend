@@ -89,7 +89,28 @@ A new star on an event, smart event, collection, player or Prep profile asks
 - "Star and remind me" (an event's Games tab before it starts,
   `event_star_reminder.dart`) is Notify me without the dialog. The row it
   leaves says what still holds the alerts back: the phone, the star, a mute,
-  or a time control that is off (`se_blitz` is off by default).
+  or a time control that is off.
+
+## Each favorite and each star chooses for itself
+
+Settings > Notifications writes a player's or event's own choice into
+`metadata.alerts` on its favorites row (`lib/utils/favorite_alerts.dart`): for a
+player classical, rapid, blitz, result, news, every_game and reminder (0, 5, 10
+or 30 minutes); for an event start, result and reminder. No `alerts`, or null,
+follows the account's columns; "Use for all players" writes those (`fp_*`,
+`favorite_player_news_alerts`) and clears the rows. The bell is still
+`starAlertsOptIn`.
+
+- Only the database decides: `favorite_alert_wanted` and
+  `starred_event_alert_wanted` (chessever-admin-portal,
+  `20261227120000_notification_choices.sql`). The dispatcher asks through
+  `match_alert_favorites` and `match_alert_stars` and falls back to the
+  account's columns while they cannot be reached. A new push path about a
+  favorite or a star must ask them too.
+- Rapid and blitz send one start and one score a day. A single game's row
+  passes only with `payload.every_game_only`, and only to Every game.
+- Order for a release: both portal migrations (`..._notification_choices.sql`,
+  `..._email_topics.sql`), this function, then the app.
 
 ## Starred smart event pushes
 

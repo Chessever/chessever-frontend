@@ -5,6 +5,7 @@ import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -446,5 +447,28 @@ void main() {
         {'user_id': 'account-a', 'daily_digest': true},
       ]);
     });
+  });
+
+  test('a favorite keeps its own alerts and older rows follow the account', () {
+    const own = PlayerAlerts(blitz: false, everyGame: true, reminder: 5);
+    expect(PlayerAlerts.ownOf({kFavoriteAlertsKey: own.toJson()}), own);
+    // Rows without a choice, and one a newer build may write differently.
+    expect(PlayerAlerts.ownOf({'title': 'GM'}), isNull);
+    expect(PlayerAlerts.ownOf({kFavoriteAlertsKey: null}), isNull);
+    expect(
+      PlayerAlerts.ownOf({
+        kFavoriteAlertsKey: {'blitz': 'maybe', 'reminder': 7},
+      }),
+      const PlayerAlerts(),
+    );
+    const event = EventAlerts(start: false, reminder: 30);
+    expect(EventAlerts.ownOf({kFavoriteAlertsKey: event.toJson()}), event);
+    // The older reminder switch still holds until a player has its own.
+    final old = NotificationPreferences.defaults.copyWith(
+      headsUpAlerts: true,
+      headsUpLeadMinutes: 5,
+    );
+    expect(old.playerAlerts.reminder, 5);
+    expect(old.copyWith(fpReminderMinutes: 0).playerAlerts.reminder, 0);
   });
 }

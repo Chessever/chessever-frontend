@@ -11,6 +11,7 @@ import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
 import 'package:chessever2/screens/players/providers/player_providers.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:country_picker/country_picker.dart';
@@ -169,7 +170,7 @@ void main() {
       ),
     );
     await tester.pump(const Duration(seconds: 1));
-    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(4);
+    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(OnboardingStep.account.index);
     await tester.pump(const Duration(seconds: 1));
     await tester.ensureVisible(find.text('Not now'));
     await tester.pump(const Duration(milliseconds: 500));
@@ -229,7 +230,7 @@ void main() {
         tester
             .widget<PageView>(find.byType(PageView))
             .controller!
-            .jumpToPage(4);
+            .jumpToPage(OnboardingStep.account.index);
         await tester.pump(const Duration(seconds: 1));
         await tester.tap(find.text('Continue with Google'));
         await tester.pump();
@@ -413,7 +414,7 @@ void main() {
 
   for (final light in [false]) {
     testWidgets(
-      '${light ? 'light' : 'dark'} actual five-page onboarding retains the current step in every Duo state and transition',
+      '${light ? 'light' : 'dark'} actual onboarding retains the current step in every Duo state and transition',
       (tester) async {
         addTearDown(tester.view.reset);
         tester.view.devicePixelRatio = 1;
@@ -449,7 +450,7 @@ void main() {
           container.read(onboardingSelectedFideIdsProvider.notifier).state = {
             '1503014',
           };
-          for (var page = 0; page < 5; page++) {
+          for (var page = 0; page < OnboardingStep.values.length; page++) {
             tester.view.viewInsets = const FakeViewPadding();
             controller.jumpToPage(page);
             await tester.pump(const Duration(milliseconds: 1200));
@@ -491,7 +492,8 @@ void main() {
               }
               final action = find.text(switch (page) {
                 0 => 'Get started',
-                4 => 'Continue with Google',
+                4 => 'Yes, email me',
+                5 => 'Continue with Google',
                 _ => 'Continue',
               });
               // Each page uses its own vertical scroll surface. EnsureVisible
@@ -521,7 +523,7 @@ void main() {
             events
                 .where((e) => e.name == 'Onboarding Step Viewed')
                 .map((e) => e.properties['step']),
-            ['welcome', 'country', 'players', 'notifications', 'account'],
+            [for (final step in OnboardingStep.values) step.name],
           );
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump();

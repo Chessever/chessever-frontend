@@ -37,7 +37,7 @@ import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/library/twic_contents_screen.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
-import 'package:chessever2/screens/settings/settings_page.dart';
+import 'package:chessever2/screens/settings/notifications_page.dart';
 import 'package:chessever2/services/app_destination_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -487,15 +487,12 @@ void main() {
     expect(author.initialTab, 0);
   });
 
-  testWidgets('notification settings selects the actual nested section', (
+  testWidgets('notification settings opens the Notifications page', (
     tester,
   ) async {
     await host(tester);
     expect(await open('/app/settings/notifications'), isTrue);
-    expect(
-      (opened.single as SettingsPage).initiallyExpanded,
-      SettingsSection.notification,
-    );
+    expect(opened.single, isA<NotificationsPage>());
     expect(routeNames, ['/app/settings/notifications']);
   });
 
@@ -640,7 +637,7 @@ void main() {
     access.complete(true);
     expect(await pending, isTrue);
     expect(routeNames, ['/app/settings/notifications']);
-    expect(opened.single, isA<SettingsPage>());
+    expect(opened.single, isA<NotificationsPage>());
   });
 
   testWidgets(
