@@ -15,7 +15,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-double _dayWidthFor({required bool months}) => months ? 11.w : 46.w;
+double _dayWidthFor() => 11.w;
 
 /// The chart's handle for the page's tabs and Today button.
 class EventTimelineChartHandle extends ChangeNotifier {
@@ -51,16 +51,9 @@ class EventTimelineChartHandle extends ChangeNotifier {
 
   /// The day to open [period] on: far enough from today that today is off
   /// screen on Past and Upcoming, whatever the [width].
-  static int dayFor(
-    EventPeriod period, {
-    required bool months,
-    required double width,
-  }) {
+  static int dayFor(EventPeriod period, {required double width}) {
     final today = timelineDay(DateTime.now());
-    final away = math.max(
-      months ? 45 : 14,
-      (width * 0.75 / _dayWidthFor(months: months)).ceil() + 1,
-    );
+    final away = math.max(45, (width * 0.75 / _dayWidthFor()).ceil() + 1);
     return switch (period) {
       EventPeriod.past => today - away,
       EventPeriod.current => today,
@@ -79,7 +72,6 @@ class EventTimelineChartHandle extends ChangeNotifier {
 class EventTimelineChart extends ConsumerStatefulWidget {
   const EventTimelineChart({
     super.key,
-    required this.months,
     required this.handle,
     required this.liveIds,
     required this.now,
@@ -87,7 +79,6 @@ class EventTimelineChart extends ConsumerStatefulWidget {
     required this.onOpen,
   });
 
-  final bool months;
   final EventTimelineChartHandle handle;
   final Set<String> liveIds;
   final DateTime now;
@@ -98,13 +89,12 @@ class EventTimelineChart extends ConsumerStatefulWidget {
   ConsumerState<EventTimelineChart> createState() => _EventTimelineChartState();
 }
 
-class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
-    with SingleTickerProviderStateMixin {
+class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   final _scrollController = ScrollController();
   final _offset = ValueNotifier<double>(0);
   final _pressed = ValueNotifier<TimelineEntryKey?>(null);
   final _titleCache = TimelineTitleCache();
-  final Map<(EventTimelineGroup, bool), EventTimelineLanes> _laneCaches = {};
+  final Map<EventTimelineGroup, EventTimelineLanes> _laneCaches = {};
   final Map<EventTimelineGroup, int> _laneCounts = {};
   final Map<EventTimelineGroup, bool> _sectionAnimate = {};
   final Map<EventTimelineGroup, ValueNotifier<int>> _countNotifiers = {
@@ -112,7 +102,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
   };
   final Set<EventTimelineGroup> _collapsed = {EventTimelineGroup.other};
 
-  late final AnimationController _zoomController;
   late final Listenable _repaint;
   late final Listenable _headerRepaint;
 
@@ -128,7 +117,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
   bool _initScheduled = false;
   bool _geometryFixScheduled = false;
   bool _initialized = false;
-  bool _zooming = false;
   bool _settled = false;
   bool _adjusting = false;
   int _glides = 0;
@@ -138,13 +126,10 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
   late int _todayDay;
   late EventPeriod _period;
   double _dayWidth = 0;
-  double _zoomFrom = 0;
-  double _zoomTo = 0;
   double _centreDays = 0;
   double? _viewportWidth;
   int? _lastVisibleFirst;
   int? _lastVisibleLast;
-  bool? _lastVisibleMonths;
 
   @override
   void initState() {
@@ -152,15 +137,8 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     _anchorDay = timelineDay(widget.now);
     _todayDay = _anchorDay;
     _period = EventPeriod.current;
-    _zoomController =
-        AnimationController(
-            vsync: this,
-            duration: const Duration(milliseconds: 280),
-          )
-          ..addListener(_onZoomTick)
-          ..addStatusListener(_onZoomStatus);
-    _repaint = Listenable.merge([_offset, _zoomController, _pressed]);
-    _headerRepaint = Listenable.merge([_offset, _zoomController]);
+    _repaint = Listenable.merge([_offset, _pressed]);
+    _headerRepaint = _offset;
     widget.handle._attach(this);
     _scheduleInitialize();
   }
@@ -180,9 +158,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
       oldWidget.handle._detach(this);
       widget.handle._attach(this);
     }
-    if (oldWidget.months != widget.months) {
-      _changeZoom();
-    }
     if (oldWidget.now != widget.now) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -198,10 +173,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     _settleTimer?.cancel();
     _showTimer?.cancel();
     _position?.removeListener(_onPositionChanged);
-    _zoomController
-      ..removeListener(_onZoomTick)
-      ..removeStatusListener(_onZoomStatus)
-      ..dispose();
     _scrollController.dispose();
     _offset.dispose();
     _pressed.dispose();
@@ -212,7 +183,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     super.dispose();
   }
 
-  double _targetDayWidth() => _dayWidthFor(months: widget.months);
+  double _targetDayWidth() => _dayWidthFor();
 
   /// The day at a quarter of the width, where [_goToDay] puts its day.
   int? get _quarterDay {
@@ -241,7 +212,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     }
 
     final targetDayWidth = _targetDayWidth();
-    if (!_zooming && _dayWidth != targetDayWidth) {
+    if (_dayWidth != targetDayWidth) {
       _dayWidth = targetDayWidth;
       _scheduleGeometryFix();
     }
@@ -261,10 +232,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
 
     for (final group in EventTimelineGroup.values) {
       final entries = entriesByGroup[group]!;
-      final lanes = _laneCaches.putIfAbsent((
-        group,
-        widget.months,
-      ), EventTimelineLanes.new);
+      final lanes = _laneCaches.putIfAbsent(group, EventTimelineLanes.new);
       lanes.add(
         entries,
         extentOf: (entry) => _extentOf(
@@ -287,7 +255,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     Widget sectionArea(EventTimelineGroup group, {required bool expanded}) {
       if (!expanded) return const SizedBox.shrink();
       final entries = entriesByGroup[group]!;
-      final lanes = _laneCaches[(group, widget.months)]!;
+      final lanes = _laneCaches[group]!;
       final laneCount = _laneCounts[group] ?? 1;
       final height = painterTopPad + laneCount * painterLanePitch + bottomPad;
       final animate = _sectionAnimate[group] ?? false;
@@ -297,7 +265,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
         lanes: lanes,
         anchorDay: _anchorDay,
         todayDay: _todayDay,
-        months: widget.months,
         liveIds: widget.liveIds,
         now: widget.now,
         offsetListenable: _offset,
@@ -307,7 +274,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
         lanePitch: painterLanePitch,
         topPad: painterTopPad,
         titleMaxWidth: maxTitleWidth,
-        zoomDayWidth: targetDayWidth,
         textScaler: textScaler,
         colors: colors,
         isLight: context.isLightTheme,
@@ -405,7 +371,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
       return Column(
         children: [
           TimelineDateHeader(
-            months: widget.months,
             width: width,
             anchorDay: _anchorDay,
             todayDay: _todayDay,
@@ -486,18 +451,16 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     if (!fromBuild &&
         !settled &&
         visible.firstDay == _lastVisibleFirst &&
-        visible.lastDay == _lastVisibleLast &&
-        widget.months == _lastVisibleMonths) {
+        visible.lastDay == _lastVisibleLast) {
       return;
     }
     _lastVisibleFirst = visible.firstDay;
     _lastVisibleLast = visible.lastDay;
-    _lastVisibleMonths = widget.months;
     final counts = <EventTimelineGroup, int>{};
     var changed = false;
     for (final group in EventTimelineGroup.values) {
       final entries = _entriesByGroup[group] ?? const <EventTimelineEntry>[];
-      final lanes = _laneCaches[(group, widget.months)];
+      final lanes = _laneCaches[group];
       var count = 0;
       var highest = 1;
       for (final entry in entries) {
@@ -592,15 +555,15 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     if (notification.metrics.axis != Axis.horizontal) return false;
     switch (notification) {
       case ScrollStartNotification():
-        if (!_zooming && !_adjusting) {
+        if (!_adjusting) {
           _settled = false;
           _settleTimer?.cancel();
           _settleTimer = null;
         }
       case ScrollEndNotification():
-        if (!_zooming && !_adjusting) _scheduleSettle();
+        if (!_adjusting) _scheduleSettle();
       case UserScrollNotification(direction: ScrollDirection.idle):
-        if (!_zooming && !_adjusting) _scheduleSettle();
+        if (!_adjusting) _scheduleSettle();
       default:
         break;
     }
@@ -617,7 +580,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
   }
 
   void _onSettled() {
-    if (!mounted || _zooming) return;
+    if (!mounted) return;
     _settled = true;
     _applyVisibleDerived(fromBuild: false, settled: true);
     _updatePeriod();
@@ -677,7 +640,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     if (width == null) return null;
     final entries = _entriesByGroup[group] ?? const <EventTimelineEntry>[];
     if (entries.isEmpty) return null;
-    final lanes = _laneCaches[(group, widget.months)];
+    final lanes = _laneCaches[group];
     if (lanes == null) return null;
     final textScaler = MediaQuery.textScalerOf(context);
     final titleFontSize = 12.f;
@@ -695,7 +658,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
       lanePitch: lanePitch,
       topPad: 2.h,
       titleMaxWidth: maxTitleWidth,
-      zoomDayWidth: _targetDayWidth(),
       textScaler: textScaler,
       titleCache: _titleCache,
       stateOf: _barStateOf,
@@ -734,10 +696,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     if (pos == null || !pos.hasPixels || !pos.hasViewportDimension) return;
     final pixels = pos.pixels;
     if (_offset.value != pixels) _offset.value = pixels;
-    if (_zooming) {
-      _updatePeriod();
-      return;
-    }
     final width = _viewportWidth;
     if (!_suppressCentreCapture && width != null && _dayWidth > 0) {
       _centreDays = (pixels + width / 4) / _dayWidth;
@@ -759,7 +717,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     }
     _showTimer = Timer(const Duration(milliseconds: 350), () {
       _showTimer = null;
-      if (mounted && !_zooming) _callShow();
+      if (mounted) _callShow();
     });
   }
 
@@ -795,7 +753,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     if (_viewportWidth == width) return;
     final hadWidth = _viewportWidth != null;
     _viewportWidth = width;
-    if (hadWidth && _initialized && !_zooming) {
+    if (hadWidth && _initialized) {
       _scheduleGeometryFix();
     }
   }
@@ -832,81 +790,12 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart>
     _onSettled();
   }
 
-  void _changeZoom() {
-    final target = _targetDayWidth();
-    final pos = _position;
-    if (pos != null && pos.hasViewportDimension && _dayWidth > 0) {
-      _centreDays = (pos.pixels + pos.viewportDimension / 4) / _dayWidth;
-    }
-    _settleTimer?.cancel();
-    _settleTimer = null;
-    final reduce = MediaQuery.disableAnimationsOf(context);
-    if (reduce || pos == null || !pos.hasViewportDimension) {
-      _zooming = false;
-      _zoomController.stop();
-      _dayWidth = target;
-      _scheduleGeometryFix();
-      return;
-    }
-    _zooming = true;
-    _zoomFrom = _dayWidth;
-    _zoomTo = target;
-    _zoomController.forward(from: 0);
-  }
-
-  void _onZoomTick() {
-    if (!_zooming) return;
-    final t = Curves.easeOutCubic.transform(_zoomController.value);
-    final width = _zoomFrom + (_zoomTo - _zoomFrom) * t;
-    _dayWidth = width;
-    final pos = _position;
-    if (pos == null || !pos.hasViewportDimension) return;
-    final viewport = pos.viewportDimension;
-    final target = _centreDays * width - viewport / 4;
-    if ((target - pos.pixels).abs() > 0.01) {
-      _suppressCentreCapture = true;
-      _adjusting = true;
-      _scrollController.jumpTo(target);
-      _adjusting = false;
-      _suppressCentreCapture = false;
-    }
-    if (_offset.value != target) _offset.value = target;
-  }
-
-  void _onZoomStatus(AnimationStatus status) {
-    if (status != AnimationStatus.completed || !_zooming) return;
-    _zooming = false;
-    _dayWidth = _zoomTo;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final pos = _position;
-      final width = _viewportWidth;
-      if (pos != null && pos.hasViewportDimension && width != null) {
-        final target = _centreDays * _dayWidth - width / 4;
-        if ((target - pos.pixels).abs() > 0.5) {
-          _suppressCentreCapture = true;
-          _adjusting = true;
-          _scrollController.jumpTo(target);
-          _adjusting = false;
-          _suppressCentreCapture = false;
-          if (_offset.value != pos.pixels) _offset.value = pos.pixels;
-        }
-      }
-      _onSettled();
-    });
-  }
-
   void _goToDay(int day) {
     if (!mounted) return;
     final pos = _position;
     if (pos == null || !pos.hasViewportDimension) {
       _pendingDay = day;
       return;
-    }
-    if (_zooming) {
-      _zooming = false;
-      _zoomController.stop();
-      _dayWidth = _zoomTo;
     }
     final target = (day - _anchorDay) * _dayWidth;
     final width = pos.viewportDimension;
