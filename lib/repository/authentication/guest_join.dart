@@ -801,6 +801,13 @@ List<GuestRow> _lackingPins(
     final targetId = pin['target_id'];
     // A pin to a starter folder that was not worth copying leads nowhere.
     if (moved[targetId] == '') continue;
+    // Nor does one to a folder of the guest's that could not be read. Others'
+    // folders and the built-in ones keep their ids.
+    final isOwnFolder =
+        pin['kind'] == 'folder' &&
+        !(params is Map && params['subscribed'] == true) &&
+        !_text(targetId).startsWith('__');
+    if (isOwnFolder && !moved.containsKey(targetId)) continue;
     final row = {
       for (final column in const [
         'kind',
