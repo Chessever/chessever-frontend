@@ -11,12 +11,15 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../screens/for_you/providers/for_you_tab_provider.dart';
 import '../../screens/home/widget/bottom_nav_bar.dart';
+import '../../widgets/hamburger_menu/hamburger_menu.dart'
+    show openChessEverStoreListing;
 import '../analytics/analytics_service.dart';
 import '../deep_link_service.dart';
 import '../editorial_link_service.dart';
 import 'announcement_strip.dart';
 import 'message.dart';
 import 'modal.dart';
+import 'picture.dart';
 import 'surface.dart';
 
 /// One host owns the active account, foreground refresh and dialog lifecycle.
@@ -60,7 +63,8 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
   Duration? _launchStarted;
   bool _launchFetched = false;
   List<InAppMessage> _messages = [];
-  DialogRoute<Uri?>? _dialog;
+  final _counted = <(String, String)>{};
+  ModalRoute<Uri?>? _dialog;
   InAppMessage? _openMessage;
   String? _account;
   String? _zone;
@@ -280,6 +284,21 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
   String _key(InAppMessage message) =>
       'in_app_message.${_account ?? 'guest'}.${message.publication}';
 
+  /// A picture fills the screen, so it opens only on Home, when the reader is
+  /// not on the way to somewhere else, and once a day at most. What it misses
+  /// waits for the next launch. "Each time they open the app" is how the
+  /// admin panel tries an ad on one phone, so the day does not hold it back.
+  bool _mayShowPicture(InAppMessage message, SharedPreferences preferences) {
+    final navigator = widget.navigatorKey.currentContext;
+    return navigator != null &&
+        inAppMessageRoutes.page?.settings.name == '/home_screen' &&
+        !inAppMessageRoutes.hadSignIn &&
+        !DeepLinkService.instance.mayBeOpening &&
+        View.of(navigator).viewInsets.bottom == 0 &&
+        (message.frequency == InAppMessageFrequency.session ||
+            !FullScreenAds.hadOneToday(preferences));
+  }
+
   bool _seen(InAppMessage message, SharedPreferences preferences) {
     final key = _key(message);
     return switch (message.frequency) {
@@ -316,24 +335,58 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
       _messages,
       kind,
       _now,
-      (item) => !_seen(item, preferences) && matches(item),
+      (item) =>
+          !_seen(item, preferences) &&
+          matches(item) &&
+          (item.picture == null || _mayShowPicture(item, preferences)),
     );
     if (message == null) return;
+    final picture = message.picture;
+    if (picture != null) {
+      final section = ref.read(selectedBottomNavBarItemProvider);
+      final loaded = await loadInAppPicture(navigator.context, picture);
+      // The reader may have moved on while it loaded.
+      if (!loaded ||
+          !mounted ||
+          !navigator.mounted ||
+          !_canShowModal ||
+          account != _account ||
+          section != ref.read(selectedBottomNavBarItemProvider) ||
+          !message.activeAt(_now) ||
+          !_mayShowPicture(message, preferences)) {
+        return;
+      }
+    }
     var completed = false;
-    final route = inAppMessageDialogRoute(
-      context: navigator.context,
-      message: message,
-      onAction: (context, uri) {
-        if (_dialog?.isCurrent != true || !message.activeAt(_now)) return;
-        completed = true;
-        _log(uri == null ? 'Dismissed' : 'CTA Tapped', message);
-        Navigator.of(context).pop(uri);
-      },
-    );
+    void onAction(BuildContext context, Uri? uri) {
+      if (_dialog?.isCurrent != true || !message.activeAt(_now)) return;
+      completed = true;
+      _log(uri == null ? 'Dismissed' : 'CTA Tapped', message);
+      if (uri != null && message.untilTapped) {
+        unawaited(_remember(_key(message)));
+      }
+      Navigator.of(context).pop(uri);
+    }
+
+    final route = picture == null
+        ? inAppMessageDialogRoute(
+            context: navigator.context,
+            message: message,
+            onAction: onAction,
+          )
+        : inAppPictureRoute(
+            context: navigator.context,
+            picture: picture,
+            onAction: onAction,
+          );
     _dialog = route;
     _openMessage = message;
     final key = _key(message);
-    if (message.frequency == InAppMessageFrequency.publication) {
+    if (picture != null && message.frequency != InAppMessageFrequency.session) {
+      unawaited(FullScreenAds.remember(preferences));
+    }
+    if (message.frequency == InAppMessageFrequency.publication &&
+        !(picture != null && message.untilTapped)) {
       unawaited(_remember(key));
     }
     if (message.frequency == InAppMessageFrequency.session) {
@@ -349,10 +402,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
         message.activeAt(_now) &&
         account == _account &&
         navigator.mounted) {
-      await ref.read(editorialLinkOpenerProvider)(
-        navigator.context,
-        destination,
-      );
+      await _open(navigator.context, destination);
     }
     _changed();
   }
@@ -364,15 +414,46 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
     if (route != null && route.isActive) route.navigator?.removeRoute(route);
   }
 
-  void _log(String action, InAppMessage message) =>
-      _analytics.trackEventDetached(
-        'In-app Message $action',
-        properties: {
-          'publication_id': message.publication,
-          'message_id': message.id,
-          'kind': message.kind.name,
-        },
+  /// chessever.com/mobile is the website's page with both store buttons. The
+  /// app knows which store this phone uses, so it goes straight there.
+  Future<void> _open(BuildContext context, Uri destination) =>
+      destination.host == 'chessever.com' && destination.path == '/mobile'
+      ? openChessEverStoreListing()
+      : ref.read(editorialLinkOpenerProvider)(context, destination);
+
+  void _log(String action, InAppMessage message) {
+    _analytics.trackEventDetached(
+      'In-app Message $action',
+      properties: {
+        'publication_id': message.publication,
+        'message_id': message.id,
+        'kind': message.kind.name,
+        if (message.picture != null) 'picture': true,
+      },
+    );
+    unawaited(_count(action, message));
+  }
+
+  /// The results in the admin panel: how many people saw, tapped or closed a
+  /// message. The server counts each person once, so one call a launch is
+  /// enough. Without a session there is nobody to count.
+  Future<void> _count(String action, InAppMessage message) async {
+    if (_account == null) return;
+    final counted = switch (action) {
+      'Shown' => 'shown',
+      'CTA Tapped' => 'tapped',
+      _ => 'closed',
+    };
+    if (!_counted.add(('$_account/${message.publication}', counted))) return;
+    try {
+      await _client.rpc(
+        'chessever_in_app_message_result_v1',
+        params: {'p_publication': message.publication, 'p_action': counted},
       );
+    } catch (_) {
+      // A missed count is not worth a retry.
+    }
+  }
 
   String? _screen() {
     if (inAppMessageRoutes.page?.settings.name != '/home_screen') {
@@ -427,9 +508,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
                 return;
               }
               _log('CTA Tapped', strip);
-              unawaited(
-                ref.read(editorialLinkOpenerProvider)(navigator.context, uri),
-              );
+              unawaited(_open(navigator.context, uri));
             },
             dismiss: () {
               if (!inAppMessageRoutes.isPageCurrent) return;

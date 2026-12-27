@@ -7,6 +7,7 @@ import 'package:chessever2/screens/settings/chess_username.dart';
 import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/deep_link_service.dart';
+import 'package:chessever2/services/in_app_messaging/picture.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -30,11 +31,6 @@ const _seenKey = 'contest_ad.year_end_2026';
 const _hill = AssetImage(PngAsset.contestHill);
 const _wordmark = AssetImage(PngAsset.chesseverWordmark);
 
-/// Whether the ad opened in this launch: the rating question then waits for
-/// another one.
-bool get contestAdShown => _shown;
-bool _shown = false;
-
 /// Shows the contest's full-screen ad, once per phone.
 ///
 /// Only an account that has an invite link sees it, and only on Home with
@@ -49,6 +45,7 @@ Future<void> maybeShowContestAd(BuildContext context, WidgetRef ref) async {
   final section = ref.read(selectedBottomNavBarItemProvider);
   final prefs = await SharedPreferencesService.instance.ensureInitialized();
   if (prefs == null || prefs.getBool(_seenKey) == true) return;
+  if (FullScreenAds.hadOneToday(prefs)) return;
   if (!context.mounted) return;
   final owner = ref.read(chessUsernameOwnerProvider);
   if (owner == null) return;
@@ -84,14 +81,15 @@ Future<void> maybeShowContestAd(BuildContext context, WidgetRef ref) async {
       // Away, or under a system question such as the tracking one.
       (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
       !inAppMessageRoutes.isPageCurrent ||
+      FullScreenAds.hadOneToday(prefs) ||
       DeepLinkService.instance.hadDestination) {
     return;
   }
 
   // Before it opens: an app closed on the ad must not open on it again.
+  unawaited(FullScreenAds.remember(prefs));
   await prefs.setBool(_seenKey, true);
   if (!context.mounted) return;
-  _shown = true;
   _track('Shown');
   await showContestAd(context, Uri.https('chessever.com', '/r/$code'));
 }
