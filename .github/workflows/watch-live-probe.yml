@@ -1,0 +1,53 @@
+# One-off, on this branch only and removed before it lands: one short connection
+# to our live service, the way a watch makes it. Prints codes, never content.
+name: Watch live probe
+on:
+  push:
+    branches: [t3/watch-live-moves]
+    paths: [.github/workflows/watch-live-probe.yml]
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Old label, then new label
+        env:
+          KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.error, urllib.parse, urllib.request
+          base, key = 'https://oelbsuggrzyqwzmvidju.supabase.co', os.environ['KEY']
+          def ask(path, query, body=None, label=None, token=None):
+              head = {'apikey': key, 'Authorization': 'Bearer ' + key}
+              if label: head['Content-Type'] = label
+              if token: head['X-Phoenix-Longpoll-Token'] = token
+              request = urllib.request.Request(f'{base}/{path}?' + urllib.parse.urlencode(query), data=body, headers=head)
+              try:
+                  with urllib.request.urlopen(request, timeout=30) as answer: return answer.status, json.load(answer)
+              except urllib.error.HTTPError as error: return error.code, {}
+          _, rows = ask('rest/v1/games', {'select': 'id', 'last_move_time': 'not.is.null', 'order': 'last_move_time.desc', 'limit': 1})
+          game = rows[0]['id']
+          live = {'apikey': key, 'vsn': '1.0.0'}
+          columns = ['id', 'round_id', 'tour_id', 'fen', 'last_move', 'status', 'last_move_time', 'last_clock_white', 'last_clock_black', 'players']
+          def join(extra): return json.dumps({'topic': 'realtime:watch', 'event': 'phx_join', 'ref': '1', 'join_ref': '1', 'payload': {
+              'access_token': key, 'config': {'broadcast': {'ack': False, 'self': False}, 'presence': {'key': ''}, 'private': False,
+              'postgres_changes': [{'event': '*', 'schema': 'public', 'table': 'games', 'filter': f'id=in.({game})', **extra}]}}}).encode()
+          begun = time.time()
+          for name, label, extra in (('old label', 'application/x-ndjson', {}), ('new label', 'application/json', {}), ('new label, few columns', 'application/json', {'select': columns})):
+              code, opened = ask('realtime/v1/longpoll', live)
+              token = opened.get('token')
+              sent, answer = ask('realtime/v1/longpoll', live, join(extra), label, token)
+              print(f'{name}: open {code}/{opened.get("status")}, first message {sent}/{answer.get("status")}', flush=True)
+              if sent != 200: continue
+              said = []
+              for _ in range(4):
+                  code, answer = ask('realtime/v1/longpoll', live, token=token)
+                  token = answer.get('token') or token
+                  for text in answer.get('messages') or []:
+                      event = json.loads(text); said.append(f"{event['event']}:{(event.get('payload') or {}).get('status')}")
+                      if event['event'] == 'system' and (event.get('payload') or {}).get('status') != 'ok': said.append(str(event['payload'].get('message'))[:160])
+                  if any(s.startswith('system:') for s in said) or time.time() - begun > 50: break
+              print('   answers:', ', '.join(said) or 'none', flush=True)
+          print(f'{time.time() - begun:.0f} s in all')
+          PY
