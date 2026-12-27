@@ -600,9 +600,8 @@ class GameFilterHelper {
     int? targetFideId,
   }) {
     return games.where((game) {
-      // Live/completed filter — use effectiveGameStatus so games whose clock
-      // hit 00:00 but DB hasn't caught up still count as completed. A stale
-      // ongoing marker from an old day is neither live nor completed.
+      // Live/completed filter. A stale ongoing marker from an old day is
+      // neither live nor completed.
       if (filter.live != GameLiveFilter.all) {
         final isLive = isLiveNow(game);
         final isCompleted = game.effectiveGameStatus.isFinished;

@@ -356,9 +356,7 @@ List<GamesTourModel> applyCurrentLiveFocusOrder({
 
 /// Game ids treated as live.
 ///
-/// Uses [GamesTourModel.effectiveGameStatus] rather than the raw `status`
-/// column so a clock-flagged board the UI already shows as finished is not
-/// counted as live while the DB write catches up.
+/// Every game without a result ([GamesTourModel.effectiveGameStatus]).
 Set<String> liveGameIdsForFocusSnapshot(Iterable<GamesTourModel> games) {
   return <String>{
     for (final game in games)

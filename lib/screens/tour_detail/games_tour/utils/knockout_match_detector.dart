@@ -760,8 +760,7 @@ class KnockoutMatchDetector {
     // order played games before any move time does (the feed's move times
     // are the minute it read the file).
     final tagNumbers = roundTagGameNumbers(games);
-    // effectiveGameStatus parses the FEN for clock-flagged boards; resolve it
-    // once per game instead of once per comparison.
+    // Resolved once per game instead of once per comparison.
     final sortKeyByGameId = <String, ({int tier, DateTime? playedAt})>{
       for (final game in games)
         game.gameId: (
