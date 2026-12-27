@@ -79,11 +79,16 @@ struct ColorMark: View {
 
     static func flag(_ federation: String) -> CGImage? { picture("flags/\(federation).png", pixels: 48) }
 
+    /// The phone's owl, rabbit and bolt.
+    static func timeControl(_ name: String) -> CGImage? {
+        ["classical", "rapid", "blitz", "bullet"].first { name.contains($0) }.flatMap { picture("time/\($0).png", pixels: 40) }
+    }
+
     /// A player's photo, no larger than any screen shows it.
-    static func photo(_ data: Data) -> CGImage? {
+    static func photo(_ data: Data, pixels: Int = 200) -> CGImage? {
         CGImageSourceCreateWithData(data as CFData, nil).flatMap {
             CGImageSourceCreateThumbnailAtIndex($0, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 200,
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
             ] as CFDictionary)
         }
     }

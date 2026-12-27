@@ -27,3 +27,5 @@ if [ "$(cat "$cache/stamp" 2>/dev/null)" != "$stamp" ]; then
 fi
 rsync -a --delete "$cache/piece_sets" "$cache/boards" "$from/../../../watch/flags" "$out/"
 rsync -a "$from/../../../assets/fonts/"Inter-*.otf "$out/"
+mkdir -p "$out/time"
+for mark in classical rapid blitz bullet; do cp "$from/../../../assets/pngs/$mark.png" "$out/time/"; done

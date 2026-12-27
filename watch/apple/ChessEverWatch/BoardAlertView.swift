@@ -26,7 +26,7 @@ struct BoardAlertView: View {
     @State private var newest: GameRow?
 
     /// The whole board shows under the system's header without scrolling.
-    private static let side = WKInterfaceDevice.current().screenBounds.height * 0.47
+    private static let side = min(WKInterfaceDevice.current().screenBounds.height * 0.47, WKInterfaceDevice.current().screenBounds.height - 113)
     private static let start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
 
     var body: some View {

@@ -94,6 +94,75 @@ public struct Feed: Sendable {
         ])
     }
 
+    /// A tournament in the phone feed's own list.
+    public struct Tournament: Decodable, Identifiable, Hashable, Sendable {
+        public let id: String
+        public let name: String
+        public let time_control: String?
+        public let date_closest_round: String?
+        public var nextRound: Date? { date_closest_round.flatMap(timestamp) }
+    }
+
+    public func tournaments() async throws -> [Tournament] {
+        try await rows("group_broadcasts_current", [
+            ("select", "id,name,time_control,date_closest_round"), ("order", "max_avg_elo.desc.nullslast,id.asc"), ("limit", "30"),
+        ])
+    }
+
+    private struct Artwork: Decodable { let image: String? }
+    private struct Section: Decodable { let id: String, name: String?, is_mirror: Bool? }
+    private struct RoundRow: Decodable { let id: String, name: String?, starts_at: String?, tour_id: String }
+
+    /// The tournament's own photo, or nil.
+    public func artwork(of tournament: String) async throws -> URL? {
+        let found: [Artwork] = try await rows("tours", [
+            ("select", "image"), ("group_broadcast_id", "eq.\(tournament)"), ("image", "not.is.null"),
+            ("order", "avg_elo.desc.nullslast,id.asc"), ("limit", "1"),
+        ])
+        return found.first?.image.flatMap(URL.init(string:))
+    }
+
+    /// One round of one section with its boards.
+    public struct Round: Identifiable, Sendable {
+        public let id: String
+        public let tourId: String
+        /// "Round 9", or "Women · Round 9" when the tournament has several sections.
+        public let title: String
+        /// "R9", for the line beside the clock.
+        public let short: String
+        public let start: Date?
+        public let games: [GameRow]
+    }
+
+    /// Every round with boards, the one being played or played last on top, then
+    /// back in time; pairings that have not begun come last.
+    public func rounds(of tournament: String, now: Date = .now) async throws -> [Round] {
+        let sections: [Section] = try await rows("tours", [
+            ("select", "id,name,is_mirror"), ("group_broadcast_id", "eq.\(tournament)"),
+            ("order", "avg_elo.desc.nullslast,id.asc"), ("limit", "60"),
+        ]).filter { $0.is_mirror != true }
+        guard !sections.isEmpty else { return [] }
+        let ids = Self.list(sections.map(\.id))
+        async let plan: [RoundRow] = rows("rounds", [("select", "id,name,starts_at,tour_id"), ("tour_id", ids), ("order", "created_at.asc,id.asc"), ("limit", "1000")])
+        let boards: [GameRow] = try await rows("games", [("select", "id,round_id,tour_id,status,last_move,last_move_time,players"), ("tour_id", ids), ("order", "board_nr.asc.nullslast,id.asc"), ("limit", "1000")])
+        let byRound = Dictionary(grouping: boards) { $0.roundId ?? "" }, order = Dictionary(uniqueKeysWithValues: zip(sections.map(\.id), 0...))
+        let several = sections.count > 1
+        let found = try await plan.compactMap { r -> (Round, Bool)? in
+            guard let games = byRound[r.id], !games.isEmpty else { return nil }
+            let section = sections[order[r.tour_id] ?? 0].name?.split(separator: "|").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            let name = r.name ?? "Round", number = name.wholeMatch(of: /(?i)round\s+(\d+).*/).map { "R\($0.1)" } ?? name
+            let begun = games.contains { $0.isPlaying || $0.isFinished }
+            return (Round(id: r.id, tourId: r.tour_id, title: several ? "\(section) · \(name)" : name, short: several ? "\(section) · \(number)" : number,
+                          start: r.starts_at.flatMap(timestamp), games: games), begun)
+        }
+        return found.sorted { a, b in
+            if a.1 != b.1 { return a.1 }
+            let x = a.0.start ?? .distantPast, y = b.0.start ?? .distantPast
+            if x != y { return a.1 ? x > y : x < y }
+            return (order[a.0.tourId] ?? 0) < (order[b.0.tourId] ?? 0)
+        }.map(\.0)
+    }
+
     public struct Event: Decodable, Sendable {
         public let name: String
         public let players: [Standing]?

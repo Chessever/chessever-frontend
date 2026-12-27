@@ -37,9 +37,11 @@ struct BoardView: View {
                 return CGRect(x: origin.x + CGFloat(file) * square, y: origin.y + CGFloat(row) * square,
                               width: square, height: square)
             }
-            let theme = BoardTheme.at(look.theme)
+            // The watch's own green board, unless the reader chose another on the phone.
+            let own = look.theme == nil || look.theme == BoardTheme.standard
+            let theme = own ? BoardTheme(name: "Watch", light: 0xBDC4B8, dark: 0x596653, image: nil) : BoardTheme.at(look.theme)
             let board = CGRect(origin: origin, size: CGSize(width: side, height: side))
-            context.clip(to: Path(roundedRect: board, cornerRadius: max(2, side / 48)))
+            context.clip(to: Path(roundedRect: board, cornerRadius: max(2, side / 32)))
             if !dimmed, let picture = theme.image.flatMap({ Pictures.board($0, pixels: Int(side * scale)) }) {
                 context.draw(Image(decorative: picture, scale: scale), in: board)
             } else {
@@ -51,7 +53,7 @@ struct BoardView: View {
             }
             for name in [lastMove?.prefix(2), lastMove?.dropFirst(2).prefix(2)] {
                 guard let s = name.flatMap({ Square(String($0)) }) else { continue }
-                context.fill(Path(rect(s)), with: .color(Color(rgb: dimmed ? 0x4A5366 : lastMoveColor)))
+                context.fill(Path(rect(s)), with: .color(own ? Color(rgb: 0x7F9648).opacity(dimmed ? 0.5 : 0.4) : Color(rgb: dimmed ? 0x4A5366 : lastMoveColor)))
             }
             let set = pieceSet(at: look.pieces)
             for (s, piece) in pieces(in: fen) {

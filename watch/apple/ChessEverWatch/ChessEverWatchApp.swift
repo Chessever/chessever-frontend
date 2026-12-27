@@ -26,11 +26,11 @@ private struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @Environment(\.isLuminanceReduced) private var dimmed
 
-    private struct Run: Equatable { let awake: Bool, revision: Int?, asked: String? }
+    private struct Run: Equatable { let awake: Bool, revision: Int? }
 
     var body: some View {
         HomeView()
-            .task(id: Run(awake: phase == .active && !dimmed, revision: model.phone.account?.revision, asked: model.asked?.id)) {
+            .task(id: Run(awake: phase == .active && !dimmed, revision: model.phone.account?.revision)) {
                 if phase == .active && !dimmed { await model.listen() }
             }
             .onAppear { AlertTaps.open = { model.ask(for: $0) } }

@@ -78,18 +78,52 @@ final class WatchModel {
     private(set) var nextRound: Feed.NextRound?
     private(set) var quiet: Feed.QuietPosition?
 
-    /// The game of a tapped alert or watch face. It joins the list even when
-    /// it is over or none of its players is followed.
+    /// The game of a tapped alert or watch face.
     struct Asked: Equatable { let id: String, at = Date.now }
     private(set) var asked: Asked?
     func ask(for id: String) { asked = Asked(id: id) }
-    /// The same, once the game has been read.
-    var askedGame: Asked? { asked.flatMap { a in games.contains { $0.id == a.id } ? a : nil } }
+
+    /// The phone feed's current tournaments, those followed on the phone first.
+    private(set) var tournaments = [Feed.Tournament]()
+    private(set) var tournamentsFailed = false
+    private(set) var artwork = [String: CGImage]()
+    private var opened = [RoundBoards]()
+
+    func follows(_ tournament: Feed.Tournament) -> Bool { phone.account?.eventIds?.contains(tournament.id) ?? false }
+
+    /// Read when the list comes up, then every five minutes while someone looks at it.
+    func followTournaments() async {
+        var wait = 5
+        while !Task.isCancelled {
+            do {
+                let found = try await feed.tournaments()
+                tournaments = found.filter(follows) + found.filter { !follows($0) }
+                (tournamentsFailed, wait) = (false, 300)
+            } catch { (tournamentsFailed, wait) = (true, min(60, wait * 2)) }
+            try? await Task.sleep(for: .seconds(wait))
+        }
+    }
+
+    /// A tournament opened again shows at once what was there.
+    func boards(of tournament: Feed.Tournament) -> RoundBoards {
+        if let known = opened.first(where: { $0.tournament == tournament }) { return known }
+        let new = RoundBoards(tournament: tournament, feed: feed)
+        opened = opened.suffix(2) + [new]
+        return new
+    }
+
+    func boards(ofGame id: String) -> RoundBoards { RoundBoards(tournament: nil, only: id, feed: feed) }
+
+    func loadArtwork(_ tournament: String) async {
+        guard artwork[tournament] == nil, let url = try? await feed.artwork(of: tournament),
+              let (data, _) = try? await URLSession.shared.data(from: url), let picture = Pictures.photo(data, pixels: 420) else { return }
+        artwork[tournament] = picture
+    }
 
     var feed: Feed { SharedStore.feed() }
     var games: [GameRow] { live?.games ?? [] }
     var look: BoardLook { BoardLook(theme: phone.account?.boardThemeIndex, pieces: phone.account?.pieceStyleIndex) }
-    var followed: [Int] { SharedStore.test == nil ? phone.account?.followed ?? [] : SharedStore.followed }
+    var followed: [Int] { SharedStore.test?.follow.isEmpty ?? true ? phone.account?.followed ?? [] : SharedStore.followed }
 
     /// Runs while the screen is up and a view keeps the task alive.
     func listen() async {
@@ -101,7 +135,8 @@ final class WatchModel {
             live = games
         }
         phone.askForNews()
-        await live?.run(followed: followed, also: asked?.id)
+        // Nobody followed: the open tournament listens for itself.
+        if !followed.isEmpty { await live?.run(followed: followed) }
         // The wrist is going down: leave the face with what was just seen.
         // Reloads asked for by the app in front do not count against its share.
         if let game = games.first, !followed.isEmpty { SharedStore.lastGameId = game.id }

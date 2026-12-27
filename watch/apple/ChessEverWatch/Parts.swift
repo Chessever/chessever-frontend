@@ -7,6 +7,8 @@ extension EnvironmentValues {
     @Entry var feedIsOffline = false
 }
 
+/// 40 and 41 mm: SE and Series 6 to 9.
+@MainActor let isTiny = WKInterfaceDevice.current().screenBounds.width < 180
 /// The middle of the line on which the system writes the time.
 @MainActor let timeLine = WKInterfaceDevice.current().screenBounds.height * 0.107
 

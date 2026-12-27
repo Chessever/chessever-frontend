@@ -72,11 +72,11 @@ struct PlayerPage: View {
 
     /// One mark a round, first round first; a game in play is a blue dot.
     private func results(_ games: [GameRow]) -> some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.fixed(15), spacing: 2), count: min(10, max(1, games.count))), spacing: 4) {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(isTiny ? 13 : 15), spacing: 2), count: min(10, max(1, games.count))), spacing: 4) {
             ForEach(games) { game in
                 let side: Side = game.player(.white)?.fideId.map { Int($0) } == fide ? .white : .black
                 if let score = game.score(side) {
-                    Text(score).font(.inter(13.5, .bold))
+                    Text(score).font(.inter(isTiny ? 12 : 13.5, .bold))
                         .foregroundStyle(score == "1" ? Color(rgb: 0x45C86E) : score == "0" ? Color(rgb: 0xF5453A) : .white.opacity(0.7))
                 } else {
                     Circle().fill(game.isPlaying ? Color.brand : .white.opacity(0.25)).frame(width: 6, height: 6)

@@ -7,6 +7,8 @@ public struct BoardTheme: Sendable {
     /// A picture of the empty board; nil for two flat colours.
     public let image: String?
 
+    public init(name: String, light: UInt32, dark: UInt32, image: String?) { self.name = name; self.light = light; self.dark = dark; self.image = image }
+
     /// The phone's default board, Gray.
     public static let standard = 9
     public static func at(_ index: Int?) -> BoardTheme {

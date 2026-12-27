@@ -25,7 +25,10 @@ PACE = float(sys.argv[1]) if len(sys.argv) > 1 else 4
 FIRST = int(sys.argv[2]) if len(sys.argv) > 2 else 39
 QUIET = "quiet" in sys.argv
 COUNT = next((int(a[6:]) for a in sys.argv if a.startswith("games=")), 3)
-FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures/rules.json").read_text())
+# Another set of games in the same form, with rounds and a table, never part of the repo.
+WORLD = json.loads(Path(os.environ["WATCH_WORLD"]).read_text()) if "WATCH_WORLD" in os.environ else None
+FIXTURE = WORLD or json.loads((Path(__file__).parents[1] / "fixtures/rules.json").read_text())
+LIVE = 12  # boards still being played in such a set
 FEDERATIONS = {"44599790": "TUR", "2093596": "USA", "13413937": "AZE", "13409301": "AZE", "12521213": "IRI", "35093487": "IND"}
 moved = threading.Condition()
 log = []  # which game moved, in order
@@ -36,15 +39,16 @@ def iso(t):
 
 
 class Game:
-    def __init__(self, number, pgn, moves):
+    def __init__(self, number, pgn, moves, round_id="round"):
+        self.round = round_id
         self.id, self.pgn, self.moves = f"stub{number}", pgn, moves
-        self.at, self.since = min(FIRST + number * 2, len(moves) - 1), datetime.now(timezone.utc)
+        self.at, self.since = (len(moves) - 1 if WORLD and number >= LIVE else min(FIRST + number * (1 if WORLD else 2), len(moves) - 1)), datetime.now(timezone.utc)
         self.tags = dict(re.findall(r'\[(\w+) "([^"]*)"', pgn))
 
     def player(self, side):
         fide = self.tags[side + "FideId"]
         return {"name": self.tags[side], "title": self.tags.get(side + "Title", ""), "rating": int(self.tags[side + "Elo"]),
-                "fideId": int(fide), "fed": FEDERATIONS.get(fide, "")}
+                "fideId": int(fide), "fed": self.tags.get(side + "Fed") or FEDERATIONS.get(fide, "")}
 
     def so_far(self):
         """The PGN as the relay has it now, with clocks and evaluations."""
@@ -60,7 +64,7 @@ class Game:
         white = self.at % 2 == 1
         clocks = (m.get("clock"), before.get("clock")) if white else (before.get("clock"), m.get("clock"))
         return {
-            "id": self.id, "round_id": "round", "tour_id": "tour", "fen": m["fen"], "last_move": m["uci"],
+            "id": self.id, "round_id": self.round, "tour_id": "tour", "fen": m["fen"], "last_move": m["uci"],
             "status": self.tags["Result"] if self.at == len(self.moves) - 1 else "*", "last_move_time": iso(self.since),
             "last_clock_white": clocks[0], "last_clock_black": clocks[1],
             "players": [self.player("White"), self.player("Black")],
@@ -94,7 +98,8 @@ def standings():
     return [{**person(k), "score": score[k], "played": 10} for k in sorted(PEOPLE, key=lambda k: -score[k])]
 
 
-GAMES = [Game(i, g["pgn"], g["positions"]) for i, g in enumerate(FIXTURE["games"][:COUNT])]
+GAMES = [Game(i, g["pgn"], g["positions"], g.get("round", "round")) for i, g in enumerate(FIXTURE["games"][:None if WORLD else COUNT])]
+ROUNDS = WORLD["rounds"] if WORLD else [{"id": "round", "name": "Round 2"}]
 
 
 def play():
@@ -143,9 +148,19 @@ class Handler(BaseHTTPRequestHandler):
         if table == "longpoll":
             return self.hold(query.get("token"))
         if table == "settings":
-            return self.reply([{"live_round_ids": ["round"]}])
+            return self.reply([{"live_round_ids": [ROUNDS[0]["id"]]}])
+        if table == "group_broadcasts_current":
+            def soon(hours):
+                return iso(datetime.now(timezone.utc) + timedelta(hours=hours))
+            world = {"id": "world", "name": "FIDE World Rapid Championship 2026", "time_control": "rapid", "date_closest_round": soon(-1)}
+            gashimov = {"id": "gashimov", "name": "Vugar Gashimov Memorial 2026", "time_control": "blitz", "date_closest_round": soon(-1)}
+            return self.reply(([world] if WORLD else []) + [gashimov, {
+                "id": "london", "name": "London Chess Classic 2026", "time_control": "standard", "date_closest_round": soon(17)}])
+        if table == "tours" and "image" in query["select"]:
+            return self.reply([])
         if table == "tours":
-            return self.reply([{"name": "Gashimov Memorial | Blitz", "players": standings()}])
+            name = "World Rapid Championship | Open" if WORLD else "Gashimov Memorial | Blitz"
+            return self.reply([{"id": "tour", "name": name, "avg_elo": 2700, "is_mirror": False, "players": WORLD["table"] if WORLD else standings()}])
         if table == "fetch-fide-photo-webp":
             there = PHOTOS and Path(PHOTOS, f"{query['fide_id']}.jpg").exists()
             return self.reply({"url": f"http://{self.headers['Host']}/photo/{query['fide_id']}.jpg" if there else None})
@@ -155,6 +170,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             return self.wfile.write(body)
+        if table == "games" and "tour_id" in query and "player_fide_ids" not in query:
+            return self.reply([g.row() for g in GAMES])
+        if table == "games" and "tour_id" in query and WORLD:
+            who = query["player_fide_ids"].strip("ov.{}")
+            return self.reply([g.row() for g in reversed(GAMES) if who in (g.tags["WhiteFideId"], g.tags["BlackFideId"])])
         if table == "games" and "tour_id" in query:
             who = int(re.sub(r"\D", "", query["player_fide_ids"]))
             words = {"1": "1-0", "0": "0-1", "=": "1/2-1/2"}
@@ -163,10 +183,12 @@ class Handler(BaseHTTPRequestHandler):
         if table == "games":
             if QUIET and "id" not in query and not query.get("status"):
                 return self.reply([])
-            asked = [g for g in GAMES if g.id in query.get("id", g.id)]
+            asked = [g for g in GAMES if "id" not in query or g.id in re.findall(r"\w+", query["id"])]
             if query.get("select") == "pgn":
                 return self.reply([{"pgn": asked[0].pgn if QUIET else asked[0].so_far()}] if asked else [])
             return self.reply([g.row() for g in asked])
+        if table == "rounds" and "tour_id" in query:
+            return self.reply([{**r, "tour_id": "tour", "starts_at": iso(datetime.now(timezone.utc) - timedelta(hours=1 + 2 * i))} for i, r in enumerate(ROUNDS)])
         if table == "rounds":
             start = datetime.now(timezone.utc) + timedelta(hours=20, minutes=23)
             return self.reply([{"name": "Round 1", "starts_at": iso(start), "tours": {"name": "World Rapid", "avg_elo": 2650}}])

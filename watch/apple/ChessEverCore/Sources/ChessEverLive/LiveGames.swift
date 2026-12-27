@@ -30,13 +30,21 @@ public final class LiveGames {
 
     /// `also`: one more game to show, live or over.
     public func run(followed: [Int], also: String? = nil) async {
+        await run(followed: followed) { feed in
+            var found = try await feed.liveGames(followed: followed)
+            if let also, !found.contains(where: { $0.id == also }) { found += try await feed.games([also]) }
+            return found
+        }
+    }
+
+    /// The same for any set of games, such as one round's boards.
+    public func run(followed: [Int], find: @Sendable (Feed) async throws -> [GameRow]) async {
         defer { isCurrent = false }
         var failures = 0
         while !Task.isCancelled {
             var hasRead = false
             do {
-                var found = try await feed.liveGames(followed: followed)
-                if let also, !found.contains(where: { $0.id == also }) { found += try await feed.games([also]) }
+                let found = try await find(feed)
                 // A game that ended while the wrist was down shows its result
                 // instead of vanishing.
                 let gone = games.filter { old in !old.isFinished && !found.contains { $0.id == old.id } }

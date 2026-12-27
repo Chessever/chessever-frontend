@@ -62,7 +62,10 @@ enum SharedStore {
         }
     }
 
-    static var followed: [Int] { test.map { $0.follow.split(separator: ",").compactMap { Int($0) } } ?? account?.followed ?? [] }
+    /// A test names its players itself or leaves them to the phone's snapshot.
+    static var followed: [Int] {
+        test.flatMap { $0.follow.isEmpty ? nil : $0.follow.split(separator: ",").compactMap { Int($0) } } ?? account?.followed ?? []
+    }
 
     /// The key comes with the phone's snapshot or, before the first sync, from
     /// the build. A test points at watch/tools/stub_server.py on this computer.
