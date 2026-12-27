@@ -12,6 +12,7 @@ struct HomeView: View {
     @Environment(WatchModel.self) private var model
     @State private var path = [Route]()
     @State private var glass = Glass()
+    @State private var onlyFollowed = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -49,12 +50,22 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Current").type(21, .bold).foregroundStyle(Color.ink).padding(.leading, 11).padding(.bottom, 6)
                     .accessibilityAddTraits(.isHeader)
-                ForEach(model.tournaments) { t in
+                let shown = onlyFollowed ? model.tournaments.filter(model.follows) : model.tournaments
+                ForEach(shown) { t in
                     Button { path.append(.tournament(model.boards(of: t))) } label: { TournamentCard(tournament: t, followed: model.follows(t)) }
                         .buttonStyle(Press(fills: false))
                 }
-                if model.tournaments.isEmpty {
-                    if model.tournamentsFailed { Note("No connection. ChessEver tries again by itself.") } else { ProgressView().frame(maxWidth: .infinity) }
+                if shown.isEmpty {
+                    if model.tournamentsFailed, model.tournaments.isEmpty { Note("No connection. ChessEver tries again by itself.") }
+                    else if model.tournamentsLoaded { Note(onlyFollowed ? "No followed events on this page." : "No current events.") }
+                    else { ProgressView().frame(maxWidth: .infinity) }
+                }
+                NavigationLink { MyPhonePage() } label: { RowLabel("My iPhone", icon: "iphone") }.buttonStyle(Press())
+                if model.phone.account?.userId != nil {
+                    Button { onlyFollowed.toggle() } label: {
+                        RowLabel(onlyFollowed ? "Show all current events" : "Show followed events", icon: onlyFollowed ? "list.bullet" : "star", leads: false)
+                    }
+                    .buttonStyle(Press())
                 }
             }
             .padding(.horizontal, 5).padding(.top, glass.band + 4).padding(.bottom, 16)
@@ -113,9 +124,11 @@ struct TournamentCard: View {
                                    .init(color: .black.opacity(0.55), location: 0.68), .init(color: .black.opacity(0.08), location: 1)],
                            startPoint: .bottom, endPoint: .top)
         }
-        .background { if let photo = model.artwork[tournament.id] { Image(decorative: photo, scale: 1).resizable().scaledToFill() } }
+        // Clipping does not stop touches: the parts of a photo beyond its card would
+        // take the taps of the card above.
+        .background { if let photo = model.artwork[tournament.id] { Image(decorative: photo, scale: 1).resizable().scaledToFill().allowsHitTesting(false) } }
         .background(Color.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .clipShape(RoundedRectangle(cornerRadius: 14)).contentShape(RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .topTrailing) { if followed { Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(Color.ink).padding(9) } }
         .task { await model.loadArtwork(tournament.id) }
         .accessibilityElement(children: .combine)

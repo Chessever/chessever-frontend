@@ -12,17 +12,29 @@ extension Color {
     static let rail = Color(rgb: 0x3A3A3C)
 }
 
-/// The phone's typeface at watch sizes, growing with the reader's text size.
-extension Font {
-    enum Weight3 { case regular, medium, bold }
-    static func inter(_ size: CGFloat, _ weight: Weight3 = .medium) -> Font {
-        let name = switch weight {
-        case .regular: "Inter-Regular"
-        case .medium: "Inter-Medium"
-        case .bold: "Inter-Bold"
-        }
-        return .custom(name, size: size, relativeTo: .body).monospacedDigit()
-    }
+/// The look of the watch app: the board gives the colours. Rows are a green-black
+/// lifted off the black glass toward the dark square, and quiet text carries the
+/// same faint green. The watch's own typeface, numbers in even widths.
+extension Color {
+    static let surface = Color(rgb: 0x151A14)
+    static let pressed = Color(rgb: 0x222A20)
+    static let ink = Color(rgb: 0xF5F5F5)
+    static let quiet = Color(rgb: 0xADB5A8)
+    static let lost = Color(rgb: 0xF5453A)
+    static let drawn = Color(rgb: 0x868C97)
+}
+
+private struct Type: ViewModifier {
+    let size: CGFloat
+    let weight: Font.Weight
+    /// Grows with the reader's text size.
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
+
+    func body(content: Content) -> some View { content.font(.system(size: size * scale, weight: weight).monospacedDigit()) }
+}
+
+extension View {
+    func type(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View { modifier(Type(size: size, weight: weight)) }
 }
 
 /// One line that fades out at the end instead of breaking off with dots.
@@ -82,15 +94,6 @@ struct ColorMark: View {
     /// The phone's owl, rabbit and bolt.
     static func timeControl(_ name: String) -> CGImage? {
         ["classical", "rapid", "blitz", "bullet"].first { name.contains($0) }.flatMap { picture("time/\($0).png", pixels: 40) }
-    }
-
-    /// A player's photo, no larger than any screen shows it.
-    static func photo(_ data: Data, pixels: Int = 200) -> CGImage? {
-        CGImageSourceCreateWithData(data as CFData, nil).flatMap {
-            CGImageSourceCreateThumbnailAtIndex($0, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: pixels,
-            ] as CFDictionary)
-        }
     }
 
     static func board(_ file: String, pixels: Int) -> CGImage? { picture("boards/\(file.prefix { $0 != "." }).jpg", pixels: pixels) }

@@ -1,5 +1,6 @@
 import ChessEverCore
 import ChessEverLive
+import ChessEverPictures
 import Foundation
 import Observation
 import WatchConnectivity
@@ -11,6 +12,7 @@ import WidgetKit
 @MainActor @Observable
 final class Phone: NSObject {
     private(set) var account: Account?
+    private(set) var isReachable = false
     override init() {
         super.init()
         account = SharedStore.account
@@ -50,7 +52,8 @@ final class Phone: NSObject {
 extension Phone: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         let latest = Account.decode(session.receivedApplicationContext)
-        Task { @MainActor in take(latest); askForNews() }
+        let reachable = session.isReachable
+        Task { @MainActor in take(latest); isReachable = reachable; askForNews() }
     }
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext context: [String: Any]) {
         let new = Account.decode(context)
@@ -61,7 +64,8 @@ extension Phone: WCSessionDelegate {
         Task { @MainActor in take(new) }
     }
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        Task { @MainActor in askForNews() }
+        let reachable = session.isReachable
+        Task { @MainActor in isReachable = reachable; askForNews() }
     }
 }
 
@@ -75,8 +79,6 @@ final class WatchModel {
     /// The moves of games on screen, read once and then followed live.
     private(set) var histories = [String: Replay]()
     private var reading = Set<String>()
-    private(set) var nextRound: Feed.NextRound?
-    private(set) var quiet: Feed.QuietPosition?
 
     /// The game of a tapped alert or watch face.
     struct Asked: Equatable { let id: String, at = Date.now }
@@ -86,6 +88,7 @@ final class WatchModel {
     /// The phone feed's current tournaments, those followed on the phone first.
     private(set) var tournaments = [Feed.Tournament]()
     private(set) var tournamentsFailed = false
+    private(set) var tournamentsLoaded = false
     private(set) var artwork = [String: CGImage]()
     private var opened = [RoundBoards]()
 
@@ -98,7 +101,7 @@ final class WatchModel {
             do {
                 let found = try await feed.tournaments()
                 tournaments = found.filter(follows) + found.filter { !follows($0) }
-                (tournamentsFailed, wait) = (false, 300)
+                (tournamentsFailed, tournamentsLoaded, wait) = (false, true, 300)
             } catch { (tournamentsFailed, wait) = (true, min(60, wait * 2)) }
             try? await Task.sleep(for: .seconds(wait))
         }
@@ -116,7 +119,7 @@ final class WatchModel {
 
     func loadArtwork(_ tournament: String) async {
         guard artwork[tournament] == nil, let url = try? await feed.artwork(of: tournament),
-              let (data, _) = try? await URLSession.shared.data(from: url), let picture = Pictures.photo(data, pixels: 420) else { return }
+              let (data, _) = try? await URLSession.shared.data(from: url), let picture = photo(data, pixels: 420) else { return }
         artwork[tournament] = picture
     }
 
@@ -160,37 +163,11 @@ final class WatchModel {
         histories[game.id] = history
     }
 
-    /// The tables of events someone looked at, and the photos in them.
+    /// The tables someone looked at.
     private(set) var events = [String: Feed.Event]()
-    private(set) var photos = [Int: CGImage]()
-    private var noPhoto = Set<Int>()
 
     func loadEvent(_ tourId: String) async {
         if let event = try? await feed.event(tourId) { events[tourId] = event }
-    }
-
-    func loadPhoto(_ player: Int) async {
-        guard photos[player] == nil, !noPhoto.contains(player) else { return }
-        do {
-            let data = try await feed.photo(of: player)
-            if let picture = data.flatMap({ Pictures.photo($0) }) { photos[player] = picture } else { noPhoto.insert(player) }
-        } catch {} // No answer this time; the next look asks again.
-    }
-
-    /// For a day without games. The position stays the same all day.
-    func loadQuietDay() async {
-        nextRound = (try? await feed.nextRound(followedEvents: phone.account?.eventIds ?? [])) ?? nextRound
-        let day = Date.now.formatted(.iso8601.year().month().day()), store = "quiet"
-        if let kept = UserDefaults.standard.dictionary(forKey: store), kept["day"] as? String == day,
-           let data = kept["position"] as? Data, let position = try? JSONDecoder().decode(Feed.QuietPosition.self, from: data) {
-            quiet = position
-            return
-        }
-        guard let found = try? await feed.quietPosition() else { return }
-        quiet = found
-        if let data = try? JSONEncoder().encode(found) {
-            UserDefaults.standard.set(["day": day, "position": data], forKey: store)
-        }
     }
 
     private func position(_ fen: String) -> Substring {

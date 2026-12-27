@@ -45,7 +45,7 @@ private struct FaceView: View {
         switch entry.content {
         case .game(let game, let evaluation):
             let top = entry.top(game)
-            Text(game.score(top) ?? evaluation?.label ?? "–").font(.inter(18, .bold)).widgetCurvesContent()
+            Text(game.score(top) ?? evaluation?.label ?? "–").type(18, .bold).widgetCurvesContent()
                 .widgetLabel { Text(surname(game.player(top)?.name ?? "")) }
         case .round(let round):
             Image(systemName: "checkerboard.rectangle").widgetLabel { Text("\(round.name) in \(entry.countdownText ?? "")") }

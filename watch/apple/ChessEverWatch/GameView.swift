@@ -121,7 +121,7 @@ struct GameView: View {
             ForEach(flipped ? [Side.white, .black] : [.black, .white], id: \.self) { side in
                 if let player = game.player(side) {
                     NavigationLink {
-                        PlayerPage(name: player.name ?? "", fide: player.fideId.map { Int($0) } ?? 0, federation: player.fed, tourId: game.tourId ?? "")
+                        PlayerPage(name: player.name ?? "", fide: player.fideId.map { Int($0) } ?? 0, tourId: game.tourId ?? "")
                     } label: { PlayerRow(game: game, side: side) }
                     .buttonStyle(Press()).disabled((player.fideId ?? 0) <= 0 || game.tourId == nil)
                 }
@@ -158,7 +158,7 @@ private struct PlayerRow: View {
                     ScoreClock(game: game, side: side)
                 }
             }
-            Image(systemName: "chevron.forward").font(.system(size: 11, weight: .semibold)).foregroundStyle(Color.quiet)
+            Chevron()
         }
         .multilineTextAlignment(.leading).padding(11).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle()).accessibilityElement(children: .combine)
     }

@@ -4127,5 +4127,3112 @@
    "value": 2.25,
    "text": "2.25"
   }
+ ],
+ "events": [
+  {
+   "now": "2026-12-27T15:00:00+00:00",
+   "name": "City Cup",
+   "tours": [
+    {
+     "id": "t0",
+     "name": "City Cup | Combined",
+     "slug": "city-cup-|-combined",
+     "avg_elo": null,
+     "dates": null,
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    },
+    {
+     "id": "t1",
+     "name": "City Cup | Women",
+     "slug": "city-cup-|-women",
+     "avg_elo": 2500,
+     "dates": null,
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    },
+    {
+     "id": "t2",
+     "name": "City Cup: Challengers",
+     "slug": "city-cup:-challengers",
+     "avg_elo": 2500,
+     "dates": [
+      "2026-12-27T04:00:00+00:00"
+     ],
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    }
+   ],
+   "rounds": [
+    {
+     "id": "t0r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-27T09:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r2",
+     "name": "Round 2",
+     "starts_at": "2026-12-27T12:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-27T15:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r4",
+     "name": "Round 4",
+     "starts_at": "2026-12-27T18:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r5",
+     "name": "Round 5",
+     "starts_at": "2026-12-27T21:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t1r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-27T04:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-27T10:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r4",
+     "name": "Round 4",
+     "starts_at": "2026-12-27T13:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r5",
+     "name": "Round 5",
+     "starts_at": "2026-12-27T16:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t2r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-27T04:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r2",
+     "name": "Round 2",
+     "starts_at": "2026-12-28T04:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-29T04:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r4",
+     "name": "Round 4",
+     "starts_at": "2026-12-30T04:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r5",
+     "name": "Round 5",
+     "starts_at": "2026-12-31T04:00:00+00:00",
+     "tour_id": "t2"
+    }
+   ],
+   "games": [
+    {
+     "id": "t0r1g0",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T09:07:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-1a"
+      },
+      {
+       "name": "P0-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g1",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T09:12:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-1a"
+      },
+      {
+       "name": "P0-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g0",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T12:07:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-2a"
+      },
+      {
+       "name": "P0-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g1",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T12:12:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-2a"
+      },
+      {
+       "name": "P0-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g2",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T12:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-2a"
+      },
+      {
+       "name": "P0-2-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g3",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T12:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-2a"
+      },
+      {
+       "name": "P0-3-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g0",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-0-3a"
+      },
+      {
+       "name": "P0-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g1",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 2,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-1-3a"
+      },
+      {
+       "name": "P0-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g2",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-2-3a"
+      },
+      {
+       "name": "P0-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r4g0",
+     "tour_id": "t0",
+     "round_id": "t0r4",
+     "round_slug": "round-4",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-0-4a"
+      },
+      {
+       "name": "P0-0-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r1g0",
+     "tour_id": "t1",
+     "round_id": "t1r1",
+     "round_slug": "round-1",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T04:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-1a"
+      },
+      {
+       "name": "P1-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g0",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T07:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-2a"
+      },
+      {
+       "name": "P1-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g1",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T07:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-2a"
+      },
+      {
+       "name": "P1-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g0",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T10:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-3a"
+      },
+      {
+       "name": "P1-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g1",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T10:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-3a"
+      },
+      {
+       "name": "P1-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g2",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T10:17:00+00:00",
+     "players": [
+      {
+       "name": "P1-2-3a"
+      },
+      {
+       "name": "P1-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g3",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T10:22:00+00:00",
+     "players": [
+      {
+       "name": "P1-3-3a"
+      },
+      {
+       "name": "P1-3-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g4",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "1/2-1/2",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T10:27:00+00:00",
+     "players": [
+      {
+       "name": "P1-4-3a"
+      },
+      {
+       "name": "P1-4-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r4g0",
+     "tour_id": "t1",
+     "round_id": "t1r4",
+     "round_slug": "round-4",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T13:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-4a"
+      },
+      {
+       "name": "P1-0-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r4g1",
+     "tour_id": "t1",
+     "round_id": "t1r4",
+     "round_slug": "round-4",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T13:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-4a"
+      },
+      {
+       "name": "P1-1-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r4g2",
+     "tour_id": "t1",
+     "round_id": "t1r4",
+     "round_slug": "round-4",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T13:17:00+00:00",
+     "players": [
+      {
+       "name": "P1-2-4a"
+      },
+      {
+       "name": "P1-2-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r4g3",
+     "tour_id": "t1",
+     "round_id": "t1r4",
+     "round_slug": "round-4",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T13:22:00+00:00",
+     "players": [
+      {
+       "name": "P1-3-4a"
+      },
+      {
+       "name": "P1-3-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r4g4",
+     "tour_id": "t1",
+     "round_id": "t1r4",
+     "round_slug": "round-4",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T13:27:00+00:00",
+     "players": [
+      {
+       "name": "P1-4-4a"
+      },
+      {
+       "name": "P1-4-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r5g0",
+     "tour_id": "t1",
+     "round_id": "t1r5",
+     "round_slug": "round-5",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P1-0-5a"
+      },
+      {
+       "name": "P1-0-5b"
+      }
+     ]
+    },
+    {
+     "id": "t1r5g1",
+     "tour_id": "t1",
+     "round_id": "t1r5",
+     "round_slug": "round-5",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": 2,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P1-1-5a"
+      },
+      {
+       "name": "P1-1-5b"
+      }
+     ]
+    },
+    {
+     "id": "t1r5g2",
+     "tour_id": "t1",
+     "round_id": "t1r5",
+     "round_slug": "round-5",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": null,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P1-2-5a"
+      },
+      {
+       "name": "P1-2-5b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g0",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T04:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-1a"
+      },
+      {
+       "name": "P2-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g1",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T04:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-1a"
+      },
+      {
+       "name": "P2-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g2",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T04:17:00+00:00",
+     "players": [
+      {
+       "name": "P2-2-1a"
+      },
+      {
+       "name": "P2-2-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g3",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T04:22:00+00:00",
+     "players": [
+      {
+       "name": "P2-3-1a"
+      },
+      {
+       "name": "P2-3-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g4",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T04:27:00+00:00",
+     "players": [
+      {
+       "name": "P2-4-1a"
+      },
+      {
+       "name": "P2-4-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g0",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-0-2a"
+      },
+      {
+       "name": "P2-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g1",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 2,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-1-2a"
+      },
+      {
+       "name": "P2-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g2",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-2-2a"
+      },
+      {
+       "name": "P2-2-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g3",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 4,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-3-2a"
+      },
+      {
+       "name": "P2-3-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g4",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 5,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-4-2a"
+      },
+      {
+       "name": "P2-4-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g0",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-0-3a"
+      },
+      {
+       "name": "P2-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g1",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 2,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-1-3a"
+      },
+      {
+       "name": "P2-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g2",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": null,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-2-3a"
+      },
+      {
+       "name": "P2-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g3",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 4,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-3-3a"
+      },
+      {
+       "name": "P2-3-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r4g0",
+     "tour_id": "t2",
+     "round_id": "t2r4",
+     "round_slug": "round-4",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-0-4a"
+      },
+      {
+       "name": "P0-0-4b"
+      }
+     ]
+    },
+    {
+     "id": "t2r5g0",
+     "tour_id": "t2",
+     "round_id": "t2r5",
+     "round_slug": "round-5",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-0-5a"
+      },
+      {
+       "name": "P2-0-5b"
+      }
+     ]
+    },
+    {
+     "id": "t2r5g1",
+     "tour_id": "t2",
+     "round_id": "t2r5",
+     "round_slug": "round-5",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 2,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-1-5a"
+      },
+      {
+       "name": "P2-1-5b"
+      }
+     ]
+    },
+    {
+     "id": "t2r5g2",
+     "tour_id": "t2",
+     "round_id": "t2r5",
+     "round_slug": "round-5",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-2-5a"
+      },
+      {
+       "name": "P2-2-5b"
+      }
+     ]
+    },
+    {
+     "id": "t2r5g3",
+     "tour_id": "t2",
+     "round_id": "t2r5",
+     "round_slug": "round-5",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 4,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P2-3-5a"
+      },
+      {
+       "name": "P2-3-5b"
+      }
+     ]
+    }
+   ],
+   "order": [
+    {
+     "label": "Challengers Round 2",
+     "games": [
+      "t2r2g0",
+      "t2r2g1",
+      "t2r2g2",
+      "t2r2g3",
+      "t2r2g4"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Women Round 4",
+     "games": [
+      "t1r4g0",
+      "t1r4g2",
+      "t1r4g3",
+      "t1r4g4",
+      "t1r4g1"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Women Round 3",
+     "games": [
+      "t1r3g0",
+      "t1r3g1",
+      "t1r3g2",
+      "t1r3g3",
+      "t1r3g4"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Challengers Round 1",
+     "games": [
+      "t2r1g0",
+      "t2r1g2",
+      "t2r1g3",
+      "t2r1g4",
+      "t2r1g1"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Women Round 1",
+     "games": [
+      "t1r1g0"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Women Round 5",
+     "games": [
+      "t1r5g0",
+      "t1r5g1",
+      "t1r5g2"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Challengers Round 3",
+     "games": [
+      "t2r3g0",
+      "t2r3g1",
+      "t2r3g3",
+      "t2r3g2"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Challengers Round 4",
+     "games": [
+      "t2r4g0"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Challengers Round 5",
+     "games": [
+      "t2r5g0",
+      "t2r5g1",
+      "t2r5g2",
+      "t2r5g3"
+     ],
+     "matches": []
+    }
+   ]
+  },
+  {
+   "now": "2026-12-27T15:00:00+00:00",
+   "name": "Tata Steel",
+   "tours": [
+    {
+     "id": "t0",
+     "name": "Tata Steel Boards 31+",
+     "slug": "tata-steel-boards-31+",
+     "avg_elo": 2700,
+     "dates": [
+      "2026-12-25T11:00:00+00:00"
+     ],
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    },
+    {
+     "id": "t1",
+     "name": "Tata Steel: Challengers",
+     "slug": "tata-steel:-challengers",
+     "avg_elo": 2700,
+     "dates": null,
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    },
+    {
+     "id": "t2",
+     "name": "Tata Steel Section B",
+     "slug": "tata-steel-section-b",
+     "avg_elo": 2600,
+     "dates": null,
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    }
+   ],
+   "rounds": [
+    {
+     "id": "t0r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-25T11:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r2",
+     "name": "Round 2",
+     "starts_at": "2026-12-26T11:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-27T11:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t1r1",
+     "name": "Round 1",
+     "starts_at": null,
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r2",
+     "name": "Tiebreak",
+     "starts_at": "2026-12-25T14:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-25T17:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t2r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-25T16:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r2",
+     "name": "Round 2",
+     "starts_at": "2026-12-25T19:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-25T22:00:00+00:00",
+     "tour_id": "t2"
+    }
+   ],
+   "games": [
+    {
+     "id": "t0r1g0",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:07:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-1a"
+      },
+      {
+       "name": "P0-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g1",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:12:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-1a"
+      },
+      {
+       "name": "P0-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g2",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-1a"
+      },
+      {
+       "name": "P0-2-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g3",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-1a"
+      },
+      {
+       "name": "P0-3-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g0",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T11:07:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-2a"
+      },
+      {
+       "name": "P0-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g1",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T11:12:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-2a"
+      },
+      {
+       "name": "P0-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g2",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T11:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-2a"
+      },
+      {
+       "name": "P0-2-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g3",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T11:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-2a"
+      },
+      {
+       "name": "P0-3-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g4",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T11:27:00+00:00",
+     "players": [
+      {
+       "name": "P0-4-2a"
+      },
+      {
+       "name": "P0-4-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g0",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-0-3a"
+      },
+      {
+       "name": "P0-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g1",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T11:12:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-3a"
+      },
+      {
+       "name": "P0-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g2",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T11:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-3a"
+      },
+      {
+       "name": "P0-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g3",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-27T11:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-3a"
+      },
+      {
+       "name": "P0-3-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r1g0",
+     "tour_id": "t1",
+     "round_id": "t1r1",
+     "round_slug": "round-1",
+     "tour_slug": "t1",
+     "status": "1/2-1/2",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:07:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-1a"
+      },
+      {
+       "name": "P0-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t1r1g1",
+     "tour_id": "t1",
+     "round_id": "t1r1",
+     "round_slug": "round-1",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-1a"
+      },
+      {
+       "name": "P1-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t1r1g2",
+     "tour_id": "t1",
+     "round_id": "t1r1",
+     "round_slug": "round-1",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:17:00+00:00",
+     "players": [
+      {
+       "name": "P1-2-1a"
+      },
+      {
+       "name": "P1-2-1b"
+      }
+     ]
+    },
+    {
+     "id": "t1r1g3",
+     "tour_id": "t1",
+     "round_id": "t1r1",
+     "round_slug": "round-1",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:22:00+00:00",
+     "players": [
+      {
+       "name": "P1-3-1a"
+      },
+      {
+       "name": "P1-3-1b"
+      }
+     ]
+    },
+    {
+     "id": "t1r1g4",
+     "tour_id": "t1",
+     "round_id": "t1r1",
+     "round_slug": "round-1",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T11:27:00+00:00",
+     "players": [
+      {
+       "name": "P1-4-1a"
+      },
+      {
+       "name": "P1-4-1b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g0",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T14:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-2a"
+      },
+      {
+       "name": "P1-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g1",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T14:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-2a"
+      },
+      {
+       "name": "P1-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g0",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "1/2-1/2",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T17:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-3a"
+      },
+      {
+       "name": "P1-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g1",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T17:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-3a"
+      },
+      {
+       "name": "P1-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g2",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "1/2-1/2",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T17:17:00+00:00",
+     "players": [
+      {
+       "name": "P1-2-3a"
+      },
+      {
+       "name": "P1-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g3",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T17:22:00+00:00",
+     "players": [
+      {
+       "name": "P1-3-3a"
+      },
+      {
+       "name": "P1-3-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g0",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T16:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-1a"
+      },
+      {
+       "name": "P2-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g1",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T16:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-1a"
+      },
+      {
+       "name": "P2-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g2",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T16:17:00+00:00",
+     "players": [
+      {
+       "name": "P2-2-1a"
+      },
+      {
+       "name": "P2-2-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g0",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T19:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-2a"
+      },
+      {
+       "name": "P2-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g1",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T19:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-2a"
+      },
+      {
+       "name": "P2-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g2",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T19:17:00+00:00",
+     "players": [
+      {
+       "name": "P2-2-2a"
+      },
+      {
+       "name": "P2-2-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g3",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T19:22:00+00:00",
+     "players": [
+      {
+       "name": "P2-3-2a"
+      },
+      {
+       "name": "P2-3-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g4",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T19:27:00+00:00",
+     "players": [
+      {
+       "name": "P2-4-2a"
+      },
+      {
+       "name": "P2-4-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g0",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T22:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-3a"
+      },
+      {
+       "name": "P2-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g1",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T22:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-3a"
+      },
+      {
+       "name": "P2-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g2",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T22:17:00+00:00",
+     "players": [
+      {
+       "name": "P2-2-3a"
+      },
+      {
+       "name": "P2-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g3",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T22:22:00+00:00",
+     "players": [
+      {
+       "name": "P2-3-3a"
+      },
+      {
+       "name": "P2-3-3b"
+      }
+     ]
+    }
+   ],
+   "order": [
+    {
+     "label": "Boards 31+ Round 3",
+     "games": [
+      "t0r3g0",
+      "t0r3g1",
+      "t0r3g2",
+      "t0r3g3"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Boards 31+ Round 2",
+     "games": [
+      "t0r2g0",
+      "t0r2g1",
+      "t0r2g2",
+      "t0r2g3",
+      "t0r2g4"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Challengers Round 3",
+     "games": [
+      "t1r3g0",
+      "t1r3g1",
+      "t1r3g2",
+      "t1r3g3"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Section B Round 3",
+     "games": [
+      "t2r3g0",
+      "t2r3g1",
+      "t2r3g2",
+      "t2r3g3"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Section B Round 2",
+     "games": [
+      "t2r2g0",
+      "t2r2g1",
+      "t2r2g3",
+      "t2r2g4",
+      "t2r2g2"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Challengers Tiebreak",
+     "games": [
+      "t1r2g0",
+      "t1r2g1"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Boards 31+ Round 1",
+     "games": [
+      "t0r1g0",
+      "t0r1g1",
+      "t0r1g2",
+      "t0r1g3"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Challengers Round 1",
+     "games": [
+      "t1r1g0",
+      "t1r1g1",
+      "t1r1g2",
+      "t1r1g3",
+      "t1r1g4"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Section B Round 1",
+     "games": [
+      "t2r1g0",
+      "t2r1g1",
+      "t2r1g2"
+     ],
+     "matches": []
+    }
+   ]
+  },
+  {
+   "now": "2026-12-27T15:00:00+00:00",
+   "name": "City Cup",
+   "tours": [
+    {
+     "id": "t0",
+     "name": "City Cup | Group A",
+     "slug": "city-cup-|-group-a",
+     "avg_elo": 2700,
+     "dates": null,
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    },
+    {
+     "id": "t1",
+     "name": "City Cup | Combined",
+     "slug": "city-cup-|-combined",
+     "avg_elo": 2500,
+     "dates": [
+      "2026-12-24T02:00:00+00:00"
+     ],
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    },
+    {
+     "id": "t2",
+     "name": "City Cup Boards 31+",
+     "slug": "city-cup-boards-31+",
+     "avg_elo": 2700,
+     "dates": null,
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    }
+   ],
+   "rounds": [
+    {
+     "id": "t0r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-23T21:10:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r2",
+     "name": "Round 2",
+     "starts_at": "2026-12-24T21:10:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-25T21:10:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r4",
+     "name": "Round 4",
+     "starts_at": null,
+     "tour_id": "t0"
+    },
+    {
+     "id": "t1r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-24T02:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r2",
+     "name": "Tiebreak",
+     "starts_at": "2026-12-24T05:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r3",
+     "name": "Round 3",
+     "starts_at": "2026-12-24T08:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t1r4",
+     "name": "Round 4",
+     "starts_at": "2026-12-24T11:00:00+00:00",
+     "tour_id": "t1"
+    },
+    {
+     "id": "t2r1",
+     "name": "Round 1",
+     "starts_at": "2026-12-23T21:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r2",
+     "name": "Round 2",
+     "starts_at": "2026-12-24T21:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r3",
+     "name": "Quarterfinals",
+     "starts_at": "2026-12-25T21:00:00+00:00",
+     "tour_id": "t2"
+    },
+    {
+     "id": "t2r4",
+     "name": "Round 4",
+     "starts_at": "2026-12-26T21:00:00+00:00",
+     "tour_id": "t2"
+    }
+   ],
+   "games": [
+    {
+     "id": "t0r1g0",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-1a"
+      },
+      {
+       "name": "P0-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g1",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-1a"
+      },
+      {
+       "name": "P0-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g2",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:27:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-1a"
+      },
+      {
+       "name": "P0-2-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g3",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "1-0",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:32:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-1a"
+      },
+      {
+       "name": "P0-3-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g4",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:37:00+00:00",
+     "players": [
+      {
+       "name": "P0-4-1a"
+      },
+      {
+       "name": "P0-4-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g0",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T21:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-2a"
+      },
+      {
+       "name": "P0-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g1",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T21:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-2a"
+      },
+      {
+       "name": "P0-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g2",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T21:27:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-2a"
+      },
+      {
+       "name": "P0-2-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g3",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T21:32:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-2a"
+      },
+      {
+       "name": "P0-3-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g4",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T21:37:00+00:00",
+     "players": [
+      {
+       "name": "P0-4-2a"
+      },
+      {
+       "name": "P0-4-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g0",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-3a"
+      },
+      {
+       "name": "P0-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g1",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-3a"
+      },
+      {
+       "name": "P0-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r3g2",
+     "tour_id": "t0",
+     "round_id": "t0r3",
+     "round_slug": "round-3",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:27:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-3a"
+      },
+      {
+       "name": "P0-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t0r4g0",
+     "tour_id": "t0",
+     "round_id": "t0r4",
+     "round_slug": "round-4",
+     "tour_slug": "t0",
+     "status": "1/2-1/2",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T21:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-0-4a"
+      },
+      {
+       "name": "P0-0-4b"
+      }
+     ]
+    },
+    {
+     "id": "t0r4g1",
+     "tour_id": "t0",
+     "round_id": "t0r4",
+     "round_slug": "round-4",
+     "tour_slug": "t0",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T21:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-4a"
+      },
+      {
+       "name": "P0-1-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r1g0",
+     "tour_id": "t1",
+     "round_id": "t1r1",
+     "round_slug": "round-1",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T02:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-1a"
+      },
+      {
+       "name": "P1-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g0",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T05:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-2a"
+      },
+      {
+       "name": "P1-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g1",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T05:12:00+00:00",
+     "players": [
+      {
+       "name": "P0-1-2a"
+      },
+      {
+       "name": "P0-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g2",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T05:17:00+00:00",
+     "players": [
+      {
+       "name": "P1-2-2a"
+      },
+      {
+       "name": "P1-2-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r2g3",
+     "tour_id": "t1",
+     "round_id": "t1r2",
+     "round_slug": "round-2",
+     "tour_slug": "t1",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T05:22:00+00:00",
+     "players": [
+      {
+       "name": "P1-3-2a"
+      },
+      {
+       "name": "P1-3-2b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g0",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P1-0-3a"
+      },
+      {
+       "name": "P1-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g1",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T08:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-3a"
+      },
+      {
+       "name": "P1-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g2",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T08:17:00+00:00",
+     "players": [
+      {
+       "name": "P0-2-3a"
+      },
+      {
+       "name": "P0-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r3g3",
+     "tour_id": "t1",
+     "round_id": "t1r3",
+     "round_slug": "round-3",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T08:22:00+00:00",
+     "players": [
+      {
+       "name": "P1-3-3a"
+      },
+      {
+       "name": "P1-3-3b"
+      }
+     ]
+    },
+    {
+     "id": "t1r4g0",
+     "tour_id": "t1",
+     "round_id": "t1r4",
+     "round_slug": "round-4",
+     "tour_slug": "t1",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T11:07:00+00:00",
+     "players": [
+      {
+       "name": "P1-0-4a"
+      },
+      {
+       "name": "P1-0-4b"
+      }
+     ]
+    },
+    {
+     "id": "t1r4g1",
+     "tour_id": "t1",
+     "round_id": "t1r4",
+     "round_slug": "round-4",
+     "tour_slug": "t1",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T11:12:00+00:00",
+     "players": [
+      {
+       "name": "P1-1-4a"
+      },
+      {
+       "name": "P1-1-4b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g0",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-1a"
+      },
+      {
+       "name": "P2-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g1",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-1a"
+      },
+      {
+       "name": "P2-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g2",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:17:00+00:00",
+     "players": [
+      {
+       "name": "P2-2-1a"
+      },
+      {
+       "name": "P2-2-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r1g3",
+     "tour_id": "t2",
+     "round_id": "t2r1",
+     "round_slug": "round-1",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-23T21:22:00+00:00",
+     "players": [
+      {
+       "name": "P2-3-1a"
+      },
+      {
+       "name": "P2-3-1b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g0",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T21:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-2a"
+      },
+      {
+       "name": "P2-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r2g1",
+     "tour_id": "t2",
+     "round_id": "t2r2",
+     "round_slug": "round-2",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-24T21:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-2a"
+      },
+      {
+       "name": "P2-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g0",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-3a"
+      },
+      {
+       "name": "P2-0-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g1",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-3a"
+      },
+      {
+       "name": "P2-1-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g2",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 3,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:17:00+00:00",
+     "players": [
+      {
+       "name": "P2-2-3a"
+      },
+      {
+       "name": "P2-2-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g3",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-3a"
+      },
+      {
+       "name": "P0-3-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r3g4",
+     "tour_id": "t2",
+     "round_id": "t2r3",
+     "round_slug": "round-3",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-25T21:27:00+00:00",
+     "players": [
+      {
+       "name": "P2-4-3a"
+      },
+      {
+       "name": "P2-4-3b"
+      }
+     ]
+    },
+    {
+     "id": "t2r4g0",
+     "tour_id": "t2",
+     "round_id": "t2r4",
+     "round_slug": "round-4",
+     "tour_slug": "t2",
+     "status": "1/2-1/2",
+     "board_nr": 1,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T21:07:00+00:00",
+     "players": [
+      {
+       "name": "P2-0-4a"
+      },
+      {
+       "name": "P2-0-4b"
+      }
+     ]
+    },
+    {
+     "id": "t2r4g1",
+     "tour_id": "t2",
+     "round_id": "t2r4",
+     "round_slug": "round-4",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 2,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T21:12:00+00:00",
+     "players": [
+      {
+       "name": "P2-1-4a"
+      },
+      {
+       "name": "P2-1-4b"
+      }
+     ]
+    },
+    {
+     "id": "t2r4g2",
+     "tour_id": "t2",
+     "round_id": "t2r4",
+     "round_slug": "round-4",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": null,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T21:17:00+00:00",
+     "players": [
+      {
+       "name": "P2-2-4a"
+      },
+      {
+       "name": "P2-2-4b"
+      }
+     ]
+    },
+    {
+     "id": "t2r4g3",
+     "tour_id": "t2",
+     "round_id": "t2r4",
+     "round_slug": "round-4",
+     "tour_slug": "t2",
+     "status": "1-0",
+     "board_nr": 4,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T21:22:00+00:00",
+     "players": [
+      {
+       "name": "P0-3-4a"
+      },
+      {
+       "name": "P0-3-4b"
+      }
+     ]
+    },
+    {
+     "id": "t2r4g4",
+     "tour_id": "t2",
+     "round_id": "t2r4",
+     "round_slug": "round-4",
+     "tour_slug": "t2",
+     "status": "0-1",
+     "board_nr": 5,
+     "last_move": "e2e4",
+     "last_move_time": "2026-12-26T21:27:00+00:00",
+     "players": [
+      {
+       "name": "P2-4-4a"
+      },
+      {
+       "name": "P2-4-4b"
+      }
+     ]
+    }
+   ],
+   "order": [
+    {
+     "label": "Group A Round 2",
+     "games": [
+      "t0r2g0",
+      "t0r2g2",
+      "t0r2g3",
+      "t0r2g4",
+      "t0r2g1"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Boards 31+ Round 2",
+     "games": [
+      "t2r2g0",
+      "t2r2g1"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Group A Round 3",
+     "games": [
+      "t0r3g0",
+      "t0r3g2",
+      "t0r3g1"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Group A Round 1",
+     "games": [
+      "t0r1g1",
+      "t0r1g2",
+      "t0r1g3",
+      "t0r1g0",
+      "t0r1g4"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Boards 31+ Round 1",
+     "games": [
+      "t2r1g0",
+      "t2r1g1",
+      "t2r1g2",
+      "t2r1g3"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Boards 31+ Round 4",
+     "games": [
+      "t2r4g0",
+      "t2r4g1",
+      "t2r4g3",
+      "t2r4g4",
+      "t2r4g2"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Boards 31+ Quarterfinals",
+     "games": [
+      "t2r3g0",
+      "t2r3g1",
+      "t2r3g2",
+      "t2r3g3",
+      "t2r3g4"
+     ],
+     "matches": []
+    }
+   ]
+  },
+  {
+   "now": "2026-12-27T15:00:00+00:00",
+   "name": "Tata Steel",
+   "tours": [
+    {
+     "id": "t0",
+     "name": "Tata Steel | Group A",
+     "slug": "tata-steel-|-group-a",
+     "avg_elo": 2600,
+     "dates": [
+      "2027-01-02T01:00:00+00:00"
+     ],
+     "is_mirror": false,
+     "group_broadcast_id": "e"
+    }
+   ],
+   "rounds": [
+    {
+     "id": "t0r1",
+     "name": "Round 1",
+     "starts_at": "2027-01-02T01:00:00+00:00",
+     "tour_id": "t0"
+    },
+    {
+     "id": "t0r2",
+     "name": "Round 2",
+     "starts_at": "2027-01-03T01:00:00+00:00",
+     "tour_id": "t0"
+    }
+   ],
+   "games": [
+    {
+     "id": "t0r1g0",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-0-1a"
+      },
+      {
+       "name": "P0-0-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g1",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 2,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-1-1a"
+      },
+      {
+       "name": "P0-1-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r1g2",
+     "tour_id": "t0",
+     "round_id": "t0r1",
+     "round_slug": "round-1",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-2-1a"
+      },
+      {
+       "name": "P0-2-1b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g0",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 1,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-0-2a"
+      },
+      {
+       "name": "P0-0-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g1",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": null,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-1-2a"
+      },
+      {
+       "name": "P0-1-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g2",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 3,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-2-2a"
+      },
+      {
+       "name": "P0-2-2b"
+      }
+     ]
+    },
+    {
+     "id": "t0r2g3",
+     "tour_id": "t0",
+     "round_id": "t0r2",
+     "round_slug": "round-2",
+     "tour_slug": "t0",
+     "status": "*",
+     "board_nr": 4,
+     "last_move": null,
+     "last_move_time": null,
+     "players": [
+      {
+       "name": "P0-3-2a"
+      },
+      {
+       "name": "P0-3-2b"
+      }
+     ]
+    }
+   ],
+   "order": [
+    {
+     "label": "Group A Round 1",
+     "games": [
+      "t0r1g0",
+      "t0r1g1",
+      "t0r1g2"
+     ],
+     "matches": []
+    },
+    {
+     "label": "Group A Round 2",
+     "games": [
+      "t0r2g0",
+      "t0r2g2",
+      "t0r2g3",
+      "t0r2g1"
+     ],
+     "matches": []
+    }
+   ]
+  }
  ]
 }

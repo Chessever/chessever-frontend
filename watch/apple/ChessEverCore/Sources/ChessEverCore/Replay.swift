@@ -34,17 +34,6 @@ public func replayPositions(pgn: String?) -> [ReplayPosition] {
     return out
 }
 
-/// Where a slip has just handed the side to move a winning advantage that its
-/// next move kept. Read from the evaluations inside the PGN.
-public func turningPoint(in moves: [ReplayPosition]) -> Int? {
-    moves.indices.dropFirst(16).dropLast(1).first { i in
-        guard let before = moves[i - 1].eval?.pawns, let now = moves[i].eval?.pawns,
-              let after = moves[i + 1].eval?.pawns else { return false }
-        let side: Double = moves[i].fen.contains(" w ") ? 1 : -1
-        return before * side < 1 && now * side >= 2.5 && after * side >= now * side - 0.5
-    }
-}
-
 /// Going through a game with the Crown while it is still being played. At the
 /// last move the board follows the game; an earlier move stays put.
 public struct Replay: Sendable {

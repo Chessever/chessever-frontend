@@ -82,15 +82,6 @@ private func evaluation(_ cp: Int?, _ mate: Int?) -> Evaluation? {
     #expect(pieceSets == Rules.shared.pieceSets)
 }
 
-@Test func findsTheSlipInARealGame() throws {
-    // Erdogmus - Niemann: 20...Qb6 loses to 21.Bxd7.
-    let game = try #require(Rules.shared.games.first { $0.pgn.contains("Erdogmus") })
-    let moves = replayPositions(pgn: game.pgn)
-    let i = try #require(turningPoint(in: moves))
-    #expect(moves[i].label == "20… Qb6")
-    #expect(moves[i + 1].san == "Bxd7")
-}
-
 /// Going move by move, as a live game does, must name every move as the PGN
 /// does and end in the same positions.
 @Test func followingLiveNamesTheSameMoves() {

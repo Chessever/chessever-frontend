@@ -9,7 +9,11 @@ import SwiftUI
 final class RoundBoards: Hashable {
     let tournament: Feed.Tournament?
     let live: LiveGames
-    private(set) var rounds = [Feed.Round]()
+    private(set) var rounds = [RoundBlock]()
+    /// Of team rounds only: the matches, and the boards that belong to none.
+    private(set) var matches = [String: [TeamMatch]]()
+    private(set) var withoutMatch = [String: [GameRow]]()
+    private var several: Bool { Set(rounds.map(\.tourId)).count > 1 }
     private(set) var hasLoaded = false
     private(set) var hasFailed = false
     private var read = [String: GameRow]()
@@ -26,19 +30,34 @@ final class RoundBoards: Hashable {
     }
 
     /// Every board in the order of the list, for swiping from one to the next.
-    var ids: [String] { only.map { [$0] } ?? rounds.flatMap { $0.games.map(\.id) } }
+    var ids: [String] { only.map { [$0] } ?? rounds.flatMap { r in ((matches[r.id] ?? []).flatMap(\.games) + (withoutMatch[r.id] ?? r.games)).map(\.id) } }
+
+    /// "Women · Round 9" when the tournament has several sections.
+    func title(of round: RoundBlock) -> String { several ? "\(round.label) · \(round.name)" : round.name }
+    func short(_ round: RoundBlock) -> String { several ? "\(round.label) · \(round.short)" : round.short }
+
+    /// The sections with boards, strongest first.
+    var sections: [(id: String, label: String)]? {
+        var seen = Set<String>()
+        return rounds.sorted { $0.rank < $1.rank }.filter { seen.insert($0.tourId).inserted }.map { ($0.tourId, $0.label) }
+    }
 
     func game(_ id: String) -> GameRow? {
         live.games.first { $0.id == id } ?? read[id] ?? rounds.lazy.flatMap(\.games).first { $0.id == id }
     }
 
-    func round(of id: String) -> Feed.Round? { rounds.first { $0.games.contains { $0.id == id } } }
-
     /// Runs while the screen is up.
     func run(followed: [Int]) async {
         if let tournament, Date.now.timeIntervalSince(loaded) > 60 {
             do {
-                rounds = try await feed.rounds(of: tournament.id)
+                let found = try await feed.rounds(of: tournament)
+                (matches, withoutMatch) = ([:], [:])
+                for round in found {
+                    guard let own = teamMatches(round.games) else { continue }
+                    let inside = Set(own.flatMap(\.games).map(\.id))
+                    (matches[round.id], withoutMatch[round.id]) = (own, round.games.filter { !inside.contains($0.id) })
+                }
+                rounds = found
                 loaded = .now
                 hasFailed = false
             } catch { hasFailed = !Task.isCancelled }

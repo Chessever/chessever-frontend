@@ -1,31 +1,6 @@
 import ChessEverCore
 import SwiftUI
 
-/// The look of the watch app: the board gives the colours. Rows are a green-black
-/// lifted off the black glass toward the dark square, and quiet text carries the
-/// same faint green. The watch's own typeface, numbers in even widths.
-extension Color {
-    static let surface = Color(rgb: 0x151A14)
-    static let pressed = Color(rgb: 0x222A20)
-    static let ink = Color(rgb: 0xF5F5F5)
-    static let quiet = Color(rgb: 0xADB5A8)
-    static let lost = Color(rgb: 0xF5453A)
-    static let drawn = Color(rgb: 0x868C97)
-}
-
-private struct Type: ViewModifier {
-    let size: CGFloat
-    let weight: Font.Weight
-    /// Grows with the reader's text size.
-    @ScaledMetric(relativeTo: .body) private var scale = 1.0
-
-    func body(content: Content) -> some View { content.font(.system(size: size * scale, weight: weight).monospacedDigit()) }
-}
-
-extension View {
-    func type(_ size: CGFloat, _ weight: Font.Weight = .regular) -> some View { modifier(Type(size: size, weight: weight)) }
-}
-
 /// A rounded row that answers the finger: lighter, and a little smaller.
 struct Press: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var still

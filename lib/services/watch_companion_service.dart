@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_watch_link/flutter_watch_link.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -29,15 +28,9 @@ class WatchCompanionService with WidgetsBindingObserver {
   void Function(String gameId, String? fen)? _openGame;
   int? _boardTheme;
   int? _pieceStyle;
-
-  /// Wear OS: the same snapshot, handed to Google's data layer by
-  /// WatchBridge.kt, which keeps it for a watch that is out of reach.
-  static const _android = MethodChannel('com.chessever/watch');
-  bool _hasAndroidWatch = false;
   String? _lastUserId;
   bool get _canSync =>
-      _hasAndroidWatch ||
-      (_state.activated && (_state.counterpartReady || _state.reachable));
+      _state.activated && (_state.counterpartReady || _state.reachable);
 
   Future<void> initialize({
     required SupabaseClient client,
@@ -47,8 +40,7 @@ class WatchCompanionService with WidgetsBindingObserver {
   }) async {
     if (_started ||
         kIsWeb ||
-        (defaultTargetPlatform != TargetPlatform.iOS &&
-            defaultTargetPlatform != TargetPlatform.android) ||
+        defaultTargetPlatform != TargetPlatform.iOS ||
         url.replaceFirst(RegExp(r'/$'), '') != WatchRepository.productionUrl ||
         !_isPublicKey(publicKey)) {
       return;
@@ -59,11 +51,6 @@ class WatchCompanionService with WidgetsBindingObserver {
     _openGame = openGame;
     _lastUserId = client.auth.currentUser?.id;
     try {
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        await _findAndroidWatch();
-        _followAccount(client);
-        return;
-      }
       if (!await _link.isSupported()) return;
       final previous = await _link.sentApplicationContext();
       _revision = (previous?['revision'] as num?)?.toInt() ?? 0;
@@ -93,7 +80,19 @@ class WatchCompanionService with WidgetsBindingObserver {
           }
         }
       });
-      _followAccount(client);
+      client.auth.onAuthStateChange.listen((auth) {
+        _accountGeneration++;
+        final userId = auth.session?.user.id;
+        if (userId != _lastUserId) {
+          _lastUserId = userId;
+          _subscribe(null);
+          // Clear the old display immediately, even if an old user's fetch is
+          // in flight. Its generation check prevents it from restoring data.
+          unawaited(_clearAccount());
+        }
+        scheduleSync(immediate: true);
+      });
+      WidgetsBinding.instance.addObserver(this);
       await _link.activate();
     } catch (_) {
       // An absent watch/native bridge must never prevent phone startup.
@@ -102,33 +101,12 @@ class WatchCompanionService with WidgetsBindingObserver {
     }
   }
 
-  /// Only phones with the watch app nearby or paired read and send anything.
-  Future<void> _findAndroidWatch() async {
-    _hasAndroidWatch = await _android.invokeMethod<bool>('hasWatch') ?? false;
-  }
-
   /// The board and pieces the reader looks at, from the board settings.
   void setBoard(int theme, int pieces) {
     if (theme == _boardTheme && pieces == _pieceStyle) return;
     _boardTheme = theme;
     _pieceStyle = pieces;
     scheduleSync();
-  }
-
-  void _followAccount(SupabaseClient client) {
-    client.auth.onAuthStateChange.listen((auth) {
-      _accountGeneration++;
-      final userId = auth.session?.user.id;
-      if (userId != _lastUserId) {
-        _lastUserId = userId;
-        _subscribe(null);
-        // Clear the old display immediately, even if an old user's fetch is
-        // in flight. Its generation check prevents it from restoring data.
-        unawaited(_clearAccount());
-      }
-      scheduleSync(immediate: true);
-    });
-    WidgetsBinding.instance.addObserver(this);
   }
 
   static bool _isPublicKey(String key) {
@@ -177,10 +155,6 @@ class WatchCompanionService with WidgetsBindingObserver {
   }
 
   Future<void> _publish(Map<String, Object?> snapshot) async {
-    if (_hasAndroidWatch) {
-      await _android.invokeMethod<void>('publish', jsonEncode(snapshot));
-      return;
-    }
     await _link.updateApplicationContext(snapshot);
     if (_state.reachable) {
       try {
@@ -191,15 +165,7 @@ class WatchCompanionService with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      // The watch app may have been installed since.
-      unawaited(
-        _findAndroidWatch().then((_) => scheduleSync(), onError: (_) {}),
-      );
-    } else {
-      scheduleSync();
-    }
+    if (state == AppLifecycleState.resumed) scheduleSync();
   }
 
   Future<List<Map<String, dynamic>>> _rows(

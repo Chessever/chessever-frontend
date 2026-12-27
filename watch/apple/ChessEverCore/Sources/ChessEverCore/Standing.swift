@@ -1,7 +1,7 @@
 import Foundation
 
 /// One line of an event's table, as the feed publishes it.
-public struct Standing: Codable, Identifiable, Sendable {
+public struct Standing: Decodable, Identifiable, Sendable {
     public let name: String
     public let fideId: Int?
     public let rank: Int?
@@ -10,9 +10,11 @@ public struct Standing: Codable, Identifiable, Sendable {
     public let rating: Int?
     public let title: String?
     public let fed: String?
+    public let performance: Int?
+    public let ratingDiff: Int?
     public var id: String { fideId.map(String.init) ?? name }
 
-    enum CodingKeys: String, CodingKey { case name, fideId, rank, score, played, rating, title, fed }
+    enum CodingKeys: String, CodingKey { case name, fideId, rank, score, played, rating, title, fed, performance, performances, ratingDiff, ratingDiffs }
 
     /// Numbers arrive as numbers or as text.
     public init(from decoder: Decoder) throws {
@@ -28,6 +30,14 @@ public struct Standing: Codable, Identifiable, Sendable {
         rating = number(.rating).map { Int($0) }
         title = try? c.decodeIfPresent(String.self, forKey: .title)
         fed = try? c.decodeIfPresent(String.self, forKey: .fed)
+        // Newer rows keep one figure for each time control.
+        func metric(_ flat: CodingKeys, _ nested: CodingKeys) -> Int? {
+            if let direct = number(flat) { return Int(direct) }
+            let kinds = (try? c.decodeIfPresent([String: Double?].self, forKey: nested)) ?? nil
+            return ["standard", "classical", "rapid", "blitz"].lazy.compactMap { kinds?[$0] ?? nil }.first.map { Int($0) }
+        }
+        performance = metric(.performance, .performances)
+        ratingDiff = metric(.ratingDiff, .ratingDiffs)
     }
 }
 

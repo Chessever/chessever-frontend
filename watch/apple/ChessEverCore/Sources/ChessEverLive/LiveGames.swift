@@ -28,14 +28,7 @@ public final class LiveGames {
         self.pause = pause
     }
 
-    /// `also`: one more game to show, live or over.
-    public func run(followed: [Int], also: String? = nil) async {
-        await run(followed: followed) { feed in
-            var found = try await feed.liveGames(followed: followed)
-            if let also, !found.contains(where: { $0.id == also }) { found += try await feed.games([also]) }
-            return found
-        }
-    }
+    public func run(followed: [Int]) async { await run(followed: followed) { try await $0.liveGames(followed: followed) } }
 
     /// The same for any set of games, such as one round's boards.
     public func run(followed: [Int], find: @Sendable (Feed) async throws -> [GameRow]) async {

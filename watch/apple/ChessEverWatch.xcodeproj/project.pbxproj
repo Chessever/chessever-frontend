@@ -11,10 +11,10 @@
 		CE5500000000000000000007 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatchShared; sourceTree = "<group>";};
 		CE5500000000000000000005 = {isa = PBXFileSystemSynchronizedRootGroup; path = ChessEverWatchWidgets; sourceTree = "<group>";};
 		CE5500000000000000000006 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Config/Widgets-Info.plist"; sourceTree = "<group>";};
-		CE5500000000000000000010 /* ChessEverWatch */ = {isa = PBXNativeTarget; buildConfigurationList = CE5500000000000000000041; buildPhases = (CE5500000000000000000012, CE5500000000000000000013, CE5500000000000000000014, CE5500000000000000000019, CE5500000000000000000015); buildRules = (); dependencies = (CE5500000000000000000016); fileSystemSynchronizedGroups = (CE5500000000000000000004, CE5500000000000000000007); name = ChessEverWatch; packageProductDependencies = (CE5500000000000000000031); productName = ChessEverWatch; productReference = CE5500000000000000000011; productType = "com.apple.product-type.application";};
+		CE5500000000000000000010 /* ChessEverWatch */ = {isa = PBXNativeTarget; buildConfigurationList = CE5500000000000000000041; buildPhases = (CE5500000000000000000012, CE5500000000000000000013, CE5500000000000000000014, CE5500000000000000000019, CE5500000000000000000015); buildRules = (); dependencies = (CE5500000000000000000016); fileSystemSynchronizedGroups = (CE5500000000000000000004, CE5500000000000000000007); name = ChessEverWatch; packageProductDependencies = (CE5500000000000000000031, CE5500000000000000000035); productName = ChessEverWatch; productReference = CE5500000000000000000011; productType = "com.apple.product-type.application";};
 		CE5500000000000000000011 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ChessEverWatch.app; sourceTree = BUILT_PRODUCTS_DIR;};
 		CE5500000000000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
-		CE5500000000000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CE5500000000000000000033); runOnlyForDeploymentPostprocessing = 0;};
+		CE5500000000000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (CE5500000000000000000033, CE5500000000000000000036); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000015 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (CE5500000000000000000018); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0;};
 		CE5500000000000000000019 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Copy the phone's boards and pieces"; outputPaths = (); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "\"$SRCROOT/../../scripts/watch_pictures.sh\" \"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\" \"$DERIVED_FILE_DIR\"\n";};
@@ -38,6 +38,8 @@
 		CE5500000000000000000068 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = ChessEverWatchChecks; PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp.checks; TEST_TARGET_NAME = ChessEverWatch;}; name = Debug;};
 		CE5500000000000000000069 = {isa = XCBuildConfiguration; buildSettings = {PRODUCT_NAME = ChessEverWatchChecks; PRODUCT_BUNDLE_IDENTIFIER = com.chessever.app.watchkitapp.checks; TEST_TARGET_NAME = ChessEverWatch;}; name = Release;};
 		CE5500000000000000000030 = {isa = XCLocalSwiftPackageReference; relativePath = ChessEverCore;};
+		CE5500000000000000000035 = {isa = XCSwiftPackageProductDependency; productName = ChessEverPictures;};
+		CE5500000000000000000036 = {isa = PBXBuildFile; productRef = CE5500000000000000000035;};
 		CE5500000000000000000031 = {isa = XCSwiftPackageProductDependency; productName = ChessEverCore;};
 		CE5500000000000000000032 = {isa = XCSwiftPackageProductDependency; productName = ChessEverCore;};
 		CE5500000000000000000033 = {isa = PBXBuildFile; productRef = CE5500000000000000000031;};

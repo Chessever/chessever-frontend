@@ -11,6 +11,10 @@ public struct Account: Codable, Equatable, Sendable {
     let kind: String
     public let revision: Int
     public let userId: String?
+    public let name: String?
+    public let playerNames: [String]?
+    /// Which alerts are on, by the phone's names for them.
+    public let preferences: [String: Bool]?
     public let eventIds: [String]?
     public let playerIds: [String]?
     public let publicApiKey: String?

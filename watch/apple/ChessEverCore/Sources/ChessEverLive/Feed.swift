@@ -52,7 +52,7 @@ public struct Feed: Sendable {
         try JSONDecoder().decode([T].self, from: await send(request("rest/v1/\(table)", query)))
     }
 
-    static let columns = "id,round_id,tour_id,fen,players,last_move,status,last_move_time,last_clock_white,last_clock_black"
+    static let columns = "id,round_id,round_slug,tour_id,board_nr,fen,players,last_move,status,last_move_time,last_clock_white,last_clock_black"
     private static let inPlay = [
         ("is_mirror", "is.false"), ("or", "(status.is.null,status.in.(\"*\",ongoing,live))"),
     ]
@@ -110,9 +110,6 @@ public struct Feed: Sendable {
     }
 
     private struct Artwork: Decodable { let image: String? }
-    private struct Section: Decodable { let id: String, name: String?, is_mirror: Bool? }
-    private struct RoundRow: Decodable { let id: String, name: String?, starts_at: String?, tour_id: String }
-
     /// The tournament's own photo, or nil.
     public func artwork(of tournament: String) async throws -> URL? {
         let found: [Artwork] = try await rows("tours", [
@@ -122,45 +119,28 @@ public struct Feed: Sendable {
         return found.first?.image.flatMap(URL.init(string:))
     }
 
-    /// One round of one section with its boards.
-    public struct Round: Identifiable, Sendable {
-        public let id: String
-        public let tourId: String
-        /// "Round 9", or "Women · Round 9" when the tournament has several sections.
-        public let title: String
-        /// "R9", for the line beside the clock.
-        public let short: String
-        public let start: Date?
-        public let games: [GameRow]
+    /// Every page of a table, a thousand rows at a time.
+    private func all<T: Decodable>(_ table: String, _ query: [(String, String)]) async throws -> [T] {
+        var found = [T]()
+        while true {
+            let page: [T] = try await rows(table, query + [("offset", "\(found.count)"), ("limit", "1000")])
+            found += page
+            if page.count < 1000 { return found }
+        }
     }
 
-    /// Every round with boards, the one being played or played last on top, then
-    /// back in time; pairings that have not begun come last.
-    public func rounds(of tournament: String, now: Date = .now) async throws -> [Round] {
-        let sections: [Section] = try await rows("tours", [
-            ("select", "id,name,is_mirror"), ("group_broadcast_id", "eq.\(tournament)"),
-            ("order", "avg_elo.desc.nullslast,id.asc"), ("limit", "60"),
-        ]).filter { $0.is_mirror != true }
+    /// Who plays whom in every round of a tournament, without positions.
+    public func rounds(of tournament: Tournament, now: Date = .now) async throws -> [RoundBlock] {
+        let sections: [EventSection] = try await all("tours", [
+            ("select", "id,name,slug,avg_elo,dates,is_mirror"), ("group_broadcast_id", "eq.\(tournament.id)"), ("order", "avg_elo.desc.nullslast,id.asc"),
+        ])
         guard !sections.isEmpty else { return [] }
         let ids = Self.list(sections.map(\.id))
-        async let plan: [RoundRow] = rows("rounds", [("select", "id,name,starts_at,tour_id"), ("tour_id", ids), ("order", "created_at.asc,id.asc"), ("limit", "1000")])
-        let boards: [GameRow] = try await rows("games", [("select", "id,round_id,tour_id,status,last_move,last_move_time,players"), ("tour_id", ids), ("order", "board_nr.asc.nullslast,id.asc"), ("limit", "1000")])
-        let byRound = Dictionary(grouping: boards) { $0.roundId ?? "" }, order = Dictionary(uniqueKeysWithValues: zip(sections.map(\.id), 0...))
-        let several = sections.count > 1
-        let found = try await plan.compactMap { r -> (Round, Bool)? in
-            guard let games = byRound[r.id], !games.isEmpty else { return nil }
-            let section = sections[order[r.tour_id] ?? 0].name?.split(separator: "|").last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-            let name = r.name ?? "Round", number = name.wholeMatch(of: /(?i)round\s+(\d+).*/).map { "R\($0.1)" } ?? name
-            let begun = games.contains { $0.isPlaying || $0.isFinished }
-            return (Round(id: r.id, tourId: r.tour_id, title: several ? "\(section) · \(name)" : name, short: several ? "\(section) · \(number)" : number,
-                          start: r.starts_at.flatMap(timestamp), games: games), begun)
-        }
-        return found.sorted { a, b in
-            if a.1 != b.1 { return a.1 }
-            let x = a.0.start ?? .distantPast, y = b.0.start ?? .distantPast
-            if x != y { return a.1 ? x > y : x < y }
-            return (order[a.0.tourId] ?? 0) < (order[b.0.tourId] ?? 0)
-        }.map(\.0)
+        async let rounds: [EventRound] = all("rounds", [("select", "id,name,starts_at,tour_id"), ("tour_id", ids), ("order", "tour_id.asc,created_at.asc,id.asc")])
+        async let games: [GameRow] = all("games", [
+            ("select", "id,round_id,round_slug,tour_id,status,board_nr,last_move,last_move_time,players"), ("tour_id", ids), ("order", "board_nr.asc.nullslast,id.asc"),
+        ])
+        return eventOrder(sections: sections, rounds: try await rounds, games: try await games, event: tournament.name, now: now)
     }
 
     public struct Event: Decodable, Sendable {
@@ -174,24 +154,13 @@ public struct Feed: Sendable {
         return found.first
     }
 
-    /// One player's games in an event, first round first.
-    public func games(of player: Int, in tourId: String) async throws -> [GameRow] {
-        let found: [GameRow] = try await rows("games", [
-            ("select", Self.columns), ("tour_id", "eq.\(tourId)"), ("player_fide_ids", "ov.{\(player)}"),
-            ("order", "last_move_time.asc.nullslast,id.asc"), ("limit", "40"),
-        ])
-        return found
-    }
-
-    private struct Photo: Decodable { let url: String? }
-
-    /// The phone's player photo, or nil. watchOS cannot read WebP, so the
-    /// image service is asked for the original picture.
-    public func photo(of player: Int) async throws -> Data? {
-        let answer = try await send(request("functions/v1/fetch-fide-photo-webp", [("fide_id", String(player))]))
-        guard let text = try JSONDecoder().decode(Photo.self, from: answer).url, var url = URL(string: text) else { return nil }
-        if url.path().contains("/render/image/") { url.append(queryItems: [URLQueryItem(name: "format", value: "origin")]) }
-        return try await send(URLRequest(url: url, timeoutInterval: 12))
+    /// One player's games in an event, first round first, with each round's name.
+    public func scorecard(of player: Int, in tourId: String) async throws -> [(game: GameRow, round: String)] {
+        async let plan: [EventRound] = rows("rounds", [("select", "id,name,starts_at,tour_id"), ("tour_id", "eq.\(tourId)"), ("order", "created_at.asc,id.asc")])
+        let games: [GameRow] = try await rows("games", [("select", Self.columns), ("tour_id", "eq.\(tourId)"), ("player_fide_ids", "ov.{\(player)}"), ("order", "id.asc"), ("limit", "100")])
+        let rounds = try await plan, order = Dictionary(rounds.enumerated().map { ($0.element.id, $0.offset) }) { a, _ in a }
+        return games.map { g in (g, rounds.first { $0.id == g.roundId }?.title ?? roundName(slug: g.roundSlug ?? "")) }
+            .sorted { (order[$0.game.roundId ?? ""] ?? .max, $0.game.id) < (order[$1.game.roundId ?? ""] ?? .max, $1.game.id) }
     }
 
     private struct Pgn: Decodable { let pgn: String? }
@@ -239,36 +208,6 @@ public struct Feed: Sendable {
     /// ChessEver's stored evaluation; nil while there is none.
     public func evaluation(of fen: String) async throws -> Evaluation? {
         try await lines(of: fen).first
-    }
-
-    /// One moment from a strong game of the last days where a single move
-    /// wins: the other side has just slipped, and the engine's second choice
-    /// is at least two pawns worse. Nil when none of a few games has one.
-    public func quietPosition(now: Date = .now) async throws -> QuietPosition? {
-        let recent: [GameRow] = try await rows("games", [
-            ("select", Self.columns), ("is_mirror", "is.false"), ("status", "in.(\"1-0\",\"0-1\")"),
-            ("last_move_time", "gte.\(now.addingTimeInterval(-3 * 86_400).ISO8601Format())"),
-            ("order", "last_move_time.desc.nullslast"), ("limit", "60"),
-        ])
-        for game in recent.sorted(by: { ($0.strength, $1.id) > ($1.strength, $0.id) }).prefix(5) {
-            let moves = try await replay(game.id)
-            guard let i = turningPoint(in: moves) else { continue }
-            let found = try await lines(of: moves[i].fen).map(\.pawns)
-            if found.count > 1, abs(found[0] - found[1]) >= 2 {
-                return QuietPosition(
-                    gameId: game.id, white: game.player(.white)?.name ?? "", black: game.player(.black)?.name ?? "",
-                    position: moves[i], solution: moves[i + 1])
-            }
-        }
-        return nil
-    }
-
-    public struct QuietPosition: Codable, Sendable {
-        public let gameId: String
-        public let white: String
-        public let black: String
-        public let position: ReplayPosition
-        public let solution: ReplayPosition
     }
 
     private func lines(of fen: String) async throws -> [Evaluation] {

@@ -1,4 +1,5 @@
 import ChessEverCore
+import ChessEverPictures
 import Foundation
 import Testing
 
@@ -255,4 +256,28 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     #expect(BoardAlert(fields) == alert)
     #expect(BoardAlert(["custom": ["a": ["game_id": "abc"]]])?.fen == nil)
     #expect(BoardAlert(["custom": ["a": ["game_id": "../x"]]]) == nil && BoardAlert([:]) == nil)
+}
+
+/// The order of a tournament's rounds comes from the phone's Dart code.
+@Test func listsRoundsAsThePhoneDoes() throws {
+    struct Case: Decodable {
+        struct Block: Decodable { let label: String, games: [String], matches: [String] }
+        let now: String, name: String, tours: [EventSection], rounds: [EventRound], games: [GameRow], order: [Block]
+    }
+    struct Rules: Decodable { let events: [Case] }
+    let path = ProcessInfo.processInfo.environment["WATCH_RULES"] ?? #filePath.components(separatedBy: "/apple/")[0] + "/fixtures/rules.json"
+    for (i, c) in try JSONDecoder().decode(Rules.self, from: Data(contentsOf: URL(fileURLWithPath: path))).events.enumerated() {
+        let found = eventOrder(sections: c.tours, rounds: c.rounds, games: c.games, event: c.name, now: timestamp(c.now)!)
+        #expect(found.map { "\($0.label) \($0.name)" } == c.order.map(\.label), "event \(i)")
+        #expect(found.map { $0.games.map(\.id) } == c.order.map(\.games), "event \(i)")
+        #expect(found.map { (teamMatches($0.games) ?? []).map { "\($0.home) \(scoreText($0.score(home: true))) \($0.away) \(scoreText($0.score(home: false))) \($0.games.count)" } } == c.order.map(\.matches), "event \(i)")
+    }
+}
+
+/// Tournament photos arrive as WebP, which watchOS does not read by itself.
+@Test func readsTheTournamentsPhotos() throws {
+    let root = URL(fileURLWithPath: #filePath.components(separatedBy: "/watch/apple/")[0])
+    let picture = try #require(photo(Data(contentsOf: root.appending(path: "assets/pngs/scene_dawn.webp")), pixels: 100))
+    #expect(max(picture.width, picture.height) == 100 && min(picture.width, picture.height) > 20)
+    #expect(photo(Data("RIFF1234WEBPnothing".utf8), pixels: 100) == nil && photo(Data("<html>not a picture</html>".utf8), pixels: 100) == nil)
 }

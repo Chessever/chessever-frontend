@@ -35,16 +35,16 @@ struct FaceCard: View {
         case .game(let game, let evaluation): GameCard(entry: entry, game: game, evaluation: evaluation)
         case .round(let round):
             VStack(alignment: .leading, spacing: 1) {
-                FadingText(text: round.event).font(.inter(15, .bold))
-                Text("\(round.name) starts in").font(.inter(12)).foregroundStyle(.secondary).lineLimit(1)
-                Text(entry.countdownText ?? "").font(.inter(20, .bold)).foregroundStyle(Color.brand).widgetAccentable()
+                FadingText(text: round.event).type(15, .bold)
+                Text("\(round.name) starts in").type(12).foregroundStyle(.secondary).lineLimit(1)
+                Text(entry.countdownText ?? "").type(20, .bold).foregroundStyle(Color.ink).widgetAccentable()
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
         case .nothing:
             VStack(alignment: .leading, spacing: 2) {
-                Text("ChessEver").font(.inter(15, .bold))
-                Text(entry.followed.isEmpty ? "Follow players on your iPhone" : "No connection yet").font(.inter(12)).foregroundStyle(.secondary)
+                Text("ChessEver").type(15, .bold)
+                Text(entry.followed.isEmpty ? "Follow players on your iPhone" : "No connection yet").type(12).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -81,13 +81,13 @@ private struct GameCard: View {
                 GeometryReader { box in
                     Capsule().fill(.white.opacity(0.25)).overlay(alignment: .leading) {
                         if let share = shownShare {
-                            Rectangle().fill(.white).frame(width: box.size.width * share).widgetAccentable()
+                            Rectangle().fill(Color(rgb: 0xDCE3D7)).frame(width: box.size.width * share).widgetAccentable()
                         }
                     }
                     .clipShape(Capsule())
                 }
                 .frame(height: 6)
-                if game.isPlaying { Text(evaluation?.label ?? "").font(.inter(14, .bold)).fixedSize() }
+                if game.isPlaying { Text(evaluation?.label ?? "").type(14, .bold).fixedSize() }
             }
             .opacity(stale ? 0.55 : 1)
             Spacer(minLength: 2)
@@ -109,11 +109,11 @@ private struct GameCard: View {
         let player = game.player(side), score = game.score(side)
         let strong = score.map { $0 == "1" } ?? bright
         let stale = FaceState.isStale(game, now: entry.date)
-        let style = Font.inter(15, strong ? .bold : .medium), name = surname(player?.name ?? "")
+        let name = surname(player?.name ?? "")
         return HStack(spacing: 5) {
             ColorMark(side: side)
             if fit == .all { Flag(federation: player?.fed, height: 10) }
-            if fit == .fading { FadingText(text: name).font(style) } else { Text(name).font(style).lineLimit(1).fixedSize() }
+            Group { if fit == .fading { FadingText(text: name) } else { Text(name).lineLimit(1).fixedSize() } }.type(15, strong ? .bold : .medium)
             Spacer(minLength: 4)
             time(score, side, strong, stale)
         }
@@ -121,7 +121,7 @@ private struct GameCard: View {
     }
 
     private func time(_ score: String?, _ side: Side, _ strong: Bool, _ stale: Bool) -> some View {
-        Text(score ?? FaceState.clock(game, side) ?? "").font(.inter(14.5, strong ? .bold : .medium))
+        Text(score ?? FaceState.clock(game, side) ?? "").type(14.5, strong ? .bold : .medium)
             .foregroundStyle(.white.opacity(stale ? 0.45 : strong ? 1 : 0.7)).fixedSize()
     }
 }
@@ -138,14 +138,14 @@ struct FaceDot: View {
             let top = entry.top(game)
             if let score = game.score(top) {
                 VStack(spacing: 2) {
-                    Text(score).font(.inter(22, .bold)).widgetAccentable()
+                    Text(score).type(22, .bold).widgetAccentable()
                     if mode == .fullColor { Flag(federation: game.player(top)?.fed, height: 9) }
                 }
                 .accessibilityLabel("\(surname(game.player(top)?.name ?? "")) scored \(score)")
             } else {
                 // White's share fills from the left, like the bar on the card.
                 Ring(share: evaluation?.whiteShare ?? 0) {
-                    Text(evaluation?.label ?? "–").font(.inter(14, .bold)).minimumScaleFactor(0.8)
+                    Text(evaluation?.label ?? "–").type(14, .bold).minimumScaleFactor(0.8)
                 } foot: {
                     HStack(spacing: 3) { ColorMark(side: top); if mode == .fullColor { Flag(federation: game.player(top)?.fed, height: 7) } }
                 }
@@ -155,9 +155,9 @@ struct FaceDot: View {
             // The last day before the round fills the ring.
             let left = (round.start ?? .distantFuture).timeIntervalSince(entry.date)
             Gauge(value: 1 - min(max(left / 86_400, 0), 1)) { Text("") } currentValueLabel: {
-                Text(short(left)).font(.inter(14, .bold))
+                Text(short(left)).type(14, .bold)
             }
-            .gaugeStyle(.accessoryCircularCapacity).tint(.brand).widgetAccentable()
+            .gaugeStyle(.accessoryCircularCapacity).tint(Color(rgb: 0xDCE3D7)).widgetAccentable()
             .accessibilityLabel("Next round").accessibilityValue(entry.countdownText ?? "")
         case .nothing: Image(systemName: "checkerboard.rectangle")
         }
@@ -181,7 +181,7 @@ private struct Ring<Middle: View, Foot: View>: View {
             ZStack {
                 Circle().trim(from: 0, to: 0.75).stroke(.white.opacity(0.25), style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(135))
-                Circle().trim(from: 0, to: 0.75 * share).stroke(.white, style: StrokeStyle(lineWidth: line, lineCap: .round))
+                Circle().trim(from: 0, to: 0.75 * share).stroke(Color(rgb: 0xDCE3D7), style: StrokeStyle(lineWidth: line, lineCap: .round))
                     .rotationEffect(.degrees(135)).widgetAccentable()
                 middle.padding(line * 1.5)
                 foot.frame(maxHeight: .infinity, alignment: .bottom)

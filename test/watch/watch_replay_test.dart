@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/utils/board_customization_utils.dart';
 import 'package:chessever2/watch/core/watch_eval.dart';
+import 'package:chessever2/watch/core/watch_event_layout.dart';
 import 'package:chessever2/watch/core/watch_models.dart';
 import 'package:chessever2/watch/core/watch_replay.dart';
 import 'package:chessever2/watch/core/watch_repository.dart';
@@ -82,8 +83,7 @@ void main() {
             if (i > 0)
               for (final c in comments[i - 1]) ...{
                 if (c.clock != null) 'clock': c.clock!.inMilliseconds / 1000,
-                if (c.eval?.pawns != null)
-                  'cp': (c.eval!.pawns! * 100).round(),
+                if (c.eval?.pawns != null) 'cp': (c.eval!.pawns! * 100).round(),
                 if (c.eval?.mate != null) 'mate': c.eval!.mate,
               },
           },
@@ -118,6 +118,27 @@ void main() {
     }
     for (final c in cases('scores')) {
       c['text'] = watchScore((c['value'] as num).toDouble());
+    }
+    for (final c in cases('events')) {
+      List<Map<String, dynamic>> rows(String key) =>
+          (c[key] as List).cast<Map<String, dynamic>>();
+      c['order'] = [
+        for (final s in watchEventSections(
+          tours: rows('tours').map(WatchTour.fromJson).toList(),
+          rounds: rows('rounds').map(WatchRound.fromJson).toList(),
+          games: rows('games').map(Games.fromJson).toList(),
+          now: DateTime.parse(c['now'] as String),
+          eventName: c['name'] as String?,
+        ))
+          {
+            'label': '${s.label} ${s.round.name}',
+            'games': [for (final g in s.games) g.id],
+            'matches': [
+              for (final m in s.matches ?? const <WatchTeamMatch>[])
+                '${m.home} ${watchScore(m.homeScore)} ${m.away} ${watchScore(m.awayScore)} ${m.games.length}',
+            ],
+          },
+      ];
     }
     String hex(int color) =>
         (color & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase();

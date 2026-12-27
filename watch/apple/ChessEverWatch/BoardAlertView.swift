@@ -31,8 +31,8 @@ struct BoardAlertView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.inter(17, .bold)).lineLimit(1).minimumScaleFactor(0.62)
-            FadingText(text: detail).font(.inter(12)).foregroundStyle(.secondary)
+            Text(title).type(17, .bold).lineLimit(1).minimumScaleFactor(0.62)
+            FadingText(text: detail).type(12).foregroundStyle(Color.quiet)
             if let alert {
                 BoardView(fen: newest?.fen ?? alert.fen ?? Self.start, lastMove: newest?.lastMove ?? alert.lastMove)
                     .frame(width: Self.side, height: Self.side).frame(maxWidth: .infinity).padding(.top, 2)

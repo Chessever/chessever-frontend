@@ -8,7 +8,7 @@ struct ChessEverWatchApp: App {
     var body: some Scene {
         WindowGroup {
             #if DEBUG
-            if let part = UserDefaults.standard.string(forKey: "part") { PartsPage(part: part) } else { root }
+            if UserDefaults.standard.string(forKey: "part") == "face" { FacePart(feed: SharedStore.feed()) } else { root }
             #else
             root
             #endif
