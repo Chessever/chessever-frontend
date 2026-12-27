@@ -14,7 +14,9 @@ List<Map<String, dynamic>> favoritesNotYetStored(
   final seen = storedFideIds.toSet();
   return [
     for (final row in rows)
-      if (row['fide_id'] == null || seen.add('${row['fide_id']}')) row,
+      if ((int.tryParse('${row['fide_id']}') ?? 0) <= 0 ||
+          seen.add('${row['fide_id']}'))
+        row,
   ];
 }
 

@@ -25,6 +25,14 @@ final favoritePlayersProviderNew =
       FavoritePlayersNotifierNew.new,
     );
 
+/// [fideId] when it names a player. Rosters write "0" for a player without
+/// one, so "0" and blanks are none: many players share them.
+String? usableFideId(String? fideId) {
+  final trimmed = fideId?.trim();
+  final number = int.tryParse(trimmed ?? '');
+  return number != null && number > 0 ? trimmed : null;
+}
+
 bool favoritePlayerMatchesIdentity(
   FavoritePlayer favorite, {
   String? fideId,
@@ -41,18 +49,49 @@ bool favoritePlayerMatchesIdentity(
       return storedMemorialIdentity.toLowerCase() ==
           requestedMemorialIdentity.toLowerCase();
     }
-    final normalizedFideId = fideId?.trim();
-    return normalizedFideId != null &&
-        normalizedFideId.isNotEmpty &&
-        favorite.fideId == normalizedFideId;
+    final normalizedFideId = usableFideId(fideId);
+    return normalizedFideId != null && favorite.fideId == normalizedFideId;
   }
 
-  final normalizedFideId = fideId?.trim();
-  if (normalizedFideId != null && normalizedFideId.isNotEmpty) {
+  final normalizedFideId = usableFideId(fideId);
+  if (normalizedFideId != null) {
     return favorite.fideId == normalizedFideId;
   }
   return favorite.playerName == playerName &&
       favorite.metadata['memorialSourceIdentity'] == null;
+}
+
+/// Every row to delete when this player is removed: the rows that match, and
+/// the doubles older builds stored with the title in the name, which share
+/// the FIDE ID of a matching row.
+List<FavoritePlayer> favoriteRowsToRemove(
+  List<FavoritePlayer> favorites, {
+  String? fideId,
+  required String playerName,
+  String? memorialSourceIdentity,
+}) {
+  final matched = {
+    for (final favorite in favorites)
+      if (favoritePlayerMatchesIdentity(
+        favorite,
+        fideId: fideId,
+        playerName: playerName,
+        memorialSourceIdentity: memorialSourceIdentity,
+      ))
+        favorite.id,
+  };
+  final fideIds = {
+    for (final favorite in favorites)
+      if (matched.contains(favorite.id) &&
+          usableFideId(favorite.fideId) != null)
+        usableFideId(favorite.fideId),
+  };
+  return [
+    for (final favorite in favorites)
+      if (matched.contains(favorite.id) ||
+          fideIds.contains(usableFideId(favorite.fideId)))
+        favorite,
+  ];
 }
 
 class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
@@ -232,12 +271,13 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       }
 
       // Check if already exists by fide_id to prevent duplicates
-      if (fideId != null && fideId.isNotEmpty) {
+      final knownFideId = usableFideId(fideId);
+      if (knownFideId != null) {
         final existing = await _supabase
             .from('user_favorite_players')
             .select('id')
             .eq('user_id', userId)
-            .eq('fide_id', fideId)
+            .eq('fide_id', knownFideId)
             .limit(1)
             .maybeSingle();
 
@@ -267,7 +307,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
           .upsert(
             {
               'user_id': userId,
-              'fide_id': fideId,
+              'fide_id': knownFideId,
               'player_name': playerName,
               'metadata': metadata,
             },
@@ -304,25 +344,12 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       final analyticsEpoch = AnalyticsService.instance.identityEpoch;
 
       final currentPlayers = state.valueOrNull ?? const <FavoritePlayer>[];
-      final matchedFavorite = currentPlayers
-          .where(
-            (favorite) => favoritePlayerMatchesIdentity(
-              favorite,
-              fideId: fideId,
-              playerName: playerName,
-              memorialSourceIdentity: memorialSourceIdentity,
-            ),
-          )
-          .firstOrNull;
-      // Older builds could store a player twice, once with the title in the
-      // name; removing the player removes every row with the same FIDE ID.
-      final matchedFideId = matchedFavorite?.fideId?.trim() ?? '';
-      final matches = [
-        for (final favorite in currentPlayers)
-          if (favorite.id == matchedFavorite?.id ||
-              (matchedFideId.isNotEmpty && favorite.fideId == matchedFideId))
-            favorite,
-      ];
+      final matches = favoriteRowsToRemove(
+        currentPlayers,
+        fideId: fideId,
+        playerName: playerName,
+        memorialSourceIdentity: memorialSourceIdentity,
+      );
 
       if (matches.isNotEmpty) {
         await _supabase
@@ -330,7 +357,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
             .delete()
             .eq('user_id', userId)
             .inFilter('id', [for (final match in matches) match.id]);
-      } else if ((fideId?.trim().isNotEmpty ?? false) ||
+      } else if (usableFideId(fideId) != null ||
           (memorialSourceIdentity?.trim().isNotEmpty ?? false)) {
         // An identity-scoped removal must never degrade to deleting every row
         // with the same display name.
@@ -348,7 +375,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       // Unfollowed means gone from My Space's faces too, even where the
       // player's Prep profile drew the face.
       unawaited(
-        spaceForgetUnfollowedPlayer(ref, matchedFavorite?.fideId ?? fideId),
+        spaceForgetUnfollowedPlayer(ref, matches.firstOrNull?.fideId ?? fideId),
       );
 
       // Refresh state

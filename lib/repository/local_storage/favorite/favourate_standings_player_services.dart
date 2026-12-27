@@ -18,8 +18,9 @@ final favoriteStandingsPlayerService = Provider<FavoriteStandingsPlayerService>(
 
 /// The same person: by FIDE ID when both sides have one, because the name can
 /// come with or without the title ("Carlsen, Magnus", "GM Carlsen, Magnus").
+/// "0" is no FIDE ID: many players share it.
 bool sameFavoritePlayer(PlayerStandingModel a, PlayerStandingModel b) =>
-    a.fideId != null && b.fideId != null
+    (a.fideId ?? 0) > 0 && (b.fideId ?? 0) > 0
         ? a.fideId == b.fideId
         : a.name == b.name;
 
@@ -134,7 +135,7 @@ class FavoriteStandingsPlayerService {
             .from('user_favorite_players')
             .delete()
             .eq('user_id', userId);
-        await (stored.fideId != null
+        await ((stored.fideId ?? 0) > 0
             ? rows.eq('fide_id', '${stored.fideId}')
             : rows.eq('player_name', stored.name));
 

@@ -75,6 +75,40 @@ void main() {
       );
     });
 
+    test('removing a player takes every row of theirs and nobody else', () {
+      List<String> removed(
+        List<FavoritePlayer> rows, {
+        String? fideId,
+        required String name,
+        String? memorial,
+      }) => [
+        for (final row in favoriteRowsToRemove(
+          rows,
+          fideId: fideId,
+          playerName: name,
+          memorialSourceIdentity: memorial,
+        ))
+          row.id,
+      ];
+
+      final rows = [
+        favorite(id: 'plain', name: 'Carlsen, Magnus', fideId: '1503014'),
+        favorite(id: 'titled', name: 'GM Carlsen, Magnus', fideId: '1503014'),
+        favorite(id: 'zero-a', name: 'Junior, Anna', fideId: '0'),
+        favorite(id: 'zero-b', name: 'Junior, Ben', fideId: '0'),
+      ];
+      expect(removed(rows, name: 'Carlsen, Magnus'), ['plain', 'titled']);
+      expect(removed(rows, fideId: '0', name: 'Junior, Anna'), ['zero-a']);
+
+      const memorial = 'memorial:memorial-aaaaaaaaaaaaaaaa';
+      final twice = [
+        favorite(id: 'a', name: 'Tal, M', memorialSourceIdentity: memorial),
+        favorite(id: 'b', name: 'Tal, Mihail', memorialSourceIdentity: memorial),
+        favorite(id: 'other', name: 'Tal, M'),
+      ];
+      expect(removed(twice, name: 'Tal, M', memorial: memorial), ['a', 'b']);
+    });
+
     test('a valid shared FIDE ID unifies the established player identity', () {
       final fischer = favorite(
         id: 'fischer',
