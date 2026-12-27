@@ -3,30 +3,32 @@
 --
 -- PREPARED, NOT APPROVED. This is not a migration and must not become one. It
 -- refuses to install, to plan, to change a row or to undo unless the session
--- says so first, and that takes the owner's yes for the rule being run,
--- outside live events:
+-- says so first, and that takes the owner's yes, outside live events:
 --
 --   set saved_file_order.approved = 'yes';
 --
--- Until the apps' fix every request of 200 or 250 games shared one created_at.
--- Two rules find a game's place in its file:
---
---   index  chess_game->>'id' holds it: "imported_17", "imported_<hash>_17".
---   disk   "local_<hash>" holds none (the installed desktop app's local
---          files). The order of the rows on disk stands in for it, and only
---          while no row of the upload was ever written again.
+-- Until the apps' fix every request of 250 games shared one created_at. A
+-- game's place in its file survives in chess_game->>'id': "imported_17",
+-- "imported_<hash>_17". The installed desktop app's local files ("local_<hash>")
+-- hold no place, and the order of their rows on disk is not the file's, so
+-- they stay as they are.
 --
 -- The unit is one upload: an account's requests that follow each other within
 -- ten seconds, over all its databases. saved_file_order_judge says for each
 -- why it is left out, or null when all of this holds:
 --
---   * nothing but this rule's games was saved in between, and none of them is
---     already in order (times less than a millisecond apart);
+--   * nothing else was saved in between, and none of it is already in order
+--     (times less than a millisecond apart);
 --   * every request but the last was full, and nothing follows a full last one
 --     within two minutes;
---   * index: places start at 0 and run on from request to request, one game
---     per place, with next to none missing;
---   * disk: one database, and every request as its one transaction wrote it.
+--   * places start at 0, or at 1 or 2 where the file's start could not be read,
+--     and run on from request to request, one game per place, with next to none
+--     missing.
+--
+-- One file is named: 16,500 games whose upload paused twice. Its three parts
+-- are known by a fingerprint of account and start (this repository is public).
+-- They count as one upload, which has to pass every test above and to hold
+-- exactly the places 0 to 16,500.
 --
 -- One failed test leaves the whole upload as it is.
 --
@@ -40,9 +42,9 @@
 -- imported once more, in the file's order. People following a shared database
 -- see the new order at once.
 --
---   select * from saved_file_order_count('index');     -- reads only
---   select saved_file_order_prepare('index');          -- replaces an open plan
---   select saved_file_order_run('index', 1, 5000);     -- until uploads = 0
+--   select * from saved_file_order_count();     -- reads only
+--   select saved_file_order_prepare();          -- replaces an open plan
+--   select saved_file_order_run(1, 5000);       -- until uploads = 0
 --   select saved_file_order_revert(1);
 
 begin;
@@ -60,7 +62,6 @@ select pg_temp.approved();
 
 create table if not exists public.saved_file_order_repairs (
   analysis_id uuid primary key,
-  rule text not null,
   user_id uuid not null,
   upload timestamptz not null,
   old_created_at timestamptz not null,
@@ -70,14 +71,14 @@ create table if not exists public.saved_file_order_repairs (
   batch integer
 );
 create index if not exists saved_file_order_repairs_open
-  on public.saved_file_order_repairs (rule, user_id, upload) where batch is null;
+  on public.saved_file_order_repairs (user_id, upload) where batch is null;
 alter table public.saved_file_order_repairs enable row level security;
 revoke all on public.saved_file_order_repairs from public, anon, authenticated;
 
 -- Every game of every upload that has equal times, with the reason why the
 -- upload is left out, or null. Reads only. p_user judges one account.
 create or replace function public.saved_file_order_judge(
-  p_rule text, p_user uuid default null
+  p_user uuid default null
 ) returns table (
   analysis_id uuid, user_id uuid, upload timestamptz, left_out text,
   old_created_at timestamptz, new_created_at timestamptz,
@@ -92,24 +93,26 @@ create or replace function public.saved_file_order_judge(
     where p_user is null or t.user_id = p_user
   ), read as (
     select s.id, s.user_id, s.folder_id, s.created_at, s.updated_at,
-           s.ctid as spot, s.xmin::text as version,
            case when s.source_game_id is null then s.chess_game ->> 'id' end as game_id
     from public.user_saved_analyses s
     where s.user_id in (select a.user_id from account a)
   ), game as (
     select r.*,
-           case when r.game_id ~ '^imported_([0-9a-f]{8}_)?[0-9]{1,8}$' then 'index'
-                when r.game_id ~ '^local_' then 'disk'
-                else 'other' end as kind,
+           coalesce(r.game_id ~ '^imported_([0-9a-f]{8}_)?[0-9]{1,8}$', false) as placed,
            substring(r.game_id from
              '^imported_(?:[0-9a-f]{8}_)?([0-9]{1,8})$')::integer as place
     from read r
   ), request as (
     select g.user_id, g.created_at, count(*) as n,
-           min(g.kind) as kind, min(g.kind) <> max(g.kind) as kinds,
+           bool_and(g.placed) as placed, bool_or(g.placed) as ours,
            min(g.place) as lo, max(g.place) as hi,
            count(distinct g.place) as places,
-           count(distinct g.version) as versions
+           array_position(array[
+             '8db42606372d34cd3ed08b9ad630d17adff079528c6457fedb5539159085f963',
+             'e87979c201aa5afc0d25d3768bc84477a8823e70946908dc68a501fbe57c342f',
+             '5925cb83d18909af4b37a3dba07ffab5dfac8230995e4b0f87a3bdd789394eff'
+           ], encode(sha256(convert_to(g.user_id::text || ':'
+                || extract(epoch from g.created_at)::text, 'UTF8')), 'hex')) as part
     from game g group by 1, 2
   ), spaced as (
     select r.*,
@@ -118,13 +121,13 @@ create or replace function public.saved_file_order_judge(
     from request r window w as (partition by r.user_id order by r.created_at)
   ), numbered as (
     select s.*, count(*) filter (
-             where s.since is null or s.since > interval '10 seconds')
+             where s.since is null
+                or (s.since > interval '10 seconds' and coalesce(s.part, 1) = 1))
              over (partition by s.user_id order by s.created_at) as upload_no
     from spaced s
   ), linked as (
     select n.*,
-           coalesce(n.until > interval '10 seconds', true) as is_last,
-           first_value(n.n) over w as first_n,
+           lead(n.created_at) over w is null as is_last,
            lag(n.hi) over w as before_hi
     from numbered n
     window w as (partition by n.user_id, n.upload_no order by n.created_at)
@@ -141,42 +144,35 @@ create or replace function public.saved_file_order_judge(
            count(*) > count(distinct g.place) as repeats,
            count(distinct g.place) < count(distinct g.game_id)
              or (bool_or(g.game_id ~ '^imported_[0-9]+$')
-                 and count(*) > count(distinct g.place)) as two_files,
-           count(distinct g.folder_id) as databases
+                 and count(*) > count(distinct g.place)) as two_files
     from measured m join game g using (user_id, created_at)
     group by 1, 2
   ), upload as (
     select m.user_id, m.upload_no, min(m.created_at) as started,
            max(m.created_at) as ended, sum(m.n) as games,
-           bool_or(m.kind = p_rule) as ours, max(m.n) as largest,
+           bool_or(m.ours) as ours, max(m.n) as largest,
            case
              when bool_or(m.since < interval '1 millisecond'
                           or m.until < interval '1 millisecond')
                then 'already in order, or a new upload beside it'
-             when bool_or(m.kinds or m.kind <> p_rule)
-               then 'other games saved in between'
-             when bool_or(m.is_last and m.n in (200, 250)
+             when not bool_and(m.placed) then 'other games saved in between'
+             when bool_or(m.is_last and m.n = 250
                           and m.until < interval '2 minutes')
                then 'may go on after a pause'
-             when p_rule = 'index' then case
-               when bool_or(h.two_files) then 'two files in it'
-               when min(m.lo) <> 0 then 'does not start at 0'
-               when bool_or(m.lo < m.before_hi
-                            or (m.lo = m.before_hi and not h.repeats))
-                 then 'places do not run on'
-               when bool_or(m.n > 250 or (not m.is_last and case
-                      when h.repeats then m.n <> 250
-                      else m.n + m.missing < 250 end))
-                 then 'a request was not full'
-               when sum(m.missing) > greatest(2, sum(m.n) / 50)
-                 then 'too many places missing'
-               end
-             when bool_or(h.databases > 1) then 'saved into several databases'
-             when bool_or(m.versions > 1) then 'a game was changed since'
-             when bool_or(not m.is_last
-                          and (m.n not in (200, 250) or m.n <> m.first_n))
-               or max(m.n) > max(m.first_n)
+             when bool_or(h.two_files) then 'two files in it'
+             when min(m.lo) > 2 then 'starts after place 2'
+             when bool_or(m.lo < m.before_hi
+                          or (m.lo = m.before_hi and not h.repeats))
+               then 'places do not run on'
+             when bool_or(m.n > 250 or (not m.is_last and case
+                    when h.repeats then m.n <> 250
+                    else m.n + m.missing < 250 end))
                then 'a request was not full'
+             when sum(m.missing) > greatest(2, sum(m.n) / 50)
+               then 'too many places missing'
+             when count(m.part) > 0 and (count(m.part) <> 3
+                    or min(m.lo) <> 0 or max(m.hi) <> 16500)
+               then 'the named file is not whole'
            end as left_out
     from measured m join held h using (user_id, upload_no)
     group by 1, 2
@@ -185,7 +181,7 @@ create or replace function public.saved_file_order_judge(
            g.created_at, g.updated_at,
            row_number() over (
              partition by u.user_id, u.upload_no
-             order by g.place, g.created_at, g.spot) - 1 as nth
+             order by g.place, g.created_at, g.id) - 1 as nth
     from upload u
     join measured m using (user_id, upload_no)
     join game g on g.user_id = m.user_id and g.created_at = m.created_at
@@ -200,18 +196,18 @@ create or replace function public.saved_file_order_judge(
   -- judge:end
 $$;
 
-create or replace function public.saved_file_order_count(p_rule text)
+create or replace function public.saved_file_order_count()
 returns table (outcome text, uploads bigint, games bigint)
 language sql stable set search_path = '' as $$
   select coalesce(j.left_out, 'certain'), count(distinct (j.user_id, j.upload)), count(*)
-  from public.saved_file_order_judge(p_rule) j group by 1 order by 3 desc;
+  from public.saved_file_order_judge() j group by 1 order by 3 desc;
 $$;
 
 -- Stores the plan for what is certain, in place of an open one. Accounts that
 -- saved anything in the last ten minutes wait for the next plan. p_user plans
 -- one account: the largest take most of a minute to read.
 create or replace function public.saved_file_order_prepare(
-  p_rule text, p_user uuid default null
+  p_user uuid default null
 ) returns jsonb language plpgsql set search_path = '' as $$
 declare v_games integer;
 begin
@@ -219,14 +215,14 @@ begin
     raise exception 'saved_file_order_repair is prepared, not approved';
   end if;
   delete from public.saved_file_order_repairs r
-  where r.rule = p_rule and r.batch is null
+  where r.batch is null
     and (p_user is null or r.user_id = p_user);
   insert into public.saved_file_order_repairs
-    (analysis_id, rule, user_id, upload, old_created_at, new_created_at,
+    (analysis_id, user_id, upload, old_created_at, new_created_at,
      old_updated_at, new_updated_at)
-  select j.analysis_id, p_rule, j.user_id, j.upload, j.old_created_at,
+  select j.analysis_id, j.user_id, j.upload, j.old_created_at,
          j.new_created_at, j.old_updated_at, j.new_updated_at
-  from public.saved_file_order_judge(p_rule, p_user) j
+  from public.saved_file_order_judge(p_user) j
   where j.left_out is null
     and not exists (
       select 1 from public.user_saved_analyses s
@@ -238,7 +234,7 @@ $$;
 
 -- Repairs whole uploads until at least p_rows games are done.
 create or replace function public.saved_file_order_run(
-  p_rule text, p_batch integer, p_rows integer default 5000
+  p_batch integer, p_rows integer default 5000
 ) returns jsonb language plpgsql set search_path = '' as $$
 declare
   v_upload record;
@@ -256,7 +252,7 @@ begin
   for v_upload in
     select r.user_id, r.upload, count(*) as games
     from public.saved_file_order_repairs r
-    where r.rule = p_rule and r.batch is null
+    where r.batch is null
     group by 1, 2 order by 1, 2
   loop
     exit when v_games >= p_rows;
@@ -265,12 +261,12 @@ begin
         updated_at = case when s.updated_at = r.old_updated_at
                           then r.new_updated_at else s.updated_at end
     from public.saved_file_order_repairs r
-    where r.analysis_id = s.id and r.rule = p_rule and r.batch is null
+    where r.analysis_id = s.id and r.batch is null
       and r.user_id = v_upload.user_id and r.upload = v_upload.upload
       and s.created_at = r.old_created_at;
     get diagnostics v_n = row_count;
     update public.saved_file_order_repairs r set batch = p_batch
-    where r.rule = p_rule and r.batch is null
+    where r.batch is null
       and r.user_id = v_upload.user_id and r.upload = v_upload.upload;
     v_games := v_games + v_n;
     v_uploads := v_uploads + 1;
@@ -305,13 +301,13 @@ begin
 end;
 $$;
 
-revoke execute on function public.saved_file_order_judge(text, uuid)
+revoke execute on function public.saved_file_order_judge(uuid)
   from public, anon, authenticated, service_role;
-revoke execute on function public.saved_file_order_count(text)
+revoke execute on function public.saved_file_order_count()
   from public, anon, authenticated, service_role;
-revoke execute on function public.saved_file_order_prepare(text, uuid)
+revoke execute on function public.saved_file_order_prepare(uuid)
   from public, anon, authenticated, service_role;
-revoke execute on function public.saved_file_order_run(text, integer, integer)
+revoke execute on function public.saved_file_order_run(integer, integer)
   from public, anon, authenticated, service_role;
 revoke execute on function public.saved_file_order_revert(integer)
   from public, anon, authenticated, service_role;
