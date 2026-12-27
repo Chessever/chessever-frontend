@@ -528,6 +528,12 @@ group's id). It also gets Apple's webhook, so iPhone and Mac changes usually arr
 at once; Android waits for this job. Both stores are only read. The logs are
 public, so `scripts/ci/store_status_reading.py` prints counts, never states.
 
+GitHub does not start the schedule reliably, so each run starts the next one:
+its `next` job waits 15 minutes in the `store-status-timer` environment (a wait
+timer, no runner and no secrets) and then dispatches the workflow with the run's
+own token. One run is therefore always shown as waiting. To stop it, disable the
+workflow; after enabling it again, start it once by hand.
+
 `STORE_READING_SECRET` in the `release` environment signs the reading and must
 equal the Worker's secret of the same name. A store that cannot be read is a
 warning on the run, not a failure: the Worker tells the group after six hours

@@ -5,6 +5,8 @@
 name: Store status
 
 on:
+  # GitHub ignored this schedule for hours when it was new, so the `next` job
+  # below keeps the readings going by itself. This one restarts it if it stops.
   schedule:
     - cron: "7,22,37,52 * * * *"
   # A release run creates the version Apple's webhook then talks about by id only.
@@ -21,16 +23,15 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: store-status
-  cancel-in-progress: false
-
 jobs:
   read:
     name: Read the stores
     if: github.ref == 'refs/heads/stable'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: store-status
+      cancel-in-progress: false
     # The store keys live here. No deployment record: this deploys nothing.
     environment:
       name: release
@@ -62,3 +63,35 @@ jobs:
           ANNOUNCE: ${{ inputs.announce }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python scripts/ci/store_status_reading.py
+
+  # Starts the next reading. The environment's wait timer holds this job for 15
+  # minutes without using a runner. Only the newest run goes on, so extra runs
+  # never add a second chain. Disabling the workflow ends it.
+  next:
+    name: Next reading in 15 minutes
+    needs: read
+    if: always() && github.ref == 'refs/heads/stable'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    environment:
+      name: store-status-timer
+      deployment: false
+    steps:
+      - name: Start the next reading, unless a newer run does
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          newer=$(gh api "repos/$GH_REPO/actions/workflows/store-status.yml/runs?per_page=20" \
+            --jq "[.workflow_runs[] | select(.run_number > $GITHUB_RUN_NUMBER and .status != \"completed\")] | length")
+          if [ "$newer" -gt 0 ]; then
+            echo 'A newer run is already waiting.'
+            exit 0
+          fi
+          for attempt in 1 2 3 4 5; do
+            gh workflow run store-status.yml --ref stable && exit 0
+            sleep $((attempt * 15))
+          done
+          exit 1
