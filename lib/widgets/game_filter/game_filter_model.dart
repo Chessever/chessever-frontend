@@ -543,6 +543,13 @@ class GameFilterHelper {
   static bool isInPlay(GamesTourModel game, {DateTime? now}) {
     if (!game.hasStarted) return false;
     if (!game.effectiveGameStatus.isOngoing) return false;
+    return movedLately(game, now: now);
+  }
+
+  /// The date half of [isInPlay]: moved today (UTC) or within [inPlayCarry].
+  /// A game nobody ever closed keeps its ongoing status for good, so a live
+  /// mark needs this too.
+  static bool movedLately(GamesTourModel game, {DateTime? now}) {
     final comparisonTime = now ?? DateTime.now();
     final moved = _ownLastMoveTime(game);
     if (moved == null) {

@@ -343,9 +343,16 @@ void main() {
   test('a broadcast game without a result never shows a guessed one', () {
     // Wells - Udovenko, London 2026: no clocks, Black a piece up on the way,
     // White won. Counting pieces showed 0-1 and then a draw.
-    for (final fen in [
-      '5r2/1R4b1/p5kp/1p6/2p1P3/6P1/PP3P1P/4R1K1 w - - 1 34',
-      'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3',
+    // Only the board may decide before that: here Black has given mate.
+    for (final (fen, unentered) in [
+      (
+        '5r2/1R4b1/p5kp/1p6/2p1P3/6P1/PP3P1P/4R1K1 w - - 1 34',
+        GameStatus.ongoing,
+      ),
+      (
+        'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3',
+        GameStatus.blackWins,
+      ),
     ]) {
       for (final clock in [null, 0, 377]) {
         GameStatus shown(String status) => GamesTourModel.fromGame(
@@ -368,7 +375,7 @@ void main() {
             ],
           }),
         ).effectiveGameStatus;
-        expect(shown('*'), GameStatus.ongoing);
+        expect(shown('*'), unentered);
         expect(shown('1-0'), GameStatus.whiteWins);
       }
     }

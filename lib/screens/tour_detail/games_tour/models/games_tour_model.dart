@@ -606,10 +606,37 @@ class GamesTourModel {
     }
   }
 
-  /// The result as the broadcast or the PGN gives it, never one worked out
-  /// here. A clock that is missing or at zero says nothing about who won, so
-  /// the game stays unfinished until its result is entered.
-  GameStatus get effectiveGameStatus => gameStatus;
+  /// The entered result, or before there is one, what the board itself
+  /// proves: checkmate, stalemate, a dead position. Desktop has the same
+  /// rule. Neither the clocks nor the pieces say who won: every other game
+  /// stays unfinished until its result is entered.
+  GameStatus get effectiveGameStatus => gameStatus.isFinished
+      ? gameStatus
+      : _provenByBoard(fen) ?? gameStatus;
+
+  /// Lists ask for every game many times over, so each position is read once.
+  static final Map<String, GameStatus?> _provenResults = {};
+
+  static GameStatus? _provenByBoard(String? fen) {
+    if (fen == null || fen.isEmpty) return null;
+    if (_provenResults.length >= 4000) _provenResults.clear();
+    return _provenResults.putIfAbsent(fen, () {
+      try {
+        final position = Chess.fromSetup(Setup.parseFen(fen));
+        if (position.isCheckmate) {
+          return position.turn == Side.white
+              ? GameStatus.blackWins
+              : GameStatus.whiteWins;
+        }
+        if (position.isStalemate || position.isInsufficientMaterial) {
+          return GameStatus.draw;
+        }
+      } catch (_) {
+        // A partial or broken position proves nothing.
+      }
+      return null;
+    });
+  }
 
   @override
   bool operator ==(Object other) {
