@@ -17,7 +17,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-double _dayWidthFor() => 11.w;
+/// The least room a title gets beside a short bar.
+double _titleWidthFor() => 270.w;
 
 /// The chart's handle for the page's tabs.
 class EventTimelineChartHandle extends ChangeNotifier {
@@ -55,7 +56,7 @@ class EventTimelineChartHandle extends ChangeNotifier {
   /// screen on Past and Upcoming, whatever the [width].
   static int dayFor(EventPeriod period, {required double width}) {
     final today = timelineDay(DateTime.now());
-    final away = math.max(45, (width * 0.75 / _dayWidthFor()).ceil() + 1);
+    final away = math.max(45, (width * 0.75 / timelineDayWidth).ceil() + 1);
     return switch (period) {
       EventPeriod.past => today - away,
       EventPeriod.current => today,
@@ -112,7 +113,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   };
 
   late final Listenable _repaint;
-  late final Listenable _headerRepaint;
 
   ScrollPosition? _position;
   Timer? _settleTimer;
@@ -135,7 +135,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   late int _anchorDay;
   late int _todayDay;
   late EventPeriod _period;
-  double _dayWidth = 0;
   double _centreDays = 0;
   double? _viewportWidth;
   int? _lastVisibleFirst;
@@ -148,17 +147,8 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     _todayDay = _anchorDay;
     _period = EventPeriod.current;
     _repaint = Listenable.merge([_offset, _pressed]);
-    _headerRepaint = _offset;
     widget.handle._attach(this);
     _scheduleInitialize();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_dayWidth <= 0) {
-      _dayWidth = _targetDayWidth();
-    }
   }
 
   @override
@@ -194,13 +184,11 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     super.dispose();
   }
 
-  double _targetDayWidth() => _dayWidthFor();
-
   /// The day at a quarter of the width, where [_goToDay] puts its day.
   int? get _quarterDay {
     final pos = _position;
-    if (pos == null || !pos.hasPixels || _dayWidth <= 0) return _pendingDay;
-    return _anchorDay + (pos.pixels / _dayWidth).round();
+    if (pos == null || !pos.hasPixels) return _pendingDay;
+    return _anchorDay + (pos.pixels / timelineDayWidth).round();
   }
 
   @override
@@ -208,7 +196,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     final colors = context.colors;
     final textScaler = MediaQuery.textScalerOf(context);
     final titleFontSize = 12.f;
-    final maxTitleWidth = 170.w;
+    final maxTitleWidth = _titleWidthFor();
     final metricsKey = (
       textScaler.scale(titleFontSize),
       maxTitleWidth,
@@ -221,12 +209,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       _titleCache.clear();
       _laneCaches.clear();
       _lanedEntries.clear();
-    }
-
-    final targetDayWidth = _targetDayWidth();
-    if (_dayWidth != targetDayWidth) {
-      _dayWidth = targetDayWidth;
-      _scheduleGeometryFix();
     }
 
     _todayDay = timelineDay(widget.now);
@@ -251,13 +233,8 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
         lanes.clear();
         lanes.add(
           _liveFirst(entries),
-          extentOf: (entry) => _extentOf(
-            entry,
-            context,
-            targetDayWidth,
-            textScaler,
-            maxTitleWidth,
-          ),
+          extentOf: (entry) =>
+              _extentOf(entry, context, textScaler, maxTitleWidth),
         );
         _lanedEntries[group] = entries;
         _lastVisibleFirst = null;
@@ -292,7 +269,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
         liveIds: widget.liveIds,
         now: widget.now,
         offsetListenable: _offset,
-        dayWidthOf: () => _dayWidth,
+        dayWidth: timelineDayWidth,
         pressedListenable: _pressed,
         barHeight: painterBarHeight,
         lanePitch: painterLanePitch,
@@ -375,7 +352,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       );
     }
 
-    Widget buildContent(double width) {
+    Widget buildContent() {
       final slivers = <Widget>[];
       for (final group in EventTimelineGroup.values) {
         final expanded = !_collapsed.contains(group);
@@ -395,12 +372,10 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       return Column(
         children: [
           TimelineDateHeader(
-            width: width,
             anchorDay: _anchorDay,
             todayDay: _todayDay,
             offsetListenable: _offset,
-            dayWidthOf: () => _dayWidth,
-            repaint: _headerRepaint,
+            dayWidth: timelineDayWidth,
             loading: timeline.loading,
           ),
           if (timeline.failed)
@@ -411,10 +386,27 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
               },
             ),
           Expanded(
-            child: CustomScrollView(
-              primary: true,
-              physics: const AlwaysScrollableScrollPhysics(),
-              slivers: slivers,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                RepaintBoundary(
+                  child: CustomPaint(
+                    painter: TimelineDayColumnsPainter(
+                      anchorDay: _anchorDay,
+                      todayDay: _todayDay,
+                      offsetListenable: _offset,
+                      dayWidth: timelineDayWidth,
+                      colors: colors,
+                      isLight: context.isLightTheme,
+                    ),
+                  ),
+                ),
+                CustomScrollView(
+                  primary: true,
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: slivers,
+                ),
+              ],
             ),
           ),
         ],
@@ -439,7 +431,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
               builder: (context, constraints) {
                 final width = constraints.maxWidth;
                 _noteWidth(width);
-                return buildContent(width);
+                return buildContent();
               },
             ),
           ),
@@ -455,10 +447,10 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     if (pos == null || !pos.hasViewportDimension || width == null) {
       return null;
     }
-    if (_dayWidth <= 0) return null;
     final offset = pos.pixels;
-    final leftDay = _anchorDay + (offset - width / 4) / _dayWidth;
-    final rightDay = _anchorDay + (width + offset - width / 4) / _dayWidth;
+    final leftDay = _anchorDay + (offset - width / 4) / timelineDayWidth;
+    final rightDay =
+        _anchorDay + (width + offset - width / 4) / timelineDayWidth;
     final first = leftDay.floor();
     final last = math.max(first, rightDay.ceil() - 1);
     return (
@@ -576,7 +568,6 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   ({double left, double right}) _extentOf(
     EventTimelineEntry entry,
     BuildContext context,
-    double finalDayWidth,
     TextScaler textScaler,
     double maxTitleWidth,
   ) {
@@ -588,12 +579,12 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       textScaler: textScaler,
       maxWidth: timelineTitleRoom(
         entry,
-        dayWidth: finalDayWidth,
+        dayWidth: timelineDayWidth,
         least: maxTitleWidth,
       ),
     );
-    final left = entry.firstDay * finalDayWidth;
-    final barRight = (entry.lastDay + 1) * finalDayWidth;
+    final left = entry.firstDay * timelineDayWidth;
+    final barRight = (entry.lastDay + 1) * timelineDayWidth;
     final textStart =
         (state == TimelineBarState.live ? timelineDotSpace : 0) +
         timelineTitlePad;
@@ -819,7 +810,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     if (lanes == null) return null;
     final textScaler = MediaQuery.textScalerOf(context);
     final titleFontSize = 12.f;
-    final maxTitleWidth = 170.w;
+    final maxTitleWidth = _titleWidthFor();
     final barHeight = textScaler.scale(titleFontSize) + 12.h;
     final lanePitch = barHeight + 6.h;
     final bars = layoutTimelineBars(
@@ -827,7 +818,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       lanes: lanes,
       anchorDay: _anchorDay,
       offset: _position?.pixels ?? _offset.value,
-      dayWidth: _dayWidth,
+      dayWidth: timelineDayWidth,
       width: width,
       barHeight: barHeight,
       lanePitch: lanePitch,
@@ -872,8 +863,8 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     final pixels = pos.pixels;
     if (_offset.value != pixels) _offset.value = pixels;
     final width = _viewportWidth;
-    if (!_suppressCentreCapture && width != null && _dayWidth > 0) {
-      _centreDays = (pixels + width / 4) / _dayWidth;
+    if (!_suppressCentreCapture && width != null) {
+      _centreDays = (pixels + width / 4) / timelineDayWidth;
     }
     _updatePeriod();
     _applyVisibleDerived(fromBuild: false, settled: false);
@@ -902,10 +893,13 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     if (pos == null || !pos.hasViewportDimension || width == null) {
       return _period;
     }
-    final todayX =
-        (_todayDay - _anchorDay) * _dayWidth - pos.pixels + width / 4;
-    if (todayX < 0) return EventPeriod.upcoming;
-    if (todayX > width) return EventPeriod.past;
+    // Current holds until most of today's column has left the view.
+    final todayCentre =
+        (_todayDay + 0.5 - _anchorDay) * timelineDayWidth -
+        pos.pixels +
+        width / 4;
+    if (todayCentre < 0) return EventPeriod.upcoming;
+    if (todayCentre > width) return EventPeriod.past;
     return EventPeriod.current;
   }
 
@@ -946,13 +940,10 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
   void _applyGeometryFix() {
     final pos = _position;
     final width = _viewportWidth;
-    if (pos == null ||
-        !pos.hasViewportDimension ||
-        width == null ||
-        _dayWidth <= 0) {
+    if (pos == null || !pos.hasViewportDimension || width == null) {
       return;
     }
-    final target = _centreDays * _dayWidth - width / 4;
+    final target = _centreDays * timelineDayWidth - width / 4;
     if ((target - pos.pixels).abs() > 0.5) {
       _suppressCentreCapture = true;
       _adjusting = true;
@@ -972,7 +963,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       _pendingDay = day;
       return;
     }
-    final target = (day - _anchorDay) * _dayWidth;
+    final target = (day - _anchorDay) * timelineDayWidth;
     final width = pos.viewportDimension;
     final delta = target - pos.pixels;
     if (delta.abs() < 0.5) {
@@ -1036,7 +1027,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
     _offset.value = pos.pixels;
     if (_pendingDay case final pending?) {
       _pendingDay = null;
-      final target = (pending - _anchorDay) * _dayWidth;
+      final target = (pending - _anchorDay) * timelineDayWidth;
       _suppressCentreCapture = true;
       _adjusting = true;
       _scrollController.jumpTo(target);
@@ -1044,7 +1035,7 @@ class _EventTimelineChartState extends ConsumerState<EventTimelineChart> {
       _suppressCentreCapture = false;
       _offset.value = pos.pixels;
     }
-    _centreDays = (pos.pixels + width / 4) / _dayWidth;
+    _centreDays = (pos.pixels + width / 4) / timelineDayWidth;
     _settled = true;
     _onSettled();
   }
