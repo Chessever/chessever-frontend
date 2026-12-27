@@ -174,74 +174,65 @@ class GuestSnapshot {
   const GuestSnapshot({
     required this.guestId,
     required this.signIn,
+    required this.savedAt,
     this.rows = const GuestRows(),
     this.rest,
-    this.refusals = 0,
+    this.refusedDays = 0,
+    this.refusedOn,
   });
 
   final String guestId;
   final GuestSignIn signIn;
+  final DateTime savedAt;
 
-  /// What has no place in the account yet.
+  /// All the guest had. Empty once [rest] is planned.
   final GuestRows rows;
 
-  /// The rows still to write, once every folder is there. From then on nothing
-  /// is compared again: what reached the account and was removed there since
-  /// must not come back.
+  /// The rows still to write into the account. It only shrinks: what reached
+  /// the account and was removed there since must not come back.
   final GuestJoinPlan? rest;
 
-  /// How often the server refused all that is left.
-  final int refusals;
+  /// On how many days the server refused all that is left, and the last one.
+  final int refusedDays;
+  final String? refusedOn;
 
-  /// What still waits after [plan] was written as far as [result] says, or
-  /// null when nothing does.
-  GuestSnapshot? after(GuestJoinPlan plan, GuestWriteResult result) {
-    final left = result.left;
-    if (left.isEmpty) return null;
-    final refused = refusals + (result.refusedOnly ? 1 : 0);
-    if (refused >= 3) return null;
-    if (rest != null || !result.foldersOpen) {
-      return GuestSnapshot(
-        guestId: guestId,
-        signIn: signIn,
-        // Late settings would replace what the reader chose meanwhile.
-        rest: GuestJoinPlan({
-          for (final entry in left.tables.entries)
-            if (!kGuestChoices.contains(entry.key)) entry.key: entry.value,
-        }),
-        refusals: refused,
-      );
-    }
-    List<GuestRow> open(String table, List<GuestRow> rows) =>
-        left.tables.containsKey(table) ? rows : const [];
+  GuestSnapshot withRest(GuestJoinPlan rest) => GuestSnapshot(
+    guestId: guestId,
+    signIn: signIn,
+    savedAt: savedAt,
+    rest: rest,
+    refusedDays: refusedDays,
+    refusedOn: refusedOn,
+  );
+
+  /// All of [rest] was refused at [now]. One sign-in asks several times, so a
+  /// day counts once.
+  GuestSnapshot refusedAt(DateTime now) {
+    final day = now.toUtc().toIso8601String().substring(0, 10);
+    if (day == refusedOn) return this;
     return GuestSnapshot(
       guestId: guestId,
       signIn: signIn,
-      rows: GuestRows(
-        players: open('user_favorite_players', rows.players),
-        events: open('user_favorite_events', rows.events),
-        folders: rows.folders,
-        games: rows.games,
-        pins: rows.pins,
-        mutes: open('user_muted_events', rows.mutes),
-        books: open('book_subscriptions', rows.books),
-        settings: left.tables.containsKey('user_engine_settings')
-            ? rows.settings
-            : null,
-        notifications: left.tables.containsKey('user_notification_preferences')
-            ? rows.notifications
-            : null,
-      ),
-      refusals: refused,
+      savedAt: savedAt,
+      rest: rest,
+      refusedDays: refusedDays + 1,
+      refusedOn: day,
     );
   }
+
+  /// Whether asking again is over: refused on three days, and two weeks old,
+  /// so that a fault on our side can be put right in time.
+  bool isOver(DateTime now) =>
+      refusedDays >= 3 && now.difference(savedAt) >= const Duration(days: 14);
 
   String encode() => jsonEncode({
     'guest': guestId,
     'signIn': signIn.toJson(),
+    'savedAt': savedAt.toUtc().toIso8601String(),
     'rows': rows.toJson(),
     'rest': rest?.tables,
-    'refusals': refusals,
+    'refusedDays': refusedDays,
+    'refusedOn': refusedOn,
   });
 
   static GuestSnapshot? tryDecode(String raw) {
@@ -252,11 +243,13 @@ class GuestSnapshot {
       return GuestSnapshot(
         guestId: guestId,
         signIn: GuestSignIn.fromJson(json['signIn'] as Map),
+        savedAt: DateTime.parse(json['savedAt'] as String),
         rows: GuestRows.fromJson(json['rows'] as Map),
         rest: json['rest'] is Map
             ? GuestJoinPlan.fromJson(json['rest'] as Map)
             : null,
-        refusals: json['refusals'] is int ? json['refusals'] as int : 0,
+        refusedDays: json['refusedDays'] as int,
+        refusedOn: json['refusedOn'] as String?,
       );
     } catch (_) {
       return null;
@@ -279,7 +272,7 @@ const Map<String, String> kGuestTables = {
 };
 
 /// Only ever planned over nothing, or over the defaults the app wrote a moment
-/// ago: these replace the row.
+/// ago: written right then, these replace the row.
 const Set<String> kGuestChoices = {
   'user_engine_settings',
   'user_notification_preferences',
@@ -309,30 +302,67 @@ class GuestJoinPlan {
   List<GuestRow> of(String table) => tables[table] ?? const [];
 
   bool get isEmpty => tables.isEmpty;
+
+  int get length => tables.values.fold(0, (sum, rows) => sum + rows.length);
+
+  GuestJoinPlan withRows(String table, List<GuestRow> rows) =>
+      GuestJoinPlan({...tables, table: rows});
 }
 
-/// How far a plan was written.
-class GuestWriteResult {
-  const GuestWriteResult({
-    required this.left,
-    this.stopped,
-    this.replan = false,
-  });
+/// What of a plan the account still lacks. [refused] when the server said no to
+/// all of that, rather than not now.
+typedef GuestWriteResult = ({GuestJoinPlan left, bool refused});
 
-  final GuestJoinPlan left;
+/// [plan] after the account turned out to have a folder like [folder] already,
+/// made since the plan was: its own Likes take the guest's likes, and any other
+/// folder gets a free name.
+GuestJoinPlan resolveGuestFolderClash(
+  GuestJoinPlan plan,
+  GuestRow folder,
+  List<GuestRow> accountFolders,
+) {
+  final id = folder['id'];
+  final others = [
+    for (final row in plan.of('user_folders'))
+      if (row['id'] != id) row,
+  ];
+  final likes = accountFolders
+      .where((own) => own['is_liked_games'] == true)
+      .firstOrNull;
+  if (folder['is_liked_games'] == true && likes != null) {
+    List<GuestRow> moved(List<GuestRow> rows, String column) => [
+      for (final row in rows)
+        row[column] == id ? {...row, column: likes['id']} : row,
+    ];
+    return plan
+        .withRows('user_folders', moved(others, 'parent_id'))
+        .withRows(
+          'user_saved_analyses',
+          moved(plan.of('user_saved_analyses'), 'folder_id'),
+        )
+        .withRows(
+          'user_space_shortcuts',
+          moved(plan.of('user_space_shortcuts'), 'target_id'),
+        );
+  }
+  final taken = {
+    for (final row in [...accountFolders, ...others]) _text(row['name']),
+  };
+  return plan.withRows('user_folders', [
+    for (final row in plan.of('user_folders'))
+      row['id'] == id
+          ? {...row, 'name': _freeName(_text(row['name']), taken)}
+          : row,
+  ]);
+}
 
-  /// What ended the writing before its end: no connection, a busy server.
-  final Object? stopped;
-
-  /// The account got a folder of the same name, or its Likes, meanwhile.
-  final bool replan;
-
-  /// Folders are missing that can still be written.
-  bool get foldersOpen =>
-      replan || (stopped != null && left.of('user_folders').isNotEmpty);
-
-  /// All that is left was refused, not missed.
-  bool get refusedOnly => stopped == null && !replan && !left.isEmpty;
+/// [name], or the first free "[name] N". A name is used once in an account.
+String _freeName(String name, Set<String> taken) {
+  var free = name;
+  for (var n = 2; !taken.add(free); n++) {
+    free = '$name $n';
+  }
+  return free;
 }
 
 /// The columns a saved game is copied with. Named one by one: the others are
@@ -540,18 +570,13 @@ GuestJoinPlan planGuestJoin({
                 !shared(own);
       if (same) return folderIds[id] = _text(own['id']);
     }
-    // A name is used once in an account.
-    var free = name;
-    for (var n = 2; !takenNames.add(free); n++) {
-      free = '$name $n';
-    }
     folders.add({
       for (final column in kGuestFolderColumns)
         if (folder.containsKey(column)) column: folder[column],
       'id': copy,
       'user_id': target,
       'parent_id': parent,
-      'name': free,
+      'name': _freeName(name, takenNames),
     });
     return folderIds[id] = copy;
   }
