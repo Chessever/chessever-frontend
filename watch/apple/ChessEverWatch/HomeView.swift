@@ -84,18 +84,21 @@ struct Note: View {
 
 /// Runs only while someone looks: the wrist is up and the app is in front.
 private struct WhileAwake: ViewModifier {
+    let subject: [String]
     let work: () async -> Void
     @Environment(\.scenePhase) private var phase
     @Environment(\.isLuminanceReduced) private var dimmed
+    private struct Look: Equatable { let awake: Bool, subject: [String] }
 
     func body(content: Content) -> some View {
         let awake = phase == .active && !dimmed
-        content.task(id: awake) { if awake { await work() } }
+        content.task(id: Look(awake: awake, subject: subject)) { if awake { await work() } }
     }
 }
 
 extension View {
-    func whileAwake(_ work: @escaping () async -> Void) -> some View { modifier(WhileAwake(work: work)) }
+    /// Starts again when `subject` changes, and ends when the page closes.
+    func whileAwake(_ subject: [String] = [], _ work: @escaping () async -> Void) -> some View { modifier(WhileAwake(subject: subject, work: work)) }
 }
 
 /// A tournament as its own photo with the name on it. Without a photo the card

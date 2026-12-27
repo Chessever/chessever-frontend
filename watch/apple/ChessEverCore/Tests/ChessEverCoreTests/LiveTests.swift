@@ -135,6 +135,14 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     #expect(join.contains("id=in.(a,b)"))
 }
 
+/// The live service crashes on this message under any other label (500, 27 December 2026).
+@Test func theFirstLiveMessageIsLabelledAsJson() async throws {
+    let server = Server([("GET", json(["status": 410, "token": "t", "messages": []])), ("POST", json(["status": 200])), ("GET", json(["status": 410]))])
+    do { for try await _ in HeldRequests(feed: feed(server)).changes(gameIds: ["a"]) {} } catch {}
+    let first = try #require(await server.requests.first { $0.httpMethod == "POST" })
+    #expect(first.value(forHTTPHeaderField: "Content-Type") == "application/json")
+}
+
 @MainActor @Test func aLateReadNeverTakesAMoveBack() async {
     let rounds = json([["live_round_ids": ["r1"]]])
     let server = Server([
