@@ -98,6 +98,7 @@ class PendingFavoriteSelectionsNotifier
                   .select('id')
                   .eq('user_id', user.id)
                   .eq('fide_id', fideId)
+                  .limit(1)
                   .maybeSingle();
 
           if (existing != null) {
