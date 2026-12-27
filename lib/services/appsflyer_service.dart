@@ -790,7 +790,9 @@ class AppsflyerService {
 
       final installAt = appsFlyerSignupAttributionTime(
         payload: cachedData,
-        accountCreatedAt: account.createdAt,
+        // A guest's user is older than their account: that begins with the
+        // address the sign-up confirmed.
+        accountCreatedAt: account.emailConfirmedAt ?? account.createdAt,
         now: DateTime.now().toUtc(),
       );
       if (installAt == null) {
