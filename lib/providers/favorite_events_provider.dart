@@ -34,8 +34,13 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   int _confirmedEdits = 0;
   String? _confirmedEditUserId;
 
+  /// False between an invalidation and the next build, when `state` is shut.
+  bool _alive = true;
+
   @override
   Future<List<FavoriteEvent>> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     return await _loadFavorites();
   }
 
@@ -416,7 +421,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
         current: star.metadata,
         patch: patch,
         show: (changes) {
-          if (_getCurrentUserId() != userId) return;
+          if (!_alive || _getCurrentUserId() != userId) return;
           final next = [
             for (final e in state.valueOrNull ?? const <FavoriteEvent>[])
               e.eventId == eventId

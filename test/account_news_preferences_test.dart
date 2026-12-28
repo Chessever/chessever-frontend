@@ -23,6 +23,8 @@ class _MemoryCache implements AppDatabase {
   @override
   Future<void> setString(String key, String value) async => values[key] = value;
   @override
+  Future<void> remove(String key) async => values.remove(key);
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -552,29 +554,85 @@ void main() {
     expect(after.fpReminderMinutes, isNull);
   });
 
-  test('a waiting email answer is never filed as someone else\'s yes', () {
-    WaitingEmailAnswer next(
-      bool yes, {
-      bool same = true,
-      bool guest = true,
-      String? known,
-      bool news = true,
-    }) => waitingEmailAnswer(
-      yes: yes,
-      sameAccount: same,
-      fromGuest: guest,
-      known: known,
-      getsNews: news,
-    );
-    expect(next(true), WaitingEmailAnswer.file);
-    expect(next(true, same: false), WaitingEmailAnswer.drop);
-    expect(next(false, same: false), WaitingEmailAnswer.file);
-    // Another signed-in person's answer waits for them.
-    expect(next(true, same: false, guest: false), WaitingEmailAnswer.keep);
-    expect(next(false, same: false, guest: false), WaitingEmailAnswer.keep);
-    // Answered or unsubscribed since.
-    expect(next(true, known: 'no'), WaitingEmailAnswer.drop);
-    expect(next(true, news: false), WaitingEmailAnswer.drop);
+  group('the email answer given at sign-up', () {
+    late ({String id, bool guest})? account;
+    late String? known;
+    late bool offline;
+    late List<(String, bool)> filed;
+    late _MemoryCache phone;
+    late SignUpEmailAnswers answers;
+    setUp(() {
+      account = null;
+      known = null;
+      offline = false;
+      filed = [];
+      phone = _MemoryCache();
+      answers = SignUpEmailAnswers(
+        storage: () => phone,
+        account: () => account,
+        rpc: (name, [params]) async {
+          await Future<void>.delayed(Duration.zero);
+          if (offline) throw StateError('offline');
+          if (name == 'my_email_choice') return known;
+          final yes = params!['p_yes'] as bool;
+          filed.add((account!.id, yes));
+          return known = yes ? 'yes' : 'no';
+        },
+      );
+    });
+
+    test('is filed once, though sign-in asks at the same moment', () async {
+      account = (id: 'new', guest: false);
+      await Future.wait([
+        answers.retry(),
+        answers.finish(true),
+        answers.retry(),
+      ]);
+      expect(filed, [('new', true)]);
+      expect(phone.values, isEmpty);
+    });
+
+    test('waits for its own account after a failed save', () async {
+      account = (id: 'new', guest: false);
+      offline = true;
+      await answers.finish(true);
+      expect(filed, isEmpty);
+      offline = false;
+      await answers.retry();
+      expect(filed, [('new', true)]);
+    });
+
+    test('follows a guest who makes an account', () async {
+      account = (id: 'guest', guest: true);
+      await answers.finish(true);
+      await answers.retry();
+      expect(filed, isEmpty);
+      account = (id: 'guest', guest: false);
+      await answers.retry();
+      expect(filed, [('guest', true)]);
+    });
+
+    for (final yes in [true, false]) {
+      test('never moves to another account (${yes ? 'yes' : 'no'})', () async {
+        account = (id: 'guest', guest: true);
+        await answers.finish(yes);
+        account = (id: 'someone else', guest: false);
+        await answers.retry();
+        expect(filed, isEmpty);
+        expect(phone.values, isEmpty);
+      });
+    }
+
+    test('gives way to a later answer', () async {
+      account = (id: 'new', guest: false);
+      offline = true;
+      await answers.finish(true);
+      offline = false;
+      known = 'no';
+      await answers.retry();
+      expect(filed, isEmpty);
+      expect(phone.values, isEmpty);
+    });
   });
 
   test('a star from the calendar stays listed until its event is over', () {

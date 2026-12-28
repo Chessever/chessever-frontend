@@ -16,9 +16,20 @@ final emailTopicsProvider =
     );
 
 class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
+  bool _alive = true;
+  String? _owner;
+  Future<void> _tail = Future.value();
+  int _waiting = 0;
+
+  /// What the account has, once a change is on its way.
+  EmailTopics? _saved;
+
   @override
   Future<EmailTopics?> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     final user = ref.watch(currentUserProvider.select((user) => user?.id));
+    _owner = user;
     if (user == null) return null;
     return _topics(await Supabase.instance.client.rpc('my_email_topics'));
   }
@@ -27,110 +38,123 @@ class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
       ? (weekly: row['weekly'] == true, news: row['news'] == true)
       : null;
 
-  Future<void> set({bool? weekly, bool? news}) async {
+  /// Shown at once and saved one after another, also when the page closes.
+  Future<void> set({bool? weekly, bool? news}) {
     final before = state.valueOrNull;
-    if (before == null) return;
-    final next = (weekly: weekly ?? before.weekly, news: news ?? before.news);
-    state = AsyncData(next);
-    try {
-      final saved = await Supabase.instance.client.rpc(
-        'set_my_email_topics',
-        params: {
-          'p_weekly': next.weekly,
-          'p_news': next.news,
-          'p_source': 'app settings',
-        },
-      );
-      // Older than this choice, whatever sign-up left on the phone.
-      await AppDatabase.instance.remove(_pendingAnswerKey);
-      // A later tap already shows its own answer.
-      if (state.valueOrNull == next) state = AsyncData(_topics(saved));
-    } catch (_) {
-      if (state.valueOrNull == next) state = AsyncData(before);
-      rethrow;
-    }
+    final owner = _owner;
+    if (before == null || owner == null) return Future.value();
+    if (_waiting++ == 0) _saved = before;
+    EmailTopics changed(EmailTopics topics) =>
+        (weekly: weekly ?? topics.weekly, news: news ?? topics.news);
+    state = AsyncData(changed(before));
+    bool mine() => Supabase.instance.client.auth.currentUser?.id == owner;
+
+    final write = _tail.then((_) async {
+      try {
+        final saved = _saved;
+        if (saved == null || !mine()) return;
+        final next = changed(saved);
+        _saved = _topics(
+          await Supabase.instance.client
+              .rpc(
+                'set_my_email_topics',
+                params: {
+                  'p_weekly': next.weekly,
+                  'p_news': next.news,
+                  'p_source': 'app settings',
+                },
+              )
+              .timeout(const Duration(seconds: 20)),
+        );
+        // Older than this choice, whatever sign-up left on the phone.
+        await signUpEmailAnswers.forget();
+      } finally {
+        if (--_waiting == 0 && _alive && mine()) state = AsyncData(_saved);
+      }
+    });
+    _tail = write.catchError((Object _) {});
+    return write;
   }
 }
 
-const _pendingAnswerKey = 'email_choice_pending';
+/// The answer to "Can we email you?". Consent is only ever the person's own:
+/// it is filed for the account that finishes the sign-up it was given in, or
+/// for that same guest once they make an account. It never moves to another
+/// account, a no as little as a yes.
+final signUpEmailAnswers = SignUpEmailAnswers(
+  storage: () => AppDatabase.instance,
+  account: () {
+    final user = Supabase.instance.client.auth.currentUser;
+    return user == null ? null : (id: user.id, guest: user.isAnonymous);
+  },
+  rpc: (name, [params]) =>
+      Supabase.instance.client.rpc<Object?>(name, params: params),
+);
 
-/// The answer to "Can we email you?" while sign-up is still under way. Only in
-/// memory: someone who leaves before the end is asked again.
-bool? _signUpAnswer;
+class SignUpEmailAnswers {
+  SignUpEmailAnswers({
+    required this.storage,
+    required this.account,
+    required this.rpc,
+  });
 
-void keepEmailChoice(bool? yes) => _signUpAnswer = yes;
+  final AppDatabase Function() storage;
+  final ({String id, bool guest})? Function() account;
+  final Future<Object?> Function(String name, [Map<String, dynamic>? params])
+  rpc;
 
-/// What becomes of an answer that could not be filed when it was given.
-enum WaitingEmailAnswer { file, drop, keep }
+  static const _key = 'email_choice_pending';
+  Future<void> _tail = Future.value();
 
-/// Consent is only ever the person's own: a waiting yes counts for the very
-/// account it was given with, and only while that account has neither answered
-/// since ([known]) nor stopped our emails ([getsNews]). A guest's no is safe
-/// for whoever signs in after them, a signed-in person's is not ours to move.
-WaitingEmailAnswer waitingEmailAnswer({
-  required bool yes,
-  required bool sameAccount,
-  required bool fromGuest,
-  required String? known,
-  required bool getsNews,
-}) {
-  if (!sameAccount && !fromGuest) return WaitingEmailAnswer.keep;
-  if (known != null) return WaitingEmailAnswer.drop;
-  final own = yes ? sameAccount && getsNews : true;
-  return own ? WaitingEmailAnswer.file : WaitingEmailAnswer.drop;
-}
+  /// Sign-up ended with [yes] for the account now signed in. A guest has no
+  /// address, so theirs waits.
+  Future<void> finish(bool yes) => _inTurn((owner) async {
+    await storage().setString(_key, jsonEncode({'yes': yes, 'user': owner.id}));
+    if (!owner.guest) await _file(owner.id, yes);
+  });
 
-/// Files the sign-up answer under the signed-in account, or one that waits
-/// from before. A guest has no address, so theirs waits, tied to them. Never
-/// throws and never waits long: sign-up goes on.
-Future<void> sendPendingEmailChoice() async {
-  try {
-    await _sendPendingEmailChoice().timeout(const Duration(seconds: 5));
-  } catch (error) {
-    debugPrint('[EmailChoice] Not sent yet: $error');
-  }
-}
-
-Future<void> _sendPendingEmailChoice() async {
-  final client = Supabase.instance.client;
-  final user = client.auth.currentUser;
-  if (user == null) return;
-  final db = AppDatabase.instance;
-
-  final answer = _signUpAnswer;
-  _signUpAnswer = null;
-  if (answer != null) {
-    await db.setString(
-      _pendingAnswerKey,
-      jsonEncode({'yes': answer, 'user': user.id, 'guest': user.isAnonymous}),
-    );
-  }
-  if (user.isAnonymous) return;
-
-  var yes = answer;
-  if (yes == null) {
-    final json = await db.getString(_pendingAnswerKey);
+  /// Files an answer that waits for the account now signed in, and drops one
+  /// that belongs to any other.
+  Future<void> retry() => _inTurn((owner) async {
+    final json = await storage().getString(_key);
     if (json == null) return;
     final waiting = jsonDecode(json) as Map<String, dynamic>;
-    yes = waiting['yes'] as bool;
-    final topics = await client.rpc('my_email_topics');
-    // No confirmed address yet to file it under.
-    if (topics is! Map) return;
-    final next = waitingEmailAnswer(
-      yes: yes,
-      sameAccount: waiting['user'] == user.id,
-      fromGuest: waiting['guest'] == true,
-      known: await client.rpc('my_email_choice') as String?,
-      getsNews: topics['news'] == true,
-    );
-    if (next == WaitingEmailAnswer.keep) return;
-    if (next == WaitingEmailAnswer.drop) return db.remove(_pendingAnswerKey);
+    if (waiting['user'] != owner.id) return storage().remove(_key);
+    if (owner.guest) return;
+    // Answered since, in Settings or from an email: that one stands.
+    if (await rpc('my_email_choice') != null) return storage().remove(_key);
+    await _file(owner.id, waiting['yes'] as bool);
+  });
+
+  Future<void> forget() => _inTurn((_) => storage().remove(_key));
+
+  Future<void> _file(String owner, bool yes) async {
+    if (account()?.id != owner) return;
+    final saved = await rpc('set_my_email_choice', {
+      'p_yes': yes,
+      'p_source': 'app sign-up',
+    });
+    // Null: no confirmed address yet to file it under.
+    if (saved != null) await storage().remove(_key);
   }
-  if (client.auth.currentUser?.id != user.id) return;
-  final saved = await client.rpc(
-    'set_my_email_choice',
-    params: {'p_yes': yes, 'p_source': 'app sign-up'},
-  );
-  // Null: no confirmed address yet.
-  if (saved != null) await db.remove(_pendingAnswerKey);
+
+  /// One at a time, for the account signed in when asked. Never throws and
+  /// never holds the caller long: sign-up goes on.
+  Future<void> _inTurn(
+    Future<void> Function(({String id, bool guest}) owner) work,
+  ) async {
+    try {
+      final owner = account();
+      if (owner == null) return;
+      final turn = _tail.then(
+        (_) => work(owner).timeout(const Duration(seconds: 20)),
+      );
+      _tail = turn.catchError((Object error) {
+        debugPrint('[EmailChoice] Not sent yet: $error');
+      });
+      await _tail.timeout(const Duration(seconds: 5), onTimeout: () {});
+    } catch (error) {
+      debugPrint('[EmailChoice] Not sent yet: $error');
+    }
+  }
 }

@@ -3,7 +3,6 @@ import 'dart:math' as math;
 import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
-import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/guest_session_provider.dart';
 import 'package:chessever2/providers/pending_favorite_players_provider.dart';
@@ -129,6 +128,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
     // still in view under Home: it must not turn into another step then.
     final leaving =
         useRef<({List<NotificationStepPlayer> players, int count})?>(null);
+    // The answer to "Can we email you?" lives and ends with this sign-up.
+    final emailAnswer = useRef<bool?>(null);
     final isAuthenticated =
         leaving.value == null && user != null && user.isAnonymous != true;
 
@@ -139,8 +140,6 @@ class OnboardingFlowScreen extends HookConsumerWidget {
 
     useEffect(() {
       ref.read(countryDropdownProvider);
-      // An answer from a sign-up left halfway is not this person's.
-      keepEmailChoice(null);
 
       // Log onboarding start for affiliate tracking
       AnalyticsService.instance.trackEventDetached('Onboarding Started');
@@ -179,6 +178,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
         context,
         journey: journey,
         signIn: attempt,
+        emailAnswer: emailAnswer.value,
       );
       if (!entered) leaving.value = null;
     }
@@ -320,7 +320,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                       topPadding: topPadding,
                       bottomPadding: bottomPadding,
                       onAnswer: (yes) async {
-                        keepEmailChoice(yes);
+                        emailAnswer.value = yes;
                         await goToPage(5);
                       },
                     ),
@@ -338,6 +338,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                           await markOnboardingComplete(
                             context,
                             journey: journey,
+                            emailAnswer: emailAnswer.value,
                           );
                         },
                       )
@@ -357,7 +358,11 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                             selected: selectedCount(),
                           );
                           hold();
-                          await continueAsGuest(context, journey: journey);
+                          await continueAsGuest(
+                            context,
+                            journey: journey,
+                            emailAnswer: emailAnswer.value,
+                          );
                         },
                       ),
                   ],
@@ -436,6 +441,7 @@ Future<bool> signInFromOnboarding(
   BuildContext context, {
   required OnboardingTelemetry journey,
   required Future<AppUser> Function(AuthController auth) signIn,
+  bool? emailAnswer,
 }) async {
   // The container outlives this widget; see [markOnboardingComplete].
   final container = ProviderScope.containerOf(context, listen: false);
@@ -465,7 +471,11 @@ Future<bool> signInFromOnboarding(
     return false;
   }
   if (context.mounted) {
-    await markOnboardingComplete(context, journey: journey);
+    await markOnboardingComplete(
+      context,
+      journey: journey,
+      emailAnswer: emailAnswer,
+    );
   }
   return true;
 }
@@ -479,6 +489,7 @@ Future<bool> signInFromOnboarding(
 Future<void> continueAsGuest(
   BuildContext context, {
   required OnboardingTelemetry journey,
+  bool? emailAnswer,
 }) async {
   // The container outlives this widget; see [markOnboardingComplete].
   final container = ProviderScope.containerOf(context, listen: false);
@@ -522,7 +533,11 @@ Future<void> continueAsGuest(
   }
 
   if (context.mounted) {
-    await markOnboardingComplete(context, journey: journey);
+    await markOnboardingComplete(
+      context,
+      journey: journey,
+      emailAnswer: emailAnswer,
+    );
   }
 }
 

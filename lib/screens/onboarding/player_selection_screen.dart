@@ -472,6 +472,7 @@ class PlayerSelectionContent extends HookConsumerWidget {
 Future<void> markOnboardingComplete(
   BuildContext context, {
   OnboardingTelemetry? journey,
+  bool? emailAnswer,
 }) async {
   final container = ProviderScope.containerOf(context, listen: false);
   try {
@@ -500,7 +501,7 @@ Future<void> markOnboardingComplete(
       }
     }
 
-    await sendPendingEmailChoice();
+    if (emailAnswer != null) await signUpEmailAnswers.finish(emailAnswer);
     await container.read(onboardingRepositoryProvider).markCompleted(user.id);
     final favoritePlayers = container.read(favoritePlayersProviderNew);
     final favoriteCount = favoritePlayers.valueOrNull?.length;

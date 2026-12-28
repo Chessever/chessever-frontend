@@ -144,12 +144,15 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               // Out of reach while the phone lets nothing through.
               IgnorePointer(
                 ignoring: phoneOn == false,
-                child: AnimatedOpacity(
-                  opacity: phoneOn == false ? .35 : 1,
-                  duration: const Duration(milliseconds: 200),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [..._players(), ..._events()],
+                child: ExcludeSemantics(
+                  excluding: phoneOn == false,
+                  child: AnimatedOpacity(
+                    opacity: phoneOn == false ? .35 : 1,
+                    duration: const Duration(milliseconds: 200),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [..._players(), ..._events()],
+                    ),
                   ),
                 ),
               ),
@@ -441,13 +444,20 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     await ref
         .read(notificationPreferencesProvider.notifier)
         .setFavoritePlayerNewsAlerts(on);
+    // With every bell off no news could come: this yes rings them again.
+    final ring =
+        on &&
+        favorites.every((p) => p.metadata[kFavoriteAlertChoiceKey] == false);
     await Future.wait([
       for (final p in favorites)
-        if (PlayerAlerts.ownOf(p.metadata) case final own?)
-          if (own.news != on)
-            notifier.updateMetadata(p.id, {
-              kFavoriteAlertsKey: own.copyWith(news: on).toJson(),
-            }),
+        if (<String, dynamic>{
+              if (ring) kFavoriteAlertChoiceKey: true,
+              if (PlayerAlerts.ownOf(p.metadata) case final own?
+                  when own.news != on)
+                kFavoriteAlertsKey: own.copyWith(news: on).toJson(),
+            }
+            case final patch when patch.isNotEmpty)
+          notifier.updateMetadata(p.id, patch),
     ]);
   }
 

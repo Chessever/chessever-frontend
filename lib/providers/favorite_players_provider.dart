@@ -73,8 +73,13 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     return '$_cacheKeyPrefix$userId';
   }
 
+  /// False between an invalidation and the next build, when `state` is shut.
+  bool _alive = true;
+
   @override
   Future<List<FavoritePlayer>> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     return await _loadFavorites(preferCacheFirst: true);
   }
 
@@ -369,7 +374,7 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       current: player.metadata,
       patch: patch,
       show: (changes) {
-        if (_supabase.auth.currentUser?.id != userId) return;
+        if (!_alive || _supabase.auth.currentUser?.id != userId) return;
         final next = [
           for (final p in state.valueOrNull ?? const <FavoritePlayer>[])
             p.id == id
