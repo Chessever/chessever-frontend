@@ -22,9 +22,9 @@ on:
         type: boolean
         default: true
       watch:
-        description: "iOS: build the Apple Watch app and embed it in the IPA"
+        description: "iOS: include the Apple Watch app. Leave ON: a public iPhone version without it removes the app from people's watches"
         type: boolean
-        default: false
+        default: true
       store:
         description: "Destination: testing = TestFlight + Play internal testing (no review); review = Play production + App Store review, manual release; build-only = keep the AAB/IPA as run artifacts"
         type: choice
@@ -112,9 +112,9 @@ jobs:
             echo '::error::Select at least one platform.'
             exit 1
           fi
-          if [ "$BUILD_WATCH" = true ] && [ "$BUILD_IOS" != true ]; then
-            echo '::error::The Apple Watch app ships inside the iOS build; select iOS too.'
-            exit 1
+          # The watch app only exists inside the iOS build, so an Android-only run ignores the switch.
+          if [ "$BUILD_IOS" = true ] && [ "$BUILD_WATCH" != true ]; then
+            echo "::warning title=No Apple Watch app::This iPhone build ships WITHOUT the Apple Watch app (watch is off). Once it is public, the app disappears from people's watches."
           fi
           if [ "$STORE" != review ] && { [ "$ANDROID_DRAFT" = true ] || [ "$REPLACE_PENDING_IOS_REVIEW" = true ]; }; then
             echo '::error::android_draft and replace_pending_ios_review only apply when store is review.'
@@ -592,7 +592,7 @@ jobs:
         env:
           ANDROID_RESULT: ${{ needs.android.result }}
           IOS_RESULT: ${{ needs.ios.result }}
-          BUILD_WATCH: ${{ inputs.watch }}
+          BUILD_WATCH: ${{ inputs.ios && inputs.watch }}
           IOS_XCODE: ${{ needs.ios.outputs.xcode }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

@@ -42,7 +42,7 @@ class PlayerBiography {
       about: about,
       birthDate: _text(raw['birthDate']) ?? _text(json['birthYear']),
       titleYear: _text(raw['titleYear']),
-      peakRating: rating is int && rating > 0 ? rating : null,
+      peakRating: rating is num && rating > 0 ? rating.round() : null,
       peakMonth: peak is Map ? _text(peak['month']) : null,
     );
   }
@@ -67,9 +67,11 @@ final playerBiographyProvider = FutureProvider.autoDispose
             .timeout(const Duration(seconds: 10));
         if (response.statusCode == 404) return null;
         if (response.statusCode == 200) {
-          return PlayerBiography.fromJson(
-            jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>,
-          );
+          final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+          if (decoded is Map<String, dynamic>) {
+            return PlayerBiography.fromJson(decoded);
+          }
+          return null;
         }
       } catch (error) {
         debugPrint('[Player biography] $fideId unavailable: $error');

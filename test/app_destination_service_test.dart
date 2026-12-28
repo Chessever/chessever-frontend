@@ -33,6 +33,7 @@ import 'package:chessever2/screens/for_you/discovery/providers/discovery_provide
 import 'package:chessever2/screens/favorites/favorites_tab_screen.dart';
 import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
 import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
+import 'package:chessever2/screens/group_event/directory/events_directory_screen.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/library/twic_contents_screen.dart';
@@ -197,10 +198,7 @@ void main() {
           type == null ? isEmpty : {type},
         );
         expect(child.read(reportsDateProvider), DateTime.utc(2026, 10, 28));
-        expect(
-          repo.requests.last.types,
-          type == null ? isEmpty : {type},
-        );
+        expect(repo.requests.last.types, type == null ? isEmpty : {type});
         expect(repo.requests.last.dateFrom, DateTime.utc(2026, 10, 28));
         expect(repo.requests.last.dateTo, DateTime.utc(2026, 10, 28));
         expect(parent.read(reportsGameTypeProvider), {ReportGameType.marathon});
@@ -744,7 +742,7 @@ void main() {
         expect(opened, isEmpty);
         // Nothing pushed over Home by the navigator either: no second copy
         // of a section the dock holds.
-        expect(find.byType(GroupEventScreen), findsNothing);
+        expect(find.byType(EventsDirectoryScreen), findsNothing);
         expect(find.text('home'), findsOneWidget);
         expect(
           container.read(homeChromeRevealRequestProvider),

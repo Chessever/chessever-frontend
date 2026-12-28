@@ -33,7 +33,8 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 - No Shorebird patches, except in an extreme situation or for a fix that is really needed: then with the owner's yes for that exact patch, first on `staging` and tried on a real phone.
 - Read `docs/ci/github-actions-release.md` before changing or triggering a release; store builds and Shorebird patches run only from its workflows.
 - Dispatching a release, patch, promote or store-products workflow starts it at once with store credentials (there is no approval step), so dispatch one only when the owner asked for it.
-- Never pass `--allow-native-diffs`: a change to `android/`, `ios/`, `watchos/`, native plugins or dart-defines ships as a store release.
+- The Apple Watch app ships inside the iPhone app (`watch/README.md`): leave `watch` on in Mobile release, because a public iPhone version without it removes the app from people's watches.
+- Never pass `--allow-native-diffs`: a change to `android/`, `ios/`, `watch/apple/`, native plugins or dart-defines ships as a store release.
 
 ## Code hazards
 

@@ -72,7 +72,9 @@ class MemorialPlayerKnowledge extends StatelessWidget {
         value: formatMemorialProfileDate(player.deathDate),
         detail: [
           if (age != null) 'Aged $age',
-          if (about?.deathPlace case final place?) place,
+          if (about?.deathPlace?.trim() case final place?
+              when place.isNotEmpty)
+            place,
         ].join(' · '),
       ),
       if (honoraryTitle != null || player.title?.trim().isNotEmpty == true)

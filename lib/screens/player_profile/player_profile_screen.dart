@@ -392,6 +392,15 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           .read(playerLiveStreaksProvider(streakFideId))
           .isNotEmpty;
     }
+    final initialFideId = widget.fideId;
+    if (initialFideId != null &&
+        initialFideId > 0 &&
+        !_accountOnly &&
+        !_isMemorial) {
+      _biography = ref
+          .read(playerBiographyProvider(initialFideId))
+          .valueOrNull;
+    }
     final storedTab = ref.read(_tabProvider);
     final requestedTab = widget.initialTab ?? storedTab;
     final askForInitialGames =
@@ -495,6 +504,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   }
 
   Future<void> _handleTabSelection(int index) async {
+    if (index < 0 || index >= _availableTabs.length) return;
     HapticFeedbackService.buttonPress();
     final nextTab = _availableTabs[index];
     final currentTab = _currentTab;
@@ -532,6 +542,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   DateTime? _tabTappedAt;
 
   void _handlePageChanged(int index) {
+    if (index < 0 || index >= _availableTabs.length) return;
     final nextTab = _availableTabs[index];
     final currentTab = _currentTab;
     _pendingInitialTab = null;
@@ -1881,6 +1892,10 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         currentSelection: _tabIndex(selectedTab),
         onSelectionChanged: _handleTabSelection,
         notifyOnReselect: true,
+        isScrollable:
+            tabOptions.length > 3 &&
+            MediaQuery.textScalerOf(context).scale(14) > 18,
+        visibleSegments: 3.3,
       ),
     );
   }
@@ -2038,8 +2053,10 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 memorialSourceIdentity: widget.memorialSourceIdentity,
               );
             case PlayerProfileTab.biography:
+              final biography = _biography;
+              if (biography == null) return const SizedBox.shrink();
               return PlayerBiographyTab(
-                biography: _biography!,
+                biography: biography,
                 title: effectiveTitle,
               );
           }

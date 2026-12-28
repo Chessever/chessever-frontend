@@ -31,7 +31,6 @@ enum EventPeriod {
 /// One read of the website's public Events directory
 /// (`/api/events/directory?view=timeline`).
 typedef EventDirectorySelection = ({
-  EventDirectoryFilter filter,
   EventPeriod period,
   String query,
   String? date,
@@ -40,7 +39,6 @@ typedef EventDirectorySelection = ({
 });
 
 const EventDirectorySelection defaultEventDirectory = (
-  filter: EventDirectoryFilter.all,
   period: EventPeriod.current,
   query: '',
   date: null,
@@ -50,7 +48,8 @@ const EventDirectorySelection defaultEventDirectory = (
 
 class EventCardData {
   EventCardData(Map<String, dynamic> json, {int? timelineRenderedAt})
-    : slug = json['slug'] as String,
+    : raw = json,
+      slug = json['slug'] as String,
       title = json['title'] as String,
       state = json['state'] as String,
       start = json['start'] as String?,
@@ -76,6 +75,9 @@ class EventCardData {
       round = json['round'] as String?,
       nextRoundAt = json['nextRoundAt'] as String?,
       nextRoundDateOnly = json['nextRoundDateOnly'] == true;
+
+  /// The card as the website sent it, kept for the offline cache.
+  final Map<String, dynamic> raw;
 
   final String slug;
   final String title;
@@ -226,6 +228,42 @@ class EventDirectoryPage {
 
 List<Map<String, dynamic>> _objects(Object? json) =>
     (json as List? ?? const []).cast<Map<String, dynamic>>();
+
+/// One page of every event, in the three baked groups the list shows:
+/// Major Events, Chess.com and everything else (the FIDE calendar and
+/// community entries).
+class EventDirectoryMergedPage {
+  const EventDirectoryMergedPage({
+    required this.major,
+    required this.chesscom,
+    required this.other,
+    this.nextPage,
+  });
+
+  final List<EventCardData> major;
+  final List<EventCardData> chesscom;
+  final List<EventCardData> other;
+  final int? nextPage;
+
+  factory EventDirectoryMergedPage.fromJson(Map<String, dynamic> json) {
+    List<EventCardData> cards(String key) => [
+      for (final card in _objects(json[key])) EventCardData(card),
+    ];
+    return EventDirectoryMergedPage(
+      major: cards('major'),
+      chesscom: cards('chesscom'),
+      other: cards('other'),
+      nextPage: json['nextPage'] as int?,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'major': [for (final card in major) card.raw],
+    'chesscom': [for (final card in chesscom) card.raw],
+    'other': [for (final card in other) card.raw],
+    if (nextPage case final next?) 'nextPage': next,
+  };
+}
 
 /// Reads the calendar date part of an event timestamp, so a UTC instant
 /// never shifts an event's day in the Americas.

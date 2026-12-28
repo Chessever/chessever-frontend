@@ -5,13 +5,13 @@ import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dar
 
 import 'package:chessever2/chat/botvinnik_provider.dart';
 import 'package:chessever2/screens/collections/collection_author_screen.dart';
-import 'package:chessever2/screens/collections/collection_share.dart' show collectionInitialTab;
+import 'package:chessever2/screens/collections/collection_share.dart'
+    show collectionInitialTab;
 import 'package:chessever2/screens/collections/collections_tab_provider.dart';
 import 'package:chessever2/screens/countrymen/countrymen_tab_screen.dart';
 import 'package:chessever2/screens/countrymen/provider/countrymen_mode_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
-import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
@@ -538,16 +538,9 @@ void _openHome(
   ref.read(homeChromeRevealRequestProvider.notifier).state++;
   if (destination.kind == AppDestinationKind.events) {
     ref.read(eventsListLinkRequestProvider.notifier).state++;
-    ref.read(eventsDirectoryQueryProvider.notifier).state = '';
+    ref.read(eventsDirectoryViewProvider(true).notifier).state =
+        EventsView.list;
     ref.read(eventsDirectoryMonthsProvider.notifier).state = const {};
-    final scope = destination.query['filter'];
-    if (scope != null) {
-      ref.read(eventsDirectoryFilterProvider.notifier).state = switch (scope) {
-        'chesscom' => EventDirectoryFilter.chesscom,
-        'fide' => EventDirectoryFilter.fide,
-        _ => EventDirectoryFilter.all,
-      };
-    }
   }
   if (destination.kind == AppDestinationKind.events &&
       destination.section != null) {

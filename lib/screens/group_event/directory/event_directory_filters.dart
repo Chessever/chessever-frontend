@@ -1,179 +1,30 @@
-import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// The directory's scope picker: Major Events, All Events, Chess.com.
-class EventScopeSelectorButton extends StatelessWidget {
-  const EventScopeSelectorButton({
-    super.key,
-    required this.filter,
-    required this.onChanged,
-  });
-
-  final EventDirectoryFilter filter;
-  final ValueChanged<EventDirectoryFilter> onChanged;
-
-  Future<void> _choose(BuildContext context) async {
-    final colors = context.colors;
-    final chosen = await showModalBottomSheet<EventDirectoryFilter>(
-      context: context,
-      backgroundColor: colors.surface,
-      showDragHandle: true,
-      builder: (sheetContext) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.only(bottom: 12.sp),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final item in EventDirectoryFilter.values)
-                ListTile(
-                  title: Text(
-                    item.label,
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: colors.textPrimary,
-                      fontWeight: item == filter
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                    ),
-                  ),
-                  trailing: item == filter
-                      ? Icon(Icons.check_rounded, color: colors.accentText)
-                      : null,
-                  onTap: () => Navigator.of(sheetContext).pop(item),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (context.mounted && chosen != null && chosen != filter) {
-      onChanged(chosen);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Semantics(
-      button: true,
-      label: 'Events: ${filter.label}. Change events category',
-      excludeSemantics: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10.br),
-        onTap: () => _choose(context),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4.sp, vertical: 8.sp),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Flexible(
-                  child: Text(
-                    filter.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: colors.textPrimary,
-                      fontSize: 15.f,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                SizedBox(width: 4.w),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 18.sp,
-                  color: colors.accentText,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+/// Opens the Past and Upcoming month picker. Resolves to `YYYY-MM`, an
+/// empty string for "All months", or null when dismissed.
+Future<String?> showEventMonthPicker(
+  BuildContext context, {
+  required String? month,
+  required String today,
+  required bool past,
+}) {
+  return showModalBottomSheet<String?>(
+    context: context,
+    backgroundColor: context.colors.surface,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (_) => _MonthPickerSheet(month: month, today: today, past: past),
+  );
 }
 
-/// The Past and Upcoming month filter, in a bottom sheet on a phone.
-class EventMonthFilterButton extends StatelessWidget {
-  const EventMonthFilterButton({
-    super.key,
-    required this.month,
-    required this.today,
-    required this.past,
-    required this.onChanged,
-  });
-
-  /// Selected UTC month as `YYYY-MM`, or null for all months.
-  final String? month;
-  final String today;
-  final bool past;
-  final ValueChanged<String?> onChanged;
-
-  Future<void> _choose(BuildContext context) async {
-    final selected = await showModalBottomSheet<String?>(
-      context: context,
-      backgroundColor: context.colors.surface,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _MonthPickerSheet(month: month, today: today, past: past),
-    );
-    if (context.mounted && selected != null) {
-      onChanged(selected.isEmpty ? null : selected);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final selected = month == null ? null : DateTime.parse('$month-01');
-    final label = selected == null
-        ? 'Month'
-        : DateFormat.yMMM('en_US').format(selected);
-    final active = selected != null;
-    return Semantics(
-      button: true,
-      label: active
-          ? 'Filter events by month, $label'
-          : 'Filter events by month',
-      excludeSemantics: true,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10.br),
-        onTap: () => _choose(context),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
-          child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: 6.sp, vertical: 8.sp),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.textSmMedium.copyWith(
-                    color: active ? colors.accentText : colors.textSecondary,
-                    fontSize: 13.f,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                SizedBox(width: 3.w),
-                Icon(
-                  Icons.keyboard_arrow_down_rounded,
-                  size: 17.sp,
-                  color: active ? colors.accentText : colors.textSecondary,
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+/// The short label the month floating button announces for a selected month.
+String eventMonthLabel(String? month) {
+  if (month == null) return 'Month';
+  return DateFormat.yMMM('en_US').format(DateTime.parse('$month-01'));
 }
 
 class _MonthPickerSheet extends StatefulWidget {

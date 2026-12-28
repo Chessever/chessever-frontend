@@ -152,11 +152,13 @@ class PlayerAboutStory extends StatelessWidget {
       0,
       (longest, item) => math.max(longest, item.year.length),
     );
-    // Some entries span years ("1950s–1970s").
-    final yearWidth = longestYear > 5
+    // Some entries span years ("1950s–1970s") or decades ("2010s").
+    final yearWidth = longestYear > 6
         ? 88.w
+        : longestYear > 4
+        ? 52.w
         : longestYear > 0
-        ? 40.w
+        ? 42.w
         : 0.0;
     return PlayerAboutCard(
       title: 'Life & career',
@@ -213,10 +215,12 @@ class _Highlight extends StatelessWidget {
     final style = AppTypography.textSmRegular.copyWith(height: 1.45);
     final dot = 8.sp;
     // Centres the dot on the first line, whatever the reader's text size.
-    final line = MediaQuery.textScalerOf(context).scale(style.fontSize!) * 1.45;
+    final line =
+        MediaQuery.textScalerOf(context).scale(style.fontSize ?? 14.0) * 1.45;
     final dotTop = (line - dot) / 2;
     return MergeSemantics(
       child: Stack(
+        clipBehavior: Clip.none,
         children: [
           if (!last)
             Positioned(
@@ -243,23 +247,25 @@ class _Highlight extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: 12.w),
-                SizedBox(
-                  width:
-                      yearWidth *
-                      math.max(
-                        1,
-                        MediaQuery.textScalerOf(context).scale(14) / 14,
+                if (yearWidth > 0) ...[
+                  SizedBox(
+                    width:
+                        yearWidth *
+                        math.max(
+                          1,
+                          MediaQuery.textScalerOf(context).scale(14) / 14,
+                        ),
+                    child: Text(
+                      highlight.year,
+                      style: style.copyWith(
+                        color: context.colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
-                  child: Text(
-                    highlight.year,
-                    style: style.copyWith(
-                      color: context.colors.textPrimary,
-                      fontWeight: FontWeight.w700,
-                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
-                ),
-                SizedBox(width: 8.w),
+                  SizedBox(width: 8.w),
+                ],
                 Expanded(
                   child: Text(
                     highlight.label,

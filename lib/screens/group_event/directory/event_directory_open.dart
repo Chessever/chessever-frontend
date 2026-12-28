@@ -7,11 +7,13 @@ import 'package:chessever2/screens/group_event/directory/event_directory_models.
 import 'package:chessever2/screens/group_event/group_event_screen.dart'
     show GroupEventCategory;
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
+import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/services/app_destination_service.dart'
+    show appDestinationPageNavigationProvider;
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
-import 'package:chessever2/utils/own_web_page.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart'
@@ -56,6 +58,39 @@ String? _fideEventIdFromCalendarSlug(String slug) {
   return match?.group(1);
 }
 
+final _tourQualifier = RegExp(r'~([A-Za-z0-9]{8})$');
+
+/// The one tour a card names: the broadcast of its series edition (a Titled
+/// Tuesday, a 3+0 Thursday), or the id its slug ends in. Null when it names
+/// none, or the edition has no games with us.
+Future<String?> _namedTourId(EventCardData card) async {
+  final edition = card.edition ?? '';
+  if (edition.isEmpty) {
+    return card.slug.startsWith('calendar~')
+        ? null
+        : _tourQualifier.firstMatch(card.slug)?.group(1);
+  }
+  final rows = await Supabase.instance.client
+      .from('event_series_broadcasts')
+      .select('tour_id')
+      .eq('edition_id', edition)
+      .order('tour_id')
+      .limit(1);
+  return rows.isEmpty ? null : rows.first['tour_id'] as String?;
+}
+
+/// Asks for Premium before a finished event; anything else opens freely.
+Future<bool> _mayOpen(BuildContext context, {required bool isPast}) =>
+    eventDirectoryPastAccess(
+      isPast: isPast,
+      askPremium: () => ensurePremiumGameAccess(
+        context,
+        featureId: 'past_events',
+        returnTo: 'events/past',
+        trigger: PaywallTrigger.pastEvent,
+      ),
+    );
+
 void _couldNotOpen(BuildContext context) {
   if (!context.mounted) return;
   showAppSnack(
@@ -67,7 +102,8 @@ void _couldNotOpen(BuildContext context) {
 /// Opens a directory card the way the app already opens events: a broadcast
 /// in our own records opens the app's event page (with its Past gate), a
 /// calendar entry opens the app's calendar event page, and anything else
-/// opens the website event page after the Past gate.
+/// opens its website page inside the app. Finished events pass the Past gate
+/// first, whichever way they open.
 Future<void> openEventDirectoryCard(
   BuildContext context,
   WidgetRef ref,
@@ -102,13 +138,42 @@ Future<void> openEventDirectoryCard(
     return;
   }
 
-  // 2. A website slug that maps to one of our broadcasts (Past cards carry
+  // 2. A card that names one tour: its event page, on that tour.
+  String? tourId;
+  try {
+    tourId = await _namedTourId(card);
+  } catch (_) {
+    // The event's web page still stands in for it below.
+  }
+  if (!context.mounted) return;
+  var allowed = false;
+  if (tourId != null) {
+    allowed = await _mayOpen(context, isPast: isPast);
+    if (!allowed || !context.mounted) return;
+    final opened = await DeepLinkService.instance.openEventForShortcut(
+      tourId: tourId,
+      tab: card.section == 'results' ? 'standings' : null,
+    );
+    if (opened) {
+      Telemetry.log(TelemetryEvents.contentCardOpened, {
+        'card_type': 'event',
+        'list': 'events_directory',
+        'source': 'tour',
+      });
+      return;
+    }
+    if (!context.mounted) return;
+  }
+
+  // 3. A website slug that maps to one of our broadcasts (Past cards carry
   // no group ids in the directory response).
   final rawSlug = card.slug;
   final slug = rawSlug.contains('~')
       ? rawSlug.substring(0, rawSlug.lastIndexOf('~'))
       : rawSlug;
-  if (!rawSlug.startsWith('calendar~') && slug.isNotEmpty) {
+  // An edition's slug is its whole series, never this one event.
+  final isEdition = card.edition?.isNotEmpty ?? false;
+  if (!isEdition && !rawSlug.startsWith('calendar~') && slug.isNotEmpty) {
     GroupBroadcast? broadcast;
     try {
       broadcast = await ref
@@ -132,7 +197,7 @@ Future<void> openEventDirectoryCard(
     }
   }
 
-  // 3. A calendar entry (FIDE id first, then its name).
+  // 4. A calendar entry (FIDE id first, then its name).
   if (rawSlug.startsWith('calendar~')) {
     CalendarEvent? event;
     try {
@@ -178,28 +243,19 @@ Future<void> openEventDirectoryCard(
     }
   }
 
-  // 4. The website. Past events ask for Premium first, and never go through
-  // the deep-link router (which opens past events ungated).
+  // 5. No event page in the app (Bullet Brawl, for one): its web page, in the
+  // app's own web view.
   if (!context.mounted) return;
-  final allowed = await eventDirectoryPastAccess(
-    isPast: isPast,
-    askPremium: () => ensurePremiumGameAccess(
-      context,
-      featureId: 'past_events',
-      returnTo: 'events/past',
-      trigger: PaywallTrigger.pastEvent,
-    ),
-  );
+  if (!allowed) allowed = await _mayOpen(context, isPast: isPast);
   if (!allowed || !context.mounted) return;
   Telemetry.log(TelemetryEvents.contentCardOpened, {
     'card_type': 'event',
     'list': 'events_directory',
     'source': 'website',
   });
-  final uri = eventDirectoryCardUri(card);
-  if (isPast) {
-    await openOwnWebPage(uri);
-  } else if (!DeepLinkService.instance.openLinkInPlace(uri)) {
-    await openOwnWebPage(uri);
-  }
+  ref.read(appDestinationPageNavigationProvider)(
+    context,
+    AppWebViewScreen(url: eventDirectoryCardUri(card)),
+    '/app/webview',
+  );
 }
