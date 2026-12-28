@@ -76,7 +76,7 @@ void main() {
     List<String> ids(List<GroupEventCardModel> events) =>
         events.map((e) => e.id).toList();
 
-    test('puts starred above live, pins, hearted and the rest', () {
+    test('starred, hearted, pinned, live, then the rest', () {
       final events = [
         _card('a'),
         _card('live', live: true),
@@ -94,7 +94,7 @@ void main() {
             heartedIds: const {'heart'},
           ),
         ),
-        ['star', 'pin', 'heart', 'live', 'a', 'rest'],
+        ['star', 'heart', 'pin', 'live', 'a', 'rest'],
       );
     });
 
@@ -169,8 +169,8 @@ void main() {
     test('returns the same list when nothing moves', () {
       final events = [
         _card('star'),
-        _card('pin', pinnedAt: DateTime.utc(2026, 11, 20)),
         _card('heart'),
+        _card('pin', pinnedAt: DateTime.utc(2026, 11, 20)),
         _card('live', live: true),
         _card('rest'),
       ];

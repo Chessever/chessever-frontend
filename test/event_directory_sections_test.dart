@@ -119,8 +119,6 @@ void main() {
         'Playing later today',
         'Playing tomorrow',
         'Between rounds',
-        'Coming up',
-        'Latest results',
       ]);
       expect(_slugs(groups['Live now']!), ['live_high']);
       expect(_slugs(groups['Playing later today']!), [
@@ -137,11 +135,6 @@ void main() {
         'between_far',
         'between_no_next',
       ]);
-      expect(_slugs(groups['Coming up']!), [
-        'upcoming_plain',
-        'upcoming_starred',
-      ]);
-      expect(_slugs(groups['Latest results']!), ['past_plain', 'past_starred']);
     });
 
     test(
@@ -185,89 +178,55 @@ void main() {
       },
     );
 
-    test('live now: hearted by count, then rating, engines last', () {
+    test('starred, then hearted, then pinned, then live by rating', () {
       final now = DateTime(2026, 12, 28, 15);
-      final hearts = <String, int>{
-        'heart3_engine': 3,
-        'heart2_low': 2,
-        'heart2_high': 2,
-        'heart1_high': 1,
-      };
+      const hearts = {'heart1': 1, 'heart3': 3, 'heart_live': 1, 'star': 2};
       final groups = currentEventGroups(
         [
-          _card(slug: 'high', state: 'live', maxAvgElo: 3000),
           _card(slug: 'engine', state: 'live', maxAvgElo: 3300),
-          _card(slug: 'heart1_high', state: 'live', maxAvgElo: 2900),
-          _card(slug: 'heart2_low', state: 'live', maxAvgElo: 2400),
-          _card(slug: 'heart2_high', state: 'live', maxAvgElo: 2500),
-          _card(slug: 'heart3_engine', state: 'live', maxAvgElo: 3400),
+          _card(slug: 'low', state: 'live', maxAvgElo: 2000),
+          _card(slug: 'high', state: 'live', maxAvgElo: 2700),
+          _card(slug: 'admin', pinnedAt: DateTime(2026, 12, 28)),
+          _card(slug: 'heart1', maxAvgElo: 2800),
+          _card(
+            slug: 'heart3',
+            maxAvgElo: 2100,
+            pinnedAt: DateTime(2026, 12, 27),
+          ),
+          _card(slug: 'heart_live', state: 'live'),
+          _card(slug: 'star'),
         ],
         now,
+        starredAt: (card) => card.slug == 'star' ? DateTime(2026, 12) : null,
         hearts: (card) => hearts[card.slug] ?? 0,
       );
-      expect(_slugs(groups['Live now']!), [
-        'heart3_engine',
-        'heart2_high',
-        'heart2_low',
-        'heart1_high',
-        'high',
-        'engine',
+      expect(groups.keys, ['Pinned', 'Live now']);
+      expect(_slugs(groups['Pinned']!), [
+        'star',
+        'heart_live',
+        'heart3',
+        'heart1',
+        'admin',
+      ]);
+      expect(_slugs(groups['Live now']!), ['high', 'low', 'engine']);
+    });
+
+    test('the others go by next round, then rating', () {
+      final now = DateTime(2026, 12, 28, 15);
+      String at(int hours) => now.add(Duration(hours: hours)).toIso8601String();
+      final groups = currentEventGroups([
+        _card(slug: 'later', maxAvgElo: 2700, nextRoundAt: at(2)),
+        _card(slug: 'soon_low', maxAvgElo: 2000, nextRoundAt: at(1)),
+        _card(slug: 'soon_high', maxAvgElo: 2500, nextRoundAt: at(1)),
+      ], now);
+      expect(_slugs(groups['Playing later today']!), [
+        'soon_high',
+        'soon_low',
+        'later',
       ]);
     });
 
-    test(
-      'scheduled sections: hearted first, then next start, rating, title',
-      () {
-        final now = DateTime(2026, 12, 28, 15);
-        final hearts = <String, int>{
-          'hearted_more': 2,
-          'hearted_soon': 1,
-          'hearted_late': 1,
-        };
-        final groups = currentEventGroups(
-          [
-            _card(
-              slug: 'plain_later',
-              maxAvgElo: 3000,
-              nextRoundAt: now.add(const Duration(hours: 2)).toIso8601String(),
-            ),
-            _card(
-              slug: 'plain_soon',
-              maxAvgElo: 2000,
-              nextRoundAt: now.add(const Duration(hours: 1)).toIso8601String(),
-            ),
-            _card(
-              slug: 'hearted_late',
-              maxAvgElo: 1500,
-              nextRoundAt: now.add(const Duration(hours: 5)).toIso8601String(),
-            ),
-            _card(
-              slug: 'hearted_soon',
-              maxAvgElo: 1500,
-              nextRoundAt: now
-                  .add(const Duration(minutes: 30))
-                  .toIso8601String(),
-            ),
-            _card(
-              slug: 'hearted_more',
-              maxAvgElo: 1500,
-              nextRoundAt: now.add(const Duration(hours: 4)).toIso8601String(),
-            ),
-          ],
-          now,
-          hearts: (card) => hearts[card.slug] ?? 0,
-        );
-        expect(_slugs(groups['Playing later today']!), [
-          'hearted_more',
-          'hearted_soon',
-          'hearted_late',
-          'plain_soon',
-          'plain_later',
-        ]);
-      },
-    );
-
-    test('a live card is never in Coming up or Latest results', () {
+    test('a live card shows whatever its state says', () {
       final now = DateTime(2026, 12, 28, 15);
       final groups = currentEventGroups(
         [

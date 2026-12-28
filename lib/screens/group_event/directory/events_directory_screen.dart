@@ -51,8 +51,8 @@ import 'package:skeletonizer/skeletonizer.dart';
 ///
 /// Periods (Past, Current, Upcoming) and the month filter on Past and
 /// Upcoming. Current groups by activity (Pinned, Live now, Playing later
-/// today, Playing tomorrow, Between rounds, Coming up, Latest results); Past
-/// and Upcoming group by month. Each group is a collapsible section.
+/// today, Playing tomorrow, Between rounds), Past and Upcoming by month. Each
+/// group is a collapsible section.
 ///
 /// With [root] true it is the dock's Events section in the home shell. With
 /// [root] false it has its own back button and scroll chrome, and it is what

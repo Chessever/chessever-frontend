@@ -290,6 +290,32 @@ void main() {
       expect(_ids(container), ['s2', 's1', 'h2', 'h1', 'o1', 'r1']);
     });
 
+    test('a starred event ranked below the loaded pages leads Today', () async {
+      final feed = _Feed([
+        for (var i = 0; i < 30; i++) _gb('e$i', 2800 - i * 10),
+      ])..notCurrent = const {'e28'};
+      final favorites = _FavoriteEvents([_favorite('e27'), _favorite('e28')]);
+      final container = _container(feed, favoritesNotifier: favorites);
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'e27');
+      expect(_ids(container), ['e27', for (var i = 0; i < 20; i++) 'e$i']);
+      expect(
+        container.read(forYouTopGamesSnapshotCacheProvider),
+        contains('e27'),
+      );
+
+      // Kept through a refresh, and nothing is asked for twice.
+      await container.read(forYouEventsProvider.notifier).refresh();
+      await _settle(() => _ids(container).length == 21);
+      expect(_ids(container).first, 'e27');
+      expect(feed.starsAsked, hasLength(1));
+      expect(feed.starsAsked.single, unorderedEquals(['e27', 'e28']));
+
+      favorites.replaceFavorites(const []);
+      await _settle(() => _ids(container).length == 20);
+      expect(_ids(container).first, 'e0');
+    });
+
     test('holds still for a reader down the list, and catches up at the '
         'top', () async {
       final feed = _Feed([
@@ -633,6 +659,22 @@ class _Feed implements GroupBroadcastRepository {
     return [
       for (final event in ranked)
         if (identifiers.contains(event.id)) event,
+    ];
+  }
+
+  final List<List<String>> starsAsked = [];
+
+  /// Starred events that are over or not yet on.
+  Set<String> notCurrent = const {};
+
+  @override
+  Future<List<GroupBroadcast>> getCurrentGroupBroadcastsByIds(
+    List<String> ids,
+  ) async {
+    starsAsked.add(List.of(ids));
+    return [
+      for (final event in ranked)
+        if (ids.contains(event.id) && !notCurrent.contains(event.id)) event,
     ];
   }
 

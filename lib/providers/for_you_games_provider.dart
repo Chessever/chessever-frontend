@@ -317,11 +317,16 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // Events in play that the loaded pages do not hold: the feed pages
   // [_kPageSize] events at a time by rating, and a live event can rank well
   // below them. Fetched by id whenever the live set changes and shown in the
-  // live block; a page that later brings one in takes it over.
+  // live block; a page that later brings one in takes it over. The current
+  // events the reader starred are kept here the same way, so a star puts any
+  // of them on top, however far down the feed ranks it.
   List<GroupEventCardModel> _liveExtras = const <GroupEventCardModel>[];
   // Live ids fetched once and not shown in this feed (its filters keep them
   // out, or no event answers to them): never fetched again.
   final Set<String> _unlistedLiveIds = <String>{};
+  // Starred ids asked for and not current: asked again after an hour, as an
+  // upcoming one may have started.
+  final Map<String, DateTime> _starsNotCurrent = <String, DateTime>{};
   Future<void>? _liveExtrasLoad;
   bool _liveExtrasAgain = false;
 
@@ -425,6 +430,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       if (identical(prevList, nextList)) return;
       if (_sameFavoriteEventIdSet(prevList, nextList)) return;
       _reapplySessionOrderForFavoriteChange(starred: true);
+      unawaited(_loadLiveExtras());
     });
   }
 
@@ -1352,19 +1358,17 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   }) {
     _sessionEvents = session;
     final liveIds = _liveIds();
+    final isStarred = _starTest();
+    final keeps = _extraTest(liveIds, isStarred);
     final loaded = {for (final event in session) event.id};
     final events = [
       ...session,
       for (final event in _liveExtras)
-        if (!loaded.contains(event.id) && _keepsLiveExtra(event, liveIds))
-          event,
+        if (!loaded.contains(event.id) && keeps(event)) event,
     ];
-    final starredAt = favoriteEventStars(
-      ref.read(favoriteEventsProvider).valueOrNull ?? const <FavoriteEvent>[],
-    );
     final starredIds = {
       for (final event in events)
-        if (starredAt([event.id], event.title) != null) event.id,
+        if (isStarred(event)) event.id,
     };
     if (readerAway && state.events.isNotEmpty) {
       final waiting = {for (final event in events) event.id: event};
@@ -1392,11 +1396,26 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     );
   }
 
+  /// Whether the reader starred an event, matched as its card's star is.
+  bool Function(GroupEventCardModel event) _starTest() {
+    final starredAt = favoriteEventStars(
+      ref.read(favoriteEventsProvider).valueOrNull ?? const <FavoriteEvent>[],
+    );
+    return (event) => starredAt([event.id], event.title) != null;
+  }
+
   /// Whether an event below the loaded pages is still listed: while it is in
-  /// play, and after that until a reader down the list is back at the top.
-  bool _keepsLiveExtra(GroupEventCardModel event, Set<String> liveIds) =>
-      isLiveEvent(event, liveIds) ||
-      readerAway && state.events.any((shown) => shown.id == event.id);
+  /// play or starred and not over, and after that until a reader down the list
+  /// is back at the top.
+  bool Function(GroupEventCardModel event) _extraTest(
+    Set<String> liveIds,
+    bool Function(GroupEventCardModel event) isStarred,
+  ) =>
+      (event) =>
+          isLiveEvent(event, liveIds) ||
+          event.tourEventCategory != TourEventCategory.completed &&
+              isStarred(event) ||
+          readerAway && state.events.any((shown) => shown.id == event.id);
 
   /// Shows the session order again, laid out in Today's order as it stands.
   void _republish() {
@@ -1406,21 +1425,22 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     state = state.copyWith(events: next, error: state.error);
   }
 
-  /// The live events, loaded or kept for Live first, that [page] does not
-  /// hold: what a first page would otherwise drop from the live block.
+  /// The live and starred events, loaded or kept below the pages, that [page]
+  /// does not hold: what a first page would otherwise drop from the top.
   List<GroupEventCardModel> _liveRowsOutside(List<GroupEventCardModel> page) {
-    final liveIds = _liveIds();
+    final keeps = _extraTest(_liveIds(), _starTest());
     final seen = {for (final event in page) event.id};
     return [
       for (final event in [..._sessionEvents, ..._liveExtras])
-        if (isLiveEvent(event, liveIds) && seen.add(event.id)) event,
+        if (keeps(event) && seen.add(event.id)) event,
     ];
   }
 
   /// Fetches, by id, the events in play that no loaded page holds, keeps the
   /// ones Today's filters let through ([todayFeedFilters], none: so every
   /// one; [liveEventPassesForYouFilters]) in [_liveExtras] with their boards,
-  /// and shows them in Today's live block.
+  /// and shows them in Today's live block. The starred events that are on now
+  /// ([_starredIdsToFetch]) come the same way and lead Today.
   ///
   /// One run at a time. A call during a run gets another run once it ends,
   /// against the live set as it is then, and its future completes after that
@@ -1443,19 +1463,38 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }();
   }
 
+  /// The broadcasts the reader starred that are not in [held], newest star
+  /// first and at most a hundred, without those just found not to be current.
+  List<String> _starredIdsToFetch(Set<String> held) {
+    final favorites = [
+      ...?ref.read(favoriteEventsProvider).valueOrNull,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final now = _now();
+    return {
+      for (final favorite in favorites)
+        for (final id in [
+          favorite.eventId,
+          favorite.metadata['source_event_id'] as String? ?? '',
+        ])
+          if (id.isNotEmpty &&
+              !isNonEventFavoriteId(id) &&
+              !isSyntheticFavoriteEventId(id) &&
+              !held.contains(id) &&
+              now.difference(_starsNotCurrent[id] ?? DateTime(0)) >
+                  const Duration(hours: 1))
+            id,
+    }.take(100).toList();
+  }
+
   Future<void> _fetchLiveExtras() async {
     final liveIds = _liveIds();
-    if (liveIds.isEmpty) {
-      // Nothing in play: the list republishes at once.
-      _republish();
-      return;
-    }
     // Before the first page there is nothing to be below; it asks again.
     if (_sessionEvents.isEmpty && state.isLoading) return;
-    // Kept events whose play has ended are not shown.
+    // Kept events that are neither in play nor starred any more go.
+    final keeps = _extraTest(liveIds, _starTest());
     _liveExtras = [
       for (final event in _liveExtras)
-        if (_keepsLiveExtra(event, liveIds)) event,
+        if (keeps(event)) event,
     ];
 
     // A live id names an event by id, or by name for a few configured ones.
@@ -1491,6 +1530,34 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       } catch (error) {
         // Asked again on the next live change.
         debugPrint('[ForYou] Live events below the loaded pages: $error');
+        if (!mounted) return;
+      }
+    }
+
+    final starred = _starredIdsToFetch({
+      ...held,
+      for (final event in found) event.id,
+    });
+    if (starred.isNotEmpty) {
+      try {
+        final broadcasts = await ref
+            .read(groupBroadcastRepositoryProvider)
+            .getCurrentGroupBroadcastsByIds(starred)
+            .timeout(_kForYouRequestTimeout);
+        if (!mounted) return;
+        final liveIdList = liveIds.toList(growable: false);
+        found = [
+          ...found,
+          for (final broadcast in broadcasts)
+            GroupEventCardModel.fromGroupBroadcast(broadcast, liveIdList),
+        ];
+        final current = {for (final broadcast in broadcasts) broadcast.id};
+        for (final id in starred) {
+          if (!current.contains(id)) _starsNotCurrent[id] = _now();
+        }
+      } catch (error) {
+        // Asked again on the next run.
+        debugPrint('[ForYou] Starred events below the loaded pages: $error');
         if (!mounted) return;
       }
     }

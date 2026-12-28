@@ -302,9 +302,6 @@ int _compareRating(EventCardData a, EventCardData b) {
   return b.maxAvgElo.compareTo(a.maxAvgElo);
 }
 
-int _heartCount(EventCardData card, int Function(EventCardData)? hearts) =>
-    hearts?.call(card) ?? 0;
-
 /// The directory's date key for Past (finish) or Upcoming (start).
 DateTime? _dateKey(EventCardData card, {required bool past}) =>
     eventDirectoryCalendarDay(
@@ -368,8 +365,14 @@ List<EventCardData> shownDirectoryCards(
   ];
 }
 
-/// The server clock is UTC. Regroup after combining pages, using the device's
-/// calendar boundaries (including 23- and 25-hour days).
+/// Current in the app's order: what the reader starred, then events with a
+/// player they follow, then admin pins, all three in `Pinned`; then the live
+/// events, then the others by their next round. The server clock is UTC:
+/// regrouped after combining pages, using the device's calendar boundaries
+/// (including 23- and 25-hour days).
+///
+/// Cards that are not on now are left out: the Chess.com feed adds its next
+/// and latest events when it is quiet, and those are in Upcoming and Past.
 Map<String, List<EventCardData>> currentEventGroups(
   Iterable<EventCardData> cards,
   DateTime now, {
@@ -380,123 +383,88 @@ Map<String, List<EventCardData>> currentEventGroups(
   final local = now.toLocal();
   final tomorrow = DateTime(local.year, local.month, local.day + 1);
   final afterTomorrow = DateTime(local.year, local.month, local.day + 2);
-  final starred = <EventCardData>[];
+  final stars = <EventCardData, DateTime>{};
+  final counts = <EventCardData, int>{};
   final pinned = <EventCardData>[];
   final live = <EventCardData>[];
   final today = <EventCardData>[];
   final nextDay = <EventCardData>[];
   final between = <EventCardData>[];
-  final comingUp = <EventCardData>[];
-  final latest = <EventCardData>[];
-  DateTime? starredOf(EventCardData card) => starredAt?.call(card);
+  bool isLive(EventCardData card) => card.isLiveAmong(liveEventIds);
 
   for (final card in cards) {
-    final isLive = card.isLiveAmong(liveEventIds);
-    final isStarred = starredOf(card) != null;
-    if (isLive) {
-      if (isStarred) {
-        starred.add(card);
-      } else if (card.pinnedAt != null) {
-        pinned.add(card);
-      } else {
-        live.add(card);
-      }
+    if (!isLive(card) && (card.state == 'upcoming' || card.state == 'past')) {
       continue;
     }
-    if (card.state == 'upcoming') {
-      comingUp.add(card);
-      continue;
-    }
-    if (card.state == 'past') {
-      latest.add(card);
-      continue;
-    }
-    if (isStarred) {
-      starred.add(card);
-      continue;
-    }
-    if (card.pinnedAt != null) {
+    final star = starredAt?.call(card);
+    final count = hearts?.call(card) ?? 0;
+    if (star != null) {
+      stars[card] = star;
+    } else if (count > 0) {
+      counts[card] = count;
+    } else if (card.pinnedAt != null) {
       pinned.add(card);
-      continue;
-    }
-    final next = DateTime.tryParse(card.nextRoundAt ?? '');
-    if (next != null && card.isLateAt(next, now)) {
-      today.add(card);
-    } else if (next != null &&
-        next.isAfter(now) &&
-        next.isBefore(afterTomorrow)) {
-      (next.isBefore(tomorrow) ? today : nextDay).add(card);
+    } else if (isLive(card)) {
+      live.add(card);
     } else {
-      between.add(card);
+      final next = DateTime.tryParse(card.nextRoundAt ?? '');
+      if (next != null && card.isLateAt(next, now)) {
+        today.add(card);
+      } else if (next != null &&
+          next.isAfter(now) &&
+          next.isBefore(afterTomorrow)) {
+        (next.isBefore(tomorrow) ? today : nextDay).add(card);
+      } else {
+        between.add(card);
+      }
     }
   }
 
-  starred.sort((a, b) {
-    final liveA = a.isLiveAmong(liveEventIds);
-    final liveB = b.isLiveAmong(liveEventIds);
-    if (liveA != liveB) return liveA ? -1 : 1;
-    final byStar = starredOf(b)!.compareTo(starredOf(a)!);
-    if (byStar != 0) return byStar;
-    return _compareTitleSlugEdition(a, b);
-  });
-  pinned.sort((a, b) {
-    final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
-    return byPin != 0 ? byPin : _compareTitleSlugEdition(a, b);
-  });
-  live.sort((a, b) {
-    final countA = _heartCount(a, hearts);
-    final countB = _heartCount(b, hearts);
-    final heartedA = countA > 0;
-    final heartedB = countB > 0;
-    if (heartedA != heartedB) return heartedA ? -1 : 1;
-    if (heartedA && countA != countB) return countB.compareTo(countA);
-    final byRating = _compareRating(a, b);
-    if (byRating != 0) return byRating;
-    return _compareTitleSlugEdition(a, b);
-  });
-  int compareScheduled(EventCardData a, EventCardData b) {
-    final countA = _heartCount(a, hearts);
-    final countB = _heartCount(b, hearts);
-    final heartedA = countA > 0;
-    final heartedB = countB > 0;
-    if (heartedA != heartedB) return heartedA ? -1 : 1;
-    if (heartedA && countA != countB) return countB.compareTo(countA);
+  int liveFirst(EventCardData a, EventCardData b) =>
+      (isLive(a) ? 0 : 1) - (isLive(b) ? 0 : 1);
+  int byRating(EventCardData a, EventCardData b) {
+    final rating = _compareRating(a, b);
+    return rating != 0 ? rating : _compareTitleSlugEdition(a, b);
+  }
+
+  int byNextRound(EventCardData a, EventCardData b) {
     final nextA = DateTime.tryParse(a.nextRoundAt ?? '');
     final nextB = DateTime.tryParse(b.nextRoundAt ?? '');
     if (nextA == null && nextB != null) return 1;
     if (nextA != null && nextB == null) return -1;
-    if (nextA != null && nextB != null) {
-      final byNext = nextA.compareTo(nextB);
-      if (byNext != 0) return byNext;
-    }
-    final byRating = _compareRating(a, b);
-    if (byRating != 0) return byRating;
-    return _compareTitleSlugEdition(a, b);
+    final byNext = nextA == null ? 0 : nextA.compareTo(nextB!);
+    return byNext != 0 ? byNext : byRating(a, b);
   }
 
-  today.sort(compareScheduled);
-  nextDay.sort(compareScheduled);
-  between.sort(compareScheduled);
-  comingUp.sort((a, b) {
-    final startA = DateTime.tryParse(a.start ?? a.startsAt ?? a.end ?? '');
-    final startB = DateTime.tryParse(b.start ?? b.startsAt ?? b.end ?? '');
-    if (startA == null && startB != null) return 1;
-    if (startA != null && startB == null) return -1;
-    if (startA != null && startB != null) {
-      final byStart = startA.compareTo(startB);
-      if (byStart != 0) return byStart;
-    }
-    return _compareTitleSlugEdition(a, b);
+  final starred = stars.keys.toList()
+    ..sort((a, b) {
+      final byLive = liveFirst(a, b);
+      if (byLive != 0) return byLive;
+      final byStar = stars[b]!.compareTo(stars[a]!);
+      return byStar != 0 ? byStar : _compareTitleSlugEdition(a, b);
+    });
+  final hearted = counts.keys.toList()
+    ..sort((a, b) {
+      final byLive = liveFirst(a, b);
+      if (byLive != 0) return byLive;
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      return byCount != 0 ? byCount : byRating(a, b);
+    });
+  pinned.sort((a, b) {
+    final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
+    return byPin != 0 ? byPin : _compareTitleSlugEdition(a, b);
   });
+  live.sort(byRating);
+  for (final section in [today, nextDay, between]) {
+    section.sort(byNextRound);
+  }
+  final top = [...starred, ...hearted, ...pinned];
   return {
-    if (starred.isNotEmpty || pinned.isNotEmpty)
-      'Pinned': [...starred, ...pinned],
+    if (top.isNotEmpty) 'Pinned': top,
     if (live.isNotEmpty) 'Live now': live,
     if (today.isNotEmpty) 'Playing later today': today,
     if (nextDay.isNotEmpty) 'Playing tomorrow': nextDay,
     if (between.isNotEmpty) 'Between rounds': between,
-    if (comingUp.isNotEmpty) 'Coming up': comingUp,
-    if (latest.isNotEmpty) 'Latest results': latest,
   };
 }
 

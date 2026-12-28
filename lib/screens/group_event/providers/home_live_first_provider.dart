@@ -23,9 +23,9 @@ List<GroupEventCardModel> liveEventsFirst(
   return [...live, ...rest];
 }
 
-/// Today's and Current's order: starred events (live first), admin pins
-/// (newest pin first, as `prioritizePinnedTours` orders them), hearted events
-/// (live first), other live events, then the rest. An event belongs to the
+/// Today's and Current's order: starred events (live first), hearted events
+/// (live first), admin pins (newest pin first, as `prioritizePinnedTours`
+/// orders them), other live events, then the rest. An event belongs to the
 /// first group that fits; the order inside a group is the one given. Returns
 /// the same list when nothing moves.
 List<GroupEventCardModel> homeEventsOrder(
@@ -42,10 +42,10 @@ List<GroupEventCardModel> homeEventsOrder(
   for (final event in events) {
     if (starredIds.contains(event.id)) {
       starred.add(event);
-    } else if (event.pinnedAt != null) {
-      pins.add(event);
     } else if (heartedIds.contains(event.id)) {
       hearted.add(event);
+    } else if (event.pinnedAt != null) {
+      pins.add(event);
     } else if (isLiveEvent(event, liveIds)) {
       live.add(event);
     } else {
@@ -58,8 +58,8 @@ List<GroupEventCardModel> homeEventsOrder(
   });
   final ordered = [
     ...liveEventsFirst(starred, liveIds),
-    ...pins,
     ...liveEventsFirst(hearted, liveIds),
+    ...pins,
     ...live,
     ...rest,
   ];

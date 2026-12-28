@@ -67,9 +67,9 @@ void main() {
     expect(ordered.map((e) => e.id), [
       'star',
       'star-pin',
-      'newer',
       'older',
       'favorite',
+      'newer',
       'live',
       'rating',
     ]);
