@@ -63,6 +63,9 @@ class MyProfileScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
     final identity = ref.watch(myProfileIdentityProvider);
+    final isPremium = ref.watch(
+      subscriptionProvider.select((state) => state.isSubscribed),
+    );
     final hasPhoto = showPhotoAction &&
         (ref.watch(profileAvatarUrlProvider)?.trim().isNotEmpty ?? false);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
@@ -103,16 +106,17 @@ class MyProfileScreen extends ConsumerWidget {
                         SizedBox(height: 20.w),
                         const _UsernameRow(),
                         const _PlanRow(),
-                        FriendRewards(
-                          row: (title, points, onTap) => Padding(
-                            padding: const EdgeInsets.only(top: 2),
-                            child: _ProfileRow(
-                              title: title,
-                              subtitle: points,
-                              onTap: onTap,
+                        if (!isPremium)
+                          FriendRewards(
+                            row: (title, points, onTap) => Padding(
+                              padding: const EdgeInsets.only(top: 2),
+                              child: _ProfileRow(
+                                title: title,
+                                subtitle: points,
+                                onTap: onTap,
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),
