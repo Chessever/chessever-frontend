@@ -79,3 +79,13 @@ them alone: they go out together with this branch.
   every five minutes, about each minute while a round is due and has no move, each watch
   with a few random seconds. Boards already read must be read again when the round has
   moved on, or their old "not started" row hides that they are live.
+
+Found by the reviewer of the Android watch app, in code that the Apple app shares:
+
+- **Moves missing after a quick swipe to the next board.** `WatchModel.catchUp` gives up when
+  the same game is already being read, also when that read has just been called off. Let the
+  second call wait for the first, and start only once the game has a position.
+- **A game listed twice.** `Feed.all` reads page by page; pairings published in between push
+  a row onto the next page as well. Keep each id once.
+- **A stream that joins and breaks at once** clears the waiting time in `LiveGames.run`, which
+  becomes a read about every two seconds. Clear it only after the stream held for a minute.
