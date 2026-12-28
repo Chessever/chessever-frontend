@@ -127,7 +127,7 @@ jobs:
         run: |
           rm -f ios/Runner/GoogleService-Info.plist
           git status --short
-          git diff -- ios/Podfile.lock ios/Runner.xcodeproj watch
+          git diff -- ios/Runner.xcodeproj watch
 
       # Runs on every matching push, so only failures go to the team chat.
       - name: Report failure to Telegram

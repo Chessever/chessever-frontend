@@ -688,14 +688,6 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "2.6.1"
-  flutter_screenshot_detect:
-    dependency: "direct main"
-    description:
-      name: flutter_screenshot_detect
-      sha256: "6c2f73e7848e7162b5599d4e47a6c08a858c11294313b18a02cb375f791c3482"
-      url: "https://pub.dev"
-    source: hosted
-    version: "0.1.7"
   flutter_shaders:
     dependency: transitive
     description:
@@ -1455,10 +1447,10 @@ packages:
     dependency: "direct main"
     description:
       name: receive_sharing_intent
-      sha256: ec76056e4d258ad708e76d85591d933678625318e411564dcb9059048ca3a593
+      sha256: "72f229a38f2910029c11d840770c173b27072e348ef3376130b37514bc4556f6"
       url: "https://pub.dev"
     source: hosted
-    version: "1.8.1"
+    version: "1.9.0"
   record_use:
     dependency: transitive
     description:
@@ -1499,6 +1491,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "3.0.0"
+  screenshot_detect:
+    dependency: "direct main"
+    description:
+      name: screenshot_detect
+      sha256: "9428dcb88fafa048dba818a4dbe82617c9a4b438ae11cb631bada113eaf1e687"
+      url: "https://pub.dev"
+    source: hosted
+    version: "2.0.0"
   scrollable_positioned_list:
     dependency: "direct main"
     description:
@@ -1671,10 +1671,10 @@ packages:
     dependency: "direct main"
     description:
       name: sign_in_with_apple
-      sha256: "8bd875c8e8748272749eb6d25b896f768e7e9d60988446d543fe85a37a2392b8"
+      sha256: "6d205ad2b30f95b231812d61f19b4a8df836f16ba9cde28735b3ac8ece9113f7"
       url: "https://pub.dev"
     source: hosted
-    version: "7.0.1"
+    version: "8.2.0"
   sign_in_with_apple_platform_interface:
     dependency: transitive
     description:
@@ -1908,10 +1908,10 @@ packages:
     dependency: "direct main"
     description:
       name: terminate_restart
-      sha256: ed60bdb75a52f93717c55e248afa3872d8881228bd08f285613a45bc3119e9c8
+      sha256: "2759a4215f7c216cc140133fd4ad0e44ed03b4c655d20f64633474dafc414c4a"
       url: "https://pub.dev"
     source: hosted
-    version: "1.1.0"
+    version: "1.2.0"
   test_api:
     dependency: transitive
     description:
