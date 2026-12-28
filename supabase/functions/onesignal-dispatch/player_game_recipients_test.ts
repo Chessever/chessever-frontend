@@ -19,6 +19,8 @@ import {
   splitRoundRecipients,
   preferencesAfterChoices,
 } from "./player_game_recipients.ts";
+import { classifyTimeControlString } from "./time_control.ts";
+import { isMissingFunctionError, isTransientError } from "./transient.ts";
 
 Deno.test("single-favorite user is kept for game_started (Scenario A)", () => {
   assertEquals(
@@ -211,7 +213,7 @@ Deno.test("a row asks for exactly the alert it is", () => {
   assertEquals(kind("game_finished", { every_game_only: true }), "game_result");
   assertEquals(
     alertChoiceFor("round_heads_up", { lead_minutes: 5 }, null),
-    { kind: "reminder", speed: null, lead: 5 },
+    { kind: "reminder", speed: null, game: false, lead: 5 },
   );
   assertEquals(kind("collection_games_added"), undefined);
 });
@@ -226,8 +228,40 @@ Deno.test("a player's own blitz passes an account with blitz off", () => {
     splitRoundRecipients(new Set(), new Set(["u"]), map, "blitz")
       .playerRecipients;
   assertEquals(split(prefs), []);
-  assertEquals(split(preferencesAfterChoices(prefs)), ["u"]);
+  assertEquals(split(preferencesAfterChoices(prefs, ["u"])), ["u"]);
   // The phone's own switch is not a choice about a player.
   prefs.get("u")!.push_enabled = false;
-  assertEquals(split(preferencesAfterChoices(prefs)), []);
+  assertEquals(split(preferencesAfterChoices(prefs, ["u"])), []);
+});
+
+Deno.test("a reminder chosen without a preferences row still goes out", () => {
+  const reader = preferencesAfterChoices(new Map(), ["u"], 10).get("u")!;
+  assertEquals(reader.push_enabled, undefined);
+  assertEquals(reader.heads_up_alerts, true);
+  assertEquals(reader.heads_up_lead_minutes, 10);
+});
+
+Deno.test("only a missing function stands in for the choices", () => {
+  const missing = new Error("Starred event match failed: [status 404] [code PGRST202] no function");
+  const slow = new Error("Starred event match failed: [status 500] [code 57014] canceling statement due to statement timeout");
+  assertEquals(isMissingFunctionError(missing), true);
+  assertEquals(isMissingFunctionError(slow), false);
+  assertEquals(isTransientError(slow), true);
+});
+
+Deno.test("speeds match day_alerts.speed", () => {
+  const speeds: Record<string, string> = {
+    "3+2": "blitz",
+    "5 min + 3 sec": "blitz",
+    "10+5": "rapid",
+    "25+10": "rapid",
+    "25 min + 10 sec / move": "rapid",
+    "45 min + 10 sec / move": "rapid",
+    "50+10": "classical",
+    "60 min + 30 sec / move": "classical",
+    "90 min / 40 moves + 30 min": "classical",
+  };
+  for (const [tc, speed] of Object.entries(speeds)) {
+    assertEquals(classifyTimeControlString(tc), speed, tc);
+  }
 });

@@ -99,6 +99,7 @@ class AuthStateListener extends ConsumerWidget {
               unawaited(
                 PushNotificationsService.instance.loginUser(currentUserId),
               );
+              unawaited(sendPendingEmailChoice());
             }
           } else if (authState.status == AppAuthStatus.unauthenticated) {
             unawaited(AnalyticsService.instance.clearUser());
@@ -136,6 +137,12 @@ class AuthStateListener extends ConsumerWidget {
             unawaited(
               PushNotificationsService.instance.loginUser(currentUserId),
             );
+          }
+
+          // The answer to "Can we email you?" given before sign-in. A guest who
+          // makes an account keeps their id.
+          if (shouldRunSync || previousState?.user?.isAnonymous == true) {
+            unawaited(sendPendingEmailChoice());
           }
 
           if (shouldRunSync && currentUserId != null) {
@@ -220,8 +227,6 @@ class AuthStateListener extends ConsumerWidget {
                     ref
                         .read(pendingFavoriteSelectionsProvider.notifier)
                         .flushToSupabase(),
-                    // The answer to "Can we email you?" given before sign-in
-                    sendPendingEmailChoice(),
                   ]);
 
                   // Step 3: Sync from Supabase (fetch latest)

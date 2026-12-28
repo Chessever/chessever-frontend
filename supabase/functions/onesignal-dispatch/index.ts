@@ -41,6 +41,10 @@ import {
   repertoireLiveCopy,
   repertoireLiveFromPayload,
 } from "./repertoire_copy.ts";
+import {
+  classifyTimeControlString,
+  normaliseTimeControl,
+} from "./time_control.ts";
 import { timezoneFromOneSignalUser } from "./user_timezone.ts";
 import {
   collectFavoriteMatches,
@@ -76,6 +80,7 @@ import { chunk, packForUrlBudget } from "./postgrest_in.ts";
 import { pushImageUrl } from "./push_image.ts";
 import {
   describeError,
+  isMissingFunctionError,
   isTransientError,
   type PostgrestResult,
   runQuery,
@@ -1733,13 +1738,9 @@ async function buildContext(item: OutboxItem) {
       fideIds: Array.from(fideIdSet),
       players: Array.from(playerNames),
       choice,
+      // One game of a day: the plain tables would reach every fan.
+      onlyByChoice: item.payload?.every_game_only === true,
     });
-  // Without the choices this row would reach everyone who favorites the
-  // players, not just those who asked for every game. Better late than wrong.
-  if (item.payload?.every_game_only === true && !choicesApplied) {
-    throw new Error("Alert choices unavailable for an every-game alert");
-  }
-
   // Per-user favorite names word board alerts as well as round heads-up.
   // game_started must not load every board in the round — Olympiad R1 Open is
   // 404 games, and doing that on each of 200 start rows is what left those
@@ -1765,9 +1766,7 @@ async function buildContext(item: OutboxItem) {
       playerFavoriteMap = await resolvePlayerFavoriteMap(
         item.round_id,
         playerUserIds,
-        choice,
-        // The lookup by choice just failed: name the favorites it fell back to.
-        choicesApplied ? null : playerFavoriteRows,
+        playerFavoriteRows,
       );
     } catch (error) {
       console.error(
@@ -1963,38 +1962,41 @@ function calendarEventFavoriteIdFromName(name: string): string {
 const STAR_ALERT_CHOICE =
   "metadata->>starAlertsOptIn.is.null,metadata->>starAlertsOptIn.neq.false";
 
-/** The plain tables cannot weigh a reader's own choice for one player or event.
- * When they stand in for the database's lookup such rows stay out: an alert
- * missed for a moment, never one the reader switched off. */
-const OWN_ALERTS = "metadata->>alerts";
-
-/** The database's favorites lookup, by the readers' own choices when the
- * alert has a [choice]. */
-function matchFavoritePlayers(
-  params: Record<string, unknown>,
-  choice: AlertChoice | null,
-) {
-  return choice
-    ? supabase.rpc("match_alert_favorites", {
-      ...params,
-      p_kind: choice.kind,
-      p_speed: choice.speed,
-      p_lead: choice.lead,
-    })
-    : supabase.rpc("match_notification_favorite_players", params);
-}
-
-async function resolveRecipients(args: {
+type RecipientQuery = {
   groupBroadcastId: string | null;
   eventName?: string | null;
   fideIds: string[];
   players: string[];
-  choice?: AlertChoice | null;
-}) {
-  const choice = args.choice ?? null;
-  // False once a lookup had to fall back to the plain tables: the account's
-  // switches then decide, for the rows without a choice of their own.
-  let choicesApplied = choice !== null;
+  choice: AlertChoice | null;
+  onlyByChoice: boolean;
+};
+
+/**
+ * Who hears about this row, by their own choices per player and event.
+ *
+ * Only a database without the choice functions is asked the way it was before
+ * them, with the account's switches deciding. Any other failure is thrown, so
+ * the row is tried again: the plain tables would tell people what they
+ * switched off and leave out what they switched on.
+ */
+async function resolveRecipients(args: RecipientQuery) {
+  try {
+    return await lookUpRecipients(args);
+  } catch (error) {
+    if (!args.choice || args.onlyByChoice || !isMissingFunctionError(error)) {
+      throw error;
+    }
+    console.error(
+      `[onesignal-dispatch] no choice functions, plain lookup: ${
+        describeError(error)
+      }`,
+    );
+    return await lookUpRecipients({ ...args, choice: null });
+  }
+}
+
+async function lookUpRecipients(args: RecipientQuery) {
+  const { choice } = args;
   const eventUserIds = new Set<string>();
   const playerUserIds = new Set<string>();
   const playerFavoriteRows = new Map<
@@ -2012,52 +2014,42 @@ async function resolveRecipients(args: {
       eventIds.add(calendarEventFavoriteIdFromName(name));
     }
 
-    if (choice) {
-      try {
-        for (let from = 0;; from += FAVORITE_MATCH_PAGE) {
-          const stars = await runQuery<Array<{ user_id: string }>>(
-            "Starred event match",
-            () =>
-              supabase.rpc("match_alert_stars", {
-                p_event_ids: Array.from(eventIds),
-                p_name: name || null,
-                p_offset: from,
-                p_limit: FAVORITE_MATCH_PAGE,
-                p_kind: choice.kind,
-                p_speed: choice.speed,
-                p_lead: choice.lead,
-              }),
-          );
-          for (const row of stars ?? []) eventUserIds.add(row.user_id);
-          if ((stars?.length ?? 0) < FAVORITE_MATCH_PAGE) break;
-        }
-      } catch (error) {
-        choicesApplied = false;
-        eventUserIds.clear();
-        console.error(
-          `[onesignal-dispatch] event choices unavailable, plain lookup: ${
-            describeError(error)
-          }`,
+    // A single game never goes to an event's stars.
+    if (choice && !choice.game) {
+      for (let from = 0;; from += FAVORITE_MATCH_PAGE) {
+        const stars = await runQuery<Array<{ user_id: string }>>(
+          "Starred event match",
+          () =>
+            supabase.rpc("match_alert_stars", {
+              p_event_ids: Array.from(eventIds),
+              p_name: name || null,
+              p_offset: from,
+              p_limit: FAVORITE_MATCH_PAGE,
+              p_kind: choice.kind,
+              p_speed: choice.speed,
+              p_lead: choice.lead,
+            }),
         );
+        for (const row of stars ?? []) eventUserIds.add(row.user_id);
+        if ((stars?.length ?? 0) < FAVORITE_MATCH_PAGE) break;
       }
     }
-    const plain = !choicesApplied;
 
-    const byId = !plain ? [] : await fetchAllPages<{ user_id: string | null }>(
-      "Favorite event lookup",
-      (from, to) => {
-        const rows = supabase
-          .from("user_favorite_events")
-          .select("user_id")
-          .or(STAR_ALERT_CHOICE)
-          .in("event_id", Array.from(eventIds));
-        return (choice ? rows.is(OWN_ALERTS, null) : rows)
-          .order("id")
-          .range(from, to);
-      },
-    );
-    for (const row of byId) {
-      if (row.user_id) eventUserIds.add(row.user_id);
+    if (!choice) {
+      const byId = await fetchAllPages<{ user_id: string | null }>(
+        "Favorite event lookup",
+        (from, to) =>
+          supabase
+            .from("user_favorite_events")
+            .select("user_id")
+            .or(STAR_ALERT_CHOICE)
+            .in("event_id", Array.from(eventIds))
+            .order("id")
+            .range(from, to),
+      );
+      for (const row of byId) {
+        if (row.user_id) eventUserIds.add(row.user_id);
+      }
     }
 
     // Also match by display name (case-insensitive) so renamed-id leftovers
@@ -2065,21 +2057,19 @@ async function resolveRecipients(args: {
     // collection or smart event that shares the name is not this event's
     // star: those rows send their own pushes (smart_event_digest,
     // collection_games_added), never this event's round alerts.
-    if (name && plain) {
+    if (name && !choice) {
       const byName = await fetchAllPages<{ user_id: string | null }>(
         "Favorite event name lookup",
-        (from, to) => {
-          const rows = supabase
+        (from, to) =>
+          supabase
             .from("user_favorite_events")
             .select("user_id")
             .or(STAR_ALERT_CHOICE)
             .ilike("event_name", name)
             .not("event_id", "like", "collection:%")
-            .not("event_id", "like", "smart_event:%");
-          return (choice ? rows.is(OWN_ALERTS, null) : rows)
+            .not("event_id", "like", "smart_event:%")
             .order("id")
-            .range(from, to);
-        },
+            .range(from, to),
       );
       for (const row of byName) {
         if (row.user_id) eventUserIds.add(row.user_id);
@@ -2091,18 +2081,23 @@ async function resolveRecipients(args: {
     const matches = await collectFavoriteMatches({
       fideIds: args.fideIds,
       names: args.players,
-      rpc: (params) => matchFavoritePlayers(params, choice),
-      restPage: (column, values, from, to) => {
-        choicesApplied = false;
-        const rows = supabase
+      rpc: (params) =>
+        choice
+          ? supabase.rpc("match_alert_favorites", {
+            ...params,
+            p_kind: choice.kind,
+            p_speed: choice.speed,
+            p_lead: choice.lead,
+          })
+          : supabase.rpc("match_notification_favorite_players", params),
+      restPage: choice ? undefined : (column, values, from, to) =>
+        supabase
           .from("user_favorite_players")
           .select("user_id,fide_id,player_name")
           .or(STAR_ALERT_CHOICE)
-          .in(column, values);
-        return (choice ? rows.is(OWN_ALERTS, null) : rows)
+          .in(column, values)
           .order("id")
-          .range(from, to);
-      },
+          .range(from, to),
     });
     for (const row of matches) {
       if (row.user_id) {
@@ -2113,6 +2108,7 @@ async function resolveRecipients(args: {
       }
     }
   } catch (error) {
+    if (choice) throw error;
     // Event-starred users are already in eventUserIds. A lookup failure
     // must not take the whole round start down with it.
     console.error(
@@ -2150,7 +2146,12 @@ async function resolveRecipients(args: {
     }
   }
 
-  return { eventUserIds, playerUserIds, playerFavoriteRows, choicesApplied };
+  return {
+    eventUserIds,
+    playerUserIds,
+    playerFavoriteRows,
+    choicesApplied: choice !== null,
+  };
 }
 
 type TimeControlLookup = {
@@ -2160,101 +2161,6 @@ type TimeControlLookup = {
 
 function pushUniqueId(ids: string[], id: string | null | undefined) {
   if (id && !ids.includes(id)) ids.push(id);
-}
-
-// Normalises a raw bucket string from group_broadcasts.time_control into one of
-// the three canonical values the preference columns use. This column only ever
-// holds a coarse bucket word, so a simple lookup suffices. It is an UNRELIABLE
-// secondary source (NULL on ~46% of events and mislabels many blitz events as
-// "standard"), used only as a fallback — see classifyTimeControlString below.
-function normaliseTimeControl(
-  raw: string | null | undefined,
-): "classical" | "rapid" | "blitz" | null {
-  if (!raw) return null;
-  const s = raw.trim().toLowerCase();
-  if (s === "classical" || s === "standard") return "classical";
-  if (s === "rapid") return "rapid";
-  if (s === "blitz" || s === "bullet") return "blitz";
-  return null;
-}
-
-// PRIMARY time-control source. Classifies the real lichess time control carried
-// in tours.info->>'tc' — a free-form string in many shapes: a bucket word
-// ("blitz"), a clock pair ("3+2", "90+30"), verbose text ("90 min + 30 sec /
-// move"), PGN ("g/3;+2", "g60+30"), or multilingual ("3 minutos + 2 segundos").
-// Returns the canonical bucket, or null when the string carries no usable
-// signal (caller then falls back to the group bucket).
-//
-// Harm asymmetry drives the heuristics: wrongly calling a slow event "blitz"
-// would SUPPRESS a wanted push, so every ambiguity resolves toward the slower
-// bucket (over-send) — never toward blitz.
-function classifyTimeControlString(
-  raw: string | null | undefined,
-): "classical" | "rapid" | "blitz" | null {
-  if (!raw) return null;
-  let s = String(raw).toLowerCase().trim();
-  if (!s) return null;
-  s = s.replace(/^["']+|["']+$/g, "").trim();
-
-  // 1. Explicit speed words win outright. Checked slowest-first so a mixed
-  //    label ("classical & rapid", "rapid & blitz") resolves to the slower
-  //    bucket.
-  if (/\b(classical|standard|cl\u00e1sico|classic)\b/.test(s)) return "classical";
-  if (/\brapid\b/.test(s)) return "rapid";
-  if (/\bblitz\b/.test(s)) return "blitz";
-  if (/\bbullet\b/.test(s)) return "blitz"; // app has no bullet bucket
-
-  // 2. Strip a leading PGN game marker ("g/", "g:", "g60") so its slash/colon
-  //    is not mistaken for a move-based control.
-  s = s.replace(/^g\s*[\/:]\s*/, "").replace(/^g(?=\d)/, "");
-
-  // 3. Move-/phase-based controls ("40/90", "90 min / 40 moves") are classical
-  //    by nature. Require digits on BOTH sides of the slash so the "/ move"
-  //    increment suffix is not matched.
-  if (
-    /\d+\s*\/\s*\d+/.test(s) ||
-    /\d+\s*(?:moves?|m[o\u00f3]vimientos?|jugadas?|z(?:\u00fc|u)ge|mvs)\b/.test(s)
-  ) {
-    return "classical";
-  }
-
-  // 4. Base minutes: prefer a number anchored to a minute marker; handle hours.
-  //    Anchoring prevents stray leading numbers (round ranges, game counts)
-  //    from being read as the base time.
-  let baseMinutes: number | null = null;
-  const hourMatch = s.match(/(\d+)\s*h\s*(\d+)?/);
-  if (hourMatch) {
-    baseMinutes = parseInt(hourMatch[1], 10) * 60 +
-      (hourMatch[2] ? parseInt(hourMatch[2], 10) : 0);
-  } else {
-    const minMatch = s.match(
-      /(\d+)\s*(?:minutos|minutes|minute|mins|min|mn|m\b|')/,
-    );
-    if (minMatch) baseMinutes = parseFloat(minMatch[1]);
-  }
-
-  // 5. Increment seconds: number anchored to a second marker.
-  let incrementSeconds = 0;
-  const secMatch = s.match(
-    /(\d+)\s*(?:segundos|seconds|second|secs|sec|seg|sek|s\b|''|"|\u2033)/,
-  );
-  if (secMatch) incrementSeconds = parseFloat(secMatch[1]);
-
-  // 6. Fallback to a plain "M+S" numeric form when no minute marker present
-  //    (covers "3+2", "90+30", "5+0").
-  if (baseMinutes === null) {
-    const nums = s.match(/\d+(?:\.\d+)?/g);
-    if (!nums || nums.length === 0) return null;
-    baseMinutes = parseFloat(nums[0]);
-    if (!secMatch && nums.length > 1) incrementSeconds = parseFloat(nums[1]);
-  }
-  if (!Number.isFinite(baseMinutes)) return null;
-
-  // Estimate full game length the way lichess does (base + 40 * increment).
-  const estimatedSeconds = baseMinutes * 60 + 40 * incrementSeconds;
-  if (estimatedSeconds < 480) return "blitz"; // < 8 min (covers bullet)
-  if (estimatedSeconds < 1500) return "rapid"; // < 25 min
-  return "classical";
 }
 
 function optionalPayloadString(
@@ -2308,7 +2214,10 @@ async function resolveGameTimeControl(
         const rawTc = info && typeof info["tc"] === "string"
           ? (info["tc"] as string)
           : null;
-        const parsed = classifyTimeControlString(rawTc);
+        // Lichess names the FIDE rating category where the clock says nothing.
+        const fideTc = info?.["fideTC"] ?? info?.["fideTc"];
+        const parsed = classifyTimeControlString(rawTc) ??
+          normaliseTimeControl(typeof fideTc === "string" ? fideTc : null);
         if (parsed) return parsed;
 
         pushUniqueId(
@@ -2389,10 +2298,10 @@ async function applyPreferences(
     ids,
     "user_id,push_enabled,favorite_event_alerts,favorite_player_alerts," +
       "call_to_action_alerts," +
-      "fp_classical,fp_rapid,fp_blitz,fp_result," +
+      "fp_classical,fp_rapid,fp_blitz," +
       "se_classical,se_rapid,se_blitz",
   );
-  if (choicesApplied) prefsMap = preferencesAfterChoices(prefsMap);
+  if (choicesApplied) prefsMap = preferencesAfterChoices(prefsMap, ids);
 
   const filtered = new Set<string>();
 
@@ -2422,10 +2331,7 @@ async function applyPreferences(
       // Only player-favorite users get individual game notifications.
       // Event-favorite users only receive round-level notifications.
       const playerAllowed = !prefs || prefs.favorite_player_alerts !== false;
-      // Already weighed, per player, once the choices are applied.
-      const noResult = !choicesApplied && eventType === "game_finished" &&
-        prefs?.fp_result === false;
-      if (isPlayerFav && playerAllowed && !noResult) {
+      if (isPlayerFav && playerAllowed) {
         filtered.add(userId);
       }
       continue;
@@ -2496,7 +2402,7 @@ async function filterRoundRecipients(
   return splitRoundRecipients(
     eventUserIds,
     playerUserIds,
-    choicesApplied ? preferencesAfterChoices(prefsMap) : prefsMap,
+    choicesApplied ? preferencesAfterChoices(prefsMap, ids) : prefsMap,
     gameTimeControl,
   );
 }
@@ -3168,7 +3074,7 @@ async function filterHeadsUpRecipients(
       "se_classical,se_rapid,se_blitz",
   );
   if (choicesApplied) {
-    prefsMap = preferencesAfterChoices(prefsMap, leadMinutes);
+    prefsMap = preferencesAfterChoices(prefsMap, ids, leadMinutes);
   }
 
   const playerRecipients = new Set<string>();
@@ -3397,10 +3303,10 @@ function buildResultsBody(
 async function resolvePlayerFavoriteMap(
   roundId: string,
   playerUserIds: Set<string>,
-  choice: AlertChoice | null,
-  knownRows:
-    | Map<string, Array<{ fide_id: string | null; player_name: string | null }>>
-    | null,
+  favoriteRows: Map<
+    string,
+    Array<{ fide_id: string | null; player_name: string | null }>
+  >,
 ): Promise<Map<string, string[]>> {
   // Returns Map<userId, playerName[]> — which specific round players each user favorited.
   const result = new Map<string, string[]>();
@@ -3421,17 +3327,9 @@ async function resolvePlayerFavoriteMap(
 
   if (games.length === 0) return result;
 
-  const roundFideIds = new Set<string>();
-  const roundPlayerNames = new Set<string>();
   const fideIdToName = new Map<string, string>();
 
   for (const g of games) {
-    if (g.player_white) {
-      roundPlayerNames.add(g.player_white);
-    }
-    if (g.player_black) {
-      roundPlayerNames.add(g.player_black);
-    }
     // Use players JSONB array for deterministic fideId→name mapping.
     // player_fide_ids uses array_agg(DISTINCT) which has non-deterministic
     // order, so positional indexing ([0]=white, [1]=black) is unreliable.
@@ -3439,37 +3337,19 @@ async function resolvePlayerFavoriteMap(
       const fideId = (p as Record<string, unknown>)["fideId"];
       const name = (p as Record<string, unknown>)["name"];
       if (fideId != null && name) {
-        const fid = String(fideId);
-        roundFideIds.add(fid);
-        fideIdToName.set(fid, name as string);
+        fideIdToName.set(String(fideId), name as string);
       }
     }
   }
 
-  const matches = knownRows
-    ? Array.from(knownRows).flatMap(([user_id, rows]) =>
-      rows.map((row) => ({ ...row, user_id }))
-    )
-    : await collectFavoriteMatches({
-      fideIds: Array.from(roundFideIds),
-      names: Array.from(roundPlayerNames),
-      userIds: Array.from(playerUserIds),
-      rpc: (params) => matchFavoritePlayers(params, choice),
-      restPage: (column, values, from, to) => {
-        const rows = supabase
-          .from("user_favorite_players")
-          .select("user_id,fide_id,player_name")
-          .or(STAR_ALERT_CHOICE)
-          .in(column, values);
-        return (choice ? rows.is(OWN_ALERTS, null) : rows)
-          .order("id")
-          .range(from, to);
-      },
-    });
+  // The favorites the recipient lookup matched against this same round.
+  const matches = Array.from(favoriteRows).flatMap(([userId, rows]) =>
+    rows.map((row) => ({ ...row, userId }))
+  );
 
   for (const row of matches) {
-    const userId = row.user_id;
-    if (!userId || !playerUserIds.has(userId)) continue;
+    const userId = row.userId;
+    if (!playerUserIds.has(userId)) continue;
     if (!result.has(userId)) result.set(userId, []);
     const existing = result.get(userId)!;
 

@@ -104,10 +104,10 @@ follows the account's columns; "Use for all players" writes those (`fp_*`,
 - Only the database decides: `favorite_alert_wanted` and
   `starred_event_alert_wanted` (chessever-admin-portal,
   `20261227120000_notification_choices.sql`). The dispatcher asks through
-  `match_alert_favorites` and `match_alert_stars`. While they cannot be
-  reached the account's columns decide, rows with a choice of their own get
-  nothing, and an every-game row waits. A new push path about a favorite or a
-  star must ask them too.
+  `match_alert_favorites` and `match_alert_stars`. When they fail the row is
+  tried again; only a database without them is asked the old way, by the
+  account's columns, and an every-game row never is. A new push path about a
+  favorite or a star must ask them too.
 - `patchFavoriteMetadata` is the only way the app changes a favorite's
   `metadata`: it merges into the account's row, so a phone with an older list
   cannot undo another device's choice.

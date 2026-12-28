@@ -137,6 +137,11 @@ export function isTransientError(error: unknown): boolean {
   return false;
 }
 
+/** The database does not have the function asked for (or not in this shape). */
+export function isMissingFunctionError(error: unknown): boolean {
+  return /\[code (PGRST202|42883)\]/.test(errorText(error));
+}
+
 /**
  * One-line description safe to persist in `notification_outbox.last_error`.
  *

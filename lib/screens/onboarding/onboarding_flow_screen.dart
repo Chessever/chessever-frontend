@@ -139,6 +139,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
 
     useEffect(() {
       ref.read(countryDropdownProvider);
+      // An answer from a sign-up left halfway is not this person's.
+      keepEmailChoice(null);
 
       // Log onboarding start for affiliate tracking
       AnalyticsService.instance.trackEventDetached('Onboarding Started');
@@ -318,8 +320,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                       topPadding: topPadding,
                       bottomPadding: bottomPadding,
                       onAnswer: (yes) async {
-                        await keepEmailChoice(yes);
-                        if (context.mounted) await goToPage(5);
+                        keepEmailChoice(yes);
+                        await goToPage(5);
                       },
                     ),
                     // Last page: Different content based on auth status

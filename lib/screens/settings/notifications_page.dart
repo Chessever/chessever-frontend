@@ -66,6 +66,12 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     }
   }
 
+  Future<void> _phoneSwitch() => _save(
+    'notifications_master',
+    null,
+    ref.read(notificationPermissionProvider.notifier).handleMasterToggle(),
+  );
+
   @override
   Widget build(BuildContext context) {
     inAppMessageRoutes.identify(context, 'settings');
@@ -99,15 +105,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           NotifSwitch(
             value: phoneOn ?? false,
             label: 'All notifications',
-            onChanged: phoneOn == null
-                ? null
-                : (_) => _save(
-                    'notifications_master',
-                    null,
-                    ref
-                        .read(notificationPermissionProvider.notifier)
-                        .handleMasterToggle(),
-                  ),
+            onChanged: phoneOn == null ? null : (_) => _phoneSwitch(),
           ),
           SizedBox(width: side + 2.sp),
         ],
@@ -125,6 +123,18 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
               28.sp + MediaQuery.viewPaddingOf(context).bottom,
             ),
             children: [
+              if (phoneOn == false) ...[
+                SizedBox(height: 12.sp),
+                NotifCard(
+                  children: [
+                    NotifLinkRow(
+                      title: 'Notifications are off on this phone',
+                      note: 'Turn them on to choose what you get',
+                      onTap: _phoneSwitch,
+                    ),
+                  ],
+                ),
+              ],
               // Out of reach while the phone lets nothing through.
               IgnorePointer(
                 ignoring: phoneOn == false,
@@ -190,9 +200,24 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     }
     if (!prefs.favoritePlayerAlerts) {
       return [
-        heading('Alerts are off for all your players.'),
+        heading('Game alerts are off for all your players.'),
         NotifCard(
           children: [
+            // News goes by its own switch, not by the one for games.
+            NotifSwitchRow(
+              title: 'News',
+              note: 'Articles about your players',
+              value: favorites.any(
+                (p) =>
+                    p.metadata[kFavoriteAlertChoiceKey] != false &&
+                    (PlayerAlerts.ownOf(p.metadata) ?? prefs.playerAlerts).news,
+              ),
+              onChanged: (on) => _save(
+                'favorite_player_news_alerts',
+                on,
+                _newsForAll(on, favorites),
+              ),
+            ),
             NotifTextButton(
               label: 'Turn on',
               onTap: () => _save(
@@ -209,8 +234,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     }
 
     final base = prefs.playerAlerts;
-    PlayerAlerts alertsOf(FavoritePlayer p) =>
-        PlayerAlerts.ownOf(p.metadata) ?? base;
+    PlayerAlerts alertsOf(FavoritePlayer p) {
+      final alerts = PlayerAlerts.ownOf(p.metadata) ?? base;
+      return _offersEveryGame(p) ? alerts : alerts.copyWith(everyGame: false);
+    }
+
     final faces = {
       for (final p in favorites)
         p.id: NotificationStepPlayer(
@@ -253,6 +281,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       ),
     ];
   }
+
+  /// Single games of a rapid or blitz day are found by FIDE id alone.
+  bool _offersEveryGame(FavoritePlayer player) =>
+      kOffersEveryGame && (player.fideId?.isNotEmpty ?? false);
 
   Widget _playerRow(
     FavoritePlayer player,
@@ -338,11 +370,12 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
                 ),
               ],
               [
-                choice(
-                  'Every game',
-                  alerts.everyGame,
-                  alerts.copyWith(everyGame: !alerts.everyGame),
-                ),
+                if (_offersEveryGame(player))
+                  choice(
+                    'Every game',
+                    alerts.everyGame,
+                    alerts.copyWith(everyGame: !alerts.everyGame),
+                  ),
                 choice(
                   'Reminder',
                   alerts.reminder > 0,
@@ -379,20 +412,37 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
   }
 
   Future<void> _useForAll(PlayerAlerts alerts) {
+    final settings = ref.read(notificationPreferencesProvider.notifier);
     final notifier = ref.read(favoritePlayersProviderNew.notifier);
     final favorites = ref.read(favoritePlayersProviderNew).valueOrNull ?? [];
-    return _save(
-      'player_alerts_for_all',
-      null,
-      Future.wait([
-        ref
-            .read(notificationPreferencesProvider.notifier)
-            .setPlayerAlerts(alerts),
+    // The account first: a player's own choice is only cleared for one that
+    // was saved.
+    Future<void> write() async {
+      await settings.setPlayerAlerts(alerts);
+      await Future.wait([
         for (final p in favorites)
           if (PlayerAlerts.ownOf(p.metadata) != null)
             notifier.updateMetadata(p.id, {kFavoriteAlertsKey: null}),
-      ]),
-    );
+      ]);
+    }
+
+    return _save('player_alerts_for_all', null, write());
+  }
+
+  /// The account's news switch, and the players with a choice of their own.
+  Future<void> _newsForAll(bool on, List<FavoritePlayer> favorites) async {
+    final notifier = ref.read(favoritePlayersProviderNew.notifier);
+    await ref
+        .read(notificationPreferencesProvider.notifier)
+        .setFavoritePlayerNewsAlerts(on);
+    await Future.wait([
+      for (final p in favorites)
+        if (PlayerAlerts.ownOf(p.metadata) case final own?)
+          if (own.news != on)
+            notifier.updateMetadata(p.id, {
+              kFavoriteAlertsKey: own.copyWith(news: on).toJson(),
+            }),
+    ]);
   }
 
   // ---------------------------------------------------------------------------
@@ -477,30 +527,36 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     NotificationPreferences prefs, {
     required bool muted,
   }) {
-    final own = EventAlerts.ownOf(event.metadata);
-    final alerts = own ?? prefs.eventAlerts;
+    final bellOnly = kBellOnlyEvents.contains(event.eventId);
+    final own = bellOnly ? null : EventAlerts.ownOf(event.metadata);
+    final alerts = own ?? (bellOnly ? const EventAlerts() : prefs.eventAlerts);
     final rings =
         starNotificationsEnabled(event) &&
         !muted &&
         (own != null ||
+            bellOnly ||
             prefs.eventSpeedOn(event.metadata['timeControl'] as String?));
     final on = rings && !alerts.isQuiet;
 
+    // The page may be gone before the first of the two is saved.
+    final container = ProviderScope.containerOf(context, listen: false);
     Future<void> write(Map<String, dynamic> patch) async {
-      await ref
+      await container
           .read(favoriteEventsProvider.notifier)
           .updateMetadata(event.eventId, patch);
       if (muted && patch[kFavoriteAlertChoiceKey] == true) {
-        await ref.read(eventMuteProvider(event.eventId).future);
-        await ref.read(eventMuteProvider(event.eventId).notifier).toggleMute();
-        ref.invalidate(starredEventOrderProvider);
+        await unmuteEvent(container, event.eventId);
+        container.invalidate(starredEventOrderProvider);
       }
     }
 
     void choose(EventAlerts next) => _save(
       'event_alerts',
       null,
-      write({kFavoriteAlertsKey: next.toJson(), kFavoriteAlertChoiceKey: true}),
+      write({
+        if (!bellOnly) kFavoriteAlertsKey: next.toJson(),
+        kFavoriteAlertChoiceKey: true,
+      }),
     );
     NotifChoice choice(String label, bool on, EventAlerts next) =>
         (label: label, on: on, onTap: () => choose(next));
@@ -519,31 +575,41 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
           : choose(alerts.isQuiet ? const EventAlerts() : alerts),
       choices: NotifChoices(
         groups: [
-          (
-            title: 'Send me',
-            rows: [
-              [
-                choice(
-                  'Start',
-                  alerts.start,
-                  alerts.copyWith(start: !alerts.start),
-                ),
-                choice(
-                  'Result',
-                  alerts.result,
-                  alerts.copyWith(result: !alerts.result),
-                ),
-                choice(
-                  'Reminder',
-                  alerts.reminder > 0,
-                  alerts.copyWith(
-                    reminder: alerts.reminder > 0 ? 0 : kDefaultReminderMinutes,
+          if (bellOnly)
+            (
+              title:
+                  'One start and one result a day. '
+                  'The bell turns them on or off.',
+              rows: const [],
+            )
+          else
+            (
+              title: 'Send me',
+              rows: [
+                [
+                  choice(
+                    'Start',
+                    alerts.start,
+                    alerts.copyWith(start: !alerts.start),
                   ),
-                ),
+                  choice(
+                    'Result',
+                    alerts.result,
+                    alerts.copyWith(result: !alerts.result),
+                  ),
+                  choice(
+                    'Reminder',
+                    alerts.reminder > 0,
+                    alerts.copyWith(
+                      reminder: alerts.reminder > 0
+                          ? 0
+                          : kDefaultReminderMinutes,
+                    ),
+                  ),
+                ],
               ],
-            ],
-          ),
-          if (alerts.reminder > 0)
+            ),
+          if (!bellOnly && alerts.reminder > 0)
             (
               title: 'Remind me before it starts',
               rows: [

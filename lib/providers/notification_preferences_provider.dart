@@ -126,6 +126,47 @@ class NotificationPreferences {
     );
   }
 
+  /// These, with what [before] had in the confirmed [columns].
+  NotificationPreferences _withColumns(
+    NotificationPreferences before,
+    List<String> columns,
+  ) {
+    T was<T>(String column, T old, T now) =>
+        columns.contains(column) ? old : now;
+    return NotificationPreferences(
+      favoriteEventAlerts: favoriteEventAlerts,
+      favoritePlayerAlerts: favoritePlayerAlerts,
+      favoritePlayerNewsAlerts: was(
+        'favorite_player_news_alerts',
+        before.favoritePlayerNewsAlerts,
+        favoritePlayerNewsAlerts,
+      ),
+      headsUpAlerts: headsUpAlerts,
+      dailyDigest: dailyDigest,
+      callToActionAlerts: callToActionAlerts,
+      bookUpdateAlerts: bookUpdateAlerts,
+      repertoireAlerts: was(
+        'repertoire_alerts',
+        before.repertoireAlerts,
+        repertoireAlerts,
+      ),
+      fpClassical: was('fp_classical', before.fpClassical, fpClassical),
+      fpRapid: was('fp_rapid', before.fpRapid, fpRapid),
+      fpBlitz: was('fp_blitz', before.fpBlitz, fpBlitz),
+      seClassical: seClassical,
+      seRapid: seRapid,
+      seBlitz: seBlitz,
+      headsUpLeadMinutes: headsUpLeadMinutes,
+      fpResult: was('fp_result', before.fpResult, fpResult),
+      fpEveryGame: was('fp_every_game', before.fpEveryGame, fpEveryGame),
+      fpReminderMinutes: was(
+        'fp_reminder_minutes',
+        before.fpReminderMinutes,
+        fpReminderMinutes,
+      ),
+    );
+  }
+
   static const defaults = NotificationPreferences(
     favoriteEventAlerts: true,
     favoritePlayerAlerts: true,
@@ -328,6 +369,8 @@ class NotificationPreferencesNotifier
   }
 
   /// "Use for all players": what every favorite without its own choice sends.
+  /// Fails when the account did not take it, so that nobody's own choice is
+  /// cleared for one that was not saved.
   Future<void> setPlayerAlerts(PlayerAlerts alerts) => _updatePreferences(
     (prefs) => prefs.copyWith(
       fpClassical: alerts.classical,
@@ -347,6 +390,7 @@ class NotificationPreferencesNotifier
       'fp_every_game',
       'fp_reminder_minutes',
     ],
+    confirmed: true,
   );
 
   /// One account setting shared by every registered device. Only this column
@@ -534,16 +578,16 @@ class NotificationPreferencesNotifier
     if (known && !confirmed) unawaited(_cachePreferences(updated, userId));
 
     final all = _columns(updated);
-    final changes = {for (final column in columns) column: all[column]};
+    final changes = {
+      for (final column in columns) column: all[column],
+      ..._legacyFilters(updated, columns, userId),
+    };
     try {
       if (confirmed) {
         await _write(userId, changes);
         await _unsaved.saved(userId, changes);
       } else {
-        await _save(userId, {
-          ...changes,
-          ..._legacyFilters(updated, columns, userId),
-        });
+        await _save(userId, changes);
       }
       if (known && _currentUserId() == userId) {
         unawaited(_cachePreferences(state.valueOrNull ?? updated, userId));
@@ -553,12 +597,7 @@ class NotificationPreferencesNotifier
       if (confirmed) {
         if (_currentUserId() == userId) {
           final latest = state.valueOrNull ?? current;
-          state = AsyncData(
-            latest.copyWith(
-              favoritePlayerNewsAlerts: current.favoritePlayerNewsAlerts,
-              repertoireAlerts: current.repertoireAlerts,
-            ),
-          );
+          state = AsyncData(latest._withColumns(current, columns));
         }
         rethrow;
       }

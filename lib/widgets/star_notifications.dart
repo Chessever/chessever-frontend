@@ -135,11 +135,7 @@ Future<void> turnOnEventStarAlerts({
       },
     );
   }
-  if (await container.read(eventMuteProvider(groupBroadcastId).future)) {
-    await container
-        .read(eventMuteProvider(groupBroadcastId).notifier)
-        .toggleMute();
-  }
+  await unmuteEvent(container, groupBroadcastId);
   final prefs = await container.read(notificationPreferencesProvider.future);
   if (!prefs.favoriteEventAlerts) {
     await container

@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
+import 'package:chessever2/providers/starred_events_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
@@ -532,5 +534,73 @@ void main() {
     ]);
     expect(shown['bell'], 3);
     expect(sent, [1, 2, 3, 4]);
+  });
+
+  test('"Use for all players" that is not saved changes nothing', () async {
+    final c = device();
+    addTearDown(c.dispose);
+    final before = await c.read(notificationPreferencesProvider.future);
+    failWrite = true;
+    await expectLater(
+      c
+          .read(notificationPreferencesProvider.notifier)
+          .setPlayerAlerts(const PlayerAlerts(blitz: false, reminder: 5)),
+      throwsA(isA<PostgrestException>()),
+    );
+    final after = c.read(notificationPreferencesProvider).requireValue;
+    expect(after.playerAlerts, before.playerAlerts);
+    expect(after.fpReminderMinutes, isNull);
+  });
+
+  test('a waiting email answer is never filed as someone else\'s yes', () {
+    WaitingEmailAnswer next(
+      bool yes, {
+      bool same = true,
+      bool guest = true,
+      String? known,
+      bool news = true,
+    }) => waitingEmailAnswer(
+      yes: yes,
+      sameAccount: same,
+      fromGuest: guest,
+      known: known,
+      getsNews: news,
+    );
+    expect(next(true), WaitingEmailAnswer.file);
+    expect(next(true, same: false), WaitingEmailAnswer.drop);
+    expect(next(false, same: false), WaitingEmailAnswer.file);
+    // Another signed-in person's answer waits for them.
+    expect(next(true, same: false, guest: false), WaitingEmailAnswer.keep);
+    expect(next(false, same: false, guest: false), WaitingEmailAnswer.keep);
+    // Answered or unsubscribed since.
+    expect(next(true, known: 'no'), WaitingEmailAnswer.drop);
+    expect(next(true, news: false), WaitingEmailAnswer.drop);
+  });
+
+  test('a star from the calendar stays listed until its event is over', () {
+    final now = DateTime.utc(2026, 12, 29);
+    expect(
+      upcomingStars(
+        {
+          'cal_event_tata_steel_2027': 'Jan 15 - 31, 2027',
+          'cal_event_match_2026': 'Nov 22 - 12 Dec, 2026',
+          'cal_event_no_dates': null,
+          'broadcast': 'Dec 1 - 3, 2026',
+          'over': 'Jan 15 - 31, 2027',
+        },
+        {
+          'broadcast': (start: now, end: now),
+          'over': (
+            start: DateTime.utc(2026, 12),
+            end: DateTime.utc(2026, 12, 9),
+          ),
+        },
+        now,
+      ),
+      ['broadcast', 'cal_event_tata_steel_2027', 'cal_event_no_dates'],
+    );
+    final across = starredEventDays('Dec 28 - 5 Jan, 2027')!;
+    expect(across.start, DateTime.utc(2026, 12, 28));
+    expect(starredEventDays('Dec 28, 2026 - Jan 5, 2027'), across);
   });
 }

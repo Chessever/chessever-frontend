@@ -30,6 +30,8 @@ export type PreferenceRow = {
 export type AlertChoice = {
   kind: "start" | "result" | "reminder" | "game_start" | "game_result";
   speed: NotifTimeControl | null;
+  /** About one game: it goes to the players' favorites, never to stars. */
+  game: boolean;
   /** Minutes before the start; reminders only. */
   lead: number | null;
 };
@@ -46,6 +48,7 @@ export function alertChoiceFor(
   const choice = (kind: AlertChoice["kind"], lead: number | null = null) => ({
     kind,
     speed,
+    game: eventType.startsWith("game_"),
     lead,
   });
   switch (eventType) {
@@ -67,15 +70,18 @@ export function alertChoiceFor(
 /**
  * Preferences once the lookup has applied every choice: the account's time
  * controls and heads-up switch must not be asked again, because a player's or
- * an event's own choice stands above them. The phone's switch stays.
+ * an event's own choice stands above them. The phone's switch stays. Every
+ * one of [userIds] gets an entry: a reader without a preferences row can have
+ * chosen a reminder on a player or an event too.
  */
 export function preferencesAfterChoices(
   prefs: Map<string, Record<string, unknown>>,
+  userIds: Iterable<string>,
   lead: number | null = null,
 ): Map<string, Record<string, unknown>> {
   return new Map(
-    Array.from(prefs, ([userId, row]) => [userId, {
-      ...row,
+    Array.from(userIds, (userId) => [userId, {
+      ...prefs.get(userId),
       fp_classical: true,
       fp_rapid: true,
       fp_blitz: true,

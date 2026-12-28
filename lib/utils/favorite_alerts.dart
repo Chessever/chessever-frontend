@@ -8,6 +8,14 @@ library;
 
 const kFavoriteAlertsKey = 'alerts';
 
+/// Whether "Every game" is offered. Only while the live `onesignal-dispatch`
+/// knows `every_game_only`: an older one sends such a game to every fan.
+const kOffersEveryGame = true;
+
+/// Events with alerts of their own in the database (`day_alert_events`): one
+/// start and one result a day. They follow the bell, not an event's choices.
+const kBellOnlyEvents = {'fide_world_rapid_blitz_championships_2026'};
+
 /// The reminders a reader can pick, in minutes. 0 is no reminder.
 const kReminderMinutes = <int>[5, 10, 30];
 const kDefaultReminderMinutes = 10;
