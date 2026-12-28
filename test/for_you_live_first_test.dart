@@ -318,9 +318,10 @@ void main() {
       );
       live.add(const ['e10']);
       await _settle(
-        () => container.read(forYouEventsProvider).events.any(
-          (event) => event.tourEventCategory == TourEventCategory.live,
-        ),
+        () => container
+            .read(forYouEventsProvider)
+            .events
+            .any((event) => event.tourEventCategory == TourEventCategory.live),
       );
       expect(_ids(container), inOrder);
 

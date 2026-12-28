@@ -29,35 +29,42 @@ int eventCardHearts(EventCardData card, Map<String, int> hearts) {
   return best;
 }
 
-/// When each card was starred, matched the same way the card's own star is:
-/// every group id and the calendar alias, newest star wins.
+/// When each card was starred, matched the same way the card's own star is
+/// (`eventIsFavorited`): every group id and the calendar alias, else the name;
+/// the newest star wins. The stars are indexed once, as the page asks for
+/// every card on each build.
 DateTime? Function(EventCardData card) eventDirectoryStarredAt(
   Iterable<FavoriteEvent> favorites,
 ) {
-  final list = favorites.toList(growable: false);
+  final byId = <String, DateTime>{};
+  final byName = <String, DateTime>{};
+  void add(Map<String, DateTime> index, String? key, DateTime at) {
+    if (key == null || key.isEmpty) return;
+    final known = index[key];
+    if (known == null || at.isAfter(known)) index[key] = at;
+  }
+
+  for (final favorite in favorites) {
+    final at = favorite.createdAt;
+    add(byId, favorite.eventId, at);
+    // A starred collection titled like an event is not its star.
+    if (isNonEventFavoriteId(favorite.eventId)) continue;
+    final name = favorite.eventName.trim();
+    add(byId, favorite.metadata['cal_event_alias'] as String?, at);
+    add(byId, favorite.metadata['source_event_id'] as String?, at);
+    if (name.isEmpty) continue;
+    add(byId, calendarEventFavoriteIdFromName(name), at);
+    add(byName, name.toLowerCase(), at);
+  }
   return (card) {
-    final title = card.title.trim().toLowerCase();
-    final candidateIds = <String>{
+    if (byId.isEmpty) return null;
+    DateTime? newest = byName[card.title.trim().toLowerCase()];
+    for (final id in [
       ...card.groupIds,
       calendarEventFavoriteIdFromName(card.title),
-    };
-    DateTime? newest;
-    for (final favorite in list) {
-      final matchesId = candidateIds.any(
-        (id) => favoriteEventMatchesId(
-          storedEventId: favorite.eventId,
-          candidateId: id,
-          eventName: favorite.eventName,
-          metadata: favorite.metadata,
-        ),
-      );
-      final matchesName =
-          !isNonEventFavoriteId(favorite.eventId) &&
-          favorite.eventName.trim().toLowerCase() == title;
-      if (!matchesId && !matchesName) continue;
-      if (newest == null || favorite.createdAt.isAfter(newest)) {
-        newest = favorite.createdAt;
-      }
+    ]) {
+      final at = byId[id];
+      if (at != null && (newest == null || at.isAfter(newest))) newest = at;
     }
     return newest;
   };
