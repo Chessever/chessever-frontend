@@ -35,6 +35,7 @@ import 'package:chessever2/screens/player_profile/widgets/player_profile_sources
 import 'package:chessever2/screens/my_prep/prep_source_actions.dart'
     show prepDetachSource;
 import 'package:chessever2/screens/player_profile/widgets/save_to_library_sheet.dart';
+import 'package:chessever2/screens/player_profile/tabs/player_biography_tab.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_events_tab.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_games_tab.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
@@ -46,6 +47,7 @@ import 'package:chessever2/screens/streaks/streak_player_screen.dart';
 import 'package:chessever2/screens/streaks/widgets/wall_common.dart'
     show wallStreakDraft;
 import 'package:chessever2/services/fide_photo_service.dart';
+import 'package:chessever2/repository/gamebase/player_biography.dart';
 import 'package:chessever2/repository/gamebase/memorial_player.dart';
 import 'package:chessever2/repository/gamebase/memorial_tree_scope.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -92,19 +94,31 @@ import 'package:motor/motor.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-/// Enum for player profile screen tabs
-enum PlayerProfileTab { about, games, events }
+/// Enum for player profile screen tabs. [about] is the first page of every
+/// profile, with the ratings, accounts and statistics; [biography] is a
+/// current player's life story. Links and shortcuts store these names.
+enum PlayerProfileTab { about, games, events, biography }
 
-/// Tab names for display
-const playerProfileTabNames = {
-  PlayerProfileTab.about: 'About',
-  PlayerProfileTab.games: 'Games',
-  PlayerProfileTab.events: 'Events',
+/// Tab names for display. Beside a biography, which is the About page, the
+/// first tab takes the name chessever.com gives it.
+String playerProfileTabName(
+  PlayerProfileTab tab, {
+  required bool hasBiography,
+}) => switch (tab) {
+  PlayerProfileTab.about => hasBiography ? 'Overview' : 'About',
+  PlayerProfileTab.games => 'Games',
+  PlayerProfileTab.events => 'Events',
+  PlayerProfileTab.biography => 'About',
 };
 
+/// The biography comes last, so nothing moves when it arrives.
 @visibleForTesting
-List<PlayerProfileTab> playerProfileTabsFor({required bool isMemorial}) =>
-    PlayerProfileTab.values;
+List<PlayerProfileTab> playerProfileTabsFor({bool hasBiography = false}) => [
+  PlayerProfileTab.about,
+  PlayerProfileTab.games,
+  PlayerProfileTab.events,
+  if (hasBiography) PlayerProfileTab.biography,
+];
 
 /// Provider for selected tab
 final selectedPlayerProfileTabProvider =
@@ -121,7 +135,8 @@ typedef PlayerGamesLinkFilters = ({
 });
 
 /// Player profile screen showing detailed player information
-/// with three tabs: About, Games, and Events.
+/// with three tabs: About, Games, and Events. A current player with a
+/// published biography has four: Overview, Games, Events, and About.
 class PlayerProfileScreen extends ConsumerStatefulWidget {
   const PlayerProfileScreen({
     super.key,
@@ -353,7 +368,11 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
 
   List<PlayerProfileTab> get _availableTabs => _accountOnly
       ? const [PlayerProfileTab.about, PlayerProfileTab.games]
-      : playerProfileTabsFor(isMemorial: _isMemorial);
+      : playerProfileTabsFor(hasBiography: _biography != null);
+
+  /// The player's published life story, once read. Memorial players keep
+  /// theirs on their first tab.
+  PlayerBiography? _biography;
 
   int _tabIndex(PlayerProfileTab tab) {
     final index = _availableTabs.indexOf(tab);
@@ -372,6 +391,15 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       _streakLineAboveTabs = ref
           .read(playerLiveStreaksProvider(streakFideId))
           .isNotEmpty;
+    }
+    final initialFideId = widget.fideId;
+    if (initialFideId != null &&
+        initialFideId > 0 &&
+        !_accountOnly &&
+        !_isMemorial) {
+      _biography = ref
+          .read(playerBiographyProvider(initialFideId))
+          .valueOrNull;
     }
     final storedTab = ref.read(_tabProvider);
     final requestedTab = widget.initialTab ?? storedTab;
@@ -476,6 +504,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   }
 
   Future<void> _handleTabSelection(int index) async {
+    if (index < 0 || index >= _availableTabs.length) return;
     HapticFeedbackService.buttonPress();
     final nextTab = _availableTabs[index];
     final currentTab = _currentTab;
@@ -513,6 +542,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   DateTime? _tabTappedAt;
 
   void _handlePageChanged(int index) {
+    if (index < 0 || index >= _availableTabs.length) return;
     final nextTab = _availableTabs[index];
     final currentTab = _currentTab;
     _pendingInitialTab = null;
@@ -1067,7 +1097,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     final hasActiveFilter = gamesState?.hasActiveFilters ?? false;
 
     var isTwicStatsLoading = false;
-    if (!_accountOnly && selectedTab == PlayerProfileTab.about) {
+    if (!_accountOnly &&
+        !_isMemorial &&
+        selectedTab == PlayerProfileTab.about) {
       final allGamesStats = ref.watch(
         twicPlayerStatsProvider(
           TwicPlayerStatsRequest(
@@ -1098,6 +1130,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           filteredStats.isLoading;
     }
     final fideId = activePlayerKey.sourceFideId(activeProfile);
+    _biography = fideId == null || _accountOnly || _isMemorial
+        ? null
+        : ref.watch(playerBiographyProvider(fideId)).valueOrNull;
     final onlinePrepId = widget.onlinePrepProfileId;
     final onlinePrep = onlinePrepId == null
         ? null
@@ -1842,7 +1877,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
               _gamesTabCueCount! > 0) {
             return 'Games ${formatCompactCount(_gamesTabCueCount!)}';
           }
-          return playerProfileTabNames[tab]!;
+          return playerProfileTabName(tab, hasBiography: _biography != null);
         })
         .toList(growable: false);
 
@@ -1857,6 +1892,10 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         currentSelection: _tabIndex(selectedTab),
         onSelectionChanged: _handleTabSelection,
         notifyOnReselect: true,
+        isScrollable:
+            tabOptions.length > 3 &&
+            MediaQuery.textScalerOf(context).scale(14) > 18,
+        visibleSegments: 3.3,
       ),
     );
   }
@@ -2012,6 +2051,13 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 dataSource: _source,
                 gamebasePlayerId: _currentGamebasePlayerId,
                 memorialSourceIdentity: widget.memorialSourceIdentity,
+              );
+            case PlayerProfileTab.biography:
+              final biography = _biography;
+              if (biography == null) return const SizedBox.shrink();
+              return PlayerBiographyTab(
+                biography: biography,
+                title: effectiveTitle,
               );
           }
         },

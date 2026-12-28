@@ -179,8 +179,11 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     final memorialOverviewAsync = memorialIdentity?.isNotEmpty == true
         ? ref.watch(memorialPlayerOverviewProvider(memorialIdentity!))
         : null;
+    // A Memorial page is a life story: it shows and loads no statistics.
     final databaseAnalysis =
-        !widget.accountOnly && widget.sourceAnalysis == null;
+        !widget.accountOnly &&
+        widget.sourceAnalysis == null &&
+        memorialOverviewAsync == null;
     final canUseTwicStats =
         databaseAnalysis && widget.dataSource == PlayerProfileDataSource.twic;
     // Supabase path still uses prefetched games for analytics; TWIC uses backend stats.
@@ -341,8 +344,7 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
                 ),
               ),
               SizedBox(height: 24.h),
-            ],
-
+            ] else
             // Only the selected game pool contributes to this section.
             if (widget.sourceAnalysis case final sourceAnalysis?)
               sourceAnalysis
