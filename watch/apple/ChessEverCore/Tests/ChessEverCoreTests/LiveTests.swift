@@ -189,6 +189,33 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     #expect(await waits.all == [2, 4, 8, 10, 10, 10])
 }
 
+/// A feed that is open and swallows a move, then the result.
+@MainActor @Test func findsWhatTheFeedSwallowed() async {
+    struct Silent: ChangeSource {
+        func changes(gameIds: [String]) -> AsyncThrowingStream<FeedChange, Error> { AsyncThrowingStream { _ in } }
+    }
+    @MainActor final class World {
+        var time = timestamp("2026-12-25T14:40:00Z")!, naps = [Double]()
+        var table = game("a", at: "40:00", move: "one")
+        func nap(_ seconds: Double) {
+            naps.append(seconds)
+            time += seconds
+            if naps.count == 1 { table = game("a", at: "40:05", move: "two") }
+            if naps.count == 3 { table = game("a", at: "41:00", move: "three", status: "1-0") }
+        }
+        func read() -> Data { json([table]) }
+    }
+    let world = World()
+    let live = LiveGames(feed: Feed(base: URL(string: "https://test.invalid")!, key: "public") { _ in await world.read() },
+                         source: Silent(), nap: { await world.nap($0) }, now: { world.time })
+    let running = Task { await live.run(followed: []) { try await $0.games(["a"]) } }
+    for _ in 0..<10_000 where live.games.first?.isFinished != true { await Task.yield() }
+    #expect(live.games.map(\.lastMove) == ["three"] && live.games.map(\.status) == ["1-0"])
+    // 25 s, again 25 after the find, then 50; and nothing once the game is over.
+    #expect(world.naps.count == 3 && (25...30).contains(world.naps[0]) && (25...30).contains(world.naps[1]) && (50...60).contains(world.naps[2]))
+    running.cancel()
+}
+
 @Test func tapsOnlyForWhatConcernsTheReader() {
     func g(_ fen: String, _ status: String = "*") -> GameRow {
         var v = game("a", at: "40:00", status: status)

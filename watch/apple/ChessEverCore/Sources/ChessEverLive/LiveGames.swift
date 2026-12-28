@@ -20,12 +20,21 @@ public final class LiveGames {
     private let feed: Feed
     private let source: any ChangeSource
     private let pause: @Sendable (Int) async throws -> Void
+    private let nap: @Sendable (Double) async throws -> Void
+    private let now: @MainActor () -> Date
+    private var lastLook = Date.distantPast
+    /// The moves whose clock was at zero when the server was asked.
+    private var atZero = [String: String]()
 
     public init(feed: Feed, source: (any ChangeSource)? = nil,
-                pause: @escaping @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) }) {
+                pause: @escaping @Sendable (Int) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+                nap: @escaping @Sendable (Double) async throws -> Void = { try await Task.sleep(for: .seconds($0)) },
+                now: @escaping @MainActor () -> Date = { .now }) {
         self.feed = feed
         self.source = source ?? HeldRequests(feed: feed)
         self.pause = pause
+        self.nap = nap
+        self.now = now
     }
 
     public func run(followed: [Int]) async { await run(followed: followed) { try await $0.liveGames(followed: followed) } }
@@ -50,7 +59,11 @@ public final class LiveGames {
                 // Nothing to listen to: the next look at the wrist asks again.
                 let playing = found.filter { !$0.isFinished }
                 guard !playing.isEmpty else { return }
-                for try await change in source.changes(gameIds: playing.map(\.id)) {
+                let ids = playing.map(\.id)
+                lastLook = now()
+                var arrived = now(), search = Task { await findLost(ids) }
+                defer { search.cancel() }
+                for try await change in source.changes(gameIds: ids) {
                     switch change {
                     case .game(let row):
                         let old = games.first { $0.id == row.id }
@@ -62,6 +75,10 @@ public final class LiveGames {
                     // Only a working stream clears the waiting time. A good
                     // read before a failing one would turn into polling.
                     failures = 0
+                    let silent = now().timeIntervalSince(arrived) >= Self.quiet[0]
+                    arrived = now()
+                    search.cancel()
+                    search = Task { await findLost(ids, soon: silent) }
                 }
             } catch {
                 if Task.isCancelled { return }
@@ -73,6 +90,37 @@ public final class LiveGames {
             guard !Task.isCancelled else { return }
             // While reading works, a missing stream costs seconds and not half minutes.
             do { try await pause(min(hasRead ? 10 : 30, 1 << min(failures, 5))) } catch { return }
+        }
+    }
+
+    private static let quiet = [25.0, 50, 100]
+
+    /// Under load the feed loses changes for minutes and reports no error: the clock runs
+    /// to zero and jumps back, a last move or result stays missing. So the games are read
+    /// when a clock reaches zero, when nothing came for a while, and once after a silence
+    /// ends. The phone and the website follow the same rule (live_catch_up.dart).
+    private func findLost(_ ids: [String], soon: Bool = false) async {
+        var soon = soon, looks = 0
+        while !Task.isCancelled {
+            let time = now(), playing = games.filter(\.isPlaying)
+            guard !playing.isEmpty else { return }
+            func left(_ game: GameRow, _ now: Date) -> Int? { game.sideToMove.flatMap { game.remainingSeconds($0, now: now) } }
+            var wait = Self.quiet[min(looks, 2)] * .random(in: 1...1.2)
+            if soon { wait = .random(in: 2...5) }
+            for game in playing where atZero[game.id] != game.lastMoveTime {
+                if let left = left(game, time) { wait = min(wait, Double(left) + .random(in: 1...4)) }
+            }
+            // Every five minutes in any case, and never twice within ten seconds.
+            let ago = time.timeIntervalSince(lastLook)
+            wait = max(min(wait, 300 - ago), 10 - ago, 1)
+            do { try await nap(wait) } catch { return }
+            (lastLook, soon) = (now(), false)
+            for game in playing where left(game, lastLook) == 0 { atZero[game.id] = game.lastMoveTime }
+            func moves() -> [String] { games.map { "\($0.lastMoveTime ?? "") \($0.status ?? "")" } }
+            let before = moves()
+            guard let rows = try? await feed.games(ids), !Task.isCancelled else { looks += 1; continue }
+            for row in rows { merge(row) }
+            looks = moves() == before ? looks + 1 : 0
         }
     }
 

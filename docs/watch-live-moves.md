@@ -89,3 +89,9 @@ Found by the reviewer of the Android watch app, in code that the Apple app share
   a row onto the next page as well. Keep each id once.
 - **A stream that joins and breaks at once** clears the waiting time in `LiveGames.run`, which
   becomes a read about every two seconds. Clear it only after the stream held for a minute.
+
+**Lost changes, done on this branch (28 December 2026).** Under load the live feed drops
+changes for up to three minutes and says nothing. With live moves working, the watch would
+show that as a clock at zero that jumps back. `LiveGames.findLost` reads the games on screen
+when a clock reaches zero or the feed falls silent, by the same rule as the phone. While live
+moves do not work (40.13.1), the ten-second reading hides the fault.
