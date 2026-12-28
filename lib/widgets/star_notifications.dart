@@ -12,6 +12,7 @@ import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/push_notifications_service.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -123,10 +124,15 @@ Future<void> turnOnEventStarAlerts({
   required FavoriteEvent star,
   required String groupBroadcastId,
 }) async {
-  if (!starNotificationsEnabled(star)) {
+  // Its own choice with nothing left in it holds them back as well.
+  final quiet = EventAlerts.ownOf(star.metadata)?.isQuiet == true;
+  if (quiet || !starNotificationsEnabled(star)) {
     await container.read(favoriteEventsProvider.notifier).updateMetadata(
       star.eventId,
-      {kFavoriteAlertChoiceKey: true},
+      {
+        kFavoriteAlertChoiceKey: true,
+        if (quiet) kFavoriteAlertsKey: const EventAlerts().toJson(),
+      },
     );
   }
   if (await container.read(eventMuteProvider(groupBroadcastId).future)) {

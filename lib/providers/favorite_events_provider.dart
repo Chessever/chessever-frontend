@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:chessever2/utils/confirmed_saved_row_edit.dart';
 import '../services/watch_companion_service.dart';
+import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
@@ -390,6 +391,8 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     }
   }
 
+  final _metadataWrites = FavoriteMetadataWrites();
+
   /// Merge [patch] into a saved favorite's `metadata` JSONB (optimistic local
   /// update + Supabase UPDATE). No-op if the event isn't currently saved.
   ///
@@ -402,39 +405,44 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   ) async {
     final userId = _getCurrentUserId();
     if (userId == null) return;
-
-    final currentEvents = state.valueOrNull ?? [];
-    final index = currentEvents.indexWhere((e) => e.eventId == eventId);
-    if (index < 0) return; // not saved — nothing to update
-
-    final existing = currentEvents[index];
-    final newMetadata = <String, dynamic>{...existing.metadata, ...patch};
-    final optimistic = FavoriteEvent(
-      id: existing.id,
-      userId: existing.userId,
-      eventId: existing.eventId,
-      eventName: existing.eventName,
-      metadata: newMetadata,
-      createdAt: existing.createdAt,
-      updatedAt: DateTime.now(),
-    );
-    final updatedEvents = [...currentEvents]..[index] = optimistic;
-    state = AsyncValue.data(updatedEvents);
-    await _cacheEvents(updatedEvents, userId);
+    final star = state.valueOrNull
+        ?.where((e) => e.eventId == eventId)
+        .firstOrNull;
+    if (star == null) return; // not saved — nothing to update
 
     try {
-      await _supabase
-          .from('user_favorite_events')
-          .update({'metadata': newMetadata})
-          .eq('user_id', userId)
-          .eq('event_id', eventId);
+      await _metadataWrites.write(
+        eventId,
+        current: star.metadata,
+        patch: patch,
+        show: (changes) {
+          if (_getCurrentUserId() != userId) return;
+          final next = [
+            for (final e in state.valueOrNull ?? const <FavoriteEvent>[])
+              e.eventId == eventId
+                  ? e.copyWith(
+                      metadata: {...e.metadata, ...changes},
+                      updatedAt: DateTime.now(),
+                    )
+                  : e,
+          ];
+          state = AsyncValue.data(next);
+          unawaited(_cacheEvents(next, userId));
+        },
+        send: () => patchFavoriteMetadata(
+          _supabase,
+          table: 'user_favorite_events',
+          userId: userId,
+          column: 'event_id',
+          value: eventId,
+          patch: patch,
+        ),
+      );
       debugPrint('[FavoriteEvents] Updated metadata for $eventId');
       WatchCompanionService.instance.scheduleSync();
     } catch (e, st) {
       debugPrint('[FavoriteEvents] Error updating metadata: $e');
       debugPrint('[FavoriteEvents] Stack: $st');
-      state = AsyncValue.data(currentEvents);
-      await _cacheEvents(currentEvents, userId);
       rethrow;
     }
   }

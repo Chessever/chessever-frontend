@@ -4,7 +4,9 @@ import 'dart:convert';
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -446,5 +448,89 @@ void main() {
         {'user_id': 'account-a', 'daily_digest': true},
       ]);
     });
+  });
+
+  test('a favorite keeps its own alerts and older rows follow the account', () {
+    const own = PlayerAlerts(blitz: false, everyGame: true, reminder: 5);
+    expect(PlayerAlerts.ownOf({kFavoriteAlertsKey: own.toJson()}), own);
+    // Rows without a choice, and one a newer build may write differently.
+    expect(PlayerAlerts.ownOf({'title': 'GM'}), isNull);
+    expect(PlayerAlerts.ownOf({kFavoriteAlertsKey: null}), isNull);
+    expect(
+      PlayerAlerts.ownOf({
+        kFavoriteAlertsKey: {'blitz': 'maybe', 'reminder': 7},
+      }),
+      const PlayerAlerts(),
+    );
+    const event = EventAlerts(start: false, reminder: 30);
+    expect(EventAlerts.ownOf({kFavoriteAlertsKey: event.toJson()}), event);
+    // The older reminder switch still holds until a player has its own.
+    final old = NotificationPreferences.defaults.copyWith(
+      headsUpAlerts: true,
+      headsUpLeadMinutes: 5,
+    );
+    expect(old.playerAlerts.reminder, 5);
+    expect(old.copyWith(fpReminderMinutes: 0).playerAlerts.reminder, 0);
+  });
+
+  test('a change to one favorite keeps what another device chose', () async {
+    Map<String, dynamic>? sent;
+    final rows = SupabaseClient(
+      'https://fixture.invalid',
+      'synthetic-public-key',
+      httpClient: MockClient((request) async {
+        if (request.method == 'PATCH') {
+          sent = jsonDecode(request.body) as Map<String, dynamic>;
+        }
+        return http.Response(
+          '{"metadata":{"title":"GM","alerts":{"blitz":false}}}',
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }),
+    );
+    addTearDown(rows.dispose);
+    await patchFavoriteMetadata(
+      rows,
+      table: 'user_favorite_players',
+      userId: 'account-a',
+      column: 'id',
+      value: 'favorite',
+      patch: {'starAlertsOptIn': false},
+    );
+    expect(sent, {
+      'metadata': {
+        'title': 'GM',
+        'alerts': {'blitz': false},
+        'starAlertsOptIn': false,
+      },
+    });
+  });
+
+  test('quick changes land in order and only saved ones stay', () async {
+    var shown = <String, dynamic>{'bell': 0};
+    final sent = <Object?>[];
+    final writes = FavoriteMetadataWrites();
+    Future<void> tap(int bell, {bool fails = false}) => writes.write(
+      'favorite',
+      current: shown,
+      patch: {'bell': bell},
+      show: (changes) => shown = {...shown, ...changes},
+      send: () async {
+        sent.add(bell);
+        if (fails) throw StateError('offline');
+      },
+    );
+    final lost = [tap(1, fails: true), tap(2, fails: true)];
+    expect(shown['bell'], 2);
+    await Future.wait([for (final t in lost) expectLater(t, throwsStateError)]);
+    expect(shown['bell'], 0);
+    await Future.wait([
+      tap(3),
+      expectLater(tap(4, fails: true), throwsStateError),
+    ]);
+    expect(shown['bell'], 3);
+    expect(sent, [1, 2, 3, 4]);
   });
 }

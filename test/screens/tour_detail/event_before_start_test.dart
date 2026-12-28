@@ -8,6 +8,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_flattened_layout.dart';
 import 'package:chessever2/utils/event_time_control.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -168,5 +169,20 @@ void main() {
     );
     expect(hold, StarAlertsHold.none);
     expect(silent, isEmpty);
+  });
+
+  test('a star whose own alerts are all off does not claim to notify', () {
+    StarAlertsHold hold(EventAlerts alerts) => resolveStarAlerts(
+      star: _star().copyWith(metadata: {kFavoriteAlertsKey: alerts.toJson()}),
+      muted: false,
+      permission: true,
+      preferences: null,
+      kinds: const {TimeControlBucket.blitz},
+    ).hold;
+    expect(
+      hold(const EventAlerts(start: false, result: false)),
+      StarAlertsHold.choice,
+    );
+    expect(hold(const EventAlerts(start: false)), StarAlertsHold.none);
   });
 }

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/guest_session_provider.dart';
 import 'package:chessever2/providers/pending_favorite_players_provider.dart';
@@ -13,6 +14,7 @@ import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/exceptions.dart';
 import 'package:chessever2/screens/onboarding/account_step.dart';
 import 'package:chessever2/screens/onboarding/country_step.dart';
+import 'package:chessever2/screens/onboarding/email_choice_step.dart';
 import 'package:chessever2/screens/onboarding/welcome_step.dart';
 import 'package:chessever2/screens/onboarding/notification_permission_step.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
@@ -189,6 +191,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
       OnboardingStep.notifications => const OnboardingSceneArt(
         PremiumArt.night,
       ),
+      OnboardingStep.email => const OnboardingSceneArt(PremiumArt.dusk),
       OnboardingStep.account when !isAuthenticated => const OnboardingSceneArt(
         PremiumArt.dusk,
       ),
@@ -311,7 +314,15 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                         if (context.mounted) await goToPage(4);
                       },
                     ),
-                    // 5th page: Different content based on auth status
+                    EmailChoiceStep(
+                      topPadding: topPadding,
+                      bottomPadding: bottomPadding,
+                      onAnswer: (yes) async {
+                        await keepEmailChoice(yes);
+                        if (context.mounted) await goToPage(5);
+                      },
+                    ),
+                    // Last page: Different content based on auth status
                     if (isAuthenticated)
                       _AuthenticatedUserStep(
                         user: user,
@@ -377,7 +388,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                             .value]) {
                           OnboardingStep.country => _IndicatorLook.flag,
                           OnboardingStep.welcome ||
-                          OnboardingStep.notifications => _IndicatorLook.art,
+                          OnboardingStep.notifications ||
+                          OnboardingStep.email => _IndicatorLook.art,
                           OnboardingStep.account when !isAuthenticated =>
                             _IndicatorLook.art,
                           _ => _IndicatorLook.page,

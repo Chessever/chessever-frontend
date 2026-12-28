@@ -9,6 +9,7 @@ import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.d
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_schedule.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
@@ -36,8 +37,7 @@ enum StarAlertsHold {
   /// alerts switched off for the account.
   choice,
 
-  /// Alerts are on, except for a time control the event is played at. Blitz
-  /// is off for every account until the reader turns it on.
+  /// Alerts are on, except for a time control the event is played at.
   timeControl,
 }
 
@@ -65,7 +65,8 @@ Set<TimeControlBucket> starAlertKinds(
   required Set<TimeControlBucket> kinds,
 }) {
   final silent = {
-    if (preferences != null)
+    // An event with its own alerts stands above the account's time controls.
+    if (preferences != null && EventAlerts.ownOf(star.metadata) == null)
       for (final kind in kinds)
         if (!switch (kind) {
           TimeControlBucket.classical => preferences.seClassical,
@@ -79,6 +80,7 @@ Set<TimeControlBucket> starAlertKinds(
     // Unknown (null) is not a refusal: say nothing until the phone answers.
     hold = StarAlertsHold.phone;
   } else if (!starNotificationsEnabled(star) ||
+      EventAlerts.ownOf(star.metadata)?.isQuiet == true ||
       muted ||
       preferences?.favoriteEventAlerts == false) {
     hold = StarAlertsHold.choice;

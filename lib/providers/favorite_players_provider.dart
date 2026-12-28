@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import '../services/watch_companion_service.dart';
+import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
@@ -353,6 +354,43 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       debugPrint('[FavoritePlayers] Stack: $st');
       rethrow;
     }
+  }
+
+  final _metadataWrites = FavoriteMetadataWrites();
+
+  /// Merges [patch] into a favorite's `metadata`, as
+  /// `FavoriteEventsNotifier.updateMetadata` does for a starred event.
+  Future<void> updateMetadata(String id, Map<String, dynamic> patch) async {
+    final userId = _supabase.auth.currentUser?.id;
+    final player = state.valueOrNull?.where((p) => p.id == id).firstOrNull;
+    if (userId == null || player == null) return;
+    await _metadataWrites.write(
+      id,
+      current: player.metadata,
+      patch: patch,
+      show: (changes) {
+        if (_supabase.auth.currentUser?.id != userId) return;
+        final next = [
+          for (final p in state.valueOrNull ?? const <FavoritePlayer>[])
+            p.id == id
+                ? p.copyWith(
+                    metadata: {...p.metadata, ...changes},
+                    updatedAt: DateTime.now(),
+                  )
+                : p,
+        ];
+        state = AsyncValue.data(next);
+        unawaited(_cachePlayers(next));
+      },
+      send: () => patchFavoriteMetadata(
+        _supabase,
+        table: 'user_favorite_players',
+        userId: userId,
+        column: 'id',
+        value: id,
+        patch: patch,
+      ),
+    );
   }
 
   /// Toggle player favorite status
