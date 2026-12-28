@@ -151,21 +151,6 @@ final eventsDirectoryMonthsProvider = StateProvider<Map<EventPeriod, String?>>(
   (_) => const {},
 );
 
-/// How the Events page draws its events: the list, or one endless
-/// horizontal calendar.
-enum EventsView { list, calendar }
-
-/// Whether Current shows live events first and orders each section by
-/// activity (Live now, Playing later today, Playing tomorrow, Between
-/// rounds). Current opens with it on, as on desktop.
-final eventsDirectoryLiveFirstProvider = StateProvider<bool>((_) => true);
-
-/// The view each copy of the page is on: the dock's (`true`) and the one
-/// pushed over it (`false`), which can be open at once.
-final eventsDirectoryViewProvider = StateProvider.family<EventsView, bool>(
-  (_, root) => EventsView.list,
-);
-
 /// Maps the dock's Events segment (which deep links and the start-screen
 /// preference still use) to the directory period.
 EventPeriod eventPeriodForCategory(GroupEventCategory category) =>

@@ -10,15 +10,12 @@ import 'package:chessever2/screens/group_event/directory/event_directory_filters
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
-import 'package:chessever2/screens/group_event/directory/event_timeline_chart.dart';
-import 'package:chessever2/screens/group_event/directory/event_view_button.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart'
     show
         GroupEventCategory,
         eventsListLinkRequestProvider,
         kEventsRootPageTopKey,
         kEventsSearchCloseKey,
-        kHomeLiveFirstButtonKey,
         selectedGroupCategoryProvider;
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart'
@@ -36,7 +33,6 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/games_section_header.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
-import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
@@ -51,10 +47,8 @@ import 'package:skeletonizer/skeletonizer.dart';
 /// grouped in one scroll instead of behind scope choices.
 ///
 /// Periods (Past, Current, Upcoming), the month filter on Past and Upcoming,
-/// Live first on Current, and four collapsible sections: Pinned, Major
-/// Events, Chess.com and More Events (the FIDE calendar and community
-/// entries) at the bottom. A floating button switches between the list and
-/// one endless horizontal calendar.
+/// and four collapsible sections: Pinned, Major Events, Chess.com and More
+/// Events (the FIDE calendar and community entries) at the bottom.
 ///
 /// With [root] true it is the dock's Events section in the home shell. With
 /// [root] false it has its own back button and scroll chrome, and it is what
@@ -80,14 +74,9 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     final selectedCategory = ref.watch(selectedGroupCategoryProvider);
     final activePeriod = eventPeriodForCategory(selectedCategory);
     final activeCategory = categoryForEventPeriod(activePeriod);
-    final viewProvider = eventsDirectoryViewProvider(root);
-    final view = ref.watch(viewProvider);
-    // A fresh controller each time the list returns, so it opens on the
-    // selected period rather than the one it was first built with.
     final pageController = useMemoized(
       () =>
           PageController(initialPage: EventPeriod.values.indexOf(activePeriod)),
-      [view == EventsView.list],
     );
     useEffect(
       // The page view it drove is still mounted while this runs.
@@ -97,16 +86,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
           ),
       [pageController],
     );
-    final timelineHandle = useMemoized(() {
-      final handle = EventTimelineChartHandle();
-      // The dock builds the page anew on each visit; a chart opens on the
-      // period its tabs show.
-      if (view == EventsView.calendar) {
-        handle.goToPeriod(activePeriod);
-      }
-      return handle;
-    });
-    useEffect(() => timelineHandle.dispose, [timelineHandle]);
     final scrollControllers = {
       EventPeriod.past: useScrollController(),
       EventPeriod.current: useScrollController(),
@@ -117,7 +96,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
 
     final months = ref.watch(eventsDirectoryMonthsProvider);
     final words = query.value;
-    final liveFirst = ref.watch(eventsDirectoryLiveFirstProvider);
     final liveIds = homeLiveEventIds(
       strict: ref.watch(liveGroupBroadcastIdsProvider).valueOrNull,
       mirror: ref.watch(liveBroadcastIdsProvider),
@@ -150,10 +128,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       if (!root || next.item != BottomNavBarItem.tournaments) return;
       if (previous != null && previous.sequence == next.sequence) return;
       chrome.show();
-      if (ref.read(viewProvider) == EventsView.calendar) {
-        timelineHandle.goToPeriod(EventPeriod.current);
-        return;
-      }
       final list = scrollControllers[activePeriod]!;
       if (list.hasClients) {
         unawaited(list.springToOffset(0, context: context));
@@ -183,19 +157,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     });
 
     useEffect(() {
-      void followPeriod() {
-        if (ref.read(viewProvider) == EventsView.list) return;
-        final category = categoryForEventPeriod(timelineHandle.period);
-        if (ref.read(selectedGroupCategoryProvider) != category) {
-          ref.read(selectedGroupCategoryProvider.notifier).state = category;
-        }
-      }
-
-      timelineHandle.addListener(followPeriod);
-      return () => timelineHandle.removeListener(followPeriod);
-    }, [timelineHandle]);
-
-    useEffect(() {
       final newIndex = EventPeriod.values.indexOf(activePeriod);
       if (pageController.hasClients &&
           pageController.page?.round() != newIndex) {
@@ -209,18 +170,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       return null;
     }, [activePeriod]);
 
-    void selectChartPeriod(EventPeriod period) {
-      timelineHandle.goToPeriod(period);
-      ref.read(selectedGroupCategoryProvider.notifier).state =
-          categoryForEventPeriod(period);
-    }
-
     void selectPeriod(EventPeriod period) {
-      if (view == EventsView.calendar) {
-        Telemetry.screenTab(context, 'events_${period.name}', method: 'tap');
-        selectChartPeriod(period);
-        return;
-      }
       if (period == activePeriod) {
         final list = scrollControllers[period]!;
         if (list.hasClients) {
@@ -235,20 +185,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       Telemetry.screenTab(context, 'events_${period.name}', method: 'tap');
       ref.read(selectedGroupCategoryProvider.notifier).state =
           categoryForEventPeriod(period);
-    }
-
-    void changeView(EventsView next) {
-      if (next == view) return;
-      Telemetry.log(TelemetryEvents.listFilterChanged, {
-        'list': 'events_directory',
-        'filter_key': 'view',
-        'filter_value': next.name,
-      });
-      chrome.show();
-      if (view == EventsView.list && next == EventsView.calendar) {
-        timelineHandle.goToPeriod(activePeriod);
-      }
-      ref.read(viewProvider.notifier).state = next;
     }
 
     void selectMonth(String? month) {
@@ -323,35 +259,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       ),
     );
 
-    final currentSelection = eventDirectorySelection(
-      period: EventPeriod.current,
-      months: months,
-      query: words,
-    );
-    final currentPage = activePeriod == EventPeriod.current
-        ? ref.watch(eventDirectoryPageProvider(currentSelection)).valueOrNull
-        : null;
-    final liveCount = currentPage == null
-        ? (liveIds.isNotEmpty ? liveIds.length : null)
-        : [
-            ...currentPage.major,
-            ...currentPage.chesscom,
-            ...currentPage.other,
-          ].where((card) => card.isLiveAmong(liveIds)).length;
-    // Live first belongs to the list of Current alone and stays reachable
-    // even when nothing is live: it switches between activity ordering and
-    // the favourites ranking. The calendar always puts live events first.
-    final liveFirstShown =
-        view == EventsView.list && activePeriod == EventPeriod.current;
     final showMonthButton = activePeriod != EventPeriod.current;
-    // The list has Live first or the month filter above the view button; the
-    // calendar has the view button alone.
-    final buttonsAboveSearch = view == EventsView.calendar ? 1 : 2;
-
-    void pressLiveFirst() {
-      ref.read(eventsDirectoryLiveFirstProvider.notifier).state = !liveFirst;
-    }
-
     final monthLabel = eventMonthLabel(months[activePeriod]);
     final monthButton = InkFab(
       key: const ValueKey('events_month_fab'),
@@ -378,17 +286,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       controller: chrome,
       child: InkFabStack(
         children: [
-          if (liveFirstShown)
-            LiveFirstCapsule(
-              key: const ValueKey(kHomeLiveFirstButtonKey),
-              subject: 'events',
-              size: InkFabSize.regular,
-              on: liveFirst,
-              liveCount: liveCount,
-              onTap: pressLiveFirst,
-            ),
-          if (showMonthButton && view == EventsView.list) monthButton,
-          EventViewButton(view: view, onChanged: changeView),
+          if (showMonthButton) monthButton,
           SearchInkFab(
             key: e2eKey(E2eIds.eventsSearchButton),
             label: 'Search events',
@@ -412,20 +310,6 @@ class EventsDirectoryScreen extends HookConsumerWidget {
                 onOpen: openCard,
                 onClearSearch: resetSearch,
               ),
-            );
-          }
-          if (view == EventsView.calendar && words.isEmpty) {
-            return EventTimelineChart(
-              key: const ValueKey('events_timeline_chart'),
-              handle: timelineHandle,
-              liveIds: liveIds,
-              now: now.value,
-              endClearance: _EventDirectoryListState._endClearance(
-                context,
-                clearsFloatingButtons: true,
-                regularButtonsAbove: buttonsAboveSearch,
-              ),
-              onOpen: openCard,
             );
           }
           return PageView.builder(
@@ -456,10 +340,8 @@ class EventsDirectoryScreen extends HookConsumerWidget {
                 key: ValueKey(period),
                 period: period,
                 selection: selection,
-                liveFirst: liveFirst,
                 liveIds: liveIds,
                 now: now.value,
-                buttonsAboveSearch: buttonsAboveSearch,
                 scrollController: scrollControllers[period]!,
                 onOpen: openCard,
                 onClearSearch: resetSearch,
@@ -557,10 +439,8 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
     super.key,
     required this.period,
     required this.selection,
-    required this.liveFirst,
     required this.liveIds,
     required this.now,
-    required this.buttonsAboveSearch,
     required this.scrollController,
     required this.onOpen,
     required this.onClearSearch,
@@ -568,10 +448,8 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
 
   final EventPeriod period;
   final EventDirectorySelection selection;
-  final bool liveFirst;
   final Set<String> liveIds;
   final DateTime now;
-  final int buttonsAboveSearch;
   final ScrollController scrollController;
   final ValueChanged<EventCardData> onOpen;
   final VoidCallback onClearSearch;
@@ -784,11 +662,8 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     if (current) {
       List<EventCardData> orderCurrent(List<EventCardData> cards) {
         if (cards.isEmpty) return cards;
-        if (widget.liveFirst) {
-          final groups = currentEventGroups(cards, now, liveEventIds: live);
-          return [for (final group in groups.values) ...group];
-        }
-        return rankCurrent(ref, cards, live);
+        final groups = currentEventGroups(cards, now, liveEventIds: live);
+        return [for (final group in groups.values) ...group];
       }
 
       major = orderCurrent(major);
@@ -812,7 +687,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     final endClearance = _endClearance(
       context,
       clearsFloatingButtons: true,
-      regularButtonsAbove: widget.buttonsAboveSearch,
+      regularButtonsAbove: widget.period == EventPeriod.current ? 0 : 1,
     );
 
     Widget message(String text, {Widget? action}) => Center(

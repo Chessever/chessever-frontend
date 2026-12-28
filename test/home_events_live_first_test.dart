@@ -6,8 +6,6 @@ import 'package:chessever2/repository/local_storage/local_storage_repository.dar
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
-import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
-import 'package:chessever2/screens/group_event/directory/event_timeline_data.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
@@ -38,32 +36,6 @@ void main() {
         publishableKey: 'test-anon-key',
       );
     }
-  });
-
-  test('the calendar tabs are neighbouring stretches, none skipped or shown '
-      'twice', () {
-    final today = timelineDay(DateTime.utc(2026, 12, 28));
-    // Phone, Duo open, tablet, and a width of exactly 14 columns.
-    for (final width in [393.0, 820.0, 1180.0, 392.0]) {
-      ({double left, int first, int last}) at(EventPeriod period) =>
-          timelineStretch(period, today: today, width: width, dayWidth: 28);
-      final past = at(EventPeriod.past);
-      final current = at(EventPeriod.current);
-      final upcoming = at(EventPeriod.upcoming);
-      expect(past.last + 1, current.first, reason: '$width');
-      expect(current.last + 1, upcoming.first, reason: '$width');
-      // Whole columns where the stretches meet.
-      expect(upcoming.left, upcoming.first);
-      expect(past.left + width / 28, closeTo(past.last + 1, 1e-6));
-      expect((today - current.left) * 28, closeTo(width / 4, 1e-6));
-    }
-    final phone = timelineStretch(
-      EventPeriod.upcoming,
-      today: today,
-      width: 393,
-      dayWidth: 28,
-    );
-    expect(timelineDate(phone.first), DateTime.utc(2027, 1, 7));
   });
 
   // The pushed copy (the `/group_event_screen` route, and Events opened
