@@ -12,6 +12,7 @@ import com.chessever.watch.TeamMatch
 import com.chessever.watch.teamMatches
 import java.time.Duration
 import java.time.Instant
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
@@ -148,11 +149,13 @@ class RoundBoards(val tournament: Feed.Tournament?, private val only: String?, p
 }
 
 /**
- * When the rounds are worth reading again: each minute while a round is due and none
- * of its boards has a move, right after the next start, and otherwise every five minutes.
+ * When the rounds are worth reading again: about each minute while a round is due and
+ * none of its boards has a move, soon after the next start, and otherwise about every
+ * five minutes. Every watch adds its own few seconds, or all of them would ask at once
+ * when a round starts.
  */
 internal fun secondsToNextLook(rounds: List<RoundBlock>, now: Instant = Instant.now()): Long {
     val waiting = rounds.filter { r -> r.games.none { it.isPlaying || it.isFinished } }.mapNotNull { it.start }.map { Duration.between(now, it).seconds }
-    if (waiting.any { it in -3600..0 }) return 60
-    return waiting.filter { it > 0 }.minOrNull()?.let { (it + 30).coerceIn(60, 300) } ?: 300
+    if (waiting.any { it in -3600..0 }) return 60 + Random.nextLong(30)
+    return (waiting.filter { it > 0 }.minOrNull()?.let { (it + 20).coerceIn(60, 300) } ?: 300) + Random.nextLong(60)
 }
