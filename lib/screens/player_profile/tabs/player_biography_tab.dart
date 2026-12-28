@@ -2,6 +2,7 @@ import 'package:chessever2/repository/gamebase/player_biography.dart';
 import 'package:chessever2/screens/player_profile/tabs/memorial_player_about_tab.dart'
     show formatMemorialProfileDate, memorialExpandedTitle;
 import 'package:chessever2/screens/player_profile/widgets/player_about_story.dart';
+import 'package:chessever2/screens/player_profile/widgets/trophy_shelf/trophy_shelf.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:flutter/material.dart';
@@ -9,10 +10,16 @@ import 'package:flutter/material.dart';
 /// A current player's About page: the Memorial page's design without a death
 /// date. Ratings, online accounts and statistics stay on Overview.
 class PlayerBiographyTab extends StatefulWidget {
-  const PlayerBiographyTab({super.key, required this.biography, this.title});
+  const PlayerBiographyTab({
+    super.key,
+    required this.biography,
+    this.title,
+    this.fideId,
+  });
 
   final PlayerBiography biography;
   final String? title;
+  final int? fideId;
 
   @override
   State<PlayerBiographyTab> createState() => _PlayerBiographyTabState();
@@ -86,6 +93,11 @@ class _PlayerBiographyTabState extends State<PlayerBiographyTab>
             PlayerAboutFacts(facts: facts),
             SizedBox(height: 14.h),
           ],
+          if ((widget.fideId ?? 0) > 0)
+            PlayerTrophyShelfCard(
+              fideId: widget.fideId!,
+              padding: EdgeInsets.only(bottom: 14.h),
+            ),
           PlayerAboutStory(
             summary: about.summary,
             highlights: about.achievements,

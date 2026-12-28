@@ -7,7 +7,9 @@ import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/player_profile/tabs/memorial_player_about_tab.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
+import 'package:chessever2/repository/supabase/player_trophies/player_trophies_provider.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_info_row.dart';
+import 'package:chessever2/screens/player_profile/widgets/trophy_shelf/trophy_shelf.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
 import 'package:chessever2/screens/player_profile/player_online_profile_stats.dart';
@@ -81,6 +83,8 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
     this.onlineAccount,
     this.downloadedDatabaseDetails,
     this.combinedSources = false,
+    this.hasBiography = false,
+    this.biographyResolved = true,
   });
 
   final int? fideId;
@@ -98,6 +102,13 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
   final PrepAccount? onlineAccount;
   final Widget? downloadedDatabaseDetails;
   final bool combinedSources;
+
+  /// When true the About tab is a biography and the trophies live there.
+  final bool hasBiography;
+
+  /// False while the biography request is still loading; the shelf waits so
+  /// it never appears here first and then moves to the biography tab.
+  final bool biographyResolved;
 
   @override
   ConsumerState<PlayerAboutTab> createState() => _PlayerAboutTabState();
@@ -179,6 +190,15 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     final memorialOverviewAsync = memorialIdentity?.isNotEmpty == true
         ? ref.watch(memorialPlayerOverviewProvider(memorialIdentity!))
         : null;
+    // Only real FIDE players have trophies; account-only and Memorial pages
+    // do not.
+    final trophyFideId =
+        widget.accountOnly ||
+            widget.hasBiography ||
+            !widget.biographyResolved ||
+            memorialIdentity?.isNotEmpty == true
+        ? null
+        : ((widget.fideId ?? 0) > 0 ? widget.fideId : sourceFideId);
     // A Memorial page is a life story: it shows and loads no statistics.
     final databaseAnalysis =
         !widget.accountOnly &&
@@ -256,6 +276,9 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
         }
         ref.invalidate(playerProfileDataKeyProvider(_playerKey));
         ref.invalidate(playerGamesDataKeyProvider(_playerKey));
+        if ((trophyFideId ?? 0) > 0) {
+          ref.invalidate(playerTrophiesProvider(trophyFideId!));
+        }
         if (memorialIdentity?.isNotEmpty == true) {
           ref.invalidate(memorialPlayerOverviewProvider(memorialIdentity!));
         }
@@ -323,6 +346,11 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
               if (databaseAnalysis && sourceFideId != null)
                 PlayerAccountLookupStatus(fideId: sourceFideId),
             ],
+            if ((trophyFideId ?? 0) > 0)
+              PlayerTrophyShelfCard(
+                fideId: trophyFideId!,
+                padding: EdgeInsets.only(top: 16.h),
+              ),
             SizedBox(height: 24.h),
 
             if (memorialOverviewAsync != null) ...[
