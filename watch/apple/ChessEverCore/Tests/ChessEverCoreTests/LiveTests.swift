@@ -216,6 +216,38 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     running.cancel()
 }
 
+/// The feed comes back with one busy game; what the other missed must not wait for a pause.
+@MainActor @Test func looksSoonAfterASilenceThoughMovesKeepComing() async {
+    @MainActor final class World {
+        var time = timestamp("2026-12-25T14:40:00Z")!, naps = [Double]()
+        let (moves, feed) = AsyncThrowingStream<FeedChange, Error>.makeStream()
+        var sent = 0
+        func nap(_ seconds: Double) async throws {
+            naps.append(seconds)
+            // A move every second, from the 26th on: each ends the waiting early.
+            time += naps.count == 1 ? 26 : min(seconds, 1)
+            if naps.count == 1 || seconds > 1 {
+                sent += 1
+                feed.yield(.game(row(game("a", at: "40:\(26 + sent)", move: "m\(sent)"))))
+                try await Task.sleep(for: .seconds(60))
+            }
+        }
+        func read() -> Data { json([game("a", at: "40:59", move: "end"), game("b", at: "40:24", move: "two")]) }
+    }
+    struct Source: ChangeSource {
+        let stream: AsyncThrowingStream<FeedChange, Error>
+        func changes(gameIds: [String]) -> AsyncThrowingStream<FeedChange, Error> { stream }
+    }
+    let world = World()
+    let live = LiveGames(feed: Feed(base: URL(string: "https://test.invalid")!, key: "public") { _ in await world.read() },
+                         source: Source(stream: world.moves), nap: { try await world.nap($0) }, now: { world.time })
+    let start = [row(game("a", at: "40:00", move: "one")), row(game("b", at: "40:00", move: "one"))]
+    let running = Task { await live.run(followed: []) { _ in start } }
+    for _ in 0..<10_000 where live.games.last?.lastMove != "two" { await Task.yield() }
+    #expect(live.games.last?.lastMove == "two" && world.sent < 8)
+    running.cancel()
+}
+
 @Test func tapsOnlyForWhatConcernsTheReader() {
     func g(_ fen: String, _ status: String = "*") -> GameRow {
         var v = game("a", at: "40:00", status: status)

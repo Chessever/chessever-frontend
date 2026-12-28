@@ -23,6 +23,9 @@ public final class LiveGames {
     private let nap: @Sendable (Double) async throws -> Void
     private let now: @MainActor () -> Date
     private var lastLook = Date.distantPast
+    /// A look shortly after a silence. Kept while more changes come, which start the
+    /// waiting anew.
+    private var soonAt: Date?
     /// The moves whose clock was at zero when the server was asked.
     private var atZero = [String: String]()
 
@@ -60,7 +63,7 @@ public final class LiveGames {
                 let playing = found.filter { !$0.isFinished }
                 guard !playing.isEmpty else { return }
                 let ids = playing.map(\.id)
-                lastLook = now()
+                (lastLook, soonAt) = (now(), nil)
                 var arrived = now(), search = Task { await findLost(ids) }
                 defer { search.cancel() }
                 for try await change in source.changes(gameIds: ids) {
@@ -75,10 +78,10 @@ public final class LiveGames {
                     // Only a working stream clears the waiting time. A good
                     // read before a failing one would turn into polling.
                     failures = 0
-                    let silent = now().timeIntervalSince(arrived) >= Self.quiet[0]
+                    if soonAt == nil, now().timeIntervalSince(arrived) >= Self.quiet[0] { soonAt = now() + .random(in: 2...5) }
                     arrived = now()
                     search.cancel()
-                    search = Task { await findLost(ids, soon: silent) }
+                    search = Task { await findLost(ids) }
                 }
             } catch {
                 if Task.isCancelled { return }
@@ -99,14 +102,16 @@ public final class LiveGames {
     /// to zero and jumps back, a last move or result stays missing. So the games are read
     /// when a clock reaches zero, when nothing came for a while, and once after a silence
     /// ends. The phone and the website follow the same rule (live_catch_up.dart).
-    private func findLost(_ ids: [String], soon: Bool = false) async {
-        var soon = soon, looks = 0
+    private func findLost(_ ids: [String]) async {
+        var looks = 0
         while !Task.isCancelled {
-            let time = now(), playing = games.filter(\.isPlaying)
+            let time = now()
+            // An abandoned game is not asked for ever.
+            let playing = games.filter { $0.isPlaying && time.timeIntervalSince($0.lastMoveTime.flatMap(timestamp) ?? .distantPast) < 3 * 3600 }
             guard !playing.isEmpty else { return }
             func left(_ game: GameRow, _ now: Date) -> Int? { game.sideToMove.flatMap { game.remainingSeconds($0, now: now) } }
             var wait = Self.quiet[min(looks, 2)] * .random(in: 1...1.2)
-            if soon { wait = .random(in: 2...5) }
+            if let soonAt { wait = min(wait, soonAt.timeIntervalSince(time)) }
             for game in playing where atZero[game.id] != game.lastMoveTime {
                 if let left = left(game, time) { wait = min(wait, Double(left) + .random(in: 1...4)) }
             }
@@ -114,7 +119,7 @@ public final class LiveGames {
             let ago = time.timeIntervalSince(lastLook)
             wait = max(min(wait, 300 - ago), 10 - ago, 1)
             do { try await nap(wait) } catch { return }
-            (lastLook, soon) = (now(), false)
+            (lastLook, soonAt) = (now(), nil)
             for game in playing where left(game, lastLook) == 0 { atZero[game.id] = game.lastMoveTime }
             func moves() -> [String] { games.map { "\($0.lastMoveTime ?? "") \($0.status ?? "")" } }
             let before = moves()
