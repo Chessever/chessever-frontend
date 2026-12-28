@@ -211,8 +211,8 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     let running = Task { await live.run(followed: []) { try await $0.games(["a"]) } }
     for _ in 0..<10_000 where live.games.first?.isFinished != true { await Task.yield() }
     #expect(live.games.map(\.lastMove) == ["three"] && live.games.map(\.status) == ["1-0"])
-    // 25 s, again 25 after the find, then 50; and nothing once the game is over.
-    #expect(world.naps.count == 3 && (25...30).contains(world.naps[0]) && (25...30).contains(world.naps[1]) && (50...60).contains(world.naps[2]))
+    // 25 to 50 s, the same again after the find, then 50 to 60; nothing once the game is over.
+    #expect(world.naps.count == 3 && (25...50).contains(world.naps[0]) && (25...50).contains(world.naps[1]) && (50...60).contains(world.naps[2]))
     running.cancel()
 }
 

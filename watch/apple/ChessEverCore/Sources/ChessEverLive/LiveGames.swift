@@ -110,10 +110,12 @@ public final class LiveGames {
             let playing = games.filter { $0.isPlaying && time.timeIntervalSince($0.lastMoveTime.flatMap(timestamp) ?? .distantPast) < 3 * 3600 }
             guard !playing.isEmpty else { return }
             func left(_ game: GameRow, _ now: Date) -> Int? { game.sideToMove.flatMap { game.remainingSeconds($0, now: now) } }
-            var wait = Self.quiet[min(looks, 2)] * .random(in: 1...1.2)
+            // Every reader loses the feed in the same second, so the first wait spreads widely.
+            var wait = Self.quiet[min(looks, 2)] * .random(in: 1...(looks == 0 ? 2 : 1.2))
             if let soonAt { wait = min(wait, soonAt.timeIntervalSince(time)) }
             for game in playing where atZero[game.id] != game.lastMoveTime {
-                if let left = left(game, time) { wait = min(wait, Double(left) + .random(in: 1...4)) }
+                // A clock often touches zero just before the move arrives.
+                if let left = left(game, time) { wait = min(wait, Double(left) + .random(in: 10...20)) }
             }
             // Every five minutes in any case, and never twice within ten seconds.
             let ago = time.timeIntervalSince(lastLook)
