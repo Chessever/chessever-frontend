@@ -71,6 +71,8 @@ class _Repository extends GameRepository {
   }
 
   int polls = 0;
+  bool hasOldRound = false;
+  final asked = <Set<String>?>[];
   String status = '*';
   Future<List<TourGameSafetyNetSnapshot>>? pending;
   final updates = StreamController<TourGameSafetyNetSnapshot?>.broadcast();
@@ -84,11 +86,20 @@ class _Repository extends GameRepository {
 
   @override
   Future<List<TourGameSafetyNetSnapshot>> getTourGamesSafetyNet(
-    String tourId,
-  ) async {
+    String tourId, {
+    Set<String>? roundIds,
+  }) async {
     polls++;
+    asked.add(roundIds);
     if (pending != null) return pending!;
     return [
+      if (roundIds == null && hasOldRound)
+        const TourGameSafetyNetSnapshot(
+          id: 'old',
+          roundId: 'done',
+          roundSlug: 'r',
+          status: '1-0',
+        ),
       TourGameSafetyNetSnapshot(
         id: 'g',
         roundId: 'r',
@@ -99,6 +110,28 @@ class _Repository extends GameRepository {
     ];
   }
 }
+
+final _selectedTour = tourDetailScreenProviderOverride(
+  TourDetailViewModel(
+    aboutTourModel: const AboutTourModel(
+      id: 'tour',
+      slug: 'tour',
+      name: 'Tour',
+      description: '',
+      imageUrl: '',
+      players: [],
+      timeControl: '',
+      date: '',
+      location: '',
+      websiteUrl: '',
+      standingsUrl: '',
+      tourUrl: '',
+      groupBroadcastId: 'event',
+    ),
+    liveTourIds: const [],
+    tours: const [],
+  ),
+);
 
 void main() {
   setUpAll(() async {
@@ -508,6 +541,42 @@ void main() {
     );
   }
 
+  testWidgets('only the rounds in play are read, the whole event once a minute', (
+    tester,
+  ) async {
+    final repository = _Repository()..hasOldRound = true;
+    final roster = [
+      game('g'),
+      game('old').copyWith(roundId: 'done', status: '1-0'),
+    ];
+    final container = ProviderContainer(
+      overrides: [
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+        gameRepositoryProvider.overrideWithValue(repository),
+        gamesLocalStorage.overrideWith(
+          (ref) => _Storage(ref)..fresh = Future.value(roster),
+        ),
+        tournamentDetailVisibleProvider.overrideWith((ref) => true),
+        _selectedTour,
+      ],
+    );
+    container.listen(gamesTourProvider('tour'), (_, __) {});
+    await tester.pump();
+    await tester.pump(const Duration(minutes: 10));
+    final whole = repository.asked.where((rounds) => rounds == null).length;
+    // It was the whole event every five seconds: 120 times.
+    expect(repository.polls, inInclusiveRange(55, 62));
+    expect(whole, inInclusiveRange(9, 11));
+    expect(repository.asked.nonNulls.every((rounds) => rounds.single == 'r'), isTrue);
+    // A check of one round keeps the games of the others.
+    expect(
+      container.read(gamesTourProvider('tour')).requireValue.map((g) => g.id),
+      ['g', 'old'],
+    );
+    container.dispose();
+    await tester.pump(Duration.zero);
+  });
+
   testWidgets('an older HTTP snapshot cannot undo a realtime result', (
     tester,
   ) async {
@@ -606,27 +675,7 @@ void main() {
         gameRepositoryProvider.overrideWithValue(repository),
         gamesLocalStorage.overrideWith(_Storage.new),
         tournamentDetailVisibleProvider.overrideWith((ref) => true),
-        tourDetailScreenProviderOverride(
-          TourDetailViewModel(
-            aboutTourModel: const AboutTourModel(
-              id: 'tour',
-              slug: 'tour',
-              name: 'Tour',
-              description: '',
-              imageUrl: '',
-              players: [],
-              timeControl: '',
-              date: '',
-              location: '',
-              websiteUrl: '',
-              standingsUrl: '',
-              tourUrl: '',
-              groupBroadcastId: 'event',
-            ),
-            liveTourIds: const [],
-            tours: const [],
-          ),
-        ),
+        _selectedTour,
       ],
     );
     final subscription = container.listen(

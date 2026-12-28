@@ -25,7 +25,7 @@ class MainActivity : ComponentActivity() {
         // `adb shell am start ... --es feed http://10.0.2.2:8099`, never in a release.
         val test = intent.extras?.takeIf { BuildConfig.TEST }
         val feed = test?.getString("feed")
-        model = WatchModel(Feed(feed ?: Feed.PRODUCTION, if (feed != null) "stub" else BuildConfig.SUPABASE_ANON_KEY, ::send))
+        model = WatchModel(Feed(feed ?: Feed.PRODUCTION, if (feed != null) "stub" else BuildConfig.SUPABASE_ANON_KEY, send = ::send))
         // The same page again, also when the system ended the app meanwhile.
         savedInstanceState?.getString("pages")?.let { model.pages += runCatching { Json.decodeFromString<List<Page>>(it) }.getOrDefault(emptyList()) }
         lifecycle.addObserver(AmbientLifecycleObserver(this, object : AmbientLifecycleObserver.AmbientLifecycleCallback {

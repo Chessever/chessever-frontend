@@ -1,14 +1,17 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
 import 'package:chessever2/widgets/atomic_countdown_text.dart';
 import 'package:chessground/chessground.dart';
 import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever2/repository/supabase/game/live_catch_up.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -140,7 +143,224 @@ LiveGamesBatchKey _batchKey([List<String> gameIds = const ['game-1']]) {
   );
 }
 
+/// The games table and a Realtime feed that can swallow changes, as Supabase
+/// does under load. Like the real client, the feed sends its own whole copy.
+class _Server {
+  _Server(this.async, {int games = 1, this.clock = 300})
+    : started = DateTime.utc(2026, 12, 28, 15) {
+    for (var i = 0; i < games; i++) {
+      table['g$i'] = _row('g$i', ply: 20, at: started);
+    }
+    _copy = Map.of(table);
+    catchUp = LiveCatchUp(
+      now: now,
+      random: Random(1),
+      readMarks: (ids) async {
+        lightReads++;
+        return [
+          for (final id in ids)
+            LiveGameMark(
+              gameId: id,
+              status: table[id]!.status,
+              lastMove: table[id]!.lastMove,
+              lastMoveTime: table[id]!.lastMoveTime,
+            ),
+        ];
+      },
+      readRows: (ids) async {
+        fullReads++;
+        return [for (final id in ids) table[id]!];
+      },
+      onFinalRow: finals.add,
+    );
+    catchUp
+        .follow<LiveRows>(
+          open: () {
+            opened++;
+            feed = StreamController<LiveRows>();
+            feed.add(Map.of(_copy));
+            return feed.stream;
+          },
+          toRows: (rows) => rows,
+          fromRows: (rows) => rows,
+        )
+        .listen((rows) => shown = rows, onError: (_) {});
+    async.flushMicrotasks();
+  }
+
+  final FakeAsync async;
+  final DateTime started;
+  final int clock;
+  final Map<String, LiveGameUpdate> table = {};
+  final List<LiveGameUpdate> finals = [];
+  late Map<String, LiveGameUpdate> _copy;
+  late StreamController<LiveRows> feed;
+  late final LiveCatchUp catchUp;
+  LiveRows shown = const {};
+  bool swallows = false;
+  int lightReads = 0;
+  int fullReads = 0;
+  int opened = 0;
+
+  DateTime now() => started.add(async.elapsed);
+
+  LiveGameUpdate _row(
+    String id, {
+    required int ply,
+    required DateTime at,
+    String status = '*',
+  }) => LiveGameUpdate(
+    gameId: id,
+    pgn: 'ply $ply',
+    fen: '8/8/8/8/8/8/8/8 ${ply.isEven ? 'w' : 'b'} - - 0 ${ply ~/ 2 + 1}',
+    lastMove: 'move$ply',
+    lastMoveTime: at.toIso8601String(),
+    lastClockWhite: clock,
+    lastClockBlack: clock,
+    status: status,
+  );
+
+  int ply(LiveRows rows, String id) => int.parse(rows[id]!.pgn!.split(' ').last);
+
+  void play(String id, {String status = '*', bool moves = true}) {
+    table[id] = _row(
+      id,
+      ply: ply(table, id) + (moves ? 1 : 0),
+      at: moves ? now() : DateTime.parse(table[id]!.lastMoveTime!),
+      status: status,
+    );
+    if (swallows) return;
+    _copy = {..._copy, id: table[id]!};
+    feed.add(Map.of(_copy));
+    async.flushMicrotasks();
+  }
+
+  void wait(int seconds) => async.elapse(Duration(seconds: seconds));
+}
+
 void main() {
+  group('changes the live feed swallows', () {
+    test('a middle move: the clock at zero finds it, and it stays', () {
+      fakeAsync((async) {
+        final server = _Server(async, games: 2, clock: 12);
+        server.wait(5);
+        server.swallows = true;
+        server.play('g0');
+        expect(server.ply(server.shown, 'g0'), 20);
+        server.wait(12);
+        expect(server.ply(server.shown, 'g0'), 21);
+
+        // The feed is back with the other game, and its copy is still old.
+        server.swallows = false;
+        server.play('g1');
+        expect(server.ply(server.shown, 'g1'), 21);
+        expect(server.ply(server.shown, 'g0'), 21);
+        server.play('g0');
+        expect(server.ply(server.shown, 'g0'), 22);
+      });
+    });
+
+    test('the last move and the result, with time on the clock', () {
+      fakeAsync((async) {
+        final server = _Server(async);
+        server.wait(5);
+        server.swallows = true;
+        server.play('g0');
+        server.wait(35);
+        expect(server.ply(server.shown, 'g0'), 21);
+        server.play('g0', status: '1-0');
+        server.wait(35);
+        expect(server.shown['g0']!.status, '1-0');
+        expect(server.ply(server.shown, 'g0'), 22);
+        // Over: nobody asks for it again.
+        server.wait(60);
+        final reads = server.lightReads;
+        server.wait(3600);
+        expect(server.lightReads, reads);
+      });
+    });
+
+    test('a move that came after the result reaches the finished card', () {
+      fakeAsync((async) {
+        final server = _Server(async);
+        server.wait(5);
+        server.play('g0', status: '1-0');
+        server.swallows = true;
+        server.play('g0', status: '1-0');
+        server.wait(20);
+        expect(server.finals.single.pgn, 'ply 22');
+      });
+    });
+
+    test('what the others missed when the feed comes back with one game', () {
+      fakeAsync((async) {
+        final server = _Server(async, games: 3, clock: 5400);
+        server.wait(1);
+        server.swallows = true;
+        server.wait(24);
+        server.play('g1');
+        server.play('g2', moves: false, status: '1/2-1/2');
+        server.wait(2);
+        server.swallows = false;
+        server.play('g0');
+        server.wait(16);
+        expect(server.ply(server.shown, 'g1'), 21);
+        expect(server.shown['g2']!.status, '1/2-1/2');
+      });
+    });
+
+    test('a closed stream is opened again, without hurry when it keeps failing', () {
+      fakeAsync((async) {
+        final server = _Server(async);
+        server.feed.close();
+        server.wait(2);
+        expect(server.opened, 2);
+        for (var i = 0; i < 600; i++) {
+          if (!server.feed.isClosed) server.feed.close();
+          server.wait(1);
+        }
+        expect(server.opened, lessThan(20));
+      });
+    });
+
+    test('few reads: a busy page nearly none, an outage a handful a minute', () {
+      ({double light, double full}) perMinute(
+        int games,
+        int secondsPerMove, {
+        bool swallows = false,
+      }) {
+        late _Server server;
+        fakeAsync((async) {
+          server = _Server(async, games: games, clock: 900)
+            ..swallows = swallows;
+          for (var second = 0; second < 1800; second++) {
+            for (var i = 0; i < games; i++) {
+              if ((second + i * 7) % secondsPerMove == 0) server.play('g$i');
+            }
+            server.wait(1);
+          }
+        });
+        return (light: server.lightReads / 30, full: server.fullReads / 30);
+      }
+
+      final busy = perMinute(20, 20);
+      final classical = perMinute(4, 180);
+      final board = perMinute(1, 180);
+      final outage = perMinute(20, 20, swallows: true);
+      final boardOutage = perMinute(1, 180, swallows: true);
+      // ignore: avoid_print
+      print('reads a minute: 20 rapid boards $busy, 4 classical $classical, '
+          'one classical board $board, 20 rapid without a feed $outage, '
+          'that board without a feed $boardOutage');
+      expect(busy.light, lessThan(0.4));
+      expect(busy.full, 0);
+      expect(classical.light, lessThan(2.4));
+      expect(board.light, lessThan(1.5));
+      expect(outage.light, lessThan(2.5));
+      expect(outage.full, lessThan(2.5));
+    });
+  });
+
   group('liveGameCardProvider', () {
     testWidgets('covered cards release live batches while the switcher stays enabled', (tester) async {
       final updates = StreamController<Map<String, dynamic>?>.broadcast();

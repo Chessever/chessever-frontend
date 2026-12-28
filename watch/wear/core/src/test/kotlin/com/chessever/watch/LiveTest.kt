@@ -1,13 +1,17 @@
 package com.chessever.watch
 
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 
 private fun game(id: String, at: String, move: String = "e2e4", status: String = "*", fide: Int = 1, rating: Int = 2500, round: String = "r1") =
@@ -74,6 +78,30 @@ class LiveTest {
         val live = LiveGames(server.feed, { flow { emit(FeedChange.Joined); throw FeedException(410) } }, { waits += it; if (waits.size == 5) throw CancellationException() })
         assertFailsWith<CancellationException> { live.run(::find) }
         assertEquals(listOf(2, 4, 8, 10, 10), waits)
+    }
+
+    /** A feed that is open and swallows a move, then the result. */
+    @Test fun findsWhatTheFeedSwallowed() = runTest {
+        val start = timestamp("2026-12-25T14:00:00Z")!!
+        fun row(at: Int, move: String, status: String = "*") = json.decodeFromString<GameRow>(game("a", "00:00", move, status))
+            .copy(lastMoveTime = start.plusSeconds(at.toLong()).toString(), lastClockWhite = 300.0, lastClockBlack = 300.0)
+        var table = row(0, "one")
+        var reads = 0
+        val feed = Feed("https://test.invalid", "public", EmptyCoroutineContext) { reads++; "[" + json.encodeToString(GameRow.serializer(), table) + "]" }
+        val live = LiveGames(feed, { flow { emit(FeedChange.Joined); awaitCancellation() } }, now = { start.plusMillis(testScheduler.currentTime) })
+        val running = backgroundScope.launch { live.run(::find) }
+        delay(5_000)
+        table = row(5, "two")
+        delay(40_000)
+        assertEquals("two", live.current.value.games.single().lastMove)
+        table = row(50, "three", "1-0")
+        delay(60_000)
+        assertEquals("1-0" to "three", live.current.value.games.single().let { it.status to it.lastMove })
+        // Over: nothing more to ask for.
+        val asked = reads
+        delay(3_600_000)
+        assertEquals(asked, reads)
+        running.cancel()
     }
 
     @Test fun oneBrokenRowDoesNotTakeTheOthersAlong() = runTest {

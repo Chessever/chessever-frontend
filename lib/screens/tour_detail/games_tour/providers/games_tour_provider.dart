@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:chessever2/providers/event_video_provider.dart';
 
 import 'package:flutter/scheduler.dart';
@@ -211,6 +212,11 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   StreamSubscription<TourGameSafetyNetSnapshot?>? _standingsSubscription;
   Timer? _reconcileTimer;
 
+  /// The event's rounds as the last full load had them.
+  Map<String, DateTime?> _roundStarts = const <String, DateTime?>{};
+  final Map<String, DateTime> _followRoundUntil = <String, DateTime>{};
+  int _checksUntilWholeEvent = 0;
+
   Future<void> _loadInitialGames() async {
     final generation = ++_loadGeneration;
     _stopPeriodicRefresh();
@@ -269,6 +275,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
             .read(roundRepositoryProvider)
             .getRoundsByTourId(tourId);
         if (!isCurrent()) return;
+        _roundStarts = {for (final round in rounds) round.id: round.startsAt};
         final selection = ref.read(userSelectedRoundProvider);
         priorityRoundId = initialTourRoundId(
           rounds: rounds,
@@ -370,12 +377,21 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   // its tours is on screen without being the selected one. They poll between
   // the two: often enough that a new round in any category shows up promptly,
   // staggered so a dozen categories do not fire in the same second.
-  static const Duration _primarySafetyNetInterval = Duration(seconds: 5);
+  //
+  // Most checks read only the rounds a result can come to now
+  // ([_changingRounds]); one in about a minute reads the whole event for
+  // corrections, new pairings and boards that moved to another round.
+  static const Duration _primarySafetyNetInterval = Duration(seconds: 10);
   static const Duration _combinedSafetyNetInterval = Duration(seconds: 12);
   static const Duration _siblingSafetyNetInterval = Duration(seconds: 45);
   static const Duration _primaryFirstSafetyNetDelay = Duration(seconds: 2);
   static const Duration _combinedFirstSafetyNetDelayBase = Duration(seconds: 3);
   static const Duration _siblingFirstSafetyNetDelayBase = Duration(seconds: 24);
+  static const Duration _wholeEventInterval = Duration(minutes: 1);
+
+  /// A round whose last game ended is still followed this long: a correction
+  /// or a late board most often comes right then.
+  static const Duration _followFinishedRound = Duration(minutes: 10);
 
   bool get _isPrimaryTour {
     final primaryTourId = ref
@@ -436,6 +452,8 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
     final interval = _safetyNetInterval;
     final firstDelay = _firstSafetyNetDelay;
+    // At random within the first minute, so that open apps do not ask together.
+    _checksUntilWholeEvent = Random().nextInt(_checksPerWholeEvent);
     _refreshLoopActive = true;
     final generation = ++_refreshGeneration;
 
@@ -527,23 +545,68 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       generation == _refreshGeneration &&
       _shouldRunSafetyNet;
 
+  int get _checksPerWholeEvent => max(
+    2,
+    (_wholeEventInterval.inSeconds / _safetyNetInterval.inSeconds).round(),
+  );
+
+  /// The rounds a new result, pairing or board can come to now. A league can
+  /// publish every pairing of the season, and a board can stay without a
+  /// result for good: neither changes every few seconds.
+  Set<String> _changingRounds(List<Games> games) {
+    final now = DateTime.now();
+    final withGames = <String>{};
+    for (final game in games) {
+      withGames.add(game.roundId);
+      if (GameStatus.fromString(game.status).isFinished) continue;
+      final start = _roundStarts[game.roundId];
+      if (start == null || now.difference(start).abs().inHours < 18) {
+        _followRoundUntil[game.roundId] = now.add(_followFinishedRound);
+      }
+    }
+    _followRoundUntil.removeWhere((_, until) => !until.isAfter(now));
+    // Only while something else keeps it: reading it alone would open and
+    // close a live channel at every check.
+    final live = ref.exists(liveRoundsIdProvider)
+        ? ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[]
+        : const <String>[];
+    return {
+      ..._followRoundUntil.keys,
+      // The server knows, whatever this phone's clock or a start time says.
+      ...live.where(
+        (id) => withGames.contains(id) || _roundStarts.containsKey(id),
+      ),
+      // Its pairings can be published any moment.
+      for (final MapEntry(key: id, value: start) in _roundStarts.entries)
+        if (!withGames.contains(id) &&
+            start != null &&
+            now.difference(start).abs().inHours < 2)
+          id,
+    };
+  }
+
   Future<void> _checkForNewGames(int generation) async {
     if (!_isRefreshActive(generation) || _safetyNetRefreshInFlight) return;
+    final currentGames = state.valueOrNull;
+    if (currentGames == null) return;
+    final whole = _reconcilePending || _checksUntilWholeEvent <= 0;
+    final rounds = whole ? null : _changingRounds(currentGames);
+    _checksUntilWholeEvent = whole
+        ? _checksPerWholeEvent - 1
+        : _checksUntilWholeEvent - 1;
+    if (rounds != null && rounds.isEmpty) return;
     _safetyNetRefreshInFlight = true;
     _reconcilePending = false;
     final revision = _resultRevision;
     try {
-      final currentGames = state.valueOrNull;
-      if (currentGames == null) return;
-
       final safetySnapshots = await ref
           .read(gameRepositoryProvider)
-          .getTourGamesSafetyNet(tourId)
+          .getTourGamesSafetyNet(tourId, roundIds: rounds)
           .timeout(const Duration(seconds: 12));
       if (!_isRefreshActive(generation)) return;
       // A result received after this HTTP read began is newer than its snapshot.
       if (revision != _resultRevision) {
-        _reconcilePending = true;
+        if (whole) _reconcilePending = true;
         return;
       }
 
@@ -551,8 +614,16 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       final safetyById = {
         for (final snapshot in safetySnapshots) snapshot.id: snapshot,
       };
+      final asked = rounds == null
+          ? currentGames
+          : currentGames.where((game) => rounds.contains(game.roundId));
+      if (rounds != null &&
+          asked.any((game) => !safetyById.containsKey(game.id))) {
+        // Gone from its round: only the whole event tells where to.
+        _checksUntilWholeEvent = 0;
+      }
       final membershipChanged =
-          safetyById.length != currentById.length ||
+          (rounds == null && safetyById.length != currentById.length) ||
           safetyById.keys.any((id) => !currentById.containsKey(id));
 
       if (membershipChanged) {
@@ -564,7 +635,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       final mergedGames = <Games>[];
       for (final current in currentGames) {
         final fresh = safetyById[current.id];
-        if (fresh == null) continue;
+        if (fresh == null) {
+          if (rounds != null) mergedGames.add(current);
+          continue;
+        }
         if (fresh.differsFrom(current)) {
           hasChanges = true;
         }

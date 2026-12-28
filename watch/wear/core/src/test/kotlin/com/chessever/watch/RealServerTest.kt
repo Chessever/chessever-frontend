@@ -14,7 +14,7 @@ class RealServerTest {
     @Test fun readsTheRealServer() = runBlocking {
         val key = System.getenv("SUPABASE_ANON_KEY").orEmpty()
         if (key.isEmpty()) return@runBlocking
-        val feed = Feed(Feed.PRODUCTION, key, ::send)
+        val feed = Feed(Feed.PRODUCTION, key, send = ::send)
         val tournaments = feed.tournaments()
         assertTrue(tournaments.isNotEmpty())
         val rounds = tournaments.take(3).associateWith { feed.rounds(it) }

@@ -1,5 +1,24 @@
 # Broadcast clocks and FIDE rating changes
 
+## A clock at zero that jumps back: the live feed lost a change
+
+Under load Supabase Realtime drops changes for up to three minutes and reports
+no error. `LiveCatchUp` (`lib/repository/supabase/game/live_catch_up.dart`)
+finds them for every card and board: all live rows pass through its `follow`.
+
+- One small shared read when a running clock reaches zero, when an open stream
+  is silent for 25, then 50, then 100 s, shortly after a silence ends, about
+  15 s after a result, and every 5 minutes in any case. Never two within 10 s.
+- Only a game that moved on is read in full, and the row goes into the same
+  stream. The Supabase client sends its own old copy again with every change,
+  so a repair is laid over it until the feed brings something newer.
+- Do not repair a card's stored game alone: the last stream row covers it.
+- The event page reads the rounds in play every 10 s and the whole event once
+  a minute (`GamesTourNotifier._changingRounds`).
+- Four copies, one rule: here, chessever_frontend_desktop
+  `lib/screens/chessboard/provider/game_pgn_stream_provider.dart`, and
+  `LiveGames` of both watches (`watch/wear`, `watch/apple`).
+
 ## Clocks: the event's time control is only a guess for a game
 
 `lib/utils/time_control_bonus.dart` adds a classical event's second period
