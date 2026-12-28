@@ -103,6 +103,29 @@ class WearUploadTest(unittest.TestCase):
             self.go(Google(refuse=':commit'))
 
 
+class PhoneTest(unittest.TestCase):
+    def ask(self, answers):
+        session = mock.Mock()
+        session.request.side_effect = lambda method, url, **more: answers.get(url.split('wear%3A')[1].split('/')[0], Answer({}, 404))
+        wear.phone_may_upload(session, say=lambda text: None)
+
+    def releases(self, state):
+        return Answer({'releases': [{'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_' + state}]})
+
+    def test_the_phone_waits_for_a_review_of_the_watch(self):
+        for state in ('IN_REVIEW', 'QUEUED'):
+            with self.subTest(state), self.assertRaises(wear.Stop):
+                self.ask({'alpha': self.releases(state)})
+
+    def test_otherwise_the_phone_goes_on(self):
+        self.ask({})
+        self.ask({'production': self.releases('PUBLISHED'), 'alpha': self.releases('DRAFT')})
+
+    def test_no_answer_is_not_a_yes(self):
+        with self.assertRaises(wear.Stop):
+            self.ask({'production': Answer({}, 503)})
+
+
 class VersionTest(unittest.TestCase):
     def test_the_watch_counts_from_a_hundred_million(self):
         name, code = wear.version()

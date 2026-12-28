@@ -108,6 +108,12 @@ jobs:
           EOF
           rm -f "$RUNNER_TEMP/internal.json"
 
+      - name: The watch app is not in review
+        # This upload would cancel a running Google review of the Wear OS app.
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python scripts/ci/wear_play_upload.py phone
+
       - name: Send to production review (release stays manual), or save a draft
         env:
           GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}

@@ -15,6 +15,7 @@ stops the run before the commit.
 
   wear_play_upload.py plan   <aab> <track>   reads, says what it would do, changes nothing
   wear_play_upload.py upload <aab> <track>
+  wear_play_upload.py phone                  before a phone upload: stops while the watch is in review
 
 This repository's logs are public: nothing about the phone's releases is printed.
 Guide: watch/wear/README.md.
@@ -68,6 +69,21 @@ def waiting(session, track):
     """Whether a release on this track is on its way: in review, approved, queued, refused."""
     found = call(session, 'GET', f'{API}/tracks/{urllib.parse.quote(track, safe="")}/releases').get('releases', [])
     return any(r.get('releaseLifecycleState', '').removeprefix('RELEASE_LIFECYCLE_STATE_') not in AT_REST for r in found)
+
+
+def phone_may_upload(session, say=print):
+    """A phone upload uses Google's default, which would cancel a review of the watch."""
+    for name in ('production', 'alpha', 'beta', 'qa'):
+        try:
+            found = call(session, 'GET', f'{API}/tracks/{urllib.parse.quote("wear:" + name, safe="")}/releases').get('releases', [])
+        except Stop as why:
+            # No such track: the watch has never been there.
+            if str(why).startswith('Google answered 404'):
+                continue
+            raise
+        if any(r.get('releaseLifecycleState', '').endswith(('_IN_REVIEW', '_QUEUED')) for r in found):
+            raise Stop('The watch app is in review at Google, and a phone upload would cancel that.')
+    say('No watch review is running.')
 
 
 def tracks(session, edit):
@@ -147,7 +163,7 @@ def main():
         json.loads(os.environ['GOOGLE_PLAY_SERVICE_ACCOUNT_JSON']),
         scopes=['https://www.googleapis.com/auth/androidpublisher']))
     try:
-        run(session, *sys.argv[1:4])
+        phone_may_upload(session) if sys.argv[1:] == ['phone'] else run(session, *sys.argv[1:4])
     except Stop as why:
         sys.exit(f'::error::{why} Nothing was changed.')
     except Unknown as why:

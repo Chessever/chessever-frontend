@@ -42,7 +42,8 @@ Everything after that is a person's click in the Play Console. Two traps:
 - A phone release that is approved and waits is not "in review" for Google. So the script
   does nothing while a phone release is anything but a draft or public, and the run stops
   while a phone release workflow is running or waiting.
-- The other way round there is no guard: a phone upload cancels a running watch review.
+- The other way round, a phone upload would cancel a running watch review. Both phone
+  workflows ask first and stop.
 - With Managed publishing on, "Publish changes" publishes everything that is approved, also a
   phone release that waits there.
 

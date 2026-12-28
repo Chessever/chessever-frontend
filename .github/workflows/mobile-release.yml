@@ -293,6 +293,13 @@ jobs:
           SOURCE_COMMIT: ${{ inputs.source_sha }}
         run: python3 scripts/ci/mobile_artifact_download.py android
 
+      - name: The watch app is not in review
+        # This upload would cancel a running Google review of the Wear OS app.
+        if: inputs.store != 'build-only'
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python scripts/ci/wear_play_upload.py phone
+
       - name: Upload to Google Play internal testing, or submit for review
         timeout-minutes: 10
         if: inputs.store != 'build-only'
