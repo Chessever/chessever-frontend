@@ -324,9 +324,12 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // Live ids fetched once and not shown in this feed (its filters keep them
   // out, or no event answers to them): never fetched again.
   final Set<String> _unlistedLiveIds = <String>{};
-  // Starred ids asked for and not current: asked again after an hour, as an
-  // upcoming one may have started.
-  final Map<String, DateTime> _starsNotCurrent = <String, DateTime>{};
+  // When each starred id was last asked for ([_starredIdsToFetch]).
+  final Map<String, DateTime> _starsAskedAt = <String, DateTime>{};
+  // The stars Today was last laid out for. A sign-out or a re-read of the
+  // favorites passes through a moment without any, so what came before is no
+  // measure.
+  Set<String> _appliedStars = const <String>{};
   Future<void>? _liveExtrasLoad;
   bool _liveExtrasAgain = false;
 
@@ -423,12 +426,15 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     // Only re-rank when the starred *set* changes (not on metadata/timestamp
     // refreshes). Session freeze stays for live-feed jitter; star is the
     // deliberate exception so cards bubble without pull-to-refresh.
-    ref.listen(favoriteEventsProvider, (previous, next) {
-      final nextList = next.valueOrNull;
-      if (nextList == null) return;
-      final prevList = previous?.valueOrNull;
-      if (identical(prevList, nextList)) return;
-      if (_sameFavoriteEventIdSet(prevList, nextList)) return;
+    ref.listen(favoriteEventsProvider, (_, next) {
+      final favorites = next.valueOrNull;
+      if (favorites == null) return;
+      final stars = {
+        for (final favorite in favorites)
+          if (favorite.eventId.isNotEmpty) favorite.eventId,
+      };
+      if (setEquals(stars, _appliedStars)) return;
+      _appliedStars = stars;
       _reapplySessionOrderForFavoriteChange(starred: true);
       unawaited(_loadLiveExtras());
     });
@@ -1162,7 +1168,13 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
                   event.tourEventCategory != TourEventCategory.completed)
                 event,
         ];
-        _liveExtras = _liveRowsOutside(session);
+        _liveExtras = [
+          for (final event in _liveRowsOutside(session))
+            event.withLiveIds(currentLiveIds),
+        ];
+        // The reader asked for a fresh list: that holds for starred events
+        // below it too.
+        if (!inPlace) _starsAskedAt.clear();
         final hasBoards = gamesByEventId.values.any(
           (games) => games.isNotEmpty,
         );
@@ -1405,16 +1417,17 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   }
 
   /// Whether an event below the loaded pages is still listed: while it is in
-  /// play or starred and not over, and after that until a reader down the list
-  /// is back at the top.
+  /// play or starred, and after that until a reader down the list is back at
+  /// the top. A starred one that is over goes with the next answer
+  /// ([_fetchLiveExtras]): Current also holds events between two rounds, whose
+  /// dates alone say completed.
   bool Function(GroupEventCardModel event) _extraTest(
     Set<String> liveIds,
     bool Function(GroupEventCardModel event) isStarred,
   ) =>
       (event) =>
           isLiveEvent(event, liveIds) ||
-          event.tourEventCategory != TourEventCategory.completed &&
-              isStarred(event) ||
+          isStarred(event) ||
           readerAway && state.events.any((shown) => shown.id == event.id);
 
   /// Shows the session order again, laid out in Today's order as it stands.
@@ -1463,14 +1476,25 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }();
   }
 
-  /// The broadcasts the reader starred that are not in [held], newest star
-  /// first and at most a hundred, without those just found not to be current.
-  List<String> _starredIdsToFetch(Set<String> held) {
+  /// The broadcasts among the reader's hundred newest stars that no loaded
+  /// page ([loaded]) holds and that are due: one listed below the pages every
+  /// ten minutes, one that was not current every hour, as it may have started.
+  List<String> _starredIdsToFetch(Set<String> loaded) {
     final favorites = [
       ...?ref.read(favoriteEventsProvider).valueOrNull,
     ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     final now = _now();
-    return {
+    final kept = {for (final event in _liveExtras) event.id};
+    bool due(String id) {
+      final asked = _starsAskedAt[id];
+      return asked == null ||
+          now.difference(asked) >
+              (kept.contains(id)
+                  ? const Duration(minutes: 10)
+                  : const Duration(hours: 1));
+    }
+
+    final ids = {
       for (final favorite in favorites)
         for (final id in [
           favorite.eventId,
@@ -1478,12 +1502,13 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         ])
           if (id.isNotEmpty &&
               !isNonEventFavoriteId(id) &&
-              !isSyntheticFavoriteEventId(id) &&
-              !held.contains(id) &&
-              now.difference(_starsNotCurrent[id] ?? DateTime(0)) >
-                  const Duration(hours: 1))
+              !isSyntheticFavoriteEventId(id))
             id,
-    }.take(100).toList();
+    }.take(100);
+    return [
+      for (final id in ids)
+        if (!loaded.contains(id) && due(id)) id,
+    ];
   }
 
   Future<void> _fetchLiveExtras() async {
@@ -1535,7 +1560,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     }
 
     final starred = _starredIdsToFetch({
-      ...held,
+      for (final event in _sessionEvents) event.id,
       for (final event in found) event.id,
     });
     if (starred.isNotEmpty) {
@@ -1546,14 +1571,34 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
             .timeout(_kForYouRequestTimeout);
         if (!mounted) return;
         final liveIdList = liveIds.toList(growable: false);
+        final current = {
+          for (final broadcast in broadcasts)
+            broadcast.id: GroupEventCardModel.fromGroupBroadcast(
+              broadcast,
+              liveIdList,
+            ),
+        };
+        final kept = {for (final event in _liveExtras) event.id};
         found = [
           ...found,
-          for (final broadcast in broadcasts)
-            GroupEventCardModel.fromGroupBroadcast(broadcast, liveIdList),
+          for (final event in current.values)
+            if (!kept.contains(event.id)) event,
         ];
-        final current = {for (final broadcast in broadcasts) broadcast.id};
+        // The kept ones as they are now, without those that are over. Down
+        // the list nothing goes; they are asked for again.
+        _liveExtras = [
+          for (final event in _liveExtras)
+            if (current[event.id] case final fresh?)
+              fresh
+            else if (!starred.contains(event.id) ||
+                readerAway ||
+                isLiveEvent(event, liveIds))
+              event,
+        ];
         for (final id in starred) {
-          if (!current.contains(id)) _starsNotCurrent[id] = _now();
+          if (current.containsKey(id) || !readerAway || !kept.contains(id)) {
+            _starsAskedAt[id] = _now();
+          }
         }
       } catch (error) {
         // Asked again on the next run.
@@ -1855,19 +1900,6 @@ List<int> _favoriteFideIdsFrom(Iterable<FavoritePlayer> favorites) {
     }
   }
   return fideIds.toList(growable: false);
-}
-
-/// Same starred ids (order ignored). Skips re-sort on metadata-only refreshes.
-bool _sameFavoriteEventIdSet(
-  List<FavoriteEvent>? previous,
-  List<FavoriteEvent> next,
-) {
-  if (previous == null) return next.isEmpty;
-  if (previous.length != next.length) return false;
-  return setEquals(
-    {for (final f in previous) if (f.eventId.isNotEmpty) f.eventId},
-    {for (final f in next) if (f.eventId.isNotEmpty) f.eventId},
-  );
 }
 
 /// Whether the For You feed's own query would list [broadcast], an event in

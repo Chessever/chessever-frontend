@@ -28,7 +28,7 @@ import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Today (the For You tab, labelled Home) always lists its events in one
-/// order: starred, pins, hearted, other live, the rest, with the live events
+/// order: starred, hearted, pins, other live, the rest, with the live events
 /// below the loaded pages included.
 void main() {
   setUpAll(() async {
@@ -304,16 +304,74 @@ void main() {
         contains('e27'),
       );
 
-      // Kept through a refresh, and nothing is asked for twice.
+      // Kept through a refresh, which asks for the stars once more.
       await container.read(forYouEventsProvider.notifier).refresh();
       await _settle(() => _ids(container).length == 21);
       expect(_ids(container).first, 'e27');
-      expect(feed.starsAsked, hasLength(1));
-      expect(feed.starsAsked.single, unorderedEquals(['e27', 'e28']));
+      expect(feed.starsAsked, hasLength(2));
+      expect(feed.starsAsked.first, unorderedEquals(['e27', 'e28']));
 
       favorites.replaceFavorites(const []);
       await _settle(() => _ids(container).length == 20);
       expect(_ids(container).first, 'e0');
+    });
+
+    test('a starred event between two rounds shows, asked for once, and goes '
+        'when it is over', () async {
+      final live = StreamController<List<String>>();
+      addTearDown(live.close);
+      final feed = _Feed([
+        for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10),
+      ]);
+      // Current still holds it, though by its dates alone it is completed.
+      feed.ranked.add(_gb('late', 1500, endedDaysAgo: 1));
+      final container = _container(
+        feed,
+        liveStream: live.stream,
+        favoritesNotifier: _FavoriteEvents([_favorite('late')]),
+      );
+      live.add(const []);
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'late');
+
+      live.add(const ['e1']);
+      await _settle(() => _ids(container)[1] == 'e1');
+      expect(_ids(container).first, 'late');
+      expect(feed.starsAsked, [
+        ['late'],
+      ]);
+
+      feed.notCurrent = const {'late'};
+      await container.read(forYouEventsProvider.notifier).refresh();
+      await _settle(() => !_ids(container).contains('late'));
+      expect(_ids(container), hasLength(20));
+      expect(feed.starsAsked, hasLength(2));
+    });
+
+    test('stars go with the account, also through a reload', () async {
+      final favorites = _FavoriteEvents([_favorite('c')]);
+      final container = _container(
+        _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]),
+        favoritesNotifier: favorites,
+      );
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'c');
+
+      favorites.reload();
+      await Future<void>.delayed(Duration.zero);
+      favorites.replaceFavorites(const []);
+      await _settle(() => _ids(container).first == 'a');
+      expect(_ids(container), ['a', 'b', 'c']);
+    });
+
+    test('a star on the calendar entry counts for its broadcast', () async {
+      final container = _container(
+        _Feed([_gb('a', 2900), _gb('b', 2800)]),
+        favorites: [_favorite('cal_event_event_b', name: 'Event b')],
+      );
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'b');
+      expect(_ids(container), ['b', 'a']);
     });
 
     test('holds still for a reader down the list, and catches up at the '
@@ -470,13 +528,13 @@ void main() {
   });
 }
 
-FavoriteEvent _favorite(String eventId, {DateTime? createdAt}) {
+FavoriteEvent _favorite(String eventId, {DateTime? createdAt, String? name}) {
   final at = createdAt ?? DateTime.utc(2026, 11, 21);
   return FavoriteEvent(
     id: 'fav-$eventId',
     userId: 'user-1',
     eventId: eventId,
-    eventName: 'Event $eventId',
+    eventName: name ?? 'Event $eventId',
     metadata: const <String, dynamic>{},
     createdAt: at,
     updatedAt: at,
@@ -525,7 +583,12 @@ Games _board(String eventId) => Games(
   avgElo: 2695,
 );
 
-GroupBroadcast _gb(String id, int elo, {String timeControl = 'standard'}) {
+GroupBroadcast _gb(
+  String id,
+  int elo, {
+  String timeControl = 'standard',
+  int? endedDaysAgo,
+}) {
   final now = DateTime.now();
   return GroupBroadcast(
     id: id,
@@ -533,8 +596,10 @@ GroupBroadcast _gb(String id, int elo, {String timeControl = 'standard'}) {
     name: 'Event $id',
     search: const [],
     maxAvgElo: elo,
-    dateStart: now.subtract(const Duration(days: 1)),
-    dateEnd: now.add(const Duration(days: 3)),
+    dateStart: now.subtract(Duration(days: 1 + (endedDaysAgo ?? 0))),
+    dateEnd: endedDaysAgo == null
+        ? now.add(const Duration(days: 3))
+        : now.subtract(Duration(days: endedDaysAgo)),
     timeControl: timeControl,
   );
 }
@@ -742,6 +807,8 @@ class _FavoriteEvents extends FavoriteEventsNotifier {
 
   @override
   Future<List<FavoriteEvent>> build() async => _events;
+
+  void reload() => state = const AsyncValue.loading();
 
   void replaceFavorites(List<FavoriteEvent> events) {
     _events = List<FavoriteEvent>.unmodifiable(events);

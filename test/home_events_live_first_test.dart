@@ -13,8 +13,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Home's Events lists and Today share one order: starred (live first), admin
-/// pins, hearted (live first), other live, the rest.
+/// Home's Events lists and Today share one order: starred (live first),
+/// hearted (live first), admin pins, other live, the rest.
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();

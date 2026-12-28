@@ -699,7 +699,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
         (title: entry.key, cards: entry.value),
     ];
 
-    final showMore = next != null;
+    final showMore = next != null && next > selection.page + _more.length;
     final endClearance = _endClearance(
       context,
       regularButtonsAbove: widget.period == EventPeriod.current ? 0 : 1,
@@ -945,6 +945,7 @@ class _EventDirectorySearchListState
 
   Future<void> _loadMore(EventPeriod period, int next) async {
     if (_loading.contains(period)) return;
+    if (next <= (_more[period]?.length ?? 0)) return;
     final generation = _generation;
     final selection = _selection(period);
     setState(() {

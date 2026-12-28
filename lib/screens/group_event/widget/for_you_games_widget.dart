@@ -162,6 +162,7 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     WidgetsBinding.instance.addObserver(this);
     widget.scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _publishSurfaceVisibility();
       _publishReaderAway(widget.scrollController);
       Future<void>.microtask(_refreshRealtimeGamesNow);
@@ -169,8 +170,13 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   }
 
   /// Tells the feed, which outlives this list, whether the reader is down it.
-  void _publishReaderAway(ScrollController list) =>
-      _feed.readerAway = list.hasClients && list.offset > kForYouAwayOffset;
+  void _publishReaderAway(ScrollController list) {
+    if (!_feed.mounted) return;
+    // Two lists share the controller for a moment while the layout changes.
+    final at = list.positions.length == 1 ? list.position : null;
+    _feed.readerAway =
+        at != null && at.hasPixels && at.pixels > kForYouAwayOffset;
+  }
 
   /// The enclosing route, handed over by [_PageRouteProbe]. Read there, not
   /// here: `ModalRoute.of` depends on every aspect of the route, so a dialog
@@ -283,6 +289,12 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
       setState(() => _routeIsCurrent = isActive);
     }
     _publishSurfaceVisibility();
+    if (isActive) {
+      // The list may have come back at its top.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _publishReaderAway(widget.scrollController);
+      });
+    }
     if (!isActive) {
       _stopTransientWork();
     } else if (refreshNow) {
