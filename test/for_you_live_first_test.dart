@@ -341,8 +341,15 @@ void main() {
         ['late'],
       ]);
 
+      // Over while the reader is down the list: it goes back at the top.
+      final notifier = container.read(forYouEventsProvider.notifier);
       feed.notCurrent = const {'late'};
-      await container.read(forYouEventsProvider.notifier).refresh();
+      notifier.readerAway = true;
+      await notifier.refresh();
+      await _settle(() => feed.starsAsked.length == 2);
+      expect(_ids(container), contains('late'));
+
+      notifier.readerAway = false;
       await _settle(() => !_ids(container).contains('late'));
       expect(_ids(container), hasLength(20));
       expect(feed.starsAsked, hasLength(2));
@@ -354,6 +361,8 @@ void main() {
         _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]),
         favoritesNotifier: favorites,
       );
+      // Read before Today starts, as after a visit to Events.
+      await container.read(favoriteEventsProvider.future);
       await _loaded(container);
       await _settle(() => _ids(container).first == 'c');
 

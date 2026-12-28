@@ -1121,7 +1121,7 @@ class _EventDirectorySearchListState
           ),
         );
       }
-      if (next != null) {
+      if (next != null && next > (_more[period]?.length ?? 0)) {
         slivers.add(
           SliverToBoxAdapter(
             child: Center(
