@@ -5,7 +5,10 @@ import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_s
 import 'package:chessever2/screens/chessboard/game_review/server_game_report.dart';
 import 'package:chessever2/services/toby/toby_performance.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
+import 'package:dio/dio.dart' show CancelToken;
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const _start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 const _afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -375,18 +378,68 @@ void main() {
     });
   });
 
+  group('waiting', () {
+    /// The state [after] a while of a game Gamebase reads eight moves of every
+    /// [chunk], and its estimate once it is through.
+    TobyPerformanceState after(Duration after, {required Duration chunk}) {
+      late TobyPerformanceState state;
+      fakeAsync((async) {
+        final container = ProviderContainer(
+          overrides: [
+            gamebaseRepositoryProvider.overrideWithValue(
+              _SlowGamebase(() => async.elapsed, chunk),
+            ),
+            tobyPerformanceStoreProvider.overrideWithValue(_NoStore()),
+          ],
+        );
+        final query = TobyPerformanceQuery(
+          fingerprint: 'slow-$chunk',
+          request: TobyPerformanceRequest(moves: const ['e2e4', 'e7e5']),
+        );
+        container.listen(tobyPerformanceProvider(query), (_, _) {});
+        async.elapse(after);
+        state = container.read(tobyPerformanceProvider(query));
+        container.dispose();
+      });
+      return state;
+    }
+
+    test('a long game is waited for while Gamebase gets on with it', () {
+      const chunk = Duration(seconds: 27);
+      expect(
+        after(const Duration(minutes: 3), chunk: chunk).status,
+        TobyPerformanceStatus.loading,
+      );
+      expect(
+        after(const Duration(minutes: 8), chunk: chunk).status,
+        TobyPerformanceStatus.ready,
+      );
+    });
+
+    test('one that stands still, or takes for ever, is given up', () {
+      expect(
+        after(const Duration(minutes: 3), chunk: const Duration(hours: 1)),
+        TobyPerformanceState.failed,
+      );
+      expect(
+        after(const Duration(minutes: 11), chunk: const Duration(seconds: 90)),
+        TobyPerformanceState.failed,
+      );
+    });
+  });
+
   group('display', () {
     test('hidden, loading, ready and a side without an estimate', () {
       expect(tobyRatingCells(null), isNull);
       expect(tobyRatingCells(TobyPerformanceState.unavailable), isNull);
       expect(tobyRatingCells(TobyPerformanceState.loading), (
-        white: '—',
-        black: '—',
+        white: '…',
+        black: '…',
         loading: true,
       ));
       final oneSide = TobyPerformance.fromJson({..._body(), 'white': null})!;
       expect(tobyRatingCells(TobyPerformanceState.ready(oneSide)), (
-        white: '—',
+        white: 'N/A',
         black: '2500+',
         loading: false,
       ));
@@ -396,10 +449,10 @@ void main() {
         'black': null,
       })!;
       expect(tobyRatingCells(TobyPerformanceState.ready(empty)), isNull);
-      // Asked and nothing came: the row keeps its placeholder.
+      // Asked and nothing came: the row stays and says so.
       expect(tobyRatingCells(TobyPerformanceState.failed), (
-        white: '—',
-        black: '—',
+        white: 'N/A',
+        black: 'N/A',
         loading: false,
       ));
     });
@@ -548,4 +601,38 @@ void main() {
       );
     });
   });
+}
+
+/// Reads 17 pieces of a game, one every [chunk].
+class _SlowGamebase implements GamebaseRepository {
+  _SlowGamebase(this.elapsed, this.chunk);
+
+  final Duration Function() elapsed;
+  final Duration chunk;
+
+  @override
+  bool get hasApiKey => true;
+
+  @override
+  Future<GamebaseTobyReply> getTobyPerformance(
+    Map<String, Object?> body,
+    CancelToken cancelToken, {
+    bool recheckAccess = false,
+  }) async {
+    final done = elapsed().inMilliseconds ~/ chunk.inMilliseconds;
+    return done >= 17
+        ? _reply(200, _body())
+        : _reply(202, {
+            'status': 'pending',
+            'progress': {'done': done * 8, 'total': 136},
+          }, const Duration(seconds: 10));
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _NoStore implements GameAnalysisReportStore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => Future<TobyPerformance?>.value();
 }

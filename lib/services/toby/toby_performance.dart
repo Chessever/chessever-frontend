@@ -3,8 +3,9 @@
 /// Where it comes from, in order: the analysis Worker's report JSON
 /// (`tobyPerformance`, kept in [tobyPerformanceMemory] when the report is
 /// parsed), the report store (saved beside the report), and otherwise
-/// Gamebase's `POST /api/toby-performance`, polled on 202 for up to
-/// [tobyPerformanceBudget]. The values sent with that request come from the
+/// Gamebase's `POST /api/toby-performance`, polled on 202 while it keeps
+/// making progress ([tobyPerformanceBudget] without any, at most
+/// [tobyPerformanceMaxWait] in all). The values sent with that request come from the
 /// report's own evaluations ([tobyPerformanceValues]), so Gamebase does not
 /// have to search the game again.
 ///
@@ -48,9 +49,15 @@ const String kTobyPerformanceAttribution = kTobyAttribution;
 /// read again from Gamebase.
 const String kTobyPerformanceModel = 'toby2-level-v1';
 
-/// How long the report waits for an estimate, polls and retries included,
-/// before it gives up and settles the row on its placeholder.
+/// How long the report waits without progress, polls and retries included,
+/// before it gives up and settles the row on its placeholder. A long game
+/// takes minutes: every 202 whose `progress.done` moved forward starts this
+/// wait again. Same as the desktop app and chessever.com.
 const Duration tobyPerformanceBudget = Duration(seconds: 120);
+
+/// The most the report waits for one estimate in all, however steadily
+/// Gamebase reports progress.
+const Duration tobyPerformanceMaxWait = Duration(minutes: 10);
 
 /// A mate in the values sent to Gamebase, in the mover's terms. Every score
 /// is clamped to it.
@@ -656,6 +663,7 @@ class TobyPerformanceNotifier
   Timer? _sleepTimer;
   Completer<void>? _sleepDone;
   Timer? _budget;
+  Timer? _ceiling;
 
   @override
   TobyPerformanceState build(TobyPerformanceQuery query) {
@@ -709,7 +717,14 @@ class TobyPerformanceNotifier
       return;
     }
     final body = arg.request.toBody();
-    _budget = Timer(tobyPerformanceBudget, () => _giveUp(run));
+    void armBudget() {
+      _budget?.cancel();
+      _budget = Timer(tobyPerformanceBudget, () => _giveUp(run));
+    }
+
+    armBudget();
+    _ceiling = Timer(tobyPerformanceMaxWait, () => _giveUp(run));
+    int? lastDone;
     var failures = 0;
     var recheckAccess = false;
     var recheckedAccess = false;
@@ -730,8 +745,14 @@ class TobyPerformanceNotifier
           _persist(performance);
           _finish(_settled(performance));
           return;
-        case TobyPerformancePending(:final wait):
+        case TobyPerformancePending(:final wait, :final done):
           failures = 0;
+          // Still reading the game, and further along than last time: the
+          // wait starts again, so a long game is not cut off mid-read.
+          if (done != null && done > (lastDone ?? 0)) {
+            lastDone = done;
+            armBudget();
+          }
           await _sleep(
             wait + Duration(milliseconds: _jitter.nextInt(_maxJitterMs + 1)),
           );
@@ -768,9 +789,15 @@ class TobyPerformanceNotifier
   }
 
   void _finish(TobyPerformanceState next) {
+    _cancelBudgets();
+    state = next;
+  }
+
+  void _cancelBudgets() {
     _budget?.cancel();
     _budget = null;
-    state = next;
+    _ceiling?.cancel();
+    _ceiling = null;
   }
 
   void _giveUp(int run) {
@@ -781,8 +808,7 @@ class TobyPerformanceNotifier
 
   void _halt() {
     _run++;
-    _budget?.cancel();
-    _budget = null;
+    _cancelBudgets();
     _inFlight?.cancel();
     _inFlight = null;
     _wake();
@@ -859,33 +885,43 @@ TobyPerformanceQuery? tobyPerformanceQueryForReport(
   );
 }
 
-/// The placeholder a Toby rating cell holds while there is no number.
-const String kTobyRatingPlaceholder = '\u2014';
+/// The cell while Gamebase is still reading the game, which takes minutes for
+/// a long one.
+const String kTobyRatingLoading = '\u2026';
+
+/// The cell of a side that has no estimate and will not get one here.
+const String kTobyRatingMissing = 'N/A';
 
 /// What the Toby rating row shows, or null when it is hidden: nothing asked,
 /// or known up front to have no estimate. While Gamebase is still reading the
-/// game both cells hold the placeholder. A request that then ends without an
-/// estimate keeps the placeholder rather than removing the row, so the summary
-/// never shrinks under the reader; a side with too few moves to estimate holds
+/// game both cells say so. A request that then ends without an estimate keeps
+/// the row, so the summary never shrinks under the reader; a side with too few moves to estimate holds
 /// it for good.
 ({String white, String black, bool loading})? tobyRatingCells(
   TobyPerformanceState? state,
 ) {
-  const placeholder = kTobyRatingPlaceholder;
   if (state == null) return null;
   switch (state.status) {
     case TobyPerformanceStatus.loading:
-      return (white: placeholder, black: placeholder, loading: true);
+      return (
+        white: kTobyRatingLoading,
+        black: kTobyRatingLoading,
+        loading: true,
+      );
     case TobyPerformanceStatus.unavailable:
       return null;
     case TobyPerformanceStatus.failed:
-      return (white: placeholder, black: placeholder, loading: false);
+      return (
+        white: kTobyRatingMissing,
+        black: kTobyRatingMissing,
+        loading: false,
+      );
     case TobyPerformanceStatus.ready:
       final performance = state.performance;
       if (performance == null || !performance.hasEstimate) return null;
       return (
-        white: performance.white?.display ?? placeholder,
-        black: performance.black?.display ?? placeholder,
+        white: performance.white?.display ?? kTobyRatingMissing,
+        black: performance.black?.display ?? kTobyRatingMissing,
         loading: false,
       );
   }
