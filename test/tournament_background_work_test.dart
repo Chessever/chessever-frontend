@@ -72,6 +72,7 @@ class _Repository extends GameRepository {
 
   int polls = 0;
   bool hasOldRound = false;
+  bool failsWhole = false;
   final asked = <Set<String>?>[];
   String status = '*';
   Future<List<TourGameSafetyNetSnapshot>>? pending;
@@ -91,6 +92,7 @@ class _Repository extends GameRepository {
   }) async {
     polls++;
     asked.add(roundIds);
+    if (failsWhole && roundIds == null) throw StateError('offline');
     if (pending != null) return pending!;
     return [
       if (roundIds == null && hasOldRound)
@@ -573,6 +575,72 @@ void main() {
       container.read(gamesTourProvider('tour')).requireValue.map((g) => g.id),
       ['g', 'old'],
     );
+    container.dispose();
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('the whole event is read at once when there is a reason', (
+    tester,
+  ) async {
+    final repository = _Repository();
+    final container = ProviderContainer(
+      overrides: [
+        roundRepositoryProvider.overrideWithValue(_Rounds()),
+        gameRepositoryProvider.overrideWithValue(repository),
+        gamesLocalStorage.overrideWith(
+          (ref) => _Storage(ref)..fresh = Future.value([game('g')]),
+        ),
+        tournamentDetailVisibleProvider.overrideWith((ref) => true),
+        _selectedTour,
+      ],
+    );
+    container.listen(gamesTourProvider('tour'), (_, __) {});
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(repository.asked, [
+      {'r'},
+    ]);
+
+    // A tie-break is created while the page is open.
+    container.read(gamesTourProvider('tour').notifier).noteRounds([
+      for (final id in ['r', 'tie-break'])
+        Round(
+          id: id,
+          slug: id,
+          tourId: 'tour',
+          tourSlug: 'tour',
+          name: id,
+          createdAt: DateTime.utc(2026),
+          startsAt: null,
+          url: '',
+        ),
+    ]);
+    await tester.pump(const Duration(seconds: 10));
+    expect(repository.asked, hasLength(2));
+    expect(repository.asked.last, isNull);
+
+    // Back after half an hour on another screen.
+    final visible = container.read(tournamentDetailVisibleProvider.notifier);
+    visible.state = false;
+    await tester.pump(const Duration(minutes: 30));
+    expect(repository.asked, hasLength(2));
+    visible.state = true;
+    await tester.pump(const Duration(seconds: 3));
+    expect(repository.asked, hasLength(3));
+    expect(repository.asked.last, isNull);
+
+    // A whole read that fails is tried again at the next check.
+    repository.failsWhole = true;
+    while (repository.asked.last != null || repository.polls == 3) {
+      await tester.pump(const Duration(seconds: 10));
+    }
+    repository.failsWhole = false;
+    await tester.pump(const Duration(seconds: 20));
+    expect(repository.asked.reversed.take(3), [
+      {'r'},
+      null,
+      null,
+    ]);
     container.dispose();
     await tester.pump(Duration.zero);
   });

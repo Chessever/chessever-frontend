@@ -566,6 +566,8 @@ class _GamesAppBarNotifier
       final repo = ref.read(roundRepositoryProvider);
       final rounds = await repo.getRoundsByTourId(tourId!);
       if (!mounted) return true;
+      final games = gamesTourProvider(tourId!);
+      if (ref.exists(games)) ref.read(games.notifier).noteRounds(rounds);
 
       _roundSortMeta.addEntries(
         rounds.map(

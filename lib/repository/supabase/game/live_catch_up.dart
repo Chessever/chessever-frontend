@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
+import 'package:clock/clock.dart';
 
 typedef LiveRows = Map<String, LiveGameUpdate>;
 
@@ -46,9 +47,9 @@ bool _isFinished(LiveGameUpdate row) =>
 /// small read asks for every game on screen together. Only a game that moved
 /// on is read in full, and that row goes into the same stream.
 ///
-/// chessever_frontend_desktop follows the same rule with the same numbers;
-/// change one and you change both. A healthy, busy page costs one small read
-/// in five minutes, and no page more than one in ten seconds.
+/// A healthy, busy page costs one small read in five minutes, and no page
+/// more than one in ten seconds. docs/agents/clocks-and-ratings.md names the
+/// other copies of this rule.
 class LiveCatchUp {
   LiveCatchUp({
     required this.readMarks,
@@ -58,19 +59,45 @@ class LiveCatchUp {
     DateTime Function()? now,
     Random? random,
   }) : _isForeground = isForeground ?? (() => true),
-       _now = now ?? DateTime.now,
+       _phoneTime = now ?? DateTime.now,
        _random = random ?? Random();
 
   final Future<List<LiveGameMark>> Function(List<String> gameIds) readMarks;
   final Future<List<LiveGameUpdate>> Function(List<String> gameIds) readRows;
 
-  /// A finished game's corrected row. Cards leave the stream with the result,
-  /// so they get it this way.
-  final void Function(LiveGameUpdate row)? onFinalRow;
+  /// A finished game's corrected row, and the status it corrects. Cards leave
+  /// the stream with the result, so they get it this way.
+  final void Function(LiveGameUpdate row, String? status)? onFinalRow;
 
   final bool Function() _isForeground;
-  final DateTime Function() _now;
+  final DateTime Function() _phoneTime;
   final Random _random;
+
+  /// Counts the waits. The phone's time of day can jump, this cannot.
+  final Stopwatch _running = clock.stopwatch()..start();
+  Duration get _elapsed => _running.elapsed;
+
+  /// How far the phone's time was past the last moves that just came in: a few
+  /// seconds of delay, or more when its clock is fast.
+  final List<Duration> _behindMoves = [];
+
+  /// The server's time as far as the moves tell. A phone with a wrong clock
+  /// would see every chess clock at zero, or no game as running.
+  DateTime _now() {
+    var ahead = Duration.zero;
+    if (_behindMoves.isNotEmpty) {
+      // The middle one: a late change or a wrong time in the feed is an exception.
+      ahead = ([..._behindMoves]..sort())[_behindMoves.length ~/ 2];
+    }
+    return _phoneTime().subtract(ahead);
+  }
+
+  void _noteMove(LiveGameUpdate row) {
+    final moved = _time(row.lastMoveTime);
+    if (moved == null) return;
+    _behindMoves.add(_phoneTime().difference(moved));
+    if (_behindMoves.length > 9) _behindMoves.removeAt(0);
+  }
 
   /// The waits while nothing changes; every change starts again at the first.
   static const List<Duration> _quiet = [
@@ -89,7 +116,7 @@ class LiveCatchUp {
 
   final Set<_Feed> _feeds = {};
   final Map<String, _FinalLook> _finals = {};
-  DateTime? _lastLook;
+  Duration? _lastLook;
   Timer? _timer;
   bool _looking = false;
   bool _disposed = false;
@@ -110,9 +137,9 @@ class LiveCatchUp {
     var stopped = false;
     late void Function() connect;
 
-    void reopen(DateTime openedAt) {
+    void reopen(Duration openedAt) {
       if (stopped) return;
-      if (_now().difference(openedAt) >= const Duration(seconds: 30)) {
+      if (_elapsed - openedAt >= const Duration(seconds: 30)) {
         failures = 0;
       }
       final seconds = _reopenSeconds[min(failures, _reopenSeconds.length - 1)];
@@ -130,7 +157,7 @@ class LiveCatchUp {
         retry = Timer(const Duration(seconds: 10), connect);
         return;
       }
-      final openedAt = _now();
+      final openedAt = _elapsed;
       try {
         source = open().listen(
           (value) => feed.arrived(toRows(value)),
@@ -175,9 +202,8 @@ class LiveCatchUp {
   void _lookAfterResult(LiveGameUpdate row) {
     _finals[row.gameId] = _FinalLook(
       row,
-      _now().add(
-        _wait(const Duration(seconds: 15), const Duration(seconds: 18)),
-      ),
+      _elapsed +
+          _wait(const Duration(seconds: 15), const Duration(seconds: 18)),
     );
   }
 
@@ -185,21 +211,16 @@ class LiveCatchUp {
     _timer?.cancel();
     _timer = null;
     if (_disposed || _looking) return;
-    DateTime? next;
-    void consider(DateTime? at) {
-      if (at != null && (next == null || at.isBefore(next!))) next = at;
-    }
-
-    for (final feed in _feeds) {
-      consider(feed.dueAt);
-    }
-    for (final look in _finals.values) {
-      consider(look.at);
-    }
-    if (next == null) return;
-    final earliest = _lastLook?.add(_betweenLooks);
-    if (earliest != null && next!.isBefore(earliest)) next = earliest;
-    final wait = next!.difference(_now());
+    final due = [
+      for (final feed in _feeds) ?feed.dueAt,
+      for (final look in _finals.values) look.at,
+    ];
+    if (due.isEmpty) return;
+    var next = due.reduce((a, b) => a < b ? a : b);
+    final last = _lastLook;
+    if (last != null && next < last + _betweenLooks)
+      next = last + _betweenLooks;
+    final wait = next - _elapsed;
     _timer = Timer(wait.isNegative ? Duration.zero : wait, () {
       if (_isForeground()) {
         unawaited(_look());
@@ -211,27 +232,32 @@ class LiveCatchUp {
   }
 
   Future<void> _look() async {
-    final now = _now();
     // What comes due in a moment shares this read.
-    final soon = now.add(const Duration(seconds: 3));
+    final soon = _elapsed + const Duration(seconds: 3);
     final feeds = [
       for (final feed in _feeds)
-        if (feed.dueAt?.isAfter(soon) == false) feed,
+        if (feed.dueAt case final at? when at <= soon) feed,
     ];
     final finals = [
       for (final look in _finals.values)
-        if (!look.at.isAfter(soon)) look,
+        if (look.at <= soon) look,
     ];
     final ids = {
       for (final feed in feeds) ...feed.openIds,
       for (final look in finals) look.row.gameId,
     }.toList(growable: false);
-    if (ids.isEmpty) return;
+    if (ids.isEmpty) {
+      // A game can stop counting as running between the plan and now. Never
+      // without a pause: this must not be able to turn in circles.
+      _timer = Timer(_betweenLooks, _plan);
+      return;
+    }
 
     _looking = true;
-    _lastLook = now;
+    _lastLook = _elapsed;
     final before = {for (final feed in _feeds) feed: Map.of(feed.revisions)};
     var repaired = const <String>{};
+    var answered = false;
     try {
       final changed = <String>[];
       for (final part in _parts(ids)) {
@@ -260,19 +286,20 @@ class LiveCatchUp {
         if (!identical(_finals[look.row.gameId], look)) continue;
         _finals.remove(look.row.gameId);
         final row = rows[look.row.gameId];
-        if (row != null) onFinalRow?.call(row);
+        if (row != null) onFinalRow?.call(row, look.row.status);
       }
       repaired = rows.keys.toSet();
+      answered = true;
     } catch (_) {
       // The next look tries again, later each time.
       for (final look in finals) {
         if (++look.failures >= 3) _finals.remove(look.row.gameId);
-        look.at = _now().add(_wait(_quiet[min(look.failures - 1, 2)]));
+        look.at = _elapsed + _wait(_quiet[min(look.failures - 1, 2)]);
       }
     } finally {
       _looking = false;
       for (final feed in feeds) {
-        feed.looked(repaired);
+        feed.looked(repaired, answered ? before[feed] : null);
       }
       _plan();
     }
@@ -289,7 +316,7 @@ class _FinalLook {
   _FinalLook(this.row, this.at);
 
   final LiveGameUpdate row;
-  DateTime at;
+  Duration at;
   int failures = 0;
 }
 
@@ -298,7 +325,7 @@ class _ZeroLook {
   _ZeroLook(this.since, this.at);
 
   final DateTime since;
-  DateTime at;
+  Duration at;
   int looks = 0;
 }
 
@@ -320,10 +347,14 @@ class _Feed {
   /// Counts a game's changes, so an answer older than one is dropped.
   final Map<String, int> revisions = {};
   final Map<String, _ZeroLook> _zeros = {};
-  DateTime? _lastArrival;
-  DateTime? _quietAt;
-  DateTime? _sweepAt;
-  DateTime? _soonAt;
+
+  /// Games whose own news is older than their repair: late news, a move taken
+  /// back or a game reopened. The repair stays until the server says which.
+  final Set<String> _doubted = {};
+  Duration? _lastArrival;
+  Duration? _quietAt;
+  Duration? _sweepAt;
+  Duration? _soonAt;
   int _quietStep = 0;
 
   bool _isRunning(LiveGameUpdate row) {
@@ -335,70 +366,73 @@ class _Feed {
 
   bool get _hasRunning => rows.values.any(_isRunning);
 
-  /// The games a look asks for: running ones, and those without a move yet.
-  Iterable<String> get openIds => [
-    for (final row in rows.values)
-      if (_isRunning(row) || (!_isFinished(row) && row.lastMoveTime == null))
-        row.gameId,
-  ];
+  /// The games a look asks for: running ones with those about to begin, and
+  /// doubted ones. A page of pairings or results alone asks for nothing.
+  Iterable<String> get openIds => {
+    if (_hasRunning)
+      for (final row in rows.values)
+        if (_isRunning(row) || (!_isFinished(row) && row.lastMoveTime == null))
+          row.gameId,
+    ..._doubted,
+  };
 
-  DateTime? get dueAt {
-    if (openIds.isEmpty) return null;
-    DateTime? due;
-    for (final at in [
-      _quietAt,
-      if (_hasRunning) ...[
-        _sweepAt,
-        _soonAt,
+  Duration? get dueAt {
+    final running = _hasRunning;
+    final due = [
+      if (running || _doubted.isNotEmpty) ?_soonAt,
+      if (running) ...[
+        ?_quietAt,
+        ?_sweepAt,
         for (final zero in _zeros.values) zero.at,
       ],
-    ]) {
-      if (at != null && (due == null || at.isBefore(due))) due = at;
-    }
-    return due;
+    ];
+    return due.isEmpty ? null : due.reduce((a, b) => a < b ? a : b);
   }
 
   void arrived(LiveRows next) {
-    final now = _owner._now();
-    final silentFor = _lastArrival == null
-        ? null
-        : now.difference(_lastArrival!);
-    for (final entry in next.entries) {
-      if (entry.value != _source[entry.key]) {
-        revisions[entry.key] = (revisions[entry.key] ?? 0) + 1;
+    final now = _owner._elapsed;
+    final silentFor = _lastArrival == null ? null : now - _lastArrival!;
+    for (final MapEntry(key: id, value: row) in next.entries) {
+      final known = _source[id];
+      if (row == known) continue;
+      revisions[id] = (revisions[id] ?? 0) + 1;
+      if (known != null && row.lastMoveTime != known.lastMoveTime) {
+        _owner._noteMove(row);
       }
     }
     final previous = rows;
     _source = next;
-    rows = _withRepairs(next, now);
+    rows = _withRepairs(next);
     _lastArrival = now;
     _quietStep = 0;
-    _sweepAt ??= now.add(_owner._wait(LiveCatchUp._sweep));
+    _sweepAt ??= now + _owner._wait(LiveCatchUp._sweep);
     // An outage ends with one game; what the others missed stays missing.
     if (silentFor != null &&
         silentFor >= LiveCatchUp._quiet.first &&
         openIds.length > 1) {
-      _lookSoon(now);
+      _lookSoon();
     }
-    _settle(previous, now);
+    _settle(previous);
   }
 
-  LiveRows _withRepairs(LiveRows next, DateTime now) {
+  LiveRows _withRepairs(LiveRows next) {
     if (_repairs.isEmpty) return next;
     final merged = Map.of(next);
     for (final MapEntry(key: id, value: repair) in _repairs.entries.toList()) {
       final own = next[id];
       if (own == null) {
         _repairs.remove(id);
+        _doubted.remove(id);
       } else if (own == repair.over) {
         merged[id] = repair.row;
       } else if (_isOlder(own, repair.row)) {
-        // Late news or a move taken back: the server knows which.
         merged[id] = repair.row;
         _repairs[id] = (row: repair.row, over: own);
-        _lookSoon(now);
+        _doubted.add(id);
+        _lookSoon();
       } else {
         _repairs.remove(id);
+        _doubted.remove(id);
       }
     }
     return merged;
@@ -412,9 +446,9 @@ class _Feed {
         (time == other && !_isFinished(row) && _isFinished(than));
   }
 
-  void _lookSoon(DateTime now) => _soonAt ??= now.add(
-    _owner._wait(const Duration(seconds: 2), const Duration(seconds: 5)),
-  );
+  void _lookSoon() => _soonAt ??=
+      _owner._elapsed +
+      _owner._wait(const Duration(seconds: 2), const Duration(seconds: 5));
 
   /// The rows the server gave for games that moved on without the stream.
   void repair(LiveRows found, Map<String, int>? before) {
@@ -431,23 +465,24 @@ class _Feed {
     if (merged.entries.every((entry) => rows[entry.key] == entry.value)) return;
     final previous = rows;
     rows = merged;
-    _settle(previous, _owner._now());
+    _settle(previous);
   }
 
-  void _settle(LiveRows previous, DateTime now) {
+  void _settle(LiveRows previous) {
     for (final row in rows.values) {
       final earlier = previous[row.gameId];
       if (earlier != null && !_isFinished(earlier) && _isFinished(row)) {
         _owner._lookAfterResult(row);
       }
     }
-    _quietAt = now.add(_owner._wait(LiveCatchUp._quiet[_hasRunning ? 0 : 2]));
-    _planZeros(now);
+    _quietAt = _owner._elapsed + _owner._wait(LiveCatchUp._quiet.first);
+    _planZeros();
     _emit(rows);
     _owner._plan();
   }
 
-  void _planZeros(DateTime now) {
+  void _planZeros() {
+    final now = _owner._now();
     _zeros.removeWhere((id, _) => rows[id] == null || !_isRunning(rows[id]!));
     for (final row in rows.values) {
       if (!_isRunning(row)) continue;
@@ -462,29 +497,33 @@ class _Feed {
         _zeros.remove(row.gameId);
         continue;
       }
-      final zero = moved.add(Duration(seconds: clock.round()));
+      final left = moved.add(Duration(seconds: clock.round())).difference(now);
       _zeros[row.gameId] = _ZeroLook(
         moved,
-        (zero.isBefore(now) ? now : zero).add(
-          _owner._wait(const Duration(seconds: 1), const Duration(seconds: 4)),
-        ),
+        _owner._elapsed +
+            (left.isNegative ? Duration.zero : left) +
+            _owner._wait(
+              const Duration(seconds: 1),
+              const Duration(seconds: 4),
+            ),
       );
     }
   }
 
   /// After a look that this stream was due for.
-  void looked(Set<String> repaired) {
-    final now = _owner._now();
+  void looked(Set<String> repaired, Map<String, int>? answered) {
+    final now = _owner._elapsed;
     _soonAt = null;
-    _sweepAt = now.add(_owner._wait(LiveCatchUp._sweep));
+    _doubted.removeWhere((id) => answered?[id] == revisions[id]);
+    _sweepAt = now + _owner._wait(LiveCatchUp._sweep);
     final found = rows.keys.any(repaired.contains);
     _quietStep = found ? 0 : min(_quietStep + 1, 2);
-    _quietAt = now.add(
-      _owner._wait(LiveCatchUp._quiet[_hasRunning ? _quietStep : 2]),
-    );
+    _quietAt = now + _owner._wait(LiveCatchUp._quiet[_quietStep]);
+    // Not answered, or doubted anew meanwhile.
+    if (_doubted.isNotEmpty) _soonAt = _quietAt;
     for (final zero in _zeros.values) {
-      if (zero.at.isAfter(now)) continue;
-      zero.at = now.add(_owner._wait(LiveCatchUp._quiet[min(zero.looks, 2)]));
+      if (zero.at > now) continue;
+      zero.at = now + _owner._wait(LiveCatchUp._quiet[min(zero.looks, 2)]);
       zero.looks++;
     }
   }

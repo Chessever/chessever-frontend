@@ -153,7 +153,7 @@ class _Server {
     }
     _copy = Map.of(table);
     catchUp = LiveCatchUp(
-      now: now,
+      now: () => now().add(phoneIsAhead),
       random: Random(1),
       readMarks: (ids) async {
         lightReads++;
@@ -171,7 +171,7 @@ class _Server {
         fullReads++;
         return [for (final id in ids) table[id]!];
       },
-      onFinalRow: finals.add,
+      onFinalRow: (row, _) => finals.add(row),
     );
     catchUp
         .follow<LiveRows>(
@@ -202,7 +202,9 @@ class _Server {
   int fullReads = 0;
   int opened = 0;
 
+  /// The server's time, and what the phone's clock is off by.
   DateTime now() => started.add(async.elapsed);
+  Duration phoneIsAhead = Duration.zero;
 
   LiveGameUpdate _row(
     String id, {
@@ -320,6 +322,80 @@ void main() {
           server.wait(1);
         }
         expect(server.opened, lessThan(20));
+      });
+    });
+
+    test('a repaired result that the relay takes back is asked for again', () {
+      fakeAsync((async) {
+        final server = _Server(async);
+        server.wait(5);
+        server.swallows = true;
+        server.play('g0', status: '1-0');
+        server.wait(60);
+        expect(server.shown['g0']!.status, '1-0');
+        // Reopened with the same move: older than the repair by its looks.
+        server.swallows = false;
+        server.play('g0', moves: false);
+        expect(server.shown['g0']!.status, '1-0');
+        server.wait(12);
+        expect(server.shown['g0']!.status, '*');
+      });
+    });
+
+    test('an abandoned game does not end the checks of the others', () {
+      for (var minutes = 170; minutes < 180; minutes++) {
+        fakeAsync((async) {
+          final server = _Server(async, games: 2, clock: 5400);
+          final abandoned = server.now().subtract(Duration(minutes: minutes));
+          server.table['old'] = server._row('old', ply: 9, at: abandoned);
+          server.catchUp
+              .follow<LiveRows>(
+                open: () => Stream.multi(
+                  (stream) => stream.add({'old': server.table['old']!}),
+                ),
+                toRows: (rows) => rows,
+                fromRows: (rows) => rows,
+              )
+              .listen((_) {});
+          server.swallows = true;
+          server.wait(1200);
+          server.play('g0');
+          server.wait(121);
+          expect(server.ply(server.shown, 'g0'), 21, reason: '$minutes');
+        });
+      }
+    });
+
+    test('a wrong phone clock neither reads all the time nor never', () {
+      for (final minutes in [-60, -5, 5, 15, 60, 240]) {
+        fakeAsync((async) {
+          final server = _Server(async, games: 8, clock: 600)
+            ..phoneIsAhead = Duration(minutes: minutes);
+          for (var second = 0; second < 1800; second++) {
+            if (second == 900) server.phoneIsAhead -= const Duration(hours: 1);
+            if (second % 4 == 0) server.play('g${second ~/ 4 % 8}');
+            server.wait(1);
+          }
+          expect(server.lightReads, lessThan(20), reason: '$minutes ahead');
+          server.swallows = true;
+          server.play('g0');
+          server.wait(40);
+          expect(
+            server.ply(server.shown, 'g0'),
+            server.ply(server.table, 'g0'),
+            reason: '$minutes ahead',
+          );
+        });
+      }
+    });
+
+    test('a page of pairings alone asks for nothing', () {
+      fakeAsync((async) {
+        final server = _Server(async);
+        server.table['g0'] = const LiveGameUpdate(gameId: 'g0', status: '*');
+        server.feed.add(Map.of(server.table));
+        server.wait(18000);
+        expect(server.lightReads, 0);
       });
     });
 
@@ -445,6 +521,34 @@ void main() {
       expect(liveGame?.fen, afterE4);
       await Future<void>.delayed(Duration.zero);
       expect(container.read(baseGameProvider('game-1'))?.fen, afterE4);
+    });
+
+    test('a move found after the result shows until the result changes', () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final card = container.listen(liveGameCardProvider('g'), (_, __) {});
+      final base = container.read(baseGameProvider('g').notifier);
+      final moved = DateTime.utc(2026, 12, 28, 15);
+      base.state = _game(
+        id: 'g',
+        status: GameStatus.whiteWins,
+        lastMove: 'e2e4',
+        lastMoveTime: moved,
+      );
+      expect(card.read()!.lastMove, 'e2e4');
+      container.read(liveFinalRowProvider('g').notifier).state = (
+        row: LiveGameUpdate(
+          gameId: 'g',
+          lastMove: 'e7e5',
+          lastMoveTime: moved.toIso8601String(),
+          status: '1-0',
+        ),
+        status: '1-0',
+      );
+      expect(card.read()!.lastMove, 'e7e5');
+      // The arbiter makes it a draw, with the same time of the last move.
+      base.state = card.read()!.copyWith(gameStatus: GameStatus.draw);
+      expect(card.read()!.gameStatus, GameStatus.draw);
     });
 
     test('context batch keys include only subscribable live game ids', () {

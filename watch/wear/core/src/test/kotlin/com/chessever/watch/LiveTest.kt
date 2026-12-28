@@ -104,6 +104,29 @@ class LiveTest {
         running.cancel()
     }
 
+    /** The feed comes back with one busy game; what the other missed must not wait for a pause. */
+    @Test fun looksSoonAfterASilenceThoughMovesKeepComing() = runTest {
+        val start = timestamp("2026-12-25T14:00:00Z")!!
+        fun row(id: String, at: Int, move: String) = json.decodeFromString<GameRow>(game(id, "00:00", move))
+            .copy(lastMoveTime = start.plusSeconds(at.toLong()).toString(), lastClockWhite = 5400.0, lastClockBlack = 5400.0)
+        val table = mutableMapOf("a" to row("a", 0, "one"), "b" to row("b", 0, "one"))
+        val feed = Feed("https://test.invalid", "public", EmptyCoroutineContext) { "[" + table.values.joinToString { json.encodeToString(GameRow.serializer(), it) } + "]" }
+        val live = LiveGames(feed, {
+            flow {
+                emit(FeedChange.Joined)
+                delay(24_000)
+                table["b"] = row("b", 24, "two")
+                delay(2_000)
+                repeat(60) { i -> table["a"] = row("a", 26 + i, "m$i"); emit(FeedChange.Game(table.getValue("a"))); delay(1_000) }
+                awaitCancellation()
+            }
+        }, now = { start.plusMillis(testScheduler.currentTime) })
+        val running = backgroundScope.launch { live.run(::find) }
+        delay(37_000)
+        assertEquals("two", live.current.value.games.first { it.id == "b" }.lastMove)
+        running.cancel()
+    }
+
     @Test fun oneBrokenRowDoesNotTakeTheOthersAlong() = runTest {
         val server = Server("first" to """[${game("a", "40:00")},{"id":"b","players":{}},{"no":"id"},${game("c", "40:00")}]""")
         assertEquals(listOf("a", "c"), find(server.feed).map { it.id })

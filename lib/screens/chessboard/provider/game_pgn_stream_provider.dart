@@ -11,9 +11,11 @@ final liveCatchUpProvider = Provider<LiveCatchUp>((ref) {
         ref.read(gameStreamRepositoryProvider).fetchLiveGameMarks(ids),
     readRows: (ids) =>
         ref.read(gameStreamRepositoryProvider).fetchLiveGameRows(ids),
-    onFinalRow: (row) {
+    onFinalRow: (row, status) {
       final corrected = liveFinalRowProvider(row.gameId);
-      if (ref.exists(corrected)) ref.read(corrected.notifier).state = row;
+      if (ref.exists(corrected)) {
+        ref.read(corrected.notifier).state = (row: row, status: status);
+      }
     },
     isForeground: () => switch (WidgetsBinding.instance.lifecycleState) {
       null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
@@ -24,10 +26,12 @@ final liveCatchUpProvider = Provider<LiveCatchUp>((ref) {
   return catchUp;
 });
 
-/// A finished game's row when the server had more than the result: its cards
-/// left the live stream with it.
+/// A finished game's row when the server had more than the result, with the
+/// status it corrects. Its cards left the live stream with the result.
 final liveFinalRowProvider = StateProvider.autoDispose
-    .family<LiveGameUpdate?, String>((ref, gameId) => null);
+    .family<({LiveGameUpdate row, String? status})?, String>(
+      (ref, gameId) => null,
+    );
 
 /// Comprehensive game updates stream for live data (FEN, PGN, clocks, status).
 ///

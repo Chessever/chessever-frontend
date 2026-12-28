@@ -327,14 +327,19 @@ class LiveGames(
     private suspend fun findLost(ids: List<String>, arrivals: Flow<Arrival>) {
         val atZero = mutableMapOf<String, Instant?>()
         var last = now()
+        // Kept while more changes come, which start the waiting below anew.
+        var soonAt: Instant? = null
         arrivals.collectLatest { arrival ->
             var looks = 0
-            var soon = arrival.number > 0 && Duration.between(arrival.before, arrival.at).seconds >= QUIET[0]
+            if (soonAt == null && arrival.number > 0 && Duration.between(arrival.before, arrival.at).seconds >= QUIET[0]) {
+                soonAt = now().plusMillis(2000 + Random.nextLong(3000))
+            }
             while (true) {
-                val playing = state.value.games.filter { it.isPlaying }
+                // An abandoned game is not asked for ever.
+                val playing = state.value.games.filter { it.isPlaying && Duration.between(it.movedAt ?: Instant.EPOCH, now()).toHours() < 3 }
                 if (playing.isEmpty()) awaitCancellation()
                 var wait = QUIET[min(looks, 2)] * (1 + Random.nextDouble() * 0.2)
-                if (soon) wait = 2 + Random.nextDouble() * 3
+                soonAt?.let { wait = min(wait, Duration.between(now(), it).toMillis() / 1000.0) }
                 for (game in playing) if (atZero[game.id] != game.movedAt) {
                     val left = game.sideToMove?.let { game.remainingSeconds(it, now()) } ?: continue
                     wait = min(wait, left + 1 + Random.nextDouble() * 3)
@@ -344,7 +349,7 @@ class LiveGames(
                 wait = min(wait, 300.0 - ago).coerceAtLeast(10.0 - ago).coerceAtLeast(1.0)
                 delay((wait * 1000).toLong())
                 last = now()
-                soon = false
+                soonAt = null
                 playing.forEach { game -> if (game.sideToMove?.let { game.remainingSeconds(it, last) } == 0) atZero[game.id] = game.movedAt }
                 val before = state.value.games
                 try { feed.games(ids).forEach(::merge) } catch (e: CancellationException) { throw e } catch (_: Exception) {}

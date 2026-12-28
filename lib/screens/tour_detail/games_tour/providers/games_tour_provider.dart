@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:chessever2/providers/event_video_provider.dart';
 
 import 'package:flutter/scheduler.dart';
+import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/round/round_repository.dart';
 import 'games_app_bar_provider.dart'
     show pendingRoundNavigationProvider, userSelectedRoundProvider;
@@ -18,6 +19,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -216,6 +218,18 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   Map<String, DateTime?> _roundStarts = const <String, DateTime?>{};
   final Map<String, DateTime> _followRoundUntil = <String, DateTime>{};
   int _checksUntilWholeEvent = 0;
+  DateTime? _wholeEventReadAt;
+
+  /// Live rounds that a whole read did not find in this event.
+  final Set<String> _otherLiveRounds = <String>{};
+
+  /// The event's rounds, whenever the round list has read them. A new one, such
+  /// as a tie-break, is worth a look at the whole event.
+  void noteRounds(Iterable<Round> rounds) {
+    final isNew = rounds.any((round) => !_roundStarts.containsKey(round.id));
+    _roundStarts = {for (final round in rounds) round.id: round.startsAt};
+    if (isNew) _checksUntilWholeEvent = 0;
+  }
 
   Future<void> _loadInitialGames() async {
     final generation = ++_loadGeneration;
@@ -275,7 +289,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
             .read(roundRepositoryProvider)
             .getRoundsByTourId(tourId);
         if (!isCurrent()) return;
-        _roundStarts = {for (final round in rounds) round.id: round.startsAt};
+        noteRounds(rounds);
         final selection = ref.read(userSelectedRoundProvider);
         priorityRoundId = initialTourRoundId(
           rounds: rounds,
@@ -333,6 +347,8 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
           );
         }
         isCatalogComplete = true;
+        _wholeEventReadAt = clock.now();
+        _otherLiveRounds.addAll(_liveRoundIds);
         state = AsyncValue.data(
           retainGamesAcrossTransientEmptyRefresh(
             state.valueOrNull ?? visibleGames,
@@ -452,8 +468,15 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
     final interval = _safetyNetInterval;
     final firstDelay = _firstSafetyNetDelay;
-    // At random within the first minute, so that open apps do not ask together.
-    _checksUntilWholeEvent = Random().nextInt(_checksPerWholeEvent);
+    // At random within the first minute, so that open apps do not ask together,
+    // but at once on a return after a longer time elsewhere.
+    final readAt = _wholeEventReadAt;
+    final isRecent =
+        readAt != null &&
+        clock.now().difference(readAt).abs() < _wholeEventInterval;
+    _checksUntilWholeEvent = isRecent
+        ? 1 + Random().nextInt(_checksPerWholeEvent - 1)
+        : 0;
     _refreshLoopActive = true;
     final generation = ++_refreshGeneration;
 
@@ -550,37 +573,43 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     (_wholeEventInterval.inSeconds / _safetyNetInterval.inSeconds).round(),
   );
 
-  /// The rounds a new result, pairing or board can come to now. A league can
-  /// publish every pairing of the season, and a board can stay without a
-  /// result for good: neither changes every few seconds.
+  /// A league can publish every pairing of the season, and a board can stay
+  /// without a result for good: neither changes every few seconds.
+  static bool _isPlayedAround(DateTime start, DateTime now) =>
+      start.isAfter(now.subtract(const Duration(hours: 18))) &&
+      start.isBefore(now.add(const Duration(hours: 2)));
+
+  List<String> get _liveRoundIds =>
+      // Only while something else keeps it: reading it alone would open and
+      // close a live channel at every check.
+      ref.exists(liveRoundsIdProvider)
+      ? ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[]
+      : const <String>[];
+
+  /// The rounds a new result, pairing or board can come to now.
   Set<String> _changingRounds(List<Games> games) {
-    final now = DateTime.now();
+    final now = clock.now();
     final withGames = <String>{};
     for (final game in games) {
       withGames.add(game.roundId);
       if (GameStatus.fromString(game.status).isFinished) continue;
       final start = _roundStarts[game.roundId];
-      if (start == null || now.difference(start).abs().inHours < 18) {
+      if (start == null || _isPlayedAround(start, now)) {
         _followRoundUntil[game.roundId] = now.add(_followFinishedRound);
       }
     }
     _followRoundUntil.removeWhere((_, until) => !until.isAfter(now));
-    // Only while something else keeps it: reading it alone would open and
-    // close a live channel at every check.
-    final live = ref.exists(liveRoundsIdProvider)
-        ? ref.read(liveRoundsIdProvider).valueOrNull ?? const <String>[]
-        : const <String>[];
     return {
       ..._followRoundUntil.keys,
       // The server knows, whatever this phone's clock or a start time says.
-      ...live.where(
+      ..._liveRoundIds.where(
         (id) => withGames.contains(id) || _roundStarts.containsKey(id),
       ),
       // Its pairings can be published any moment.
       for (final MapEntry(key: id, value: start) in _roundStarts.entries)
         if (!withGames.contains(id) &&
             start != null &&
-            now.difference(start).abs().inHours < 2)
+            _isPlayedAround(start, now))
           id,
     };
   }
@@ -589,7 +618,19 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     if (!_isRefreshActive(generation) || _safetyNetRefreshInFlight) return;
     final currentGames = state.valueOrNull;
     if (currentGames == null) return;
-    final whole = _reconcilePending || _checksUntilWholeEvent <= 0;
+    // A round can be live before this page has heard of it.
+    final unknownLive = _liveRoundIds
+        .where(
+          (id) =>
+              !_otherLiveRounds.contains(id) &&
+              !_roundStarts.containsKey(id) &&
+              !currentGames.any((game) => game.roundId == id),
+        )
+        .toList(growable: false);
+    final whole =
+        _reconcilePending ||
+        _checksUntilWholeEvent <= 0 ||
+        unknownLive.isNotEmpty;
     final rounds = whole ? null : _changingRounds(currentGames);
     _checksUntilWholeEvent = whole
         ? _checksPerWholeEvent - 1
@@ -603,6 +644,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
           .read(gameRepositoryProvider)
           .getTourGamesSafetyNet(tourId, roundIds: rounds)
           .timeout(const Duration(seconds: 12));
+      if (whole) {
+        _wholeEventReadAt = clock.now();
+        _otherLiveRounds.addAll(unknownLive);
+      }
       if (!_isRefreshActive(generation)) return;
       // A result received after this HTTP read began is newer than its snapshot.
       if (revision != _resultRevision) {
@@ -652,6 +697,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     } catch (error) {
       // Suppress noise from races where the notifier is disposed mid-await.
       if (!mounted) return;
+      if (whole) _checksUntilWholeEvent = 0;
       debugPrint('🔥 GamesTourNotifier: Error checking for new games: $error');
     } finally {
       _safetyNetRefreshInFlight = false;

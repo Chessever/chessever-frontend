@@ -14,10 +14,13 @@ finds them for every card and board: all live rows pass through its `follow`.
   so a repair is laid over it until the feed brings something newer.
 - Do not repair a card's stored game alone: the last stream row covers it.
 - The event page reads the rounds in play every 10 s and the whole event once
-  a minute (`GamesTourNotifier._changingRounds`).
-- Four copies, one rule: here, chessever_frontend_desktop
-  `lib/screens/chessboard/provider/game_pgn_stream_provider.dart`, and
-  `LiveGames` of both watches (`watch/wear`, `watch/apple`).
+  a minute (`GamesTourNotifier._changingRounds`), and at once when a round is
+  new, after a longer time on another screen, or after a failed whole read.
+- Time comes from the moves that just arrived, not from the phone alone: with a
+  wrong phone clock every chess clock would be at zero, or no game running.
+- The Wear OS watch has its own copy (`LiveGames` in `watch/wear`). The Apple
+  Watch gets one together with its live moves (branch `t3/watch-live-moves`),
+  chessever_frontend_desktop one of its own; until then neither has it.
 
 ## Clocks: the event's time control is only a guess for a game
 
