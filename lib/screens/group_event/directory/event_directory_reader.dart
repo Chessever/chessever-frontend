@@ -92,11 +92,42 @@ class EventDirectoryReader {
           next = pageNext;
         }
       }
+      DateTime? completeUntil;
+      if (selection.period == EventPeriod.past ||
+          selection.period == EventPeriod.upcoming) {
+        final past = selection.period == EventPeriod.past;
+        DateTime? lastDay(List<EventCardData> feed) {
+          for (final card in feed.reversed) {
+            if (card.pinnedAt != null) continue;
+            final raw = past
+                ? (card.end ?? card.start ?? card.startsAt)
+                : (card.start ?? card.startsAt ?? card.end);
+            final day = eventDirectoryCalendarDay(raw);
+            if (day != null) return DateTime(day.year, day.month, day.day);
+          }
+          return null;
+        }
+
+        // Each feed as it was sent: one that only repeats another feed's
+        // events on this page still has more to come.
+        for (final page in pages) {
+          if (page.nextPage == null) continue;
+          final day = lastDay(cards(page));
+          if (day == null) continue;
+          if (completeUntil == null ||
+              (past
+                  ? day.isAfter(completeUntil)
+                  : day.isBefore(completeUntil))) {
+            completeUntil = day;
+          }
+        }
+      }
       final merged = EventDirectoryMergedPage(
         major: major,
         chesscom: chesscom,
         other: other,
         nextPage: next,
+        completeUntil: completeUntil,
       );
       if (_cacheable(selection)) {
         unawaited(
