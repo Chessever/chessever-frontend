@@ -88,7 +88,7 @@ class LiveTest {
         var table = row(0, "one")
         var reads = 0
         val feed = Feed("https://test.invalid", "public", EmptyCoroutineContext) { reads++; "[" + json.encodeToString(GameRow.serializer(), table) + "]" }
-        val live = LiveGames(feed, { flow { emit(FeedChange.Joined); awaitCancellation() } }, now = { start.plusMillis(testScheduler.currentTime) })
+        val live = LiveGames(feed, { flow { emit(FeedChange.Joined); awaitCancellation() } }, now = { start.plusMillis(testScheduler.currentTime) }, steady = { testScheduler.currentTime })
         val running = backgroundScope.launch { live.run(::find) }
         delay(5_000)
         table = row(5, "two")
@@ -120,11 +120,36 @@ class LiveTest {
                 repeat(60) { i -> table["a"] = row("a", 26 + i, "m$i"); emit(FeedChange.Game(table.getValue("a"))); delay(1_000) }
                 awaitCancellation()
             }
-        }, now = { start.plusMillis(testScheduler.currentTime) })
+        }, now = { start.plusMillis(testScheduler.currentTime) }, steady = { testScheduler.currentTime })
         val running = backgroundScope.launch { live.run(::find) }
         delay(37_000)
         assertEquals("two", live.current.value.games.first { it.id == "b" }.lastMove)
         running.cancel()
+    }
+
+    @Test fun aWrongWatchNeitherReadsAllTheTimeNorNever() = runTest {
+        for (ahead in listOf(-60L, 0, 15, 240)) {
+            val began = testScheduler.currentTime
+            fun time() = timestamp("2026-12-25T14:00:00Z")!!.plusMillis(testScheduler.currentTime - began)
+            fun row(move: Int) = json.decodeFromString<GameRow>(game("a", "00:00", "m$move")).copy(lastMoveTime = time().toString(), lastClockWhite = 600.0, lastClockBlack = 600.0)
+            var table = row(0)
+            var reads = 0
+            val feed = Feed("https://test.invalid", "public", EmptyCoroutineContext) { reads++; "[" + json.encodeToString(GameRow.serializer(), table) + "]" }
+            val live = LiveGames(feed, {
+                flow {
+                    repeat(150) { i -> delay(4_000); table = row(i + 1); emit(FeedChange.Game(table)) }
+                    awaitCancellation()
+                }
+            }, now = { time().plusSeconds(ahead * 60) }, steady = { testScheduler.currentTime })
+            val running = backgroundScope.launch { live.run(::find) }
+            delay(601_000)
+            assertTrue(reads < 6, "$ahead minutes ahead: $reads reads")
+            // The feed swallows one.
+            table = row(999)
+            delay(32_000)
+            assertEquals("m999", live.current.value.games.single().lastMove, "$ahead minutes ahead")
+            running.cancel()
+        }
     }
 
     @Test fun oneBrokenRowDoesNotTakeTheOthersAlong() = runTest {

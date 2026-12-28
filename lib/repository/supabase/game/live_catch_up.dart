@@ -187,6 +187,15 @@ class LiveCatchUp {
     return controller.stream;
   }
 
+  /// Games that have a move, as another read saw them. A stream that still
+  /// shows only their pairing lost the beginning of the round.
+  void noteBegun(Iterable<String> gameIds) {
+    for (final feed in _feeds) {
+      feed.noteBegun(gameIds);
+    }
+    _plan();
+  }
+
   void dispose() {
     _disposed = true;
     _timer?.cancel();
@@ -348,8 +357,9 @@ class _Feed {
   final Map<String, int> revisions = {};
   final Map<String, _ZeroLook> _zeros = {};
 
-  /// Games whose own news is older than their repair: late news, a move taken
-  /// back or a game reopened. The repair stays until the server says which.
+  /// Games to ask for whatever else is running: those whose own news is older
+  /// than their repair (late news, a move taken back or a game reopened; the
+  /// repair stays until the server says which), and those said to have begun.
   final Set<String> _doubted = {};
   Duration? _lastArrival;
   Duration? _quietAt;
@@ -444,6 +454,15 @@ class _Feed {
     if (time == null || other == null) return time == null && other != null;
     return time.isBefore(other) ||
         (time == other && !_isFinished(row) && _isFinished(than));
+  }
+
+  void noteBegun(Iterable<String> gameIds) {
+    for (final id in gameIds) {
+      final row = rows[id];
+      if (row == null || row.lastMoveTime != null || _isFinished(row)) continue;
+      _doubted.add(id);
+      _lookSoon();
+    }
   }
 
   void _lookSoon() => _soonAt ??=

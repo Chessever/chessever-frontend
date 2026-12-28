@@ -389,13 +389,26 @@ void main() {
       }
     });
 
-    test('a page of pairings alone asks for nothing', () {
+    test('pairings alone ask for nothing, until the round has begun', () {
       fakeAsync((async) {
-        final server = _Server(async);
-        server.table['g0'] = const LiveGameUpdate(gameId: 'g0', status: '*');
+        final server = _Server(async, games: 25);
+        server.table.updateAll(
+          (id, _) => LiveGameUpdate(gameId: id, pgn: 'ply 0', status: '*'),
+        );
         server.feed.add(Map.of(server.table));
         server.wait(18000);
         expect(server.lightReads, 0);
+
+        // The feed is dead when the round begins; the event page's own read
+        // sees the first moves.
+        server.swallows = true;
+        for (final id in server.table.keys.toList()) {
+          server.play(id);
+        }
+        server.catchUp.noteBegun(server.table.keys);
+        server.wait(16);
+        expect(server.shown.keys.every((id) => server.ply(server.shown, id) == 1), isTrue);
+        expect((server.lightReads, server.fullReads), (1, 1));
       });
     });
 

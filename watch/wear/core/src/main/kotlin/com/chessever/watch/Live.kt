@@ -262,6 +262,8 @@ class LiveGames(
     private val source: ChangeSource = HeldRequests(feed),
     private val pause: suspend (Int) -> Unit = { delay(it * 1000L) },
     private val now: () -> Instant = Instant::now,
+    /** Milliseconds that never jump, unlike the time of day. */
+    private val steady: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
     private companion object { val QUIET = listOf(25, 50, 100) }
 
@@ -288,15 +290,15 @@ class LiveGames(
                 if (playing.isEmpty()) return
                 since = System.nanoTime()
                 coroutineScope {
-                    val arrivals = MutableStateFlow(Arrival(0, now()))
+                    val arrivals = MutableStateFlow(Arrival(0, steady()))
                     val lost = launch { findLost(playing.map { it.id }, arrivals) }
                     source.changes(playing.map { it.id }).collect { change ->
                         when (change) {
-                            is FeedChange.Game -> merge(change.row)
+                            is FeedChange.Game -> { noteMove(change.row); merge(change.row) }
                             else -> feed.games(state.value.games.map { it.id }).forEach(::merge)
                         }
                         state.update { it.copy(isOffline = false) }
-                        arrivals.value = Arrival(arrivals.value.number + 1, now(), arrivals.value.at)
+                        arrivals.value = Arrival(arrivals.value.number + 1, steady(), arrivals.value.at)
                     }
                     lost.cancel()
                 }
@@ -316,7 +318,23 @@ class LiveGames(
     }
 
     /** A change that came, and the one before it. */
-    private class Arrival(val number: Int, val at: Instant, val before: Instant = at)
+    private class Arrival(val number: Int, val at: Long, val before: Long = at)
+
+    /** How far the watch's time was past the last moves that just came in. */
+    private val behind = ArrayDeque<Long>()
+
+    private fun noteMove(row: GameRow) {
+        val moved = row.movedAt ?: return
+        if (state.value.games.firstOrNull { it.id == row.id }?.movedAt == moved) return
+        behind += Duration.between(moved, now()).toMillis()
+        if (behind.size > 9) behind.removeFirst()
+    }
+
+    /**
+     * The server's time as far as the moves tell, by the middle one of them. With a wrong
+     * watch every chess clock would be at zero, or no game running.
+     */
+    private fun serverNow(): Instant = now().minusMillis(if (behind.isEmpty()) 0 else behind.sorted()[behind.size / 2])
 
     /**
      * Under load the feed loses changes for minutes and reports no error: the clock runs
@@ -326,31 +344,31 @@ class LiveGames(
      */
     private suspend fun findLost(ids: List<String>, arrivals: Flow<Arrival>) {
         val atZero = mutableMapOf<String, Instant?>()
-        var last = now()
+        var last = steady()
         // Kept while more changes come, which start the waiting below anew.
-        var soonAt: Instant? = null
+        var soonAt: Long? = null
         arrivals.collectLatest { arrival ->
             var looks = 0
-            if (soonAt == null && arrival.number > 0 && Duration.between(arrival.before, arrival.at).seconds >= QUIET[0]) {
-                soonAt = now().plusMillis(2000 + Random.nextLong(3000))
+            if (soonAt == null && arrival.number > 0 && arrival.at - arrival.before >= QUIET[0] * 1000) {
+                soonAt = steady() + 2000 + Random.nextLong(3000)
             }
             while (true) {
                 // An abandoned game is not asked for ever.
-                val playing = state.value.games.filter { it.isPlaying && Duration.between(it.movedAt ?: Instant.EPOCH, now()).toHours() < 3 }
+                val playing = state.value.games.filter { it.isPlaying && Duration.between(it.movedAt ?: Instant.EPOCH, serverNow()).toHours() < 3 }
                 if (playing.isEmpty()) awaitCancellation()
                 var wait = QUIET[min(looks, 2)] * (1 + Random.nextDouble() * 0.2)
-                soonAt?.let { wait = min(wait, Duration.between(now(), it).toMillis() / 1000.0) }
+                soonAt?.let { wait = min(wait, (it - steady()) / 1000.0) }
                 for (game in playing) if (atZero[game.id] != game.movedAt) {
-                    val left = game.sideToMove?.let { game.remainingSeconds(it, now()) } ?: continue
+                    val left = game.sideToMove?.let { game.remainingSeconds(it, serverNow()) } ?: continue
                     wait = min(wait, left + 1 + Random.nextDouble() * 3)
                 }
                 // Every five minutes in any case, and never twice within ten seconds.
-                val ago = Duration.between(last, now()).seconds
+                val ago = (steady() - last) / 1000
                 wait = min(wait, 300.0 - ago).coerceAtLeast(10.0 - ago).coerceAtLeast(1.0)
                 delay((wait * 1000).toLong())
-                last = now()
+                last = steady()
                 soonAt = null
-                playing.forEach { game -> if (game.sideToMove?.let { game.remainingSeconds(it, last) } == 0) atZero[game.id] = game.movedAt }
+                playing.forEach { game -> if (game.sideToMove?.let { game.remainingSeconds(it, serverNow()) } == 0) atZero[game.id] = game.movedAt }
                 val before = state.value.games
                 try { feed.games(ids).forEach(::merge) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
                 looks = if (state.value.games == before) looks + 1 else 0

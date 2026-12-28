@@ -629,16 +629,17 @@ void main() {
     expect(repository.asked, hasLength(3));
     expect(repository.asked.last, isNull);
 
-    // A whole read that fails is tried again at the next check.
+    // While the whole read fails, the rounds in play are still read.
     repository.failsWhole = true;
     while (repository.asked.last != null || repository.polls == 3) {
       await tester.pump(const Duration(seconds: 10));
     }
-    repository.failsWhole = false;
-    await tester.pump(const Duration(seconds: 20));
-    expect(repository.asked.reversed.take(3), [
+    await tester.pump(const Duration(seconds: 40));
+    expect(repository.asked.reversed.take(5), [
+      null,
       {'r'},
       null,
+      {'r'},
       null,
     ]);
     container.dispose();

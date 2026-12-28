@@ -13,6 +13,8 @@ import 'live_rounds_id_provider.dart';
 import 'package:chessever2/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
+import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart'
+    show liveCatchUpProvider;
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -649,6 +651,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         _otherLiveRounds.addAll(unknownLive);
       }
       if (!_isRefreshActive(generation)) return;
+      ref.read(liveCatchUpProvider).noteBegun([
+        for (final snapshot in safetySnapshots)
+          if (snapshot.hasBegun) snapshot.id,
+      ]);
       // A result received after this HTTP read began is newer than its snapshot.
       if (revision != _resultRevision) {
         if (whole) _reconcilePending = true;
@@ -697,7 +703,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     } catch (error) {
       // Suppress noise from races where the notifier is disposed mid-await.
       if (!mounted) return;
-      if (whole) _checksUntilWholeEvent = 0;
+      // At the check after the next: results come first when only the large
+      // read fails.
+      if (whole) _checksUntilWholeEvent = 1;
       debugPrint('🔥 GamesTourNotifier: Error checking for new games: $error');
     } finally {
       _safetyNetRefreshInFlight = false;
