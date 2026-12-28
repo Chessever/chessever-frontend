@@ -243,6 +243,41 @@ void main() {
       );
     });
 
+    test('a freestyle game is read from the move castling is over', () {
+      // Fecker - Schoppen, Grenke 2026, with clocks added on the last moves.
+      final game = ChessGame.fromPgn('g', '''
+[Variant "Chess960"]
+[SetUp "1"]
+[FEN "rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w KQkq - 0 1"]
+[Result "*"]
+
+1. d4 f5 2. Nc3 Nf6 3. e4 fxe4 4. Nxe4 Nc6 5. Nf3 e6 6. Bb5 Be7 7. Qe2 a6
+8. Bxc6 bxc6 9. O-O Qg6 10. Nc5 O-O { [%clk 1:00:00] }
+11. c4 { [%clk 0:59:00] } a5 *
+''');
+      ChessBoardStateNew at(int plies) => ChessBoardStateNew(
+        game: _game(),
+        isAnalysisMode: true,
+        analysisState: AnalysisBoardState(
+          game: game,
+          movePointer: [plies - 1],
+          position: Chess.fromSetup(
+            Setup.parseFen(game.mainline[plies - 1].fen),
+          ),
+        ),
+      );
+      expect(buildTobyRequestFromBoardState(at(19)), isNull);
+      final ready = buildTobyRequestFromBoardState(at(20))!;
+      expect(ready.startFen, game.mainline[19].fen);
+      expect(ready.startFen!.split(' ')[2], '-');
+      expect(ready.moves, isEmpty);
+      final later = buildTobyRequestFromBoardState(at(21))!;
+      expect(later.startFen, ready.startFen);
+      expect(later.moves, ['c2c4']);
+      // The clocks are still found by the game's own move count.
+      expect(later.clocks, (whiteMs: 3540000, blackMs: 3600000));
+    });
+
     test('replay normalises castling and rejects illegal lines', () {
       final start = Chess.initial.fen;
       final line = ['e2e4', 'e7e5', 'g1f3', 'b8c6', 'f1c4', 'f8c5', 'e1h1'];
