@@ -109,6 +109,14 @@ abstract final class PageSpring {
       position,
       simulation,
       position.context.vsync,
+      // A page added or a window resized as the spring sets off: the stock
+      // ballistic activity would stop here and settle on the page it left.
+      onNewDimensions: () {
+        final target = pixelsFor(position, viewportFraction, page);
+        if ((position.pixels - target).abs() < restDistance) return false;
+        unawaited(_spring(position, viewportFraction, page, motion));
+        return true;
+      },
     );
     _running[position] = activity;
     position.beginActivity(activity);
@@ -212,8 +220,13 @@ class _PageSpringActivity extends BallisticScrollActivity {
   _PageSpringActivity(
     ScrollActivityDelegate delegate,
     Simulation simulation,
-    TickerProvider vsync,
-  ) : super(delegate, simulation, vsync, true);
+    TickerProvider vsync, {
+    required this.onNewDimensions,
+  }) : super(delegate, simulation, vsync, true);
+
+  /// Sends the page on to where it was going, measured anew. False when it is
+  /// already there.
+  final bool Function() onNewDimensions;
 
   final Completer<void> _done = Completer<void>();
 
@@ -221,6 +234,12 @@ class _PageSpringActivity extends BallisticScrollActivity {
 
   /// Still driving its page: not yet landed, nor taken over.
   bool get moving => !_done.isCompleted;
+
+  @override
+  void applyNewDimensions() {
+    if (moving && onNewDimensions()) return;
+    super.applyNewDimensions();
+  }
 
   @override
   void dispose() {

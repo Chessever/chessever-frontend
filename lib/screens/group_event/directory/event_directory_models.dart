@@ -1,10 +1,7 @@
-import 'package:chessever2/providers/event_favorite_players_provider.dart';
-import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
-import 'package:chessever2/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/utils/time_utils.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:intl/intl.dart';
 
 /// The desktop Events directory's scopes, in the same order and words.
@@ -110,6 +107,14 @@ class EventCardData {
   /// [liveEventIds].
   bool isLiveAmong(Set<String> liveEventIds) =>
       state == 'live' || groupIds.any((id) => liveEventIds.contains(id));
+
+  /// Whether the round planned for [next] has not begun yet but still may: up
+  /// to [lateRoundGrace] after its planned time, as on the website.
+  bool isLateAt(DateTime next, DateTime now) =>
+      state == 'current' &&
+      !nextRoundDateOnly &&
+      !next.isAfter(now) &&
+      now.difference(next) <= lateRoundGrace;
 
   /// The id the app's favorites and event menu use for this card: a group
   /// broadcast id when it has one, the calendar card id for a calendar
@@ -238,12 +243,17 @@ class EventDirectoryMergedPage {
     required this.chesscom,
     required this.other,
     this.nextPage,
+    this.completeUntil,
   });
 
   final List<EventCardData> major;
   final List<EventCardData> chesscom;
   final List<EventCardData> other;
   final int? nextPage;
+
+  /// The calendar day every feed with more pages has reached. Cards past it
+  /// wait for the next page so nothing lands above what is already shown.
+  final DateTime? completeUntil;
 
   factory EventDirectoryMergedPage.fromJson(Map<String, dynamic> json) {
     List<EventCardData> cards(String key) => [
@@ -254,6 +264,9 @@ class EventDirectoryMergedPage {
       chesscom: cards('chesscom'),
       other: cards('other'),
       nextPage: json['nextPage'] as int?,
+      completeUntil: eventDirectoryCalendarDay(
+        json['completeUntil'] as String?,
+      ),
     );
   }
 
@@ -262,6 +275,8 @@ class EventDirectoryMergedPage {
     'chesscom': [for (final card in chesscom) card.raw],
     'other': [for (final card in other) card.raw],
     if (nextPage case final next?) 'nextPage': next,
+    if (completeUntil case final day?)
+      'completeUntil': _dayOnly(day).toIso8601String(),
   };
 }
 
@@ -270,145 +285,246 @@ class EventDirectoryMergedPage {
 DateTime? eventDirectoryCalendarDay(String? raw) =>
     raw == null ? null : DateTime.tryParse(raw.split('T').first);
 
-/// The server clock is UTC. Regroup after combining pages, using the device's
-/// calendar boundaries (including 23- and 25-hour days).
+DateTime _dayOnly(DateTime day) => DateTime(day.year, day.month, day.day);
+
+int _compareTitleSlugEdition(EventCardData a, EventCardData b) {
+  final byTitle = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  if (byTitle != 0) return byTitle;
+  final bySlug = a.slug.compareTo(b.slug);
+  if (bySlug != 0) return bySlug;
+  return (a.edition ?? '').compareTo(b.edition ?? '');
+}
+
+int _compareRating(EventCardData a, EventCardData b) {
+  final engineA = a.maxAvgElo > 3200;
+  final engineB = b.maxAvgElo > 3200;
+  if (engineA != engineB) return engineA ? 1 : -1;
+  return b.maxAvgElo.compareTo(a.maxAvgElo);
+}
+
+/// The directory's date key for Past (finish) or Upcoming (start).
+DateTime? _dateKey(EventCardData card, {required bool past}) =>
+    eventDirectoryCalendarDay(
+      past
+          ? (card.end ?? card.start ?? card.startsAt)
+          : (card.start ?? card.startsAt ?? card.end),
+    );
+
+/// Inside a month: Past newest finish first, Upcoming soonest start first.
+/// On one day the strongest event leads, then title.
+List<EventCardData> orderEventDirectoryCardsByDate(
+  Iterable<EventCardData> cards, {
+  required bool past,
+}) {
+  DateTime? day(EventCardData card) => _dateKey(card, past: past);
+  final ordered = [...cards];
+  ordered.sort((a, b) {
+    final da = day(a);
+    final db = day(b);
+    if (da == null && db == null) return _compareTitleSlugEdition(a, b);
+    if (da == null) return 1;
+    if (db == null) return -1;
+    final byDate = past ? db.compareTo(da) : da.compareTo(db);
+    if (byDate != 0) return byDate;
+    final byRating = _compareRating(a, b);
+    if (byRating != 0) return byRating;
+    return _compareTitleSlugEdition(a, b);
+  });
+  return ordered;
+}
+
+/// Cards past [completeUntil] wait for the next page so a later page never
+/// lands above what is already shown. That day itself is still incomplete and
+/// waits too, unless nothing else would show. Starred events and admin pins,
+/// which lead Upcoming, always show.
+List<EventCardData> shownDirectoryCards(
+  EventPeriod period,
+  Iterable<EventCardData> cards,
+  DateTime? completeUntil, {
+  DateTime? Function(EventCardData card)? starredAt,
+}) {
+  if (completeUntil == null || period == EventPeriod.current) return [...cards];
+  final past = period == EventPeriod.past;
+  final until = _dayOnly(completeUntil);
+  bool leads(EventCardData card) =>
+      !past && (card.pinnedAt != null || starredAt?.call(card) != null);
+  // How far a card is from the limit: below 0 is on the finished side.
+  int? side(EventCardData card) {
+    final day = _dateKey(card, past: past);
+    if (day == null) return null;
+    final order = _dayOnly(day).compareTo(until);
+    return past ? -order : order;
+  }
+
+  final limit = cards.any((card) => !leads(card) && (side(card) ?? 0) < 0)
+      ? -1
+      : 0;
+  return [
+    for (final card in cards)
+      if (leads(card) || (side(card) ?? 1) <= limit) card,
+  ];
+}
+
+/// Current in the app's order: what the reader starred, then events with a
+/// player they follow, then admin pins, all three in `Pinned`; then the live
+/// events, then the others by their next round. The server clock is UTC:
+/// regrouped after combining pages, using the device's calendar boundaries
+/// (including 23- and 25-hour days).
+///
+/// Cards that are not on now are left out: the Chess.com feed adds its next
+/// and latest events when it is quiet, and those are in Upcoming and Past.
 Map<String, List<EventCardData>> currentEventGroups(
   Iterable<EventCardData> cards,
   DateTime now, {
   Set<String> liveEventIds = const {},
+  DateTime? Function(EventCardData card)? starredAt,
+  int Function(EventCardData card)? hearts,
 }) {
   final local = now.toLocal();
   final tomorrow = DateTime(local.year, local.month, local.day + 1);
   final afterTomorrow = DateTime(local.year, local.month, local.day + 2);
+  final stars = <EventCardData, DateTime>{};
+  final counts = <EventCardData, int>{};
   final pinned = <EventCardData>[];
   final live = <EventCardData>[];
   final today = <EventCardData>[];
   final nextDay = <EventCardData>[];
-  final rest = <EventCardData>[];
+  final between = <EventCardData>[];
+  bool isLive(EventCardData card) => card.isLiveAmong(liveEventIds);
+
   for (final card in cards) {
-    if (card.pinnedAt != null) {
+    if (!isLive(card) && (card.state == 'upcoming' || card.state == 'past')) {
+      continue;
+    }
+    final star = starredAt?.call(card);
+    final count = hearts?.call(card) ?? 0;
+    if (star != null) {
+      stars[card] = star;
+    } else if (count > 0) {
+      counts[card] = count;
+    } else if (card.pinnedAt != null) {
       pinned.add(card);
-      continue;
-    }
-    if (card.isLiveAmong(liveEventIds)) {
+    } else if (isLive(card)) {
       live.add(card);
-      continue;
-    }
-    final next = DateTime.tryParse(card.nextRoundAt ?? '');
-    if (next == null || !next.isAfter(now) || !next.isBefore(afterTomorrow)) {
-      rest.add(card);
-    } else if (next.isBefore(tomorrow)) {
-      today.add(card);
     } else {
-      nextDay.add(card);
+      final next = DateTime.tryParse(card.nextRoundAt ?? '');
+      if (next != null && card.isLateAt(next, now)) {
+        today.add(card);
+      } else if (next != null &&
+          next.isAfter(now) &&
+          next.isBefore(afterTomorrow)) {
+        (next.isBefore(tomorrow) ? today : nextDay).add(card);
+      } else {
+        between.add(card);
+      }
     }
   }
+
+  int liveFirst(EventCardData a, EventCardData b) =>
+      (isLive(a) ? 0 : 1) - (isLive(b) ? 0 : 1);
+  int byRating(EventCardData a, EventCardData b) {
+    final rating = _compareRating(a, b);
+    return rating != 0 ? rating : _compareTitleSlugEdition(a, b);
+  }
+
+  int byNextRound(EventCardData a, EventCardData b) {
+    final nextA = DateTime.tryParse(a.nextRoundAt ?? '');
+    final nextB = DateTime.tryParse(b.nextRoundAt ?? '');
+    if (nextA == null && nextB != null) return 1;
+    if (nextA != null && nextB == null) return -1;
+    final byNext = nextA == null ? 0 : nextA.compareTo(nextB!);
+    return byNext != 0 ? byNext : byRating(a, b);
+  }
+
+  final starred = stars.keys.toList()
+    ..sort((a, b) {
+      final byLive = liveFirst(a, b);
+      if (byLive != 0) return byLive;
+      final byStar = stars[b]!.compareTo(stars[a]!);
+      return byStar != 0 ? byStar : _compareTitleSlugEdition(a, b);
+    });
+  final hearted = counts.keys.toList()
+    ..sort((a, b) {
+      final byLive = liveFirst(a, b);
+      if (byLive != 0) return byLive;
+      final byCount = counts[b]!.compareTo(counts[a]!);
+      return byCount != 0 ? byCount : byRating(a, b);
+    });
   pinned.sort((a, b) {
     final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
-    return byPin != 0 ? byPin : a.slug.compareTo(b.slug);
+    return byPin != 0 ? byPin : _compareTitleSlugEdition(a, b);
   });
+  live.sort(byRating);
+  for (final section in [today, nextDay, between]) {
+    section.sort(byNextRound);
+  }
+  final top = [...starred, ...hearted, ...pinned];
   return {
-    if (pinned.isNotEmpty) 'Pinned': pinned,
+    if (top.isNotEmpty) 'Pinned': top,
     if (live.isNotEmpty) 'Live now': live,
     if (today.isNotEmpty) 'Playing later today': today,
     if (nextDay.isNotEmpty) 'Playing tomorrow': nextDay,
-    if (rest.isNotEmpty) 'Between rounds': rest,
+    if (between.isNotEmpty) 'Between rounds': between,
   };
 }
 
 /// Match the directory's UTC date fields. An event spanning two months
 /// belongs once, under the month it finishes in Past or starts in Upcoming.
-/// Events pinned by admins lead Upcoming in their own section, newest pin
-/// first.
+/// Upcoming leads with starred events (soonest start first), then admin pins
+/// (newest pin first).
 Map<String, List<EventCardData>> monthSections(
   EventPeriod period,
-  Iterable<EventCardData> cards,
-) {
+  Iterable<EventCardData> cards, {
+  DateTime? Function(EventCardData card)? starredAt,
+}) {
   final past = period == EventPeriod.past;
   final dated = <DateTime, List<EventCardData>>{};
   final undated = <EventCardData>[];
+  final starred = <EventCardData>[];
   final pinned = <EventCardData>[];
   for (final card in cards) {
-    if (!past && card.pinnedAt != null) {
-      pinned.add(card);
-      continue;
+    if (!past) {
+      if (starredAt?.call(card) != null) {
+        starred.add(card);
+        continue;
+      }
+      if (card.pinnedAt != null) {
+        pinned.add(card);
+        continue;
+      }
     }
-    final start = card.start ?? card.startsAt;
-    final raw = past ? card.end ?? start : start ?? card.end;
-    final day = raw == null ? null : DateTime.tryParse(raw.split('T').first);
+    final day = _dateKey(card, past: past);
     if (day == null) {
       undated.add(card);
     } else {
       (dated[DateTime.utc(day.year, day.month)] ??= []).add(card);
     }
   }
-  pinned.sort((a, b) => b.pinnedAt!.compareTo(a.pinnedAt!));
+  starred.sort((a, b) {
+    final startA = _dateKey(a, past: false);
+    final startB = _dateKey(b, past: false);
+    if (startA == null && startB != null) return 1;
+    if (startA != null && startB == null) return -1;
+    if (startA != null && startB != null) {
+      final byStart = startA.compareTo(startB);
+      if (byStart != 0) return byStart;
+    }
+    return _compareTitleSlugEdition(a, b);
+  });
+  pinned.sort((a, b) {
+    final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
+    return byPin != 0 ? byPin : _compareTitleSlugEdition(a, b);
+  });
   final months = dated.keys.toList()..sort();
   final label = DateFormat.yMMMM('en_US');
   return {
-    if (pinned.isNotEmpty) 'Pinned': pinned,
+    if (starred.isNotEmpty || pinned.isNotEmpty)
+      'Pinned': [...starred, ...pinned],
     for (final month in past ? months.reversed : months)
-      label.format(month): dated[month]!,
+      label.format(month): orderEventDirectoryCardsByDate(
+        dated[month]!,
+        past: past,
+      ),
     if (undated.isNotEmpty) 'Dates to be confirmed': undated,
   };
-}
-
-/// Use the same ranking as the phone's Current list. A directory card can
-/// combine several sections, so match all their group IDs to local favorites.
-List<EventCardData> rankCurrent(
-  WidgetRef ref,
-  Iterable<EventCardData> cards,
-  Set<String> liveIds,
-) {
-  final players = ref.watch(eventFavoritePlayersCacheProvider);
-  final stars = <String, DateTime>{};
-  if (cards.any((card) => card.groupIds.isNotEmpty)) {
-    final favorites = ref.watch(favoriteEventsProvider).valueOrNull;
-    if (favorites != null) {
-      for (final favorite in favorites) {
-        stars[favorite.eventId] = favorite.createdAt;
-      }
-    }
-  }
-  final broadcasts = Map<GroupEventCardModel, EventCardData>.identity();
-  final calendar = <EventCardData>[];
-  for (final card in cards) {
-    if (card.groupIds.isEmpty) {
-      calendar.add(card);
-      continue;
-    }
-    final id = card.groupIds.reduce((a, b) {
-      final starred = stars[b];
-      if (starred != null) {
-        return stars[a] == null || starred.isAfter(stars[a]!) ? b : a;
-      }
-      if (stars.containsKey(a)) return a;
-      return (players[b]?.count ?? 0) > (players[a]?.count ?? 0) ? b : a;
-    });
-    final event = GroupEventCardModel(
-      id: id,
-      title: card.title,
-      dates: '',
-      maxAvgElo: card.maxAvgElo,
-      pinnedAt: card.pinnedAt,
-      timeUntilStart: '',
-      tourEventCategory: card.isLiveAmong(liveIds)
-          ? TourEventCategory.live
-          : TourEventCategory.ongoing,
-      timeControl: '',
-      startDate: DateTime.tryParse(card.start ?? card.startsAt ?? ''),
-      endDate: DateTime.tryParse(card.end ?? ''),
-    );
-    broadcasts[event] = card;
-  }
-  final ranked = ref
-      .watch(tournamentSortingServiceProvider)
-      .sortBasedOnFavorite(
-        tours: broadcasts.keys.toList(),
-        favorites: stars.keys.toList(),
-        favoriteTimestamps: stars,
-        eventFavoritePlayersMap: players,
-        prioritizePins: true,
-      );
-  return [for (final event in ranked) broadcasts[event]!, ...calendar];
 }

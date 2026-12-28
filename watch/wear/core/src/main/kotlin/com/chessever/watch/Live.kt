@@ -1,24 +1,18 @@
 package com.chessever.watch
 
 import java.net.URLEncoder
-import java.time.Duration
 import java.time.Instant
-import kotlin.coroutines.CoroutineContext
 import kotlin.math.min
-import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -50,7 +44,7 @@ fun gameLink(id: String, fen: String?): String? {
 }
 
 /** Public, read-only reads with the public key. */
-class Feed(private val base: String, internal val key: String, private val work: CoroutineContext = Dispatchers.Default, internal val send: Send) {
+class Feed(private val base: String, internal val key: String, internal val send: Send) {
     internal fun request(path: String, vararg query: Pair<String, String>, timeout: Int = 12): Request {
         if (key.isEmpty()) throw FeedException(401)
         val text = query.joinToString("&") { (k, v) -> "$k=" + URLEncoder.encode(v, "UTF-8") }
@@ -63,7 +57,7 @@ class Feed(private val base: String, internal val key: String, private val work:
     /** The rows that can be read, and how many the server sent. */
     private suspend inline fun <reified T> page(table: String, vararg query: Pair<String, String>): Pair<List<T>, Int> {
         val text = send(request("rest/v1/$table", *query))
-        return withContext(work) {
+        return withContext(Dispatchers.Default) {
             runCatching { json.decodeFromString<List<T>>(text).let { it to it.size } }.getOrElse { problem ->
                 // One malformed row must not take the others with it.
                 val all = json.parseToJsonElement(text) as? JsonArray ?: throw problem
@@ -114,7 +108,7 @@ class Feed(private val base: String, internal val key: String, private val work:
         // Pairings published between two pages push a row onto the next one as well.
         val games = pages.distinctBy { it.id }
         val plan = rounds.await()
-        withContext(work) { eventOrder(sections, plan, games, tournament.name, now) }
+        withContext(Dispatchers.Default) { eventOrder(sections, plan, games, tournament.name, now) }
     }
 
     /** One player's games in an event, first round first, with each round's name. */
@@ -141,7 +135,7 @@ class Feed(private val base: String, internal val key: String, private val work:
 
     suspend fun replay(id: String): List<ReplayPosition> {
         val pgn = rows<Pgn>("games", "select" to "pgn", "id" to "eq.$id", "limit" to "1").firstOrNull()?.pgn
-        return withContext(work) { replayPositions(pgn) }
+        return withContext(Dispatchers.Default) { replayPositions(pgn) }
     }
 
     @Serializable private data class EvalAnswer(val data: Lines? = null)
@@ -261,12 +255,7 @@ class LiveGames(
     private val feed: Feed,
     private val source: ChangeSource = HeldRequests(feed),
     private val pause: suspend (Int) -> Unit = { delay(it * 1000L) },
-    private val now: () -> Instant = Instant::now,
-    /** Milliseconds that never jump, unlike the time of day. */
-    private val steady: () -> Long = { System.nanoTime() / 1_000_000 },
 ) {
-    private companion object { val QUIET = listOf(25, 50, 100) }
-
     data class State(val games: List<GameRow> = emptyList(), val hasLoaded: Boolean = false, val isOffline: Boolean = false)
 
     private val state = MutableStateFlow(State())
@@ -289,18 +278,12 @@ class LiveGames(
                 val playing = found.filter { !it.isFinished }
                 if (playing.isEmpty()) return
                 since = System.nanoTime()
-                coroutineScope {
-                    val arrivals = MutableStateFlow(Arrival(0, steady()))
-                    val lost = launch { findLost(playing.map { it.id }, arrivals) }
-                    source.changes(playing.map { it.id }).collect { change ->
-                        when (change) {
-                            is FeedChange.Game -> { noteMove(change.row); merge(change.row) }
-                            else -> feed.games(state.value.games.map { it.id }).forEach(::merge)
-                        }
-                        state.update { it.copy(isOffline = false) }
-                        arrivals.value = Arrival(arrivals.value.number + 1, steady(), arrivals.value.at)
+                source.changes(playing.map { it.id }).collect { change ->
+                    when (change) {
+                        is FeedChange.Game -> merge(change.row)
+                        else -> feed.games(state.value.games.map { it.id }).forEach(::merge)
                     }
-                    lost.cancel()
+                    state.update { it.copy(isOffline = false) }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -314,67 +297,6 @@ class LiveGames(
             }
             // While reading works, a missing stream costs seconds and not half minutes.
             pause(min(if (hasRead) 10 else 30, 1 shl min(failures, 5)))
-        }
-    }
-
-    /** A change that came, and the one before it. */
-    private class Arrival(val number: Int, val at: Long, val before: Long = at)
-
-    /** How far the watch's time was past the last moves that just came in. */
-    private val behind = ArrayDeque<Long>()
-
-    private fun noteMove(row: GameRow) {
-        val moved = row.movedAt ?: return
-        if (state.value.games.firstOrNull { it.id == row.id }?.movedAt == moved) return
-        behind += Duration.between(moved, now()).toMillis()
-        if (behind.size > 9) behind.removeFirst()
-    }
-
-    /**
-     * The server's time as far as the moves tell, by the middle one of them. With a wrong
-     * watch every chess clock would be at zero, or no game running.
-     */
-    private fun serverNow(): Instant = now().minusMillis(if (behind.isEmpty()) 0 else behind.sorted()[behind.size / 2])
-
-    /**
-     * Under load the feed loses changes for minutes and reports no error: the clock runs
-     * to zero and jumps back, a last move or result stays missing. So the games are read
-     * when a clock reaches zero, when nothing came for a while, and once after a silence
-     * ends. The phone and the website follow the same rule (live_catch_up.dart).
-     */
-    private suspend fun findLost(ids: List<String>, arrivals: Flow<Arrival>) {
-        val atZero = mutableMapOf<String, Instant?>()
-        var last = steady()
-        // Kept while more changes come, which start the waiting below anew.
-        var soonAt: Long? = null
-        arrivals.collectLatest { arrival ->
-            var looks = 0
-            if (soonAt == null && arrival.number > 0 && arrival.at - arrival.before >= QUIET[0] * 1000) {
-                soonAt = steady() + 2000 + Random.nextLong(3000)
-            }
-            while (true) {
-                // An abandoned game is not asked for ever.
-                val playing = state.value.games.filter { it.isPlaying && Duration.between(it.movedAt ?: Instant.EPOCH, serverNow()).toHours() < 3 }
-                if (playing.isEmpty()) awaitCancellation()
-                // Every reader loses the feed in the same second, so the first wait spreads widely.
-                var wait = QUIET[min(looks, 2)] * (1 + Random.nextDouble() * if (looks == 0) 1.0 else 0.2)
-                soonAt?.let { wait = min(wait, (it - steady()) / 1000.0) }
-                for (game in playing) if (atZero[game.id] != game.movedAt) {
-                    val left = game.sideToMove?.let { game.remainingSeconds(it, serverNow()) } ?: continue
-                    // A clock often touches zero just before the move arrives.
-                    wait = min(wait, left + 10 + Random.nextDouble() * 10)
-                }
-                // Every five minutes in any case, and never twice within ten seconds.
-                val ago = (steady() - last) / 1000
-                wait = min(wait, 300.0 - ago).coerceAtLeast(10.0 - ago).coerceAtLeast(1.0)
-                delay((wait * 1000).toLong())
-                last = steady()
-                soonAt = null
-                playing.forEach { game -> if (game.sideToMove?.let { game.remainingSeconds(it, serverNow()) } == 0) atZero[game.id] = game.movedAt }
-                val before = state.value.games
-                try { feed.games(ids).forEach(::merge) } catch (e: CancellationException) { throw e } catch (_: Exception) {}
-                looks = if (state.value.games == before) looks + 1 else 0
-            }
         }
     }
 

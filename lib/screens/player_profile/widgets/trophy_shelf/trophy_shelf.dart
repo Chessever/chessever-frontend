@@ -1,0 +1,1084 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:chessever2/repository/supabase/player_trophies/player_trophies.dart';
+import 'package:chessever2/repository/supabase/player_trophies/player_trophies_provider.dart';
+import 'package:chessever2/screens/player_profile/widgets/trophy_shelf/trophy_detail.dart';
+import 'package:chessever2/screens/player_profile/widgets/trophy_shelf/trophy_lottie.dart';
+import 'package:chessever2/screens/player_profile/widgets/trophy_shelf/trophy_plank.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
+import 'package:flutter/material.dart';
+import 'package:heroine/heroine.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:lottie/lottie.dart';
+import 'package:motor/motor.dart';
+
+/// The player's trophy shelf on the About page. Shows nothing while loading,
+/// when the player has no trophies, or when the read fails.
+class PlayerTrophyShelfCard extends ConsumerStatefulWidget {
+  const PlayerTrophyShelfCard({
+    super.key,
+    required this.fideId,
+    this.padding = EdgeInsets.zero,
+  });
+
+  final int fideId;
+  final EdgeInsetsGeometry padding;
+
+  @override
+  ConsumerState<PlayerTrophyShelfCard> createState() =>
+      _PlayerTrophyShelfCardState();
+}
+
+class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
+    with TickerProviderStateMixin {
+  late final SingleMotionController _reveal;
+  final GlobalKey _shelfKey = GlobalKey();
+  bool _contentShown = false;
+  bool _showImmediately = false;
+
+  Timer? _glintTimer;
+  Timer? _glintClearTimer;
+  int? _glintIndex;
+  int _glintCursor = 0;
+  int _animatedCount = 0;
+  ScrollPosition? _scrollPosition;
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal = SingleMotionController(
+      vsync: this,
+      motion: const CupertinoMotion.snappy(),
+      initialValue: 0,
+    );
+    if (widget.fideId > 0) {
+      final existing = ref.read(playerTrophiesProvider(widget.fideId));
+      _showImmediately = existing.valueOrNull?.trophies.isNotEmpty == true;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final position = Scrollable.maybeOf(context)?.position;
+    if (!identical(position, _scrollPosition)) {
+      _scrollPosition?.removeListener(_onScroll);
+      _scrollPosition = position;
+      _scrollPosition?.addListener(_onScroll);
+    }
+  }
+
+  void _onScroll() {
+    if (_glintIndex != null && !_isVisible()) {
+      _glintClearTimer?.cancel();
+      if (mounted) setState(() => _glintIndex = null);
+    }
+  }
+
+  bool _isVisible() {
+    final context = _shelfKey.currentContext;
+    if (context == null) return false;
+    final renderObject = context.findRenderObject();
+    if (renderObject is! RenderBox ||
+        !renderObject.attached ||
+        !renderObject.hasSize) {
+      return false;
+    }
+    final rect = renderObject.localToGlobal(Offset.zero) & renderObject.size;
+    if (rect.isEmpty || !rect.isFinite) return false;
+    final screen = Offset.zero & MediaQuery.sizeOf(context);
+    return rect.overlaps(screen) &&
+        rect.bottom > screen.top &&
+        rect.top < screen.bottom &&
+        rect.right > screen.left &&
+        rect.left < screen.right;
+  }
+
+  void _scheduleGlint({
+    required bool reduceMotion,
+    required int animatedCount,
+  }) {
+    if (reduceMotion || animatedCount <= 0) {
+      _cancelGlint();
+      return;
+    }
+    _glintTimer ??= Timer(const Duration(seconds: 4), () {
+      _glintTimer = null;
+      _maybeGlint();
+    });
+  }
+
+  void _maybeGlint() {
+    if (!mounted) return;
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    final resumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    if (!reduceMotion &&
+        routeCurrent &&
+        resumed &&
+        _animatedCount > 0 &&
+        _isVisible()) {
+      final index = _glintCursor % _animatedCount;
+      _glintCursor++;
+      setState(() => _glintIndex = index);
+      _glintClearTimer?.cancel();
+      _glintClearTimer = Timer(const Duration(milliseconds: 1300), () {
+        if (mounted) setState(() => _glintIndex = null);
+      });
+    }
+    _scheduleGlint(reduceMotion: reduceMotion, animatedCount: _animatedCount);
+  }
+
+  void _cancelGlint() {
+    _glintTimer?.cancel();
+    _glintTimer = null;
+    _glintClearTimer?.cancel();
+    _glintClearTimer = null;
+    _glintIndex = null;
+  }
+
+  @override
+  void dispose() {
+    _scrollPosition?.removeListener(_onScroll);
+    _glintTimer?.cancel();
+    _glintClearTimer?.cancel();
+    _reveal.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fideId = widget.fideId;
+    if (fideId <= 0) return const SizedBox.shrink();
+    final shelf = ref.watch(playerTrophiesProvider(fideId)).valueOrNull;
+    if (shelf == null || shelf.trophies.isEmpty) {
+      _cancelGlint();
+      return const SizedBox.shrink();
+    }
+
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (!_contentShown) {
+      _contentShown = true;
+      if (_showImmediately || reduceMotion) {
+        _reveal.value = 1;
+      } else {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _reveal.animateTo(1);
+        });
+      }
+    } else if (reduceMotion && _reveal.value < 1) {
+      _reveal.value = 1;
+    }
+
+    final shown = shelf.trophies.take(12).toList(growable: false);
+    _animatedCount = math.min(8, shown.length);
+    _scheduleGlint(reduceMotion: reduceMotion, animatedCount: _animatedCount);
+
+    final itemWidth = ResponsiveHelper.adaptive(phone: 72.w, tablet: 84.0);
+    final artHeight = itemWidth * 280 / 240;
+    final plankHeight = ResponsiveHelper.adaptive(phone: 12.0, tablet: 12.0);
+    final spacing = 6.w;
+    final isLight = context.isLightTheme;
+    final sidePadding = 18.sp;
+
+    final card = Padding(
+      padding: widget.padding,
+      child: Container(
+        key: _shelfKey,
+        width: double.infinity,
+        decoration: BoxDecoration(
+          color: context.colors.surface,
+          borderRadius: BorderRadius.circular(14.br),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(sidePadding, 18.sp, sidePadding, 0),
+              child: _ShelfHeader(
+                title: 'Trophies',
+                countLabel: shelf.countLabel,
+                showSeeAll: shelf.trophies.length > 12,
+                onSeeAll: () =>
+                    showAllTrophiesSheet(context, shelf: shelf, fideId: fideId),
+              ),
+            ),
+            SizedBox(height: 14.h),
+            _ShelfBoard(
+              trophies: shown,
+              animatedCount: _animatedCount,
+              glintingIndex: reduceMotion ? null : _glintIndex,
+              reduceMotion: reduceMotion,
+              itemWidth: itemWidth,
+              artHeight: artHeight,
+              plankHeight: plankHeight,
+              spacing: spacing,
+              sidePadding: sidePadding,
+              bottomPadding: 18.sp,
+              fideId: fideId,
+              isLight: isLight,
+              onOpen: (trophy, heroTag, from) => showTrophyDetail(
+                context,
+                trophy: trophy,
+                heroTag: heroTag,
+                from: from,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (_showImmediately || reduceMotion) return card;
+    return SizeTransition(
+      sizeFactor: _reveal,
+      alignment: Alignment.topCenter,
+      child: card,
+    );
+  }
+}
+
+class _ShelfHeader extends StatelessWidget {
+  const _ShelfHeader({
+    required this.title,
+    required this.countLabel,
+    required this.showSeeAll,
+    required this.onSeeAll,
+  });
+
+  final String title;
+  final String countLabel;
+  final bool showSeeAll;
+  final VoidCallback onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  title,
+                  style: AppTypography.textMdBold.copyWith(
+                    color: context.colors.textPrimary,
+                  ),
+                ),
+              ),
+              if (countLabel.isNotEmpty)
+                Padding(
+                  padding: EdgeInsets.only(top: 2.h),
+                  child: Text(
+                    countLabel,
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (showSeeAll) ...[
+          SizedBox(width: 8.w),
+          TextButton(
+            onPressed: onSeeAll,
+            style: TextButton.styleFrom(
+              foregroundColor: context.colors.accentText,
+              minimumSize: const Size(44, 44),
+              padding: EdgeInsets.symmetric(horizontal: 8.sp, vertical: 6.sp),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: AppTypography.textSmMedium,
+            ),
+            child: const Text('See all'),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ShelfBoard extends StatefulWidget {
+  const _ShelfBoard({
+    required this.trophies,
+    required this.animatedCount,
+    required this.glintingIndex,
+    required this.reduceMotion,
+    required this.itemWidth,
+    required this.artHeight,
+    required this.plankHeight,
+    required this.spacing,
+    required this.sidePadding,
+    required this.bottomPadding,
+    required this.fideId,
+    required this.isLight,
+    required this.onOpen,
+  });
+
+  final List<PlayerTrophy> trophies;
+  final int animatedCount;
+  final int? glintingIndex;
+  final bool reduceMotion;
+  final double itemWidth;
+  final double artHeight;
+  final double plankHeight;
+  final double spacing;
+  final double sidePadding;
+  final double bottomPadding;
+  final int fideId;
+  final bool isLight;
+  final void Function(PlayerTrophy trophy, String heroTag, String from) onOpen;
+
+  @override
+  State<_ShelfBoard> createState() => _ShelfBoardState();
+}
+
+class _ShelfBoardState extends State<_ShelfBoard> {
+  final ScrollController _controller = ScrollController();
+  bool _canLeft = false;
+  bool _canRight = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_syncEdges);
+  }
+
+  @override
+  void didUpdateWidget(covariant _ShelfBoard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.trophies.length != widget.trophies.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdges());
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_syncEdges);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  double get _contentWidth =>
+      widget.trophies.length * widget.itemWidth +
+      math.max(0, widget.trophies.length - 1) * widget.spacing;
+
+  ({bool left, bool right}) _edgesFor(
+    ScrollPosition position,
+    double viewWidth,
+  ) {
+    final pixels = position.pixels;
+    final canLeft = pixels > 0.5;
+    final canRight = pixels + viewWidth < _contentWidth - 0.5;
+    return (left: canLeft, right: canRight);
+  }
+
+  double _viewportWidth = 0;
+
+  void _syncEdges() {
+    if (!mounted || !_controller.hasClients) return;
+    final edges = _edgesFor(_controller.position, _viewportWidth);
+    if (edges.left != _canLeft || edges.right != _canRight) {
+      setState(() {
+        _canLeft = edges.left;
+        _canRight = edges.right;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trophies = widget.trophies;
+    final contentWidth = _contentWidth;
+    final overlap = widget.artHeight * TrophyPlankPainter.artBaseInsetFraction;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        final viewWidth = math.max(0.0, maxWidth - widget.sidePadding * 2);
+        _viewportWidth = viewWidth;
+        final fits = contentWidth <= viewWidth - 2;
+        final row = Row(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            for (var i = 0; i < trophies.length; i++) ...[
+              if (i > 0) SizedBox(width: widget.spacing),
+              Builder(
+                builder: (context) {
+                  final trophy = trophies[i];
+                  final heroTag = 'trophy_shelf_${widget.fideId}_${trophy.id}';
+                  return TrophyShelfItem(
+                    key: ValueKey(
+                      '${trophy.id}|${trophy.assetPath}|${trophy.artUrl ?? ''}',
+                    ),
+                    trophy: trophy,
+                    width: widget.itemWidth,
+                    artHeight: widget.artHeight,
+                    plankHeight: widget.plankHeight,
+                    animate: i < widget.animatedCount,
+                    glint: widget.glintingIndex == i,
+                    reduceMotion: widget.reduceMotion,
+                    heroTag: heroTag,
+                    onOpen: () => widget.onOpen(trophy, heroTag, 'shelf'),
+                  );
+                },
+              ),
+            ],
+          ],
+        );
+        if (fits) {
+          return Padding(
+            padding: EdgeInsets.fromLTRB(
+              widget.sidePadding,
+              0,
+              widget.sidePadding,
+              widget.bottomPadding,
+            ),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: widget.artHeight - overlap,
+                  height: widget.plankHeight,
+                  child: CustomPaint(
+                    painter: TrophyPlankPainter(isLight: widget.isLight),
+                  ),
+                ),
+                Center(child: row),
+              ],
+            ),
+          );
+        }
+
+        final edges = _controller.hasClients
+            ? _edgesFor(_controller.position, viewWidth)
+            : (left: false, right: contentWidth > viewWidth - 0.5);
+        final canLeft = edges.left;
+        final canRight = edges.right;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdges());
+
+        final board = Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: widget.artHeight - overlap,
+              height: widget.plankHeight,
+              child: CustomPaint(
+                painter: TrophyPlankPainter(isLight: widget.isLight),
+              ),
+            ),
+            SingleChildScrollView(
+              controller: _controller,
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              clipBehavior: Clip.hardEdge,
+              padding: EdgeInsets.only(bottom: widget.bottomPadding),
+              child: row,
+            ),
+          ],
+        );
+
+        if (viewWidth <= 0) return board;
+        final fade = math.min(30.0, viewWidth * 0.14);
+        final edge = (fade / viewWidth).clamp(0.0, 0.45);
+        final colors = <Color>[];
+        final stops = <double>[];
+        if (canLeft) {
+          colors.add(Colors.transparent);
+          stops.add(0);
+          colors.add(Colors.white);
+          stops.add(edge);
+        } else {
+          colors.add(Colors.white);
+          stops.add(0);
+        }
+        if (canRight) {
+          colors.add(Colors.white);
+          stops.add(1 - edge);
+          colors.add(Colors.transparent);
+          stops.add(1);
+        } else {
+          colors.add(Colors.white);
+          stops.add(1);
+        }
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: widget.sidePadding),
+          child: ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (bounds) => LinearGradient(
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+              colors: colors,
+              stops: stops,
+            ).createShader(bounds),
+            child: board,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One trophy standing on a shelf plank. Its art rests at the front view in
+/// the middle of the "turn" marker and glints occasionally when [glint] is
+/// true. The year sits under the plank under the trophy.
+class TrophyShelfItem extends StatefulWidget {
+  const TrophyShelfItem({
+    super.key,
+    required this.trophy,
+    required this.width,
+    required this.artHeight,
+    required this.plankHeight,
+    required this.animate,
+    required this.glint,
+    required this.reduceMotion,
+    required this.heroTag,
+    required this.onOpen,
+  });
+
+  final PlayerTrophy trophy;
+  final double width;
+  final double artHeight;
+  final double plankHeight;
+  final bool animate;
+  final bool glint;
+  final bool reduceMotion;
+  final String heroTag;
+  final VoidCallback onOpen;
+
+  @override
+  State<TrophyShelfItem> createState() => _TrophyShelfItemState();
+}
+
+class _TrophyShelfItemState extends State<TrophyShelfItem>
+    with SingleTickerProviderStateMixin {
+  LottieComposition? _composition;
+  TrophyMarkers? _markers;
+  AnimationController? _controller;
+  bool _failed = false;
+  bool _glinting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final trophy = widget.trophy;
+    final cached = TrophyLottieCache.peekBundled(trophy.assetPath);
+    if (cached != null) _apply(cached);
+    final bundledFuture = TrophyLottieCache.loadBundled(trophy.assetPath);
+    final remoteFuture = trophy.artUrl != null
+        ? TrophyLottieCache.loadRemote(trophy.artUrl!)
+        : Future<LottieComposition?>.value(null);
+    final bundled = await bundledFuture;
+    if (!mounted) return;
+    if (bundled != null && _composition == null) {
+      setState(() => _apply(bundled));
+    }
+    final remote = await remoteFuture;
+    if (!mounted) return;
+    if (remote != null && !identical(remote, _composition)) {
+      setState(() => _apply(remote));
+    } else if (_composition == null) {
+      setState(() => _failed = true);
+    }
+  }
+
+  void _apply(LottieComposition composition) {
+    _composition = composition;
+    _markers = TrophyMarkers.fromComposition(composition);
+    if (widget.animate) {
+      _controller ??= AnimationController(vsync: this);
+      _controller!.duration = composition.duration;
+      _controller!.value = _markers!.restProgress;
+    }
+    if (widget.glint && !widget.reduceMotion) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _playGlint();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant TrophyShelfItem oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final start = widget.glint && !oldWidget.glint;
+    final stop =
+        (!widget.glint && oldWidget.glint) ||
+        (widget.reduceMotion && !oldWidget.reduceMotion);
+    if (!start && !stop) return;
+    // Moving the controller redraws the artwork below, which may not be asked
+    // for while this build runs.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (widget.glint && !widget.reduceMotion) {
+        _playGlint();
+      } else {
+        _controller?.stop();
+        _glinting = false;
+        if (_controller != null && _markers != null) {
+          _controller!.value = _markers!.restProgress;
+        }
+      }
+    });
+  }
+
+  void _playGlint() {
+    final composition = _composition;
+    final markers = _markers;
+    final controller = _controller;
+    if (composition == null ||
+        markers == null ||
+        controller == null ||
+        widget.reduceMotion ||
+        !widget.animate ||
+        _glinting) {
+      return;
+    }
+    _glinting = true;
+    controller.stop();
+    controller.value = markers.glintStart;
+    controller
+        .animateTo(
+          markers.glintEnd,
+          duration: TrophyMarkers.segmentDuration(
+            composition,
+            markers.glintStart,
+            markers.glintEnd,
+          ),
+          curve: Curves.easeInOut,
+        )
+        .whenCompleteOrCancel(() {
+          _glinting = false;
+          if (mounted && _controller != null && _markers != null) {
+            _controller!.value = _markers!.restProgress;
+          }
+        });
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  Widget _buildArt() {
+    final composition = _composition;
+    final markers = _markers;
+    if (composition != null && markers != null) {
+      final Animation<double> progress = widget.animate && _controller != null
+          ? _controller!
+          : AlwaysStoppedAnimation<double>(markers.restProgress);
+      return TrophyLottieFrame(
+        composition: composition,
+        progress: progress,
+        width: widget.width,
+        height: widget.artHeight,
+      );
+    }
+    if (_failed) {
+      return TrophyArtFallback(
+        trophy: widget.trophy,
+        width: widget.width,
+        height: widget.artHeight,
+      );
+    }
+    return SizedBox(width: widget.width, height: widget.artHeight);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isLight = context.isLightTheme;
+    final shadowColor = Colors.black.withValues(alpha: isLight ? 0.24 : 0.50);
+    final overlap = widget.artHeight * TrophyPlankPainter.artBaseInsetFraction;
+    final year = widget.trophy.yearLabel;
+    return Semantics(
+      button: true,
+      label: widget.trophy.semanticsLabel,
+      excludeSemantics: true,
+      onTap: widget.onOpen,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onOpen,
+        onLongPress: widget.onOpen,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              width: widget.width,
+              height: widget.artHeight,
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.bottomCenter,
+                children: [
+                  Positioned(
+                    bottom: overlap - 3.5,
+                    child: IgnorePointer(
+                      child: Container(
+                        width: widget.width * 0.62,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.all(
+                            Radius.elliptical(widget.width * 0.29, 3.5),
+                          ),
+                          gradient: RadialGradient(
+                            colors: [
+                              shadowColor,
+                              shadowColor.withValues(alpha: 0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: Heroine(
+                      tag: widget.heroTag,
+                      motion: widget.reduceMotion
+                          ? const Motion.none()
+                          : const CupertinoMotion.bouncy(),
+                      flightShuttleBuilder: const FadeShuttleBuilder(),
+                      child: _buildArt(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: widget.plankHeight - overlap),
+            SizedBox(height: 4.h),
+            Text(
+              year,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: AppTypography.textXxsMedium.copyWith(
+                color: context.colors.textSecondary,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> showAllTrophiesSheet(
+  BuildContext context, {
+  required PlayerTrophyShelf shelf,
+  required int fideId,
+}) {
+  final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  final localizations = MaterialLocalizations.of(context);
+  return Navigator.of(context).push<void>(
+    PageRouteBuilder<void>(
+      opaque: false,
+      barrierColor: glassSheetBarrier(context),
+      barrierDismissible: true,
+      barrierLabel: localizations.modalBarrierDismissLabel,
+      transitionDuration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 280),
+      reverseTransitionDuration: reduceMotion
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      pageBuilder: (routeContext, animation, secondaryAnimation) {
+        return Builder(
+          builder: (sheetContext) {
+            final itemWidth = ResponsiveHelper.adaptive(
+              phone: 72.w,
+              tablet: 84.0,
+            );
+            final artHeight = itemWidth * 280 / 240;
+            final plankHeight = ResponsiveHelper.adaptive(
+              phone: 12.0,
+              tablet: 12.0,
+            );
+            final spacing = 6.w;
+            final isLight = sheetContext.isLightTheme;
+            final sheetReduceMotion =
+                MediaQuery.maybeDisableAnimationsOf(sheetContext) ?? false;
+            return _SheetBarrierGuard(
+              child: Material(
+                type: MaterialType.transparency,
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: ConstrainedBox(
+                    constraints:
+                        ResponsiveHelper.bottomSheetConstraints ??
+                        const BoxConstraints(),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: GlassSheet(
+                        radius: 16.br,
+                        tone: sheetContext.colors.surface,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight:
+                                MediaQuery.sizeOf(sheetContext).height * 0.86,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  20.sp,
+                                  16.sp,
+                                  8.sp,
+                                  8.sp,
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Semantics(
+                                            header: true,
+                                            child: Text(
+                                              'All trophies',
+                                              style: AppTypography.textMdBold
+                                                  .copyWith(
+                                                    color: sheetContext
+                                                        .colors
+                                                        .textPrimary,
+                                                  ),
+                                            ),
+                                          ),
+                                          if (shelf.countLabel.isNotEmpty)
+                                            Padding(
+                                              padding: EdgeInsets.only(
+                                                top: 2.h,
+                                              ),
+                                              child: Text(
+                                                shelf.countLabel,
+                                                style: AppTypography
+                                                    .textXsRegular
+                                                    .copyWith(
+                                                      color: sheetContext
+                                                          .colors
+                                                          .textSecondary,
+                                                    ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      onPressed: () =>
+                                          Navigator.of(sheetContext).pop(),
+                                      icon: const Icon(Icons.close_rounded),
+                                      tooltip: 'Close',
+                                      color: sheetContext.colors.textSecondary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Flexible(
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final usableWidth =
+                                        constraints.maxWidth - 32.sp;
+                                    final perRow = math.max(
+                                      3,
+                                      (usableWidth / (itemWidth + spacing))
+                                          .floor(),
+                                    );
+                                    final rows = <List<PlayerTrophy>>[];
+                                    for (
+                                      var i = 0;
+                                      i < shelf.trophies.length;
+                                      i += perRow
+                                    ) {
+                                      rows.add(
+                                        shelf.trophies.sublist(
+                                          i,
+                                          math.min(
+                                            i + perRow,
+                                            shelf.trophies.length,
+                                          ),
+                                        ),
+                                      );
+                                    }
+                                    return ListView.builder(
+                                      padding: EdgeInsets.fromLTRB(
+                                        16.sp,
+                                        4.sp,
+                                        16.sp,
+                                        16.sp +
+                                            MediaQuery.viewPaddingOf(
+                                              context,
+                                            ).bottom,
+                                      ),
+                                      itemCount: rows.length,
+                                      itemBuilder: (context, index) {
+                                        final row = rows[index];
+                                        return Padding(
+                                          padding: EdgeInsets.only(
+                                            bottom: 14.h,
+                                          ),
+                                          child: _AllTrophiesRow(
+                                            trophies: row,
+                                            itemWidth: itemWidth,
+                                            artHeight: artHeight,
+                                            plankHeight: plankHeight,
+                                            spacing: spacing,
+                                            fideId: fideId,
+                                            isLight: isLight,
+                                            reduceMotion: sheetReduceMotion,
+                                            onOpen: (trophy) => showTrophyDetail(
+                                              sheetContext,
+                                              trophy: trophy,
+                                              heroTag:
+                                                  'trophy_all_${fideId}_${trophy.id}',
+                                              from: 'all',
+                                            ),
+                                          ),
+                                        );
+                                      },
+                                    );
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+      transitionsBuilder: (context, animation, secondaryAnimation, child) {
+        if (reduceMotion) return child;
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+          reverseCurve: Curves.easeInCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: SlideTransition(
+            position: Tween<Offset>(
+              begin: const Offset(0, 0.06),
+              end: Offset.zero,
+            ).animate(curved),
+            child: child,
+          ),
+        );
+      },
+    ),
+  );
+}
+
+/// Holds back the barrier tap for a moment after opening so the second tap of
+/// a quick double tap on "See all" does not dismiss the sheet at once. The
+/// close button still works.
+class _SheetBarrierGuard extends StatefulWidget {
+  const _SheetBarrierGuard({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SheetBarrierGuard> createState() => _SheetBarrierGuardState();
+}
+
+class _SheetBarrierGuardState extends State<_SheetBarrierGuard> {
+  bool _ready = false;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) setState(() => _ready = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      PopScope(canPop: _ready, child: widget.child);
+}
+
+class _AllTrophiesRow extends StatelessWidget {
+  const _AllTrophiesRow({
+    required this.trophies,
+    required this.itemWidth,
+    required this.artHeight,
+    required this.plankHeight,
+    required this.spacing,
+    required this.fideId,
+    required this.isLight,
+    required this.reduceMotion,
+    required this.onOpen,
+  });
+
+  final List<PlayerTrophy> trophies;
+  final double itemWidth;
+  final double artHeight;
+  final double plankHeight;
+  final double spacing;
+  final int fideId;
+  final bool isLight;
+  final bool reduceMotion;
+  final ValueChanged<PlayerTrophy> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final overlap = artHeight * TrophyPlankPainter.artBaseInsetFraction;
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          top: artHeight - overlap,
+          height: plankHeight,
+          child: CustomPaint(painter: TrophyPlankPainter(isLight: isLight)),
+        ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          children: [
+            for (final trophy in trophies)
+              TrophyShelfItem(
+                key: ValueKey(
+                  '${trophy.id}|${trophy.assetPath}|${trophy.artUrl ?? ''}',
+                ),
+                trophy: trophy,
+                width: itemWidth,
+                artHeight: artHeight,
+                plankHeight: plankHeight,
+                animate: false,
+                glint: false,
+                reduceMotion: reduceMotion,
+                heroTag: 'trophy_all_${fideId}_${trophy.id}',
+                onOpen: () => onOpen(trophy),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}

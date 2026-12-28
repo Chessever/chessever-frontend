@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/for_you/discovery/discovery_view.dart';
 import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
-import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart';
 import 'package:chessever2/screens/group_event/widget/for_you_games_widget.dart';
 import 'package:chessever2/screens/home/start_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
@@ -19,7 +18,6 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/discovery_dot.dart';
 import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
-import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:chessever2/widgets/press_spring.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:flutter/material.dart';
@@ -64,9 +62,9 @@ final Curve _scrollTopCurve = _scrollTopMotion.toCurve;
 /// ([HomeTopBarFrame]): the same inset, height, gutter and centre line as
 /// Feed's, Botvinnik's, Collections' and Profile's, with the pages starting
 /// at the same line under it. The band scrolls away with the page and back.
-/// The reader's profile has a tab of its own; Today's Search and Live first
-/// float over it ([ForYouTodayFabs]). The picked tab holds for the session;
-/// a launch opens on Today.
+/// The reader's profile has a tab of its own; Today's Search floats over it
+/// ([ForYouTodayFabs]). The picked tab holds for the session; a launch opens
+/// on Today.
 class ForYouScreen extends HookConsumerWidget {
   const ForYouScreen({super.key, this.pageBuilder});
 
@@ -339,9 +337,6 @@ class ForYouScreen extends HookConsumerWidget {
   }
 }
 
-/// The key of Today's Live first button.
-const String kForYouLiveFirstButtonKey = 'for_you_live_first_button';
-
 /// The key of Today's Search button.
 const String kForYouSearchButtonKey = E2eIds.forYouSearchButton;
 
@@ -364,58 +359,21 @@ Widget homeSearchFab(BuildContext context, {required String key}) =>
       ),
     );
 
-/// Today's floating buttons, in the thumb's reach where the search field and
-/// Botvinnik used to be (Trello #1420), stacked as every page's are
-/// ([InkFabStack]: the main button at the bottom, the smaller one above it,
-/// rims flush on one trailing edge):
-///
-/// * Search, always, at the bottom: the page's main, regular button, the
-///   magnifier every list's search button wears ([SearchInkFab]). It opens
-///   Search over Home ([SearchTabScreen.open]), the app-wide search that had
-///   the dock's slot Collections holds now. It never moves.
-/// * Live first above it, the live mark ([LiveFirstCapsule]). Its tooltip
-///   and accessibility label count the events a press lifts
-///   ([todayLiveEventCountProvider]). It stays available while events are
-///   live, while the count is unknown, or while the toggle is on. Turning
-///   it on puts live events first and scrolls Today to the top.
+/// Today's floating button, in the thumb's reach where the search field and
+/// Botvinnik used to be (Trello #1420): Search, the page's main, regular
+/// button, the magnifier every list's search button wears ([SearchInkFab]).
+/// It opens Search over Home ([SearchTabScreen.open]), the app-wide search
+/// that had the dock's slot Collections holds now. It never moves.
 ///
 /// Today has no filter of its own: the event filter belongs to the Events
 /// page (Profile), which keeps it.
-class ForYouTodayFabs extends HookConsumerWidget {
+class ForYouTodayFabs extends StatelessWidget {
   const ForYouTodayFabs({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // A press can wait on the feed for live events below its pages; taps
-    // until it is answered are ignored.
-    final pressing = useRef(false);
-    final liveFirst = ref.watch(homeEventsLiveFirstProvider);
-    final liveCount = ref.watch(todayLiveEventCountProvider);
+  Widget build(BuildContext context) {
     return InkFabStack(
-      children: [
-        if (showsHomeLiveFirst(liveCount: liveCount, on: liveFirst))
-          LiveFirstCapsule(
-            key: const ValueKey(kForYouLiveFirstButtonKey),
-            subject: 'events',
-            on: liveFirst,
-            liveCount: liveCount,
-            onTap: () async {
-              if (pressing.value) return;
-              pressing.value = true;
-              try {
-                if (await pressForYouLiveFirst(context: context, ref: ref)) {
-                  // The live events now lead Today: show its top.
-                  ref
-                      .read(bottomNavBarReTapRequestProvider.notifier)
-                      .request(BottomNavBarItem.forYou);
-                }
-              } finally {
-                pressing.value = false;
-              }
-            },
-          ),
-        homeSearchFab(context, key: kForYouSearchButtonKey),
-      ],
+      children: [homeSearchFab(context, key: kForYouSearchButtonKey)],
     );
   }
 }

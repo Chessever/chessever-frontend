@@ -67,6 +67,8 @@ abstract final class TelemetryEvents {
   static const tournamentFollowChanged = 'Tournament Follow Changed';
   static const playerProfileViewed = 'Player Profile Viewed';
   static const starAlertChoiceResolved = 'Star Alert Choice Resolved';
+  static const trophyOpened = 'Trophy Opened';
+  static const trophyEventOpened = 'Trophy Event Opened';
 
   // Home, discovery, content.
   static const contentCardOpened = 'Content Card Opened';
@@ -154,6 +156,8 @@ abstract final class TelemetryEvents {
     tournamentDetailViewed: 'live',
     tournamentFollowChanged: 'live',
     playerProfileViewed: 'players',
+    trophyOpened: 'players',
+    trophyEventOpened: 'players',
     starAlertChoiceResolved: 'notifications',
     contentCardOpened: 'home',
     mySpaceEdited: 'home',

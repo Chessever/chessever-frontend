@@ -783,11 +783,10 @@ class BottomNavBarView extends HookConsumerWidget {
 /// The floating buttons of the section in view. Search stands in the
 /// corner on all three Home tabs ([homeSearchFab]), the way into the
 /// app-wide search the 38.17 field over all three was: My Space keeps its
-/// add menu over it (Edit's save while editing); Today has Live first
-/// over it while an event is in play or while it is on, so a flag left on
-/// can always be turned off ([ForYouTodayFabs]). Botvinnik has a tab now;
-/// it no longer floats over Home. Events floats its own Live first on its
-/// own page, lifted over the dock ([EventsDirectoryScreen]).
+/// add menu over it (Edit's save while editing); Today has nothing else
+/// ([ForYouTodayFabs]). Botvinnik has a tab now; it no longer floats over
+/// Home. Events floats its own buttons on its own page, lifted over the dock
+/// ([EventsDirectoryScreen]).
 ///
 /// Every set stands in an [InkFabStack], as the event screen's do: one
 /// right edge, one step, the main button in the corner.

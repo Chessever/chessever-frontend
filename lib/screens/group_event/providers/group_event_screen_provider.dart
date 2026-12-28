@@ -221,7 +221,6 @@ class _GroupEventScreenController
     _listenToLiveIds();
     _listenToFavorites();
     _listenToAppResume();
-    _listenToLiveFirst();
   }
 
   @override
@@ -295,28 +294,6 @@ class _GroupEventScreenController
       });
     });
   }
-
-  /// Re-publishes Current in its new order when the home bar's Live first is
-  /// pressed. Re-sorting from the ranking itself, not from the list as
-  /// shown, is what puts every event back in its place when it is released.
-  void _listenToLiveFirst() {
-    if (tourEventCategory != GroupEventCategory.current) return;
-    ref.listen<bool>(homeEventsLiveFirstProvider, (_, __) {
-      final models = state.valueOrNull;
-      if (models == null || models.isEmpty) return;
-      state = AsyncValue.data(
-        _sortForCategory(
-          models,
-          eventFavoritePlayersMap: ref.read(eventFavoritePlayersCacheProvider),
-        ),
-      );
-    });
-  }
-
-  /// Whether Current is listing its live events first right now.
-  bool get _liveFirst =>
-      tourEventCategory == GroupEventCategory.current &&
-      ref.read(homeEventsLiveFirstProvider);
 
   void _listenToAppResume() {
     if (tourEventCategory != GroupEventCategory.current) return;
@@ -416,9 +393,9 @@ class _GroupEventScreenController
   }
 
   /// The list order for this controller's category: Past by date, Upcoming
-  /// soonest first with starred events and pins on top, Current by Elo with favourites
-  /// and hearts on top, and its live events above all while the home bar's
-  /// Live first is on.
+  /// soonest first with starred events and pins on top, Current in Today's
+  /// order (starred, hearted, pins, other live, the rest), Search by Elo
+  /// with favourites on top.
   List<GroupEventCardModel> _sortForCategory(
     List<GroupEventCardModel> models, {
     Map<String, EventFavoritePlayers>? eventFavoritePlayersMap,
@@ -440,19 +417,33 @@ class _GroupEventScreenController
           prioritizeFavorites: false,
         );
       case GroupEventCategory.current:
-      case GroupEventCategory.search:
+        final Map<String, EventFavoritePlayers> favoritePlayers =
+            eventFavoritePlayersMap ??
+            ref.read(eventFavoritePlayersCacheProvider);
         final ranked = sortingService.sortAllTours(
           models,
-          eventFavoritePlayersMap: eventFavoritePlayersMap,
-          prioritizePins: tourEventCategory == GroupEventCategory.current,
+          eventFavoritePlayersMap: favoritePlayers,
+          prioritizePins: true,
         );
-        if (!_liveFirst) return ranked;
-        return liveEventsFirst(
+        return homeEventsOrder(
           ranked,
-          homeLiveEventIds(
+          liveIds: homeLiveEventIds(
             strict: ref.read(liveGroupBroadcastIdsProvider).valueOrNull,
             mirror: ref.read(liveBroadcastIdsProvider),
           ),
+          starredIds:
+              favoriteEventIds ??
+              _eventIdsOf(ref.read(favoriteEventsProvider).valueOrNull),
+          heartedIds: {
+            for (final entry in favoritePlayers.entries)
+              if (entry.value.count > 0) entry.key,
+          },
+        );
+      case GroupEventCategory.search:
+        return sortingService.sortAllTours(
+          models,
+          eventFavoritePlayersMap: eventFavoritePlayersMap,
+          prioritizePins: false,
         );
     }
   }
@@ -506,11 +497,11 @@ class _GroupEventScreenController
     }
 
     if (hasChanges) {
-      // Live first puts an event that just went live (or stopped) where it
-      // now belongs; otherwise the list keeps its order and only the cards'
-      // live state changes.
+      // Current puts an event that just went live (or stopped) where it now
+      // belongs; the other lists keep their order and only the cards' live
+      // state changes.
       state = AsyncValue.data(
-        _liveFirst
+        tourEventCategory == GroupEventCategory.current
             ? _sortForCategory(
                 updatedModels,
                 eventFavoritePlayersMap: ref.read(

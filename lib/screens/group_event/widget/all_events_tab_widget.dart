@@ -38,13 +38,11 @@ class AllEventsTabWidget extends ConsumerStatefulWidget {
   final ScrollController? scrollController;
   final double topPadding;
 
-  /// The list floats under the page's buttons (the Events lists' Live
-  /// first): its end stays clear of their reach ([InkFabStack.reach]), so
+  /// The list floats under the page's buttons: its end stays clear of their reach ([InkFabStack.reach]), so
   /// no button ever covers the last card.
   final bool clearsFloatingButtons;
 
-  /// Full-size buttons stacked over the main one (Live first over the
-  /// search), which the list's end also clears ([InkFabStack.reach]).
+  /// Full-size buttons stacked over the main one (the search), which the list's end also clears ([InkFabStack.reach]).
   final int regularButtonsAbove;
 
   /// How far the list's last card stays above the bottom edge.

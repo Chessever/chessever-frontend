@@ -134,6 +134,9 @@ class ProfileHubScreen extends HookConsumerWidget {
     ];
 
     final owner = ref.watch(chessUsernameOwnerProvider);
+    final premium = ref.watch(
+      subscriptionProvider.select((state) => state.isSubscribed),
+    );
     final app = <Widget>[
       _HubRow(
         key: e2eKey(E2eIds.drawerSettings),
@@ -209,9 +212,24 @@ class ProfileHubScreen extends HookConsumerWidget {
                   ),
                   children: [
                     const _ReaderHeader(),
-                    SizedBox(height: 20.h),
-                    const _PlanSlab(),
-                    SizedBox(height: 28.h),
+                    if (premium)
+                      FriendRewards(
+                        row: (title, points, onTap) => Padding(
+                          padding: EdgeInsets.only(top: 20.h, bottom: 28.h),
+                          child: _HubRow(
+                            key: const ValueKey('profile-points'),
+                            title: title,
+                            subtitle: points,
+                            mark: _iconMark(context, Icons.toll_rounded),
+                            onTap: onTap,
+                          ),
+                        ),
+                      )
+                    else ...[
+                      SizedBox(height: 20.h),
+                      const _UpgradeSlab(),
+                      SizedBox(height: 28.h),
+                    ],
                     _Run(children: places),
                     SizedBox(height: 28.h),
                     _Run(children: app),
@@ -350,43 +368,31 @@ class _ReaderHeader extends ConsumerWidget {
   }
 }
 
-/// The plan, right under the reader: Premium for subscribers (opens My
-/// Profile, where they manage it), the way to Premium for everyone else.
-/// Upgrade wears the brand blue, as on the rewarded popup (Trello #1416),
-/// through [AppColors.accentText]: raw brand cyan reads 2.3:1 on paper.
-class _PlanSlab extends ConsumerWidget {
-  const _PlanSlab();
+/// The way to Premium for readers without it, right under the reader:
+/// subscribers see their points there instead and manage Premium inside
+/// My Profile. Upgrade wears the brand blue, as on the rewarded popup
+/// (Trello #1416), through [AppColors.accentText]: raw brand cyan reads
+/// 2.3:1 on paper.
+class _UpgradeSlab extends ConsumerWidget {
+  const _UpgradeSlab();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final premium = ref.watch(
-      subscriptionProvider.select((state) => state.isSubscribed),
-    );
     return _HubRow(
       key: e2eKey(E2eIds.drawerPremium),
-      title: premium ? 'ChessEver Premium' : 'Free plan',
-      subtitle: premium ? 'Manage your subscription' : 'See what Premium adds',
+      title: 'Free plan',
+      subtitle: 'See what Premium adds',
       mark: Icon(
-        premium ? Icons.workspace_premium_rounded : Icons.bolt_rounded,
+        Icons.bolt_rounded,
         size: 22,
-        color: premium
-            ? colors.accentText
-            : colors.textPrimary.withValues(alpha: 0.86),
+        color: colors.textPrimary.withValues(alpha: 0.86),
       ),
-      trailing: premium
-          ? null
-          : Text(
-              'Upgrade',
-              style: wallText(15, 20, FontWeight.w600, colors.accentText),
-            ),
+      trailing: Text(
+        'Upgrade',
+        style: wallText(15, 20, FontWeight.w600, colors.accentText),
+      ),
       onTap: () async {
-        if (premium) {
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const MyProfileScreen()),
-          );
-          return;
-        }
         final authOk = await requireFullAuthGuard(context);
         if (!authOk || !context.mounted) return;
         await showPremiumPaywallSheet(

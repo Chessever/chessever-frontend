@@ -1,4 +1,3 @@
-#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.release-production.xcconfig"
 #include "Generated.xcconfig"
 
 // Production AdMob app id; optional local overrides must match the Dart define.

@@ -21,9 +21,10 @@ finds them for every card and board: all live rows pass through its `follow`.
   new, after a longer time on another screen, or after a failed whole read.
 - Time comes from the moves that just arrived, not from the phone alone: with a
   wrong phone clock every chess clock would be at zero, or no game running.
-- The Wear OS watch has its own copy (`LiveGames` in `watch/wear`). The Apple
-  Watch gets one together with its live moves (branch `t3/watch-live-moves`),
-  chessever_frontend_desktop one of its own; until then neither has it.
+- Other copies of the rule: the Wear OS watch (`LiveGames` in `watch/wear`) has
+  its on branch `t3/live-games-catch-up`, the Apple Watch with its live moves on
+  `t3/watch-live-moves`, chessever_frontend_desktop one of its own. None of the
+  watches has it on `stable` yet.
 
 ## Clocks: the event's time control is only a guess for a game
 

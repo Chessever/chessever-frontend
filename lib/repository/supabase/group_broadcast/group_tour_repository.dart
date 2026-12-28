@@ -274,15 +274,21 @@ class GroupBroadcastRepository extends BaseRepository {
   ) async {
     if (ids.isEmpty) return <GroupBroadcast>[];
 
+    const chunk = 50;
+    // The ids travel in the address: too many at once would be refused.
     return handleApiCall(() async {
-      final response = await supabase
-          .from('group_broadcasts_current')
-          .select()
-          .inFilter('id', ids);
+      final responses = await Future.wait([
+        for (var at = 0; at < ids.length; at += chunk)
+          supabase
+              .from('group_broadcasts_current')
+              .select()
+              .inFilter('id', ids.skip(at).take(chunk).toList()),
+      ]);
 
-      return (response as List)
-          .map((json) => GroupBroadcast.fromJson(json))
-          .toList();
+      return [
+        for (final response in responses)
+          for (final json in response) GroupBroadcast.fromJson(json),
+      ];
     });
   }
 

@@ -28,6 +28,7 @@ import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.d
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
+import 'package:chessever2/repository/supabase/player_trophies/player_trophies_provider.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_about_tab.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_share_image_card.dart';
@@ -374,6 +375,11 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   /// theirs on their first tab.
   PlayerBiography? _biography;
 
+  /// False while the biography request is still in flight, so the trophy shelf
+  /// is not placed on the About tab before we know whether it belongs on the
+  /// biography tab.
+  bool _biographyResolved = true;
+
   int _tabIndex(PlayerProfileTab tab) {
     final index = _availableTabs.indexOf(tab);
     return index < 0 ? 0 : index;
@@ -397,9 +403,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         initialFideId > 0 &&
         !_accountOnly &&
         !_isMemorial) {
-      _biography = ref
-          .read(playerBiographyProvider(initialFideId))
-          .valueOrNull;
+      final initialBiography = ref.read(playerBiographyProvider(initialFideId));
+      _biography = initialBiography.valueOrNull;
+      _biographyResolved = !initialBiography.isLoading;
     }
     final storedTab = ref.read(_tabProvider);
     final requestedTab = widget.initialTab ?? storedTab;
@@ -1130,9 +1136,15 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
           filteredStats.isLoading;
     }
     final fideId = activePlayerKey.sourceFideId(activeProfile);
-    _biography = fideId == null || _accountOnly || _isMemorial
+    final biographyAsync = fideId == null || _accountOnly || _isMemorial
         ? null
-        : ref.watch(playerBiographyProvider(fideId)).valueOrNull;
+        : ref.watch(playerBiographyProvider(fideId));
+    _biography = biographyAsync?.valueOrNull;
+    _biographyResolved = biographyAsync == null || !biographyAsync.isLoading;
+    if (fideId != null && fideId > 0 && biographyAsync != null) {
+      // Read with the profile, so the shelf is there when its tab opens.
+      ref.listen(playerTrophiesProvider(fideId), (_, _) {});
+    }
     final onlinePrepId = widget.onlinePrepProfileId;
     final onlinePrep = onlinePrepId == null
         ? null
@@ -2017,6 +2029,8 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 gamebasePlayerId: _currentGamebasePlayerId,
                 memorialSourceIdentity: widget.memorialSourceIdentity,
                 accountOnly: _accountOnly,
+                hasBiography: _biography != null,
+                biographyResolved: _biographyResolved,
                 onOpenGames: pool == null && !_accountOnly ? _openGames : null,
                 sourceAnalysis: prepBody(pool, games: false),
                 downloadedDatabaseDetails: pool == null
@@ -2058,6 +2072,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
               return PlayerBiographyTab(
                 biography: biography,
                 title: effectiveTitle,
+                fideId: sourceFideId,
               );
           }
         },

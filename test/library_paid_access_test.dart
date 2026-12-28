@@ -572,7 +572,7 @@ void main() {
       addTearDown(tester.view.reset);
       // The profile listens for screenshots through a plugin tests do not have.
       tester.binding.defaultBinaryMessenger.setMockStreamHandler(
-        const EventChannel('com.ss.detect/events'),
+        const EventChannel('dev.flutter.pigeon.screenshot_detect.ScreenshotDetectApi.screenshotEvents'),
         MockStreamHandler.inline(onListen: (_, _) {}),
       );
       final container = await _pump(

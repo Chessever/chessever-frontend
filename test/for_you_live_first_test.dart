@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/providers/event_favorite_players_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/for_you_games_provider.dart';
@@ -13,13 +14,12 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
-import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart';
+import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
-import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -27,10 +27,9 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Trello #1420, the For You tab (labelled Home): Live first floats over
-/// Today while an event is live (or while it is on), in words that count the
-/// live events, on the flag the Events tab uses, and lists the Today feed's
-/// live events first, including ones below the pages it has loaded.
+/// Today (the For You tab, labelled Home) always lists its events in one
+/// order: starred, hearted, pins, other live, the rest, with the live events
+/// below the loaded pages included.
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -47,21 +46,12 @@ void main() {
   });
 
   group('Today feed', () {
-    test(
-      'lists live events first, and off restores its order exactly',
-      () async {
-        final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
-        final container = _container(feed, liveIds: const ['c']);
-        await _loaded(container);
-        expect(_ids(container), ['a', 'b', 'c']);
-
-        _flag(container).state = true;
-        expect(_ids(container), ['c', 'a', 'b']);
-
-        _flag(container).state = false;
-        expect(_ids(container), ['a', 'b', 'c']);
-      },
-    );
+    test('lists live events first', () async {
+      final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
+      final container = _container(feed, liveIds: const ['c']);
+      await _loaded(container);
+      expect(_ids(container), ['c', 'a', 'b']);
+    });
 
     test(
       'the Today repository reads pins without changing RPC pagination',
@@ -114,30 +104,23 @@ void main() {
       },
     );
 
-    test(
-      'Today reapplies admin pins on refresh and keeps Live first',
-      () async {
-        final rows = [_gb('a', 2900), _gb('b', 2800), _gb('charlotte', 2700)];
-        final container = _container(_Feed(rows), liveIds: const ['b']);
-        await _loaded(container);
-        expect(_ids(container), ['a', 'b', 'charlotte']);
+    test('reapplies admin pins on refresh above live events', () async {
+      final rows = [_gb('a', 2900), _gb('b', 2800), _gb('charlotte', 2700)];
+      final container = _container(_Feed(rows), liveIds: const ['b']);
+      await _loaded(container);
+      expect(_ids(container), ['b', 'a', 'charlotte']);
 
-        rows[2] = GroupBroadcast.fromJson({
-          ...rows[2].toJson(),
-          'pinned_at': '2026-11-21T11:00:00Z',
-        });
-        await container.read(forYouEventsProvider.notifier).refresh();
-        expect(_ids(container), ['charlotte', 'a', 'b']);
+      rows[2] = GroupBroadcast.fromJson({
+        ...rows[2].toJson(),
+        'pinned_at': '2026-11-21T11:00:00Z',
+      });
+      await container.read(forYouEventsProvider.notifier).refresh();
+      expect(_ids(container), ['charlotte', 'b', 'a']);
 
-        _flag(container).state = true;
-        expect(_ids(container), ['b', 'charlotte', 'a']);
-        _flag(container).state = false;
-
-        rows[2] = _gb('charlotte', 2700);
-        await container.read(forYouEventsProvider.notifier).refresh();
-        expect(_ids(container), ['a', 'b', 'charlotte']);
-      },
-    );
+      rows[2] = _gb('charlotte', 2700);
+      await container.read(forYouEventsProvider.notifier).refresh();
+      expect(_ids(container), ['b', 'a', 'charlotte']);
+    });
 
     test(
       'a pinned event from a later page moves ahead of the first page',
@@ -158,15 +141,6 @@ void main() {
       },
     );
 
-    test('a feed built while Live first is on loads live first', () async {
-      final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
-      final container = _container(feed, liveIds: const ['c']);
-      _flag(container).state = true;
-      await _loaded(container);
-
-      expect(_ids(container), ['c', 'a', 'b']);
-    });
-
     test('pulls in a live event ranked below the loaded pages', () async {
       // 25 events by rating: the first page holds 20, the live one is 24th.
       final feed = _Feed([
@@ -174,41 +148,30 @@ void main() {
       ]);
       final container = _container(feed, liveIds: const ['e23']);
       await _loaded(container);
-      final firstPage = _ids(container);
-      expect(firstPage, hasLength(20));
-      expect(firstPage, isNot(contains('e23')));
-
-      final notifier = container.read(forYouEventsProvider.notifier);
-      expect(await notifier.hasLiveEvent(), isTrue);
+      await _settle(
+        () => _ids(container).length == 21 && _ids(container).first == 'e23',
+      );
       expect(feed.fetchedByIds, [
         ['e23'],
       ]);
-
-      _flag(container).state = true;
-      expect(_ids(container).first, 'e23');
-      expect(_ids(container), hasLength(21));
       // Its boards were fetched with it, so its section can draw.
       expect(
         container.read(forYouTopGamesSnapshotCacheProvider),
         contains('e23'),
       );
 
-      // Off, the feed is the first page again, as it was.
-      _flag(container).state = false;
-      expect(_ids(container), firstPage);
-
-      // On again: a page that brings the event in takes it over, once.
-      _flag(container).state = true;
-      expect(await notifier.hasLiveEvent(), isTrue);
-      expect(_ids(container).first, 'e23');
+      // A page that brings the event in takes it over, once.
+      final notifier = container.read(forYouEventsProvider.notifier);
       await notifier.loadMore();
+      await _settle(() => _ids(container).length == 25);
       final all = _ids(container);
       expect(all.first, 'e23');
-      expect(all, hasLength(25));
       expect(all.toSet(), hasLength(25));
-      // And keeps it in its own place once Live first is off.
-      _flag(container).state = false;
-      expect(_ids(container), [for (var i = 0; i < 25; i++) 'e$i']);
+      expect(all, [
+        'e23',
+        for (var i = 0; i < 25; i++)
+          if (i != 23) 'e$i',
+      ]);
     });
 
     test('waits for the first page before fetching live events', () async {
@@ -217,7 +180,6 @@ void main() {
         for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10),
       ], gate: gate.future);
       final container = _container(feed, liveIds: const ['e23']);
-      _flag(container).state = true;
       final sub = container.listen(forYouEventsProvider, (_, __) {});
       addTearDown(sub.close);
       final live = container.listen(liveGroupBroadcastIdsProvider, (_, __) {});
@@ -225,10 +187,9 @@ void main() {
       await _settle(
         () => container.read(liveGroupBroadcastIdsProvider).hasValue,
       );
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
 
-      // Pressed during the first load, the live set answers.
-      final notifier = container.read(forYouEventsProvider.notifier);
-      expect(await notifier.hasLiveEvent(), isTrue);
       expect(feed.fetchedByIds, isEmpty);
       expect(_ids(container), isEmpty);
 
@@ -256,23 +217,22 @@ void main() {
           ),
         );
         await _loaded(container);
+        await _settle(() => _ids(container).contains('e23'));
 
-        final notifier = container.read(forYouEventsProvider.notifier);
-        expect(await notifier.hasLiveEvent(), isTrue);
-        // Asked once, not again on every press.
-        expect(await notifier.hasLiveEvent(), isTrue);
+        // Asked once, not again on every refresh.
+        await Future<void>.delayed(const Duration(milliseconds: 10));
         expect(feed.fetchedByIds, hasLength(1));
+        expect(_ids(container).first, 'e23');
       },
     );
 
-    test('follows the live set while it is on', () async {
+    test('follows the live set', () async {
       final live = StreamController<List<String>>();
       addTearDown(live.close);
       final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
       final container = _container(feed, liveStream: live.stream);
       live.add(const ['c']);
       await _loaded(container);
-      _flag(container).state = true;
       await _settle(() => _ids(container).first == 'c');
       expect(_ids(container), ['c', 'a', 'b']);
 
@@ -280,119 +240,262 @@ void main() {
       await _settle(() => _ids(container).first == 'b');
       expect(_ids(container), ['b', 'a', 'c']);
     });
-  });
 
-  group('Today count', () {
-    int? count(ProviderContainer container) {
-      final sub = container.listen(todayLiveEventCountProvider, (_, __) {});
-      addTearDown(sub.close);
-      return sub.read();
-    }
-
-    test('counts the loaded events in play, not every event in play', () async {
-      // 'gone' is in play somewhere, but no event of this feed answers to it.
+    test('lists starred events above live ones', () async {
       final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
-      final container = _container(feed, liveIds: const ['c', 'gone']);
+      final container = _container(
+        feed,
+        liveIds: const ['b'],
+        favorites: [_favorite('c')],
+      );
       await _loaded(container);
-      await _settle(() => count(container) != null);
-
-      expect(count(container), 1);
-      expect(feed.fetchedByIds, [
-        ['gone'],
-      ]);
+      await _settle(() => _ids(container).join(',') == 'c,b,a');
+      expect(_ids(container), ['c', 'b', 'a']);
     });
 
-    test(
-      'counts a live event below the loaded pages before any press',
-      () async {
-        final feed = _Feed([
-          for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10),
-        ]);
-        final container = _container(feed, liveIds: const ['e3', 'e23']);
-        await _loaded(container);
-        await _settle(() => count(container) == 2);
+    test('lists hearted events above other live ones', () async {
+      final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
+      final container = _container(
+        feed,
+        liveIds: const ['a'],
+        favoritePlayers: [_favoritePlayer()],
+        hearted: const {'b'},
+      );
+      await _loaded(container);
+      await _settle(() => _ids(container).join(',') == 'b,a,c');
+      expect(_ids(container), ['b', 'a', 'c']);
+    });
 
-        // Counted, not shown: off, Today is still its first page.
-        expect(_ids(container), hasLength(20));
-        expect(_ids(container), isNot(contains('e23')));
-        // On, exactly the counted events lead.
-        _flag(container).state = true;
-        expect(_ids(container).take(2).toSet(), {'e3', 'e23'});
-      },
-    );
-
-    test('counts every live event, whatever the Events page is filtered '
-        'to', () async {
+    test('lists live events first inside starred and hearted groups', () async {
       final feed = _Feed([
-        for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10),
+        _gb('s1', 3000),
+        _gb('s2', 2900),
+        _gb('h1', 2800),
+        _gb('h2', 2700),
+        _gb('o1', 2600),
+        _gb('r1', 2500),
       ]);
       final container = _container(
         feed,
-        liveIds: const ['e23'],
-        filters: defaultFilterPopupState.copyWith(formatsAndStates: {'Blitz'}),
+        liveIds: const ['s2', 'h2', 'o1'],
+        favorites: [
+          _favorite('s1', createdAt: DateTime.utc(2026, 11, 22)),
+          _favorite('s2', createdAt: DateTime.utc(2026, 11, 21)),
+        ],
+        favoritePlayers: [_favoritePlayer()],
+        hearted: const {'h1', 'h2'},
       );
       await _loaded(container);
-      await _settle(() => count(container) != null);
+      await _settle(() => _ids(container).join(',') == 's2,s1,h2,h1,o1,r1');
+      expect(_ids(container), ['s2', 's1', 'h2', 'h1', 'o1', 'r1']);
+    });
 
-      expect(count(container), 1);
-      // The feed itself was asked unfiltered.
-      expect(feed.formatFilters, everyElement(isEmpty));
+    test('a starred event ranked below the loaded pages leads Today', () async {
+      final feed = _Feed([
+        for (var i = 0; i < 30; i++) _gb('e$i', 2800 - i * 10),
+      ])..notCurrent = const {'e28'};
+      final favorites = _FavoriteEvents([_favorite('e27'), _favorite('e28')]);
+      final container = _container(feed, favoritesNotifier: favorites);
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'e27');
+      expect(_ids(container), ['e27', for (var i = 0; i < 20; i++) 'e$i']);
+      expect(
+        container.read(forYouTopGamesSnapshotCacheProvider),
+        contains('e27'),
+      );
+
+      // Kept through a refresh, which asks for the stars once more.
+      await container.read(forYouEventsProvider.notifier).refresh();
+      await _settle(() => _ids(container).length == 21);
+      expect(_ids(container).first, 'e27');
+      expect(feed.starsAsked, hasLength(2));
+      expect(feed.starsAsked.first, unorderedEquals(['e27', 'e28']));
+
+      favorites.replaceFavorites(const []);
+      await _settle(() => _ids(container).length == 20);
+      expect(_ids(container).first, 'e0');
+    });
+
+    test('a starred event between two rounds shows, asked for once, and goes '
+        'when it is over', () async {
+      final live = StreamController<List<String>>();
+      addTearDown(live.close);
+      final feed = _Feed([
+        for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10),
+      ]);
+      // Current still holds it, though by its dates alone it is completed.
+      feed.ranked.add(_gb('late', 1500, endedDaysAgo: 1));
+      final container = _container(
+        feed,
+        liveStream: live.stream,
+        favoritesNotifier: _FavoriteEvents([_favorite('late')]),
+      );
+      live.add(const []);
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'late');
+
+      live.add(const ['e1']);
+      await _settle(() => _ids(container)[1] == 'e1');
+      expect(_ids(container).first, 'late');
+      expect(feed.starsAsked, [
+        ['late'],
+      ]);
+
+      // Over while the reader is down the list: it goes back at the top.
+      final notifier = container.read(forYouEventsProvider.notifier);
+      feed.notCurrent = const {'late'};
+      notifier.readerAway = true;
+      await notifier.refresh();
+      await _settle(() => feed.starsAsked.length == 2);
+      expect(_ids(container), contains('late'));
+
+      notifier.readerAway = false;
+      await _settle(() => !_ids(container).contains('late'));
+      expect(_ids(container), hasLength(20));
+      expect(feed.starsAsked, hasLength(2));
+    });
+
+    test('the last star goes, and stars go with the account', () async {
+      final favorites = _FavoriteEvents([_favorite('c')]);
+      final container = _container(
+        _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]),
+        favoritesNotifier: favorites,
+      );
+      // Read before Today starts, as after a visit to Events.
+      await container.read(favoriteEventsProvider.future);
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'c');
+      // Nothing of the start is left that would lay Today out again.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+
+      favorites.replaceFavorites(const []);
+      await _settle(() => _ids(container).first == 'a');
+      expect(_ids(container), ['a', 'b', 'c']);
+
+      favorites.replaceFavorites([_favorite('b')]);
+      await _settle(() => _ids(container).first == 'b');
+      favorites.reload();
+      await Future<void>.delayed(Duration.zero);
+      favorites.replaceFavorites(const []);
+      await _settle(() => _ids(container).first == 'a');
+      expect(_ids(container), ['a', 'b', 'c']);
+    });
+
+    test('a star on the calendar entry counts for its broadcast', () async {
+      final container = _container(
+        _Feed([_gb('a', 2900), _gb('b', 2800)]),
+        favorites: [_favorite('cal_event_event_b', name: 'Event b')],
+      );
+      await _loaded(container);
+      await _settle(() => _ids(container).first == 'b');
+      expect(_ids(container), ['b', 'a']);
+    });
+
+    test('holds still for a reader down the list, and catches up at the '
+        'top', () async {
+      final feed = _Feed([
+        for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10),
+      ]);
+      final live = StreamController<List<String>>();
+      addTearDown(live.close);
+      final container = _container(
+        feed,
+        liveStream: live.stream,
+        favoritePlayers: [_favoritePlayer()],
+        hearted: const {'e22'},
+      );
+      live.add(const []);
+      await _loaded(container);
+      final notifier = container.read(forYouEventsProvider.notifier);
+      final inOrder = [for (var i = 0; i < 25; i++) 'e$i'];
+
+      // A page with a hearted event, and an event going live, move nothing.
+      notifier.readerAway = true;
+      await notifier.loadMore();
+      await _settle(
+        () =>
+            container.read(eventFavoritePlayersCacheProvider)['e22']?.count ==
+            1,
+      );
+      live.add(const ['e10']);
+      await _settle(
+        () => container
+            .read(forYouEventsProvider)
+            .events
+            .any((event) => event.tourEventCategory == TourEventCategory.live),
+      );
+      expect(_ids(container), inOrder);
+
+      notifier.readerAway = false;
+      await _settle(() => _ids(container).first == 'e22');
+      expect(_ids(container), [
+        'e22',
+        'e10',
+        for (final id in inOrder)
+          if (id != 'e22' && id != 'e10') id,
+      ]);
+    });
+
+    test('following a player lifts their event, and a star down the list '
+        'moves nothing else', () async {
+      final feed = _Feed([
+        _gb('a', 2900),
+        _gb('b', 2800),
+        _gb('c', 2700),
+        _gb('d', 2600),
+      ]);
+      final favorites = _FavoriteEvents(const []);
+      final players = _FavoritePlayers(const []);
+      final container = _container(
+        feed,
+        favoritesNotifier: favorites,
+        playersNotifier: players,
+        hearted: const {'c'},
+      );
+      await _loaded(container);
+      expect(_ids(container), ['a', 'b', 'c', 'd']);
+
+      players.replacePlayers([_favoritePlayer()]);
+      await _settle(() => _ids(container).first == 'c');
+      expect(_ids(container), ['c', 'a', 'b', 'd']);
+
+      final notifier = container.read(forYouEventsProvider.notifier);
+      notifier.readerAway = true;
+      players.replacePlayers(const []);
+      await _settle(
+        () =>
+            container.read(eventFavoritePlayersCacheProvider)['c']?.count == 0,
+      );
+      favorites.replaceFavorites([_favorite('d')]);
+      await _settle(() => _ids(container).first == 'd');
+      expect(_ids(container), ['d', 'c', 'a', 'b']);
+
+      notifier.readerAway = false;
+      await _settle(() => _ids(container).join() == 'dabc');
+      expect(_ids(container), ['d', 'a', 'b', 'c']);
     });
 
     test(
-      'leaves out a live event whose section has no boards to show',
+      'starring an event reorders at once when the session order stays',
       () async {
         final feed = _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]);
+        final favorites = _FavoriteEvents(const []);
         final container = _container(
           feed,
-          liveIds: const ['a', 'c'],
-          boardless: const {'c'},
+          liveIds: const ['b'],
+          favoritesNotifier: favorites,
         );
         await _loaded(container);
-        await _settle(() => count(container) != null);
+        expect(_ids(container), ['b', 'a', 'c']);
 
-        expect(count(container), 1);
-      },
-    );
+        // a is already first in the session order, but now leads the live b.
+        favorites.replaceFavorites([_favorite('a')]);
+        await _settle(() => _ids(container).join(',') == 'a,b,c');
+        expect(_ids(container), ['a', 'b', 'c']);
 
-    test(
-      'is 0 with nothing in play, and unknown before the first page',
-      () async {
-        final gate = Completer<void>();
-        final feed = _Feed([_gb('a', 2900)], gate: gate.future);
-        final live = StreamController<List<String>>();
-        addTearDown(live.close);
-        final container = _container(feed, liveStream: live.stream);
-        final sub = container.listen(forYouEventsProvider, (_, __) {});
-        addTearDown(sub.close);
-        final ids = container.listen(liveGroupBroadcastIdsProvider, (_, __) {});
-        addTearDown(ids.close);
-
-        live.add(const []);
-        await _settle(
-          () => container.read(liveGroupBroadcastIdsProvider).hasValue,
-        );
-        expect(count(container), 0);
-
-        // In play, but the feed has no page yet: it cannot say how many.
-        live.add(const ['a']);
-        await _settle(
-          () => container.read(liveGroupBroadcastIdsProvider).value!.isNotEmpty,
-        );
-        await Future<void>.delayed(Duration.zero);
-        expect(count(container), isNull);
-        // The button then leaves the number out of what it says.
-        expect(
-          LiveFirstCapsule.semanticsLabelFor(
-            on: false,
-            liveCount: count(container),
-            subject: 'events',
-          ),
-          'Show live events first',
-        );
-
-        gate.complete();
-        await _settle(() => count(container) == 1);
+        favorites.replaceFavorites(const []);
+        await _settle(() => _ids(container).join(',') == 'b,a,c');
+        expect(_ids(container), ['b', 'a', 'c']);
       },
     );
   });
@@ -442,6 +545,29 @@ void main() {
   });
 }
 
+FavoriteEvent _favorite(String eventId, {DateTime? createdAt, String? name}) {
+  final at = createdAt ?? DateTime.utc(2026, 11, 21);
+  return FavoriteEvent(
+    id: 'fav-$eventId',
+    userId: 'user-1',
+    eventId: eventId,
+    eventName: name ?? 'Event $eventId',
+    metadata: const <String, dynamic>{},
+    createdAt: at,
+    updatedAt: at,
+  );
+}
+
+FavoritePlayer _favoritePlayer() => FavoritePlayer(
+  id: 'fav-player-1',
+  userId: 'user-1',
+  fideId: '1',
+  playerName: 'Favorite Player',
+  metadata: const <String, dynamic>{},
+  createdAt: DateTime.utc(2026, 11, 21),
+  updatedAt: DateTime.utc(2026, 11, 21),
+);
+
 Games _board(String eventId) => Games(
   id: 'g_$eventId',
   roundId: 'r_$eventId',
@@ -474,7 +600,12 @@ Games _board(String eventId) => Games(
   avgElo: 2695,
 );
 
-GroupBroadcast _gb(String id, int elo, {String timeControl = 'standard'}) {
+GroupBroadcast _gb(
+  String id,
+  int elo, {
+  String timeControl = 'standard',
+  int? endedDaysAgo,
+}) {
   final now = DateTime.now();
   return GroupBroadcast(
     id: id,
@@ -482,14 +613,13 @@ GroupBroadcast _gb(String id, int elo, {String timeControl = 'standard'}) {
     name: 'Event $id',
     search: const [],
     maxAvgElo: elo,
-    dateStart: now.subtract(const Duration(days: 1)),
-    dateEnd: now.add(const Duration(days: 3)),
+    dateStart: now.subtract(Duration(days: 1 + (endedDaysAgo ?? 0))),
+    dateEnd: endedDaysAgo == null
+        ? now.add(const Duration(days: 3))
+        : now.subtract(Duration(days: endedDaysAgo)),
     timeControl: timeControl,
   );
 }
-
-StateController<bool> _flag(ProviderContainer container) =>
-    container.read(homeEventsLiveFirstProvider.notifier);
 
 List<String> _ids(ProviderContainer container) =>
     container.read(forYouEventsProvider).events.map((e) => e.id).toList();
@@ -500,9 +630,22 @@ ProviderContainer _container(
   Stream<List<String>>? liveStream,
   FilterPopupState? filters,
   Set<String> boardless = const {},
+  List<FavoriteEvent> favorites = const [],
+  _FavoriteEvents? favoritesNotifier,
+  List<FavoritePlayer> favoritePlayers = const [],
+  _FavoritePlayers? playersNotifier,
+  Set<String> hearted = const {},
 }) {
   final container = ProviderContainer(
-    overrides: _overrides(feed, liveIds, liveStream, boardless),
+    overrides: _overrides(
+      feed,
+      liveIds,
+      liveStream,
+      boardless,
+      favoritesNotifier ?? _FavoriteEvents(favorites),
+      playersNotifier ?? _FavoritePlayers(favoritePlayers),
+      hearted,
+    ),
   );
   addTearDown(container.dispose);
   if (filters != null) {
@@ -516,14 +659,17 @@ List<Override> _overrides(
   List<String> liveIds, [
   Stream<List<String>>? liveStream,
   Set<String> boardless = const {},
+  _FavoriteEvents? favorites,
+  _FavoritePlayers? favoritePlayers,
+  Set<String> hearted = const {},
 ]) => [
   groupBroadcastRepositoryProvider.overrideWithValue(feed),
-  gameRepositoryProvider.overrideWithValue(_Boards(boardless)),
+  gameRepositoryProvider.overrideWithValue(_Boards(boardless, hearted)),
   forYouFeedLocalStorageProvider.overrideWithValue(
     ForYouFeedLocalStorage(_Database()),
   ),
-  favoriteEventsProvider.overrideWith(_NoFavoriteEvents.new),
-  favoritePlayersProviderNew.overrideWith(_NoFavoritePlayers.new),
+  favoriteEventsProvider.overrideWith(() => favorites!),
+  favoritePlayersProviderNew.overrideWith(() => favoritePlayers!),
   liveGroupBroadcastIdsProvider.overrideWith(
     (ref) => liveStream ?? Stream.value(liveIds),
   ),
@@ -598,6 +744,22 @@ class _Feed implements GroupBroadcastRepository {
     ];
   }
 
+  final List<List<String>> starsAsked = [];
+
+  /// Starred events that are over or not yet on.
+  Set<String> notCurrent = const {};
+
+  @override
+  Future<List<GroupBroadcast>> getCurrentGroupBroadcastsByIds(
+    List<String> ids,
+  ) async {
+    starsAsked.add(List.of(ids));
+    return [
+      for (final event in ranked)
+        if (ids.contains(event.id) && !notCurrent.contains(event.id)) event,
+    ];
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) =>
       throw StateError('Unexpected feed call: ${invocation.memberName}');
@@ -606,9 +768,10 @@ class _Feed implements GroupBroadcastRepository {
 /// One board for every event, but the [boardless] ones, whose sections
 /// hide themselves.
 class _Boards implements GameRepository {
-  _Boards([this.boardless = const {}]);
+  _Boards([this.boardless = const {}, this.hearted = const {}]);
 
   final Set<String> boardless;
+  final Set<String> hearted;
 
   @override
   Future<Map<String, List<Games>>> getForYouTopGamesByEventIds({
@@ -623,7 +786,10 @@ class _Boards implements GameRepository {
   Future<Map<String, List<int>>> getForYouFavoritePlayerFideIdsByEventIds({
     required List<String> eventIds,
     required List<int> favoriteFideIds,
-  }) async => {};
+  }) async => {
+    for (final id in eventIds)
+      if (hearted.contains(id)) id: const [1],
+  };
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -650,12 +816,33 @@ class _Database implements AppDatabase {
       throw StateError('Unexpected database call: ${invocation.memberName}');
 }
 
-class _NoFavoriteEvents extends FavoriteEventsNotifier {
+class _FavoriteEvents extends FavoriteEventsNotifier {
+  _FavoriteEvents(List<FavoriteEvent> events)
+    : _events = List<FavoriteEvent>.unmodifiable(events);
+
+  List<FavoriteEvent> _events;
+
   @override
-  Future<List<FavoriteEvent>> build() async => const [];
+  Future<List<FavoriteEvent>> build() async => _events;
+
+  void reload() => state = const AsyncValue.loading();
+
+  void replaceFavorites(List<FavoriteEvent> events) {
+    _events = List<FavoriteEvent>.unmodifiable(events);
+    state = AsyncValue.data(_events);
+  }
 }
 
-class _NoFavoritePlayers extends FavoritePlayersNotifierNew {
+class _FavoritePlayers extends FavoritePlayersNotifierNew {
+  _FavoritePlayers(this._players);
+
+  List<FavoritePlayer> _players;
+
   @override
-  Future<List<FavoritePlayer>> build() async => const [];
+  Future<List<FavoritePlayer>> build() async => _players;
+
+  void replacePlayers(List<FavoritePlayer> players) {
+    _players = players;
+    state = AsyncValue.data(players);
+  }
 }

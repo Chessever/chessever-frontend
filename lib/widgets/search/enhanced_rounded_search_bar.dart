@@ -93,8 +93,8 @@ class EnhancedRoundedSearchBar extends ConsumerStatefulWidget {
   final VoidCallback? onClearSearchField;
   final int filterBadgeCount;
 
-  /// Bare glyph controls drawn inside the field, before the filter glyph
-  /// (the home Events bar's Live first). See [SimpleSearchBar.actions].
+  /// Bare glyph controls drawn inside the field, before the filter glyph.
+  /// See [SimpleSearchBar.actions].
   final List<Widget>? fieldActions;
   final Key? textFieldKey;
   final Key? filterButtonKey;

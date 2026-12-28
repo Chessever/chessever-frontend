@@ -12,6 +12,8 @@ import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart'
     show EventFallbackArtwork, EventMenuTrigger;
 import 'package:chessever2/widgets/event_card/event_context_menu.dart';
+import 'package:chessever2/widgets/event_card/event_next_round_provider.dart'
+    show lateRoundLabel;
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/retrying_network_image.dart';
@@ -368,7 +370,11 @@ String? _roundLine(EventCardData card, DateTime now) {
       card.nextRoundAt ?? (card.state == 'upcoming' ? card.startsAt : null);
   if (time == null) return null;
   final next = DateTime.tryParse(time);
-  if (next == null || !next.isAfter(now)) return null;
+  if (next == null) return null;
+  if (card.nextRoundAt != null && card.isLateAt(next, now)) {
+    return '${round.isEmpty ? 'Next round' : round} · $lateRoundLabel';
+  }
+  if (!next.isAfter(now)) return null;
   if (card.nextRoundDateOnly) {
     final day = DateFormat.MMMd('en_US').format(next.toUtc());
     return round.isEmpty ? 'Next round · $day' : '$round · $day';
