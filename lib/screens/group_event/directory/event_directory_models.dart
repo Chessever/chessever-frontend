@@ -1,11 +1,7 @@
-import 'package:chessever2/providers/event_favorite_players_provider.dart';
-import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
-import 'package:chessever2/screens/group_event/providers/sorting_all_event_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
 /// The desktop Events directory's scopes, in the same order and words.
@@ -558,64 +554,4 @@ Map<String, List<EventCardData>> monthSections(
       ),
     if (undated.isNotEmpty) 'Dates to be confirmed': undated,
   };
-}
-
-/// Use the same ranking as the phone's Current list. A directory card can
-/// combine several sections, so match all their group IDs to local favorites.
-List<EventCardData> rankCurrent(
-  WidgetRef ref,
-  Iterable<EventCardData> cards,
-  Set<String> liveIds,
-) {
-  final players = ref.watch(eventFavoritePlayersCacheProvider);
-  final stars = <String, DateTime>{};
-  if (cards.any((card) => card.groupIds.isNotEmpty)) {
-    final favorites = ref.watch(favoriteEventsProvider).valueOrNull;
-    if (favorites != null) {
-      for (final favorite in favorites) {
-        stars[favorite.eventId] = favorite.createdAt;
-      }
-    }
-  }
-  final broadcasts = Map<GroupEventCardModel, EventCardData>.identity();
-  final calendar = <EventCardData>[];
-  for (final card in cards) {
-    if (card.groupIds.isEmpty) {
-      calendar.add(card);
-      continue;
-    }
-    final id = card.groupIds.reduce((a, b) {
-      final starred = stars[b];
-      if (starred != null) {
-        return stars[a] == null || starred.isAfter(stars[a]!) ? b : a;
-      }
-      if (stars.containsKey(a)) return a;
-      return (players[b]?.count ?? 0) > (players[a]?.count ?? 0) ? b : a;
-    });
-    final event = GroupEventCardModel(
-      id: id,
-      title: card.title,
-      dates: '',
-      maxAvgElo: card.maxAvgElo,
-      pinnedAt: card.pinnedAt,
-      timeUntilStart: '',
-      tourEventCategory: card.isLiveAmong(liveIds)
-          ? TourEventCategory.live
-          : TourEventCategory.ongoing,
-      timeControl: '',
-      startDate: DateTime.tryParse(card.start ?? card.startsAt ?? ''),
-      endDate: DateTime.tryParse(card.end ?? ''),
-    );
-    broadcasts[event] = card;
-  }
-  final ranked = ref
-      .watch(tournamentSortingServiceProvider)
-      .sortBasedOnFavorite(
-        tours: broadcasts.keys.toList(),
-        favorites: stars.keys.toList(),
-        favoriteTimestamps: stars,
-        eventFavoritePlayersMap: players,
-        prioritizePins: true,
-      );
-  return [for (final event in ranked) broadcasts[event]!, ...calendar];
 }
