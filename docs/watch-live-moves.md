@@ -65,3 +65,17 @@ constantly during play, so it needs its own plan and the owner's yes.
 
 Do steps 1 to 4 in the next iPhone version. Do not pull 40.13.1 out of review for it:
 the watch works without it, only up to 10 seconds late.
+
+## Also for the next Apple Watch version
+
+Found while building the Android watch app, decided on 28 December 2026. No release for
+them alone: they go out together with this branch.
+
+- **After checkmate the evaluation bar is full for the winner.** Done in the shared rules
+  and in Swift, commit cb486dd37 on `t3/wear-os-play`.
+- **A round that starts while its tournament is open does not appear.** `RoundBoards.run`
+  reads the rounds once and stops when no board is in play, so the page must be left and
+  opened again. To do in Swift, as `RoundBoards.kt` does it: read the rounds again about
+  every five minutes, about each minute while a round is due and has no move, each watch
+  with a few random seconds. Boards already read must be read again when the round has
+  moved on, or their old "not started" row hides that they are live.
