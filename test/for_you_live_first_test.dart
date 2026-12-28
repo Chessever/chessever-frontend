@@ -14,6 +14,7 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
@@ -289,26 +290,48 @@ void main() {
       expect(_ids(container), ['s2', 's1', 'h2', 'h1', 'o1', 'r1']);
     });
 
-    test('a hearted event from a later page does not jump up', () async {
+    test('holds still for a reader down the list, and catches up at the '
+        'top', () async {
       final feed = _Feed([
         for (var i = 0; i < 25; i++) _gb('e$i', 2800 - i * 10),
       ]);
+      final live = StreamController<List<String>>();
+      addTearDown(live.close);
       final container = _container(
         feed,
+        liveStream: live.stream,
         favoritePlayers: [_favoritePlayer()],
-        hearted: const {'e23'},
+        hearted: const {'e22'},
       );
+      live.add(const []);
       await _loaded(container);
       final notifier = container.read(forYouEventsProvider.notifier);
+      final inOrder = [for (var i = 0; i < 25; i++) 'e$i'];
+
+      // A page with a hearted event, and an event going live, move nothing.
+      notifier.readerAway = true;
       await notifier.loadMore();
-      await _settle(() => _ids(container).length == 25);
       await _settle(
         () =>
-            container.read(eventFavoritePlayersCacheProvider)['e23']?.count ==
+            container.read(eventFavoritePlayersCacheProvider)['e22']?.count ==
             1,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 10));
-      expect(_ids(container), [for (var i = 0; i < 25; i++) 'e$i']);
+      live.add(const ['e10']);
+      await _settle(
+        () => container.read(forYouEventsProvider).events.any(
+          (event) => event.tourEventCategory == TourEventCategory.live,
+        ),
+      );
+      expect(_ids(container), inOrder);
+
+      notifier.readerAway = false;
+      await _settle(() => _ids(container).first == 'e22');
+      expect(_ids(container), [
+        'e22',
+        'e10',
+        for (final id in inOrder)
+          if (id != 'e22' && id != 'e10') id,
+      ]);
     });
 
     test(

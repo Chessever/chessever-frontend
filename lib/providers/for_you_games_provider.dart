@@ -184,9 +184,10 @@ Map<String, ForYouEventGamesSnapshot> mergeForYouTopGameSnapshots({
 }) {
   var changed =
       replace && !setEquals(current.keys.toSet(), incoming.keys.toSet());
-  final merged = replace
-      ? <String, ForYouEventGamesSnapshot>{}
-      : <String, ForYouEventGamesSnapshot>{...current};
+  final merged =
+      replace
+          ? <String, ForYouEventGamesSnapshot>{}
+          : <String, ForYouEventGamesSnapshot>{...current};
 
   for (final entry in incoming.entries) {
     final existing = current[entry.key];
@@ -290,8 +291,16 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   Timer? _queuedTopGamesTimer;
   DateTime? _topGamesReadAt;
 
-  /// Whether the reader is down the list. Set by the feed's widget.
-  bool readerAway = false;
+  /// Whether the reader is down the list. Set by the feed's widget. The order
+  /// holds still meanwhile ([_present]) and catches up back at the top, after
+  /// the scroll that got there.
+  bool get readerAway => _readerAway;
+  bool _readerAway = false;
+  set readerAway(bool away) {
+    if (away == _readerAway) return;
+    _readerAway = away;
+    if (!away) Future.microtask(_republish);
+  }
   final Set<String> _handledFinishedTopGameRefreshes = <String>{};
   // The live-board check ([checkLiveBoards]): each event's tours, read once
   // per feed load, and per event the boards in play a fetch was last asked
@@ -309,11 +318,6 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   // below them. Fetched by id whenever the live set changes and shown in the
   // live block; a page that later brings one in takes it over.
   List<GroupEventCardModel> _liveExtras = const <GroupEventCardModel>[];
-  // Ids that came with a later page. Hearted events among them stay where
-  // their page put them, so they do not jump above what the reader already
-  // sees; live ones still move up. Cleared on a first page and when the whole
-  // session is re-ranked.
-  final Set<String> _laterPageIds = <String>{};
   // Live ids fetched once and not shown in this feed (its filters keep them
   // out, or no event answers to them): never fetched again.
   final Set<String> _unlistedLiveIds = <String>{};
@@ -1026,17 +1030,19 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       const appliedFilters = todayFeedFilters;
 
       // Parse filters
-      final formatFilters = appliedFilters.formatsAndStates
-          .where(
-            (f) => ['blitz', 'rapid', 'standard'].contains(f.toLowerCase()),
-          )
-          .map((f) => f.toLowerCase())
-          .toList();
+      final formatFilters =
+          appliedFilters.formatsAndStates
+              .where(
+                (f) => ['blitz', 'rapid', 'standard'].contains(f.toLowerCase()),
+              )
+              .map((f) => f.toLowerCase())
+              .toList();
 
-      final statusFilters = appliedFilters.formatsAndStates
-          .where((f) => ['live', 'completed'].contains(f.toLowerCase()))
-          .map((f) => f.toLowerCase())
-          .toSet();
+      final statusFilters =
+          appliedFilters.formatsAndStates
+              .where((f) => ['live', 'completed'].contains(f.toLowerCase()))
+              .map((f) => f.toLowerCase())
+              .toSet();
 
       final minElo = appliedFilters.minElo;
       final maxElo = appliedFilters.maxElo;
@@ -1114,9 +1120,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       // their latest categories rather than overwriting them with the earlier
       // startup snapshot.
       final currentLiveIds = _getLiveIdsSnapshot();
-      models = models
-          .map((model) => model.withLiveIds(currentLiveIds))
-          .toList();
+      models = models.map((model) => model.withLiveIds(currentLiveIds)).toList();
 
       // Only now: a page whose boards failed was not shown, and the next
       // request has to cover it again.
@@ -1128,7 +1132,6 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
       // Update state
       if (isInitial) {
-        _laterPageIds.clear();
         final hasGenuinelyNewEvent =
             _sessionEventOrder.isNotEmpty &&
             models.any((event) => !_sessionEventOrder.containsKey(event.id));
@@ -1219,11 +1222,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         }
       } else {
         final existingIds = _sessionEvents.map((event) => event.id).toSet();
-        final newModels = models
-            .where((event) => !existingIds.contains(event.id))
-            .toList();
+        final newModels =
+            models.where((event) => !existingIds.contains(event.id)).toList();
         final sortedNewModels = _sortPageOnceForSession(newModels);
-        _laterPageIds.addAll(sortedNewModels.map((event) => event.id));
         state = state.copyWith(
           events: _present([..._sessionEvents, ...sortedNewModels]),
           hasMore: dbHasMore,
@@ -1339,37 +1340,52 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   /// Keep the base session order separate so pinning and unpinning never
   /// reshuffle the rest of the feed. Today's order ([homeEventsOrder]) is
   /// laid over it, with the live events below the loaded pages included.
-  List<GroupEventCardModel> _present(List<GroupEventCardModel> session) {
+  ///
+  /// While the reader is down the list ([readerAway]) what is on screen keeps
+  /// its place and new events join at the end; the order is laid out again
+  /// back at the top. [reorder] lays it out at once, for a star the reader
+  /// just pressed.
+  List<GroupEventCardModel> _present(
+    List<GroupEventCardModel> session, {
+    bool reorder = false,
+  }) {
     _sessionEvents = session;
     final liveIds = _liveIds();
     final loaded = {for (final event in session) event.id};
-    final extras = [
+    final events = [
+      ...session,
       for (final event in _liveExtras)
-        if (!loaded.contains(event.id) && isLiveEvent(event, liveIds)) event,
+        if (!loaded.contains(event.id) && _keepsLiveExtra(event, liveIds))
+          event,
     ];
-    final events = extras.isEmpty ? session : [...session, ...extras];
+    if (readerAway && !reorder && state.events.isNotEmpty) {
+      final waiting = {for (final event in events) event.id: event};
+      return [
+        for (final shown in state.events) ?waiting.remove(shown.id),
+        ...waiting.values,
+      ];
+    }
     final favorites = ref.read(favoriteEventsProvider).valueOrNull;
-    final starredIds = {
-      for (final favorite in favorites ?? const <FavoriteEvent>[])
-        if (favorite.eventId.isNotEmpty) favorite.eventId,
-    };
     final players = ref.read(eventFavoritePlayersCacheProvider);
-    final eventById = {for (final event in events) event.id: event};
-    final heartedIds = <String>{
-      for (final entry in players.entries)
-        if (entry.value.count > 0 &&
-            (!_laterPageIds.contains(entry.key) ||
-                (eventById[entry.key] != null &&
-                    isLiveEvent(eventById[entry.key]!, liveIds))))
-          entry.key,
-    };
     return homeEventsOrder(
       events,
       liveIds: liveIds,
-      starredIds: starredIds,
-      heartedIds: heartedIds,
+      starredIds: {
+        for (final favorite in favorites ?? const <FavoriteEvent>[])
+          if (favorite.eventId.isNotEmpty) favorite.eventId,
+      },
+      heartedIds: {
+        for (final event in events)
+          if (players[event.id]?.hasFavorites ?? false) event.id,
+      },
     );
   }
+
+  /// Whether an event below the loaded pages is still listed: while it is in
+  /// play, and after that until a reader down the list is back at the top.
+  bool _keepsLiveExtra(GroupEventCardModel event, Set<String> liveIds) =>
+      isLiveEvent(event, liveIds) ||
+      readerAway && state.events.any((shown) => shown.id == event.id);
 
   /// Shows the session order again, laid out in Today's order as it stands.
   void _republish() {
@@ -1379,7 +1395,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     state = state.copyWith(events: next, error: state.error);
   }
 
-  /// The live events, loaded or kept below the pages, that [page] does not
+  /// The live events, loaded or kept for Live first, that [page] does not
   /// hold: what a first page would otherwise drop from the live block.
   List<GroupEventCardModel> _liveRowsOutside(List<GroupEventCardModel> page) {
     final liveIds = _liveIds();
@@ -1428,7 +1444,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     // Kept events whose play has ended are not shown.
     _liveExtras = [
       for (final event in _liveExtras)
-        if (isLiveEvent(event, liveIds)) event,
+        if (_keepsLiveExtra(event, liveIds)) event,
     ];
 
     // A live id names an event by id, or by name for a few configured ones.
@@ -1685,7 +1701,6 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     if (!_pendingFavoritePlayerOrderHydration || state.events.isEmpty) return;
 
     final sortedEvents = _sortLikeCurrentTab(_sessionEvents);
-    _laterPageIds.clear();
     _sessionEventOrder
       ..clear()
       ..addEntries(
@@ -1705,7 +1720,6 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   void _reapplySessionOrderForFavoriteChange() {
     if (!mounted || state.events.isEmpty) return;
 
-    _laterPageIds.clear();
     final sortedEvents = _sortLikeCurrentTab(_sessionEvents);
     final previous = _sessionEvents;
     var orderChanged = previous.length != sortedEvents.length;
@@ -1718,7 +1732,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       }
     }
     if (!orderChanged) {
-      final next = _present(_sessionEvents);
+      final next = _present(_sessionEvents, reorder: true);
       if (!listEquals(next, state.events)) {
         state = state.copyWith(events: next);
       }
@@ -1731,7 +1745,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         sortedEvents.indexed.map((entry) => MapEntry(entry.$2.id, entry.$1)),
       );
     _nextSessionEventOrder = sortedEvents.length;
-    state = state.copyWith(events: _present(sortedEvents));
+    state = state.copyWith(events: _present(sortedEvents, reorder: true));
   }
 
   void _maybeFinalizePendingFavoritePlayerOrder() {
@@ -1768,14 +1782,8 @@ bool _sameFavoriteEventIdSet(
   if (previous == null) return next.isEmpty;
   if (previous.length != next.length) return false;
   return setEquals(
-    {
-      for (final f in previous)
-        if (f.eventId.isNotEmpty) f.eventId,
-    },
-    {
-      for (final f in next)
-        if (f.eventId.isNotEmpty) f.eventId,
-    },
+    {for (final f in previous) if (f.eventId.isNotEmpty) f.eventId},
+    {for (final f in next) if (f.eventId.isNotEmpty) f.eventId},
   );
 }
 
@@ -1941,9 +1949,8 @@ class _ForYouPinActionController implements ForYouPinAction {
     required String tourId,
   }) async {
     final storage = _ref.read(forYouPinStorageProvider);
-    final snapshot = _ref
-        .read(forYouEventSnapshotProvider(eventId))
-        .valueOrNull;
+    final snapshot =
+        _ref.read(forYouEventSnapshotProvider(eventId)).valueOrNull;
     final mode = resolvePinToggleMode(
       isManualPinned:
           snapshot?.manualPinnedIds.contains(gameId) ??
@@ -1973,11 +1980,8 @@ class _ForYouPinActionController implements ForYouPinAction {
     }
 
     final selectedBroadcast = _ref.read(selectedBroadcastModelProvider);
-    final selectedTourId = _ref
-        .read(tourDetailScreenProvider)
-        .valueOrNull
-        ?.aboutTourModel
-        .id;
+    final selectedTourId =
+        _ref.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id;
 
     if (selectedBroadcast?.id == eventId &&
         selectedTourId != null &&
@@ -2000,70 +2004,71 @@ class _ForYouPinActionController implements ForYouPinAction {
 /// The card widgets consume their own live row data, but this wrapper keeps the
 /// section subscribed to the same rendered live rows and refreshes the snapshot
 /// as soon as a displayed game finishes.
-final forYouEventGamesWithAutoRefreshProvider = Provider.autoDispose
-    .family<AsyncValue<ForYouEventGamesSnapshot>, String>((ref, eventId) {
-      final snapshotAsync = ref.watch(forYouEventSnapshotProvider(eventId));
+final forYouEventGamesWithAutoRefreshProvider = Provider.autoDispose.family<
+  AsyncValue<ForYouEventGamesSnapshot>,
+  String
+>((ref, eventId) {
+  final snapshotAsync = ref.watch(forYouEventSnapshotProvider(eventId));
 
-      return snapshotAsync.when(
-        data: (snapshot) {
-          final displayedGames = snapshot.visibleGames.take(kGamesPerEvent);
-          final displayedLiveGames = displayedGames
-              .where(shouldSubscribeToLiveGame)
-              .toList(growable: false);
+  return snapshotAsync.when(
+    data: (snapshot) {
+      final displayedGames = snapshot.visibleGames.take(kGamesPerEvent);
+      final displayedLiveGames = displayedGames
+          .where(shouldSubscribeToLiveGame)
+          .toList(growable: false);
 
-          if (displayedLiveGames.isNotEmpty) {
-            final shouldWatchLiveFinishes = ref.watch(shouldStreamProvider);
-            if (!shouldWatchLiveFinishes) {
-              return AsyncValue.data(snapshot);
-            }
-
-            final watchedGameIds = displayedLiveGames
-                .map((game) => game.gameId)
-                .toList(growable: false);
-            final updatesAsync = ref.watch(
-              gameUpdatesBatchStreamProvider(
-                LiveGamesBatchKey(
-                  scopeId: 'for_you:$eventId:${snapshot.tourId}',
-                  gameIds: displayedLiveGames.map((game) => game.gameId),
-                ),
-              ).select(
-                (async) => async.whenData(
-                  (updates) => _LiveGameStatusProjection.fromUpdates(
-                    watchedGameIds,
-                    updates,
-                  ),
-                ),
-              ),
-            );
-
-            updatesAsync.whenData((updates) {
-              for (final status in updates.statuses) {
-                if (status.status != null &&
-                    _isFinishedStatus(status.status!)) {
-                  Future.microtask(() {
-                    try {
-                      ref
-                          .read(forYouEventsProvider.notifier)
-                          .refreshTopGamesForEvent(
-                            eventId,
-                            finishedGameId: status.gameId,
-                            finishedStatus: status.status!,
-                          );
-                    } on StateError {
-                      // The section can be disposed while a stream event is queued.
-                    }
-                  });
-                }
-              }
-            });
-          }
-
+      if (displayedLiveGames.isNotEmpty) {
+        final shouldWatchLiveFinishes = ref.watch(shouldStreamProvider);
+        if (!shouldWatchLiveFinishes) {
           return AsyncValue.data(snapshot);
-        },
-        loading: () => const AsyncValue.loading(),
-        error: (e, st) => AsyncValue.error(e, st),
-      );
-    });
+        }
+
+        final watchedGameIds = displayedLiveGames
+            .map((game) => game.gameId)
+            .toList(growable: false);
+        final updatesAsync = ref.watch(
+          gameUpdatesBatchStreamProvider(
+            LiveGamesBatchKey(
+              scopeId: 'for_you:$eventId:${snapshot.tourId}',
+              gameIds: displayedLiveGames.map((game) => game.gameId),
+            ),
+          ).select(
+            (async) => async.whenData(
+              (updates) => _LiveGameStatusProjection.fromUpdates(
+                watchedGameIds,
+                updates,
+              ),
+            ),
+          ),
+        );
+
+        updatesAsync.whenData((updates) {
+          for (final status in updates.statuses) {
+            if (status.status != null && _isFinishedStatus(status.status!)) {
+              Future.microtask(() {
+                try {
+                  ref
+                      .read(forYouEventsProvider.notifier)
+                      .refreshTopGamesForEvent(
+                        eventId,
+                        finishedGameId: status.gameId,
+                        finishedStatus: status.status!,
+                      );
+                } on StateError {
+                  // The section can be disposed while a stream event is queued.
+                }
+              });
+            }
+          }
+        });
+      }
+
+      return AsyncValue.data(snapshot);
+    },
+    loading: () => const AsyncValue.loading(),
+    error: (e, st) => AsyncValue.error(e, st),
+  );
+});
 
 @immutable
 class _LiveGameStatusProjection {
