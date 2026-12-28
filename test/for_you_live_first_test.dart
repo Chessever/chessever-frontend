@@ -355,7 +355,7 @@ void main() {
       expect(feed.starsAsked, hasLength(2));
     });
 
-    test('stars go with the account, also through a reload', () async {
+    test('the last star goes, and stars go with the account', () async {
       final favorites = _FavoriteEvents([_favorite('c')]);
       final container = _container(
         _Feed([_gb('a', 2900), _gb('b', 2800), _gb('c', 2700)]),
@@ -365,7 +365,15 @@ void main() {
       await container.read(favoriteEventsProvider.future);
       await _loaded(container);
       await _settle(() => _ids(container).first == 'c');
+      // Nothing of the start is left that would lay Today out again.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
 
+      favorites.replaceFavorites(const []);
+      await _settle(() => _ids(container).first == 'a');
+      expect(_ids(container), ['a', 'b', 'c']);
+
+      favorites.replaceFavorites([_favorite('b')]);
+      await _settle(() => _ids(container).first == 'b');
       favorites.reload();
       await Future<void>.delayed(Duration.zero);
       favorites.replaceFavorites(const []);
