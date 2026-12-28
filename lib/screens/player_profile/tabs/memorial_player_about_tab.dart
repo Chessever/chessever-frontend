@@ -1,15 +1,15 @@
 import 'dart:math' as math;
 
 import 'package:chessever2/repository/gamebase/memorial_player_about.dart';
+import 'package:chessever2/screens/player_profile/widgets/player_about_story.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/country_utils.dart';
-import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-/// The historical knowledge layer embedded in the regular, analytics-rich
-/// About tab for a Memorial player.
+/// A Memorial player's life story, under the header of their About tab.
+/// Statistics stay off this page: on a phone they only pushed it down.
 class MemorialPlayerKnowledge extends StatelessWidget {
   const MemorialPlayerKnowledge({
     super.key,
@@ -27,10 +27,9 @@ class MemorialPlayerKnowledge extends StatelessWidget {
     final name = memorialNaturalName(
       player.name.isEmpty ? fallbackName : player.name,
     );
-    final summary =
-        about?.summary.isNotEmpty == true
-            ? about!.summary
-            : memorialGeneratedSummary(overview: overview, name: name);
+    final summary = about?.summary.isNotEmpty == true
+        ? about!.summary
+        : memorialGeneratedSummary(overview: overview, name: name);
     final highlights = (about?.achievements ?? const [])
         .where((item) => !isMemorialPeakRatingAchievement(item.label))
         .toList(growable: false);
@@ -38,231 +37,69 @@ class MemorialPlayerKnowledge extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        PlayerAboutFacts(facts: _facts(overview)),
+        SizedBox(height: 14.h),
+        PlayerAboutStory(summary: summary, highlights: highlights),
         if (overview.history?.points.isNotEmpty == true) ...[
+          SizedBox(height: 14.h),
           _HistoricalRatingsCard(overview: overview),
-          const SizedBox(height: 24),
         ],
-        _KnowledgeCard(
-          title: 'Life and career',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _LifeFacts(overview: overview),
-              const SizedBox(height: 24),
-              for (var index = 0; index < summary.length; index++) ...[
-                Text(
-                  summary[index],
-                  style: AppTypography.textSmRegular.copyWith(
-                    color: context.colors.textSecondary,
-                    height: 1.65,
-                  ),
-                ),
-                if (index != summary.length - 1) const SizedBox(height: 12),
-              ],
-              if (highlights.isNotEmpty) ...[
-                const SizedBox(height: 28),
-                Text(
-                  'Career highlights',
-                  style: AppTypography.textMdBold.copyWith(
-                    color: context.colors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                for (final highlight in highlights)
-                  _CareerHighlight(highlight: highlight),
-              ],
-            ],
-          ),
-        ),
         if (overview.sources.isNotEmpty) ...[
-          const SizedBox(height: 24),
-          _SourcesCard(sources: overview.sources),
+          SizedBox(height: 14.h),
+          PlayerAboutSources(sources: overview.sources),
         ],
       ],
     );
   }
-}
 
-class _KnowledgeCard extends StatelessWidget {
-  const _KnowledgeCard({required this.title, required this.child});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
-      decoration: BoxDecoration(
-        color: context.colors.surface,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: AppTypography.textLgBold.copyWith(
-              color: context.colors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 20),
-          child,
-        ],
-      ),
-    );
-  }
-}
-
-class _LifeFacts extends StatelessWidget {
-  const _LifeFacts({required this.overview});
-
-  final MemorialPlayerOverview overview;
-
-  @override
-  Widget build(BuildContext context) {
+  static List<PlayerAboutFact> _facts(MemorialPlayerOverview overview) {
     final player = overview.player;
     final about = overview.about;
+    final age = memorialAge(player.birthDate, player.deathDate);
     final honoraryTitle = memorialHonoraryTitle(about);
     final titleYear =
         honoraryTitle?.year ??
         memorialTitleAwardYear(about?.achievements ?? const [], player.title);
-    final federationName =
-        player.fed.trim().isEmpty
-            ? 'Unknown'
-            : CountryUtils.getCountryName(player.fed).trim();
-    final ratingSpan = overview.history?.ratingListSpan;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final columns = constraints.maxWidth >= 560 ? 3 : 2;
-        const gap = 18.0;
-        final width = (constraints.maxWidth - (gap * (columns - 1))) / columns;
-        final facts = <Widget>[
-          _LifeFact(
-            label: 'Born',
-            value: formatMemorialProfileDate(player.birthDate),
-            detail: about?.birthPlace,
-          ),
-          _LifeFact(
-            label: 'Died',
-            value: formatMemorialProfileDate(player.deathDate),
-            detail: about?.deathPlace,
-          ),
-          _LifeFact(
-            label: 'Chess title',
-            value: honoraryTitle?.label ?? memorialExpandedTitle(player.title),
-            detail: titleYear == null ? null : 'Awarded $titleYear',
-          ),
-          _LifeFact(
-            label: 'Federation',
-            value: federationName.isEmpty ? player.fed : federationName,
-            detail: player.fed.trim().isEmpty ? null : player.fed,
-          ),
-          _LifeFact(
-            label: 'Historical FIDE ID',
-            value:
-                player.fideId?.trim().isNotEmpty == true
-                    ? player.fideId!.trim()
-                    : 'Not assigned',
-            detail: memorialFideStatusLabel(player.fideIdStatus),
-          ),
-          if (ratingSpan != null)
-            _LifeFact(
-              label: 'Rating-list record',
-              value:
-                  '${formatMemorialPeriod(ratingSpan.firstPeriod)} to '
-                  '${formatMemorialPeriod(ratingSpan.lastPeriod)}',
-            ),
-        ];
-
-        return Wrap(
-          spacing: gap,
-          runSpacing: 20,
-          children: [
-            for (final fact in facts) SizedBox(width: width, child: fact),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _LifeFact extends StatelessWidget {
-  const _LifeFact({required this.label, required this.value, this.detail});
-
-  final String label;
-  final String value;
-  final String? detail;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: AppTypography.textXsMedium.copyWith(
-            color: context.colors.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 5),
-        Text(
-          value,
-          style: AppTypography.textSmBold.copyWith(
-            color: context.colors.textPrimary,
-          ),
-        ),
-        if (detail?.trim().isNotEmpty == true) ...[
-          const SizedBox(height: 4),
-          Text(
-            detail!.trim(),
-            style: AppTypography.textXsRegular.copyWith(
-              color: context.colors.textSecondary,
-              height: 1.35,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-class _CareerHighlight extends StatelessWidget {
-  const _CareerHighlight({required this.highlight});
-
-  final MemorialPlayerAchievement highlight;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 13),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 62,
-            child: Text(
-              highlight.year,
-              style: AppTypography.textXsBold.copyWith(
-                color: context.colors.titleAccent,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              highlight.label,
-              style: AppTypography.textSmRegular.copyWith(
-                color: context.colors.textSecondary,
-                height: 1.45,
-              ),
-            ),
-          ),
-        ],
+    final peakPeriod = overview.history?.peakPeriod;
+    return [
+      (
+        label: 'Born',
+        value: formatMemorialProfileDate(player.birthDate),
+        detail: about?.birthPlace,
       ),
-    );
+      (
+        label: 'Died',
+        value: formatMemorialProfileDate(player.deathDate),
+        detail: [
+          if (age != null) 'Aged $age',
+          if (about?.deathPlace?.trim() case final place?
+              when place.isNotEmpty)
+            place,
+        ].join(' · '),
+      ),
+      if (honoraryTitle != null || player.title?.trim().isNotEmpty == true)
+        (
+          label: 'Chess title',
+          value: honoraryTitle?.label ?? memorialExpandedTitle(player.title),
+          detail: titleYear == null ? null : 'Awarded $titleYear',
+        ),
+      if (player.ratingClassical > 0)
+        (
+          label: 'Peak classical',
+          value: player.ratingClassical.toString(),
+          detail: peakPeriod == null
+              ? null
+              : formatMemorialProfileDate(peakPeriod),
+        ),
+      // The row above the page shows the ID. A reused one leads to another
+      // player's FIDE page, so say so.
+      if (player.fideIdStatus?.trim().toLowerCase() == 'reused')
+        (
+          label: 'FIDE ID',
+          value: player.fideId?.trim() ?? 'Not assigned',
+          detail: memorialFideStatusLabel(player.fideIdStatus),
+        ),
+    ];
   }
 }
 
@@ -291,10 +128,9 @@ class _HistoricalRatingsCardState extends State<_HistoricalRatingsCard> {
     final history = widget.overview.history!;
     final availableTypes = _availableTypes;
     if (availableTypes.isEmpty) return const SizedBox.shrink();
-    final selected =
-        availableTypes.contains(_selectedType)
-            ? _selectedType
-            : availableTypes.first;
+    final selected = availableTypes.contains(_selectedType)
+        ? _selectedType
+        : availableTypes.first;
     final points = history.pointsFor(selected);
     final ratings = points
         .map((point) => point.ratingFor(selected))
@@ -311,7 +147,7 @@ class _HistoricalRatingsCardState extends State<_HistoricalRatingsCard> {
       (total, point) => total + (point.gamesFor(selected) ?? 0),
     );
 
-    return _KnowledgeCard(
+    return PlayerAboutCard(
       title: 'Historical ratings',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -410,10 +246,9 @@ class _RatingTypeTab extends StatelessWidget {
               Text(
                 memorialRatingTypeLabel(type),
                 style: AppTypography.textSmMedium.copyWith(
-                  color:
-                      selected
-                          ? context.colors.textPrimary
-                          : context.colors.textSecondary,
+                  color: selected
+                      ? context.colors.textPrimary
+                      : context.colors.textSecondary,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
@@ -421,10 +256,9 @@ class _RatingTypeTab extends StatelessWidget {
               Container(
                 height: 2,
                 decoration: BoxDecoration(
-                  color:
-                      selected
-                          ? context.colors.titleAccent
-                          : Colors.transparent,
+                  color: selected
+                      ? context.colors.titleAccent
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -505,10 +339,9 @@ class _RatingHistoryPainter extends CustomPainter {
     final chartHeight = math.max(1.0, size.height - top - bottom);
     final valueRange = math.max(1, maxValue - minValue);
 
-    final guidePaint =
-        Paint()
-          ..color = guideColor
-          ..strokeWidth = 1;
+    final guidePaint = Paint()
+      ..color = guideColor
+      ..strokeWidth = 1;
     for (var index = 0; index < 3; index++) {
       final fraction = index / 2;
       final y = top + chartHeight * fraction;
@@ -563,85 +396,6 @@ class _RatingHistoryPainter extends CustomPainter {
       oldDelegate.lineColor != lineColor ||
       oldDelegate.guideColor != guideColor ||
       oldDelegate.labelColor != labelColor;
-}
-
-class _SourcesCard extends StatelessWidget {
-  const _SourcesCard({required this.sources});
-
-  final List<MemorialPlayerSource> sources;
-
-  @override
-  Widget build(BuildContext context) {
-    return _KnowledgeCard(
-      title: 'Sources',
-      child: Column(
-        children: [
-          for (var index = 0; index < sources.length; index++) ...[
-            _SourceLink(source: sources[index]),
-            if (index != sources.length - 1) const SizedBox(height: 8),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _SourceLink extends StatelessWidget {
-  const _SourceLink({required this.source});
-
-  final MemorialPlayerSource source;
-
-  Future<void> _open(BuildContext context) async {
-    final uri = Uri.tryParse(source.url);
-    try {
-      if (uri != null &&
-          await launchUrl(uri, mode: LaunchMode.externalApplication)) {
-        return;
-      }
-    } catch (_) {
-      // Fall through to the app's transient failure message.
-    }
-    if (!context.mounted) return;
-    showAppSnack(
-      context,
-      'Could not open this source.',
-      tone: AppSnackTone.danger,
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      link: true,
-      label: 'Open source: ${source.label}',
-      child: InkWell(
-        onTap: () => _open(context),
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  source.label,
-                  style: AppTypography.textSmMedium.copyWith(
-                    color: context.colors.textPrimary,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Icon(
-                Icons.open_in_new_rounded,
-                size: 18,
-                color: context.colors.textSecondary,
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 String memorialRatingTypeLabel(MemorialRatingType type) => switch (type) {
@@ -714,6 +468,22 @@ String formatMemorialPeriod(String value) {
   return '${shortMonths[month - 1]} ${match.group(1)}';
 }
 
+/// The player's age at death, when both dates are known to the day.
+int? memorialAge(String? born, String? died) {
+  final day = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+  if (!day.hasMatch(born?.trim() ?? '') || !day.hasMatch(died?.trim() ?? '')) {
+    return null;
+  }
+  final from = DateTime.tryParse(born!.trim());
+  final to = DateTime.tryParse(died!.trim());
+  if (from == null || to == null || !to.isAfter(from)) return null;
+  // January 1 often stands for a birthday nobody recorded.
+  if (from.month == 1 && from.day == 1) return null;
+  final beforeBirthday =
+      to.month < from.month || to.month == from.month && to.day < from.day;
+  return to.year - from.year - (beforeBirthday ? 1 : 0);
+}
+
 String _periodForPoint(MemorialRatingHistoryPoint point) =>
     '${point.year.toString().padLeft(4, '0')}-'
     '${point.month.toString().padLeft(2, '0')}';
@@ -730,10 +500,9 @@ List<String> memorialGeneratedSummary({
 }) {
   final player = overview.player;
   final title = memorialExpandedTitle(player.title);
-  final federationName =
-      player.fed.trim().isEmpty
-          ? ''
-          : CountryUtils.getCountryName(player.fed).trim();
+  final federationName = player.fed.trim().isEmpty
+      ? ''
+      : CountryUtils.getCountryName(player.fed).trim();
   final first =
       '$name was ${RegExp(r'^[AEIOU]', caseSensitive: false).hasMatch(title) ? 'an' : 'a'} '
       '${title == 'Not recorded' ? 'titled chess player' : title}'
