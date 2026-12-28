@@ -6,9 +6,12 @@ Under load Supabase Realtime drops changes for up to three minutes and reports
 no error. `LiveCatchUp` (`lib/repository/supabase/game/live_catch_up.dart`)
 finds them for every card and board: all live rows pass through its `follow`.
 
-- One small shared read when a running clock reaches zero, when an open stream
-  is silent for 25, then 50, then 100 s, shortly after a silence ends, about
-  15 s after a result, and every 5 minutes in any case. Never two within 10 s.
+- One small shared read 10 to 20 s after a running clock reached zero, when an
+  open stream is silent for 25 to 50 s, then 50, then 100 s, 2 to 5 s after such
+  a silence ends, about 15 s after a result that came without a new move, and
+  every 5 minutes in any case. Never two within 10 s.
+- A game without a move is asked for only when the event page's own read says
+  that it has begun (`noteBegun`), so pages of pairings cost nothing.
 - Only a game that moved on is read in full, and the row goes into the same
   stream. The Supabase client sends its own old copy again with every change,
   so a repair is laid over it until the feed brings something newer.

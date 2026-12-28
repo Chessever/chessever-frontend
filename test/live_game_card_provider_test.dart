@@ -249,7 +249,8 @@ void main() {
         server.swallows = true;
         server.play('g0');
         expect(server.ply(server.shown, 'g0'), 20);
-        server.wait(12);
+        // 7 s to zero, and at most 20 more.
+        server.wait(28);
         expect(server.ply(server.shown, 'g0'), 21);
 
         // The feed is back with the other game, and its copy is still old.
@@ -268,10 +269,10 @@ void main() {
         server.wait(5);
         server.swallows = true;
         server.play('g0');
-        server.wait(35);
+        server.wait(52);
         expect(server.ply(server.shown, 'g0'), 21);
         server.play('g0', status: '1-0');
-        server.wait(35);
+        server.wait(52);
         expect(server.shown['g0']!.status, '1-0');
         expect(server.ply(server.shown, 'g0'), 22);
         // Over: nobody asks for it again.
@@ -286,11 +287,11 @@ void main() {
       fakeAsync((async) {
         final server = _Server(async);
         server.wait(5);
-        server.play('g0', status: '1-0');
+        server.play('g0', moves: false, status: '1-0');
         server.swallows = true;
         server.play('g0', status: '1-0');
         server.wait(20);
-        expect(server.finals.single.pgn, 'ply 22');
+        expect(server.finals.single.pgn, 'ply 21');
       });
     });
 
@@ -441,6 +442,27 @@ void main() {
       print('reads a minute: 20 rapid boards $busy, 4 classical $classical, '
           'one classical board $board, 20 rapid without a feed $outage, '
           'that board without a feed $boardOutage');
+      late _Server blitz;
+      fakeAsync((async) {
+        // A 3+2 round: a move about every 5 s, the games end one by one.
+        blitz = _Server(async, games: 20, clock: 8);
+        final random = Random(3);
+        final next = List.generate(20, (_) => random.nextInt(8));
+        final ends = List.generate(20, (_) => 200 + random.nextInt(500));
+        for (var second = 0; second < 720; second++) {
+          for (var i = 0; i < 20; i++) {
+            if (second < next[i] || next[i] < 0) continue;
+            final over = second >= ends[i];
+            blitz.play('g$i', status: over ? '1-0' : '*');
+            next[i] = over ? -1 : second + 1 + random.nextInt(9);
+          }
+          blitz.wait(1);
+        }
+      });
+      // ignore: avoid_print
+      print('a 3+2 round of 12 minutes: ${blitz.lightReads} light reads');
+      expect(blitz.lightReads, lessThan(8));
+      expect(blitz.fullReads, 0);
       expect(busy.light, lessThan(0.4));
       expect(busy.full, 0);
       expect(classical.light, lessThan(2.4));

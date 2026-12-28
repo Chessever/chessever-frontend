@@ -49,7 +49,7 @@ bool _isFinished(LiveGameUpdate row) =>
 ///
 /// A healthy, busy page costs one small read in five minutes, and no page
 /// more than one in ten seconds. docs/agents/clocks-and-ratings.md names the
-/// other copies of this rule.
+/// other copies of this rule; their numbers are the same.
 class LiveCatchUp {
   LiveCatchUp({
     required this.readMarks,
@@ -105,6 +105,11 @@ class LiveCatchUp {
     Duration(seconds: 50),
     Duration(seconds: 100),
   ];
+
+  /// The first one spreads widely: every reader loses the feed in the same
+  /// second.
+  Duration _quietWait(int step) =>
+      step == 0 ? _wait(_quiet[0], _quiet[1]) : _wait(_quiet[min(step, 2)]);
   static const Duration _sweep = Duration(minutes: 5);
   static const Duration _betweenLooks = Duration(seconds: 10);
   static const Duration _readLimit = Duration(seconds: 10);
@@ -490,17 +495,23 @@ class _Feed {
   void _settle(LiveRows previous) {
     for (final row in rows.values) {
       final earlier = previous[row.gameId];
-      if (earlier != null && !_isFinished(earlier) && _isFinished(row)) {
+      // A result that brings a move is the whole row. One without can have
+      // come before the last move.
+      if (earlier != null &&
+          !_isFinished(earlier) &&
+          _isFinished(row) &&
+          earlier.lastMove == row.lastMove &&
+          _time(earlier.lastMoveTime) == _time(row.lastMoveTime)) {
         _owner._lookAfterResult(row);
       }
     }
-    _quietAt = _owner._elapsed + _owner._wait(LiveCatchUp._quiet.first);
-    _planZeros();
+    _quietAt = _owner._elapsed + _owner._quietWait(0);
+    _planZeros(opened: previous.isEmpty);
     _emit(rows);
     _owner._plan();
   }
 
-  void _planZeros() {
+  void _planZeros({required bool opened}) {
     final now = _owner._now();
     _zeros.removeWhere((id, _) => rows[id] == null || !_isRunning(rows[id]!));
     for (final row in rows.values) {
@@ -521,10 +532,14 @@ class _Feed {
         moved,
         _owner._elapsed +
             (left.isNegative ? Duration.zero : left) +
-            _owner._wait(
-              const Duration(seconds: 1),
-              const Duration(seconds: 4),
-            ),
+            // Rows that just came from the server know nothing newer. In fast
+            // games a clock often touches zero just before the move arrives.
+            (opened && left.isNegative
+                ? _owner._quietWait(0)
+                : _owner._wait(
+                    const Duration(seconds: 10),
+                    const Duration(seconds: 20),
+                  )),
       );
     }
   }
@@ -535,14 +550,16 @@ class _Feed {
     _soonAt = null;
     _doubted.removeWhere((id) => answered?[id] == revisions[id]);
     _sweepAt = now + _owner._wait(LiveCatchUp._sweep);
-    final found = rows.keys.any(repaired.contains);
+    // One find proves the feed broken for every game of this look.
+    final found = repaired.isNotEmpty;
     _quietStep = found ? 0 : min(_quietStep + 1, 2);
-    _quietAt = now + _owner._wait(LiveCatchUp._quiet[_quietStep]);
+    _quietAt = now + _owner._quietWait(_quietStep);
     // Not answered, or doubted anew meanwhile.
     if (_doubted.isNotEmpty) _soonAt = _quietAt;
     for (final zero in _zeros.values) {
       if (zero.at > now) continue;
-      zero.at = now + _owner._wait(LiveCatchUp._quiet[min(zero.looks, 2)]);
+      if (found) zero.looks = 0;
+      zero.at = now + _owner._quietWait(zero.looks);
       zero.looks++;
     }
   }

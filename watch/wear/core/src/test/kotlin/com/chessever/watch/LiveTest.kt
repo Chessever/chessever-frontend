@@ -92,9 +92,9 @@ class LiveTest {
         val running = backgroundScope.launch { live.run(::find) }
         delay(5_000)
         table = row(5, "two")
-        delay(40_000)
+        delay(52_000)
         assertEquals("two", live.current.value.games.single().lastMove)
-        table = row(50, "three", "1-0")
+        table = row(60, "three", "1-0")
         delay(60_000)
         assertEquals("1-0" to "three", live.current.value.games.single().let { it.status to it.lastMove })
         // Over: nothing more to ask for.
@@ -146,7 +146,7 @@ class LiveTest {
             assertTrue(reads < 6, "$ahead minutes ahead: $reads reads")
             // The feed swallows one.
             table = row(999)
-            delay(32_000)
+            delay(52_000)
             assertEquals("m999", live.current.value.games.single().lastMove, "$ahead minutes ahead")
             running.cancel()
         }

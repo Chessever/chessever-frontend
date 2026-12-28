@@ -356,11 +356,13 @@ class LiveGames(
                 // An abandoned game is not asked for ever.
                 val playing = state.value.games.filter { it.isPlaying && Duration.between(it.movedAt ?: Instant.EPOCH, serverNow()).toHours() < 3 }
                 if (playing.isEmpty()) awaitCancellation()
-                var wait = QUIET[min(looks, 2)] * (1 + Random.nextDouble() * 0.2)
+                // Every reader loses the feed in the same second, so the first wait spreads widely.
+                var wait = QUIET[min(looks, 2)] * (1 + Random.nextDouble() * if (looks == 0) 1.0 else 0.2)
                 soonAt?.let { wait = min(wait, (it - steady()) / 1000.0) }
                 for (game in playing) if (atZero[game.id] != game.movedAt) {
                     val left = game.sideToMove?.let { game.remainingSeconds(it, serverNow()) } ?: continue
-                    wait = min(wait, left + 1 + Random.nextDouble() * 3)
+                    // A clock often touches zero just before the move arrives.
+                    wait = min(wait, left + 10 + Random.nextDouble() * 10)
                 }
                 // Every five minutes in any case, and never twice within ten seconds.
                 val ago = (steady() - last) / 1000
