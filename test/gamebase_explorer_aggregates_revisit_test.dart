@@ -61,7 +61,7 @@ void main() {
   final afterE5 = afterE4.play(NormalMove.fromUci('e7e5'));
 
   Future<void> settle() =>
-      Future<void>.delayed(const Duration(milliseconds: 350));
+      Future<void>.delayed(const Duration(milliseconds: 600));
 
   test(
     'a back-step shows the cached move table at once, with no request',

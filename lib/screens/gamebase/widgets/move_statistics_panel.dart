@@ -4,6 +4,7 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'dart:async';
 
 import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/repository/gamebase/move_count_queue.dart';
 import 'package:chessever2/screens/gamebase/utils/space_position_draft.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/library/widgets/menu_preview_surface.dart';
@@ -882,8 +883,8 @@ class _MoveStatisticsTable extends HookConsumerWidget {
         !ref.watch(explorerDepthUnlockedProvider) &&
         explorerNextStepLocked(explorerNotifier.accessPly);
 
-    // Start the inline page alongside statistics. A resolved small page can
-    // render immediately, without waiting for the independent aggregate query.
+    // The inline page follows the statistics: one question at a time, and
+    // none for a position the reader only steps through.
     final startingFen = state.game?.startingFen.trim() ?? '';
     final exactFenSession =
         (startingFen.isNotEmpty && !_isStandardStartingFen(startingFen)) ||
@@ -902,7 +903,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
     );
     final requestedInlineQuery = useState<GamebasePositionGamesQuery?>(null);
     useEffect(() {
-      if (state.currentFen.trim().isEmpty) return null;
+      if (state.isLoading || state.currentFen.trim().isEmpty) return null;
       final timer = Timer(_kExplorerGamesWarmSettle, () {
         // Back on a position whose page is still held from minutes ago: ask
         // again before attaching, so neither the table's layout nor the
@@ -912,7 +913,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
         ref.read(explorerGamesPrefetchProvider).preload([inlineQuery]);
       });
       return timer.cancel;
-    }, [inlineQuery]);
+    }, [inlineQuery, state.isLoading]);
     final inlinePage =
         requestedInlineQuery.value == inlineQuery
             ? ref.watch(positionGamesProvider(inlineQuery)).valueOrNull
@@ -978,8 +979,12 @@ class _MoveStatisticsTable extends HookConsumerWidget {
         filters: state.filters,
         rows: sortedAggregates.length,
       );
+      // Deep in a game each list costs the server too much to fetch ahead:
+      // there it starts with the finger on the chip.
       final network =
-          kExplorerGamesPrefetchEveryRow
+          state.exploredMoves.length > 20
+              ? const <GamebasePositionGamesQuery>[]
+              : kExplorerGamesPrefetchEveryRow
               ? everyRow
               : everyRow
                   .take(1 + kExplorerGamesPrefetchRows)
@@ -1024,13 +1029,13 @@ class _MoveStatisticsTable extends HookConsumerWidget {
     // sheet here with its own header, its own list and different cards; the
     // reader is looking at the same explorer, so they get the same table.
     final fenOnlyGames =
-        exactFenSession ||
-        (!state.isLoading &&
-            state.moveAggregates.isEmpty &&
-            _isPastIndexedAggregateWindow(
-              state: state,
-              effectiveMoveNumber: effectiveMoveNumber,
-            ));
+        !state.isLoading &&
+        (exactFenSession ||
+            (state.moveAggregates.isEmpty &&
+                _isPastIndexedAggregateWindow(
+                  state: state,
+                  effectiveMoveNumber: effectiveMoveNumber,
+                )));
 
     // Mirrors the inline-games condition in `_buildListChildren` — the page
     // grid, the bottom reserve and the physics all hinge on the strip really
@@ -1083,7 +1088,15 @@ class _MoveStatisticsTable extends HookConsumerWidget {
                 )
             : null;
     final gamesUseFenEndpoint = stripEndpoint.value?.useFen ?? fenOnlyGames;
-    final showSkeleton = state.isLoading && !hasStaleData && !showInlineGames;
+    // The last moves shown stay, dimmed and out of reach, until the next
+    // position's are there. The skeleton is for a table with none yet.
+    final lastShown = useRef<GamebaseExplorerState?>(null);
+    if (!state.isLoading) {
+      lastShown.value = state.moveAggregates.isEmpty ? null : state;
+    }
+    final waiting = state.isLoading && !hasStaleData && !showInlineGames;
+    final dimmed = waiting ? lastShown.value : null;
+    final showSkeleton = waiting && dimmed == null;
     final pagesGames = showInlineGames && pageMetrics != null;
 
     final movesHeader = ExplorerMovesHeader(
@@ -1283,6 +1296,31 @@ class _MoveStatisticsTable extends HookConsumerWidget {
                       ),
                     ),
                   )
+                  : dimmed != null
+                  ? IgnorePointer(
+                    child: Opacity(
+                      opacity: 0.45,
+                      child: wrapScroll(
+                        ListView(
+                          controller: scrollController,
+                          padding: listPadding,
+                          physics: physics,
+                          children: _buildListChildren(
+                            context,
+                            ref,
+                            dimmed,
+                            aggregates: applyExplorerMoveSort(
+                              dimmed.moveAggregates,
+                              sort.value,
+                              dimmed.currentFen,
+                            ),
+                            nextStepCrossesLimit: false,
+                            showInlineGames: false,
+                          ),
+                        ),
+                      ),
+                    ),
+                  )
                   : wrapScroll(
                     ListView(
                       controller: scrollController,
@@ -1384,6 +1422,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
                 return;
               }
             }
+            ref.read(moveCountQueueProvider).moveChosen();
             if (onMove != null) {
               onMove!(aggregate.uci);
             } else {

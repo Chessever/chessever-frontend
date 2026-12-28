@@ -6,6 +6,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/repository/gamebase/move_count_queue.dart';
 import 'package:chessever2/repository/supabase/game_analysis_quota_repository.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
@@ -608,11 +609,16 @@ String? reportDatabaseGameId(GamesTourModel game) =>
 GameReportBookLookup? _gamebaseBookLookup(Ref ref) {
   final repository = ref.read(gamebaseRepositoryProvider);
   if (!repository.hasApiKey) return null;
+  final counts = ref.read(moveCountQueueProvider);
   return (fen, uci, path) async {
     // Same request the board's opening-explorer panel makes: handing over the
     // move line is what lets the backend answer past its indexed opening
     // window, where a fen-only query returns an empty tree.
-    final response = await repository.getMoveAggregates(fen: fen, moves: path);
+    final response = await counts.ask(
+      fen: fen,
+      moves: path,
+      send: () => repository.getMoveAggregates(fen: fen, moves: path),
+    );
     for (final aggregate in response.data.moves) {
       if (gamebaseAggregateMatchesMove(aggregate.uci, uci)) {
         return aggregate.total;
