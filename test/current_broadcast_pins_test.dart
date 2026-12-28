@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
-  test('Current ranks stars and pins within the live ordering', () {
+  test('Current ranks stars, pins and hearts within the live ordering', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
     final sorter = container.read(tournamentSortingServiceProvider);
@@ -58,14 +58,19 @@ void main() {
       'rating',
       'live',
     ]);
-    final liveFirst = liveEventsFirst(whenRated, const {'live', 'older'});
-    expect(liveFirst.map((e) => e.id), [
-      'older',
-      'live',
+    final ordered = homeEventsOrder(
+      whenRated,
+      liveIds: const {'live', 'older'},
+      starredIds: const {'star', 'star-pin'},
+      heartedIds: const {'favorite', 'older'},
+    );
+    expect(ordered.map((e) => e.id), [
       'star',
       'star-pin',
       'newer',
+      'older',
       'favorite',
+      'live',
       'rating',
     ]);
     expect(rank(cards).map((e) => e.id), [

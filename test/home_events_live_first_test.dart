@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
@@ -13,18 +11,12 @@ import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart'
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
 import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
-import 'package:chessever2/screens/group_event/providers/sorting_all_event_provider.dart';
-import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
-import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Trello #1420, home: Live first floats over the Events lists on every
-/// segment, in words that count the live events, lists Current's live events
-/// first, and says why when there is nothing to lift. The field's filter
-/// glyph lost its tile.
+/// Home's Events lists and Today share one order: starred (live first), admin
+/// pins, hearted (live first), other live, the rest.
 void main() {
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
@@ -101,27 +93,127 @@ void main() {
       expect(identical(liveEventsFirst(all, const <String>{}), all), isTrue);
     });
 
-    test('anyLiveEvent asks the list on screen when there is one', () {
-      // A live id filtered out of Current is not a live event to show.
-      expect(
-        anyLiveEvent(liveIds: const {'x'}, currentEvents: [_card('a')]),
-        isFalse,
-      );
-      expect(
-        anyLiveEvent(
-          liveIds: const <String>{},
-          currentEvents: [_card('a', live: true)],
-        ),
-        isTrue,
-      );
-      expect(anyLiveEvent(liveIds: const {'x'}), isTrue);
-      expect(anyLiveEvent(liveIds: const <String>{}), isFalse);
-    });
-
     test('homeLiveEventIds prefers the strict stream once it has a value', () {
       expect(homeLiveEventIds(strict: const ['s'], mirror: const ['m']), {'s'});
       expect(homeLiveEventIds(strict: const [], mirror: const ['m']), isEmpty);
       expect(homeLiveEventIds(strict: null, mirror: const ['m']), {'m'});
+    });
+  });
+
+  group('homeEventsOrder', () {
+    List<String> ids(List<GroupEventCardModel> events) =>
+        events.map((e) => e.id).toList();
+
+    test('puts starred above live, pins, hearted and the rest', () {
+      final events = [
+        _card('a'),
+        _card('live', live: true),
+        _card('pin', pinnedAt: DateTime.utc(2026, 11, 20)),
+        _card('heart'),
+        _card('star'),
+        _card('rest'),
+      ];
+      expect(
+        ids(
+          homeEventsOrder(
+            events,
+            liveIds: const {'live'},
+            starredIds: const {'star'},
+            heartedIds: const {'heart'},
+          ),
+        ),
+        ['star', 'pin', 'heart', 'live', 'a', 'rest'],
+      );
+    });
+
+    test('orders admin pins newest first, ties by id', () {
+      final events = [
+        _card('older', pinnedAt: DateTime.utc(2026, 11, 19)),
+        _card('newer', pinnedAt: DateTime.utc(2026, 11, 21)),
+        _card('same-b', pinnedAt: DateTime.utc(2026, 11, 20)),
+        _card('same-a', pinnedAt: DateTime.utc(2026, 11, 20)),
+      ];
+      expect(ids(homeEventsOrder(events)), [
+        'newer',
+        'same-a',
+        'same-b',
+        'older',
+      ]);
+    });
+
+    test('puts hearted above other live events', () {
+      final events = [_card('live', live: true), _card('heart'), _card('rest')];
+      expect(
+        ids(
+          homeEventsOrder(
+            events,
+            liveIds: const {'live'},
+            heartedIds: const {'heart'},
+          ),
+        ),
+        ['heart', 'live', 'rest'],
+      );
+    });
+
+    test('puts live first inside starred and hearted groups', () {
+      final events = [
+        _card('star'),
+        _card('star-live', live: true),
+        _card('heart'),
+        _card('heart-live', live: true),
+        _card('live', live: true),
+      ];
+      expect(
+        ids(
+          homeEventsOrder(
+            events,
+            liveIds: const {'star-live', 'heart-live', 'live'},
+            starredIds: const {'star', 'star-live'},
+            heartedIds: const {'heart', 'heart-live'},
+          ),
+        ),
+        ['star-live', 'star', 'heart-live', 'heart', 'live'],
+      );
+    });
+
+    test('an event belongs to the first group that fits', () {
+      final events = [
+        _card('both', live: true, pinnedAt: DateTime.utc(2026, 11, 20)),
+        _card('pin-heart', pinnedAt: DateTime.utc(2026, 11, 20)),
+      ];
+      expect(
+        ids(
+          homeEventsOrder(
+            events,
+            liveIds: const {'both'},
+            starredIds: const {'both'},
+            heartedIds: const {'both', 'pin-heart'},
+          ),
+        ),
+        ['both', 'pin-heart'],
+      );
+    });
+
+    test('returns the same list when nothing moves', () {
+      final events = [
+        _card('star'),
+        _card('pin', pinnedAt: DateTime.utc(2026, 11, 20)),
+        _card('heart'),
+        _card('live', live: true),
+        _card('rest'),
+      ];
+      expect(
+        identical(
+          homeEventsOrder(
+            events,
+            liveIds: const {'live'},
+            starredIds: const {'star'},
+            heartedIds: const {'heart'},
+          ),
+          events,
+        ),
+        isTrue,
+      );
     });
   });
 
@@ -145,7 +237,7 @@ void main() {
         ProviderSubscription<AsyncValue<List<GroupEventCardModel>>>,
       )
     >
-    currentList({bool liveFirst = false}) async {
+    currentList() async {
       final container = ProviderContainer(
         overrides: [
           appDatabaseProvider.overrideWithValue(_FakeAppDatabase()),
@@ -170,7 +262,6 @@ void main() {
       await container.read(favoriteEventsProvider.future);
       container.read(selectedGroupCategoryProvider.notifier).state =
           GroupEventCategory.current;
-      container.read(homeEventsLiveFirstProvider.notifier).state = liveFirst;
       final sub = container.listen(groupEventScreenProvider, (_, __) {});
       addTearDown(sub.close);
       for (var i = 0; i < 40 && !sub.read().hasValue; i++) {
@@ -183,201 +274,14 @@ void main() {
       ProviderSubscription<AsyncValue<List<GroupEventCardModel>>> sub,
     ) => sub.read().requireValue.map((e) => e.id).toList();
 
-    test('keeps its ranking while Live first is off', () async {
+    test('loads live events first', () async {
       final (_, sub) = await currentList();
-      expect(ids(sub), ['gb_top', 'gb_live', 'gb_open']);
-    });
-
-    test('loads live events first while Live first is on', () async {
-      final (_, sub) = await currentList(liveFirst: true);
       expect(ids(sub), ['gb_live', 'gb_top', 'gb_open']);
-    });
-
-    test(
-      're-publishes on a press and restores the ranking on release',
-      () async {
-        final (container, sub) = await currentList();
-        final flag = container.read(homeEventsLiveFirstProvider.notifier);
-
-        flag.state = true;
-        expect(ids(sub), ['gb_live', 'gb_top', 'gb_open']);
-
-        flag.state = false;
-        expect(ids(sub), ['gb_top', 'gb_live', 'gb_open']);
-      },
-    );
-
-    group('as the Events tab shows it', () {
-      // The screen re-ranks the list it is handed by favourites and hearts
-      // (sortBasedOnFavorite), which on its own would undo Live first.
-      Future<List<String>> shown({
-        required bool liveFirst,
-        List<String> starred = const [],
-      }) async {
-        final (container, sub) = await currentList(liveFirst: liveFirst);
-        return currentEventsDisplayOrder(
-          events: sub.read().requireValue,
-          sorter: container.read(tournamentSortingServiceProvider),
-          favorites: starred,
-          liveFirst: liveFirst,
-          liveIds: const {'gb_live'},
-        ).map((e) => e.id).toList();
-      }
-
-      test('keeps its ranking while Live first is off', () async {
-        expect(await shown(liveFirst: false), ['gb_top', 'gb_live', 'gb_open']);
-      });
-
-      test('lists the live event first while Live first is on', () async {
-        expect(await shown(liveFirst: true), ['gb_live', 'gb_top', 'gb_open']);
-      });
-
-      test('puts live events above starred ones', () async {
-        expect(await shown(liveFirst: true, starred: const ['gb_open']), [
-          'gb_live',
-          'gb_open',
-          'gb_top',
-        ]);
-        // Off, the star leads as before.
-        expect(await shown(liveFirst: false, starred: const ['gb_open']), [
-          'gb_open',
-          'gb_top',
-          'gb_live',
-        ]);
-      });
-    });
-  });
-
-  group('home Live first helpers', () {
-    test('the Events count is Current\'s events in play under its filters, '
-        'refetched as the live set changes', () async {
-      final live = StreamController<List<String>>();
-      addTearDown(live.close);
-      final repository = _FakeGroupBroadcastRepository(
-        liveCurrent: [
-          _broadcast('a'),
-          _broadcast('b', 'blitz'),
-          _broadcast('c'),
-        ],
-      );
-      final container = ProviderContainer(
-        overrides: [
-          liveGroupBroadcastIdsProvider.overrideWith((ref) => live.stream),
-          groupBroadcastRepositoryProvider.overrideWithValue(repository),
-        ],
-      );
-      addTearDown(container.dispose);
-      final count = container.listen(eventsLiveEventCountProvider, (_, __) {});
-      addTearDown(count.close);
-      Future<void> settle() async {
-        for (var i = 0; i < 20; i++) {
-          await Future<void>.delayed(Duration.zero);
-        }
-      }
-
-      // Nothing in play is a known 0, not an unknown.
-      live.add(const []);
-      await settle();
-      expect(count.read(), 0);
-
-      // In play, then answered: 'x' is not on Current.
-      live.add(const ['a', 'b', 'x']);
-      await settle();
-      expect(count.read(), 2);
-      expect(repository.currentByIds.last, ['a', 'b', 'x']);
-
-      // The filters narrow it, as Current shows it.
-      container.read(eventAppliedFilterProvider.notifier).state =
-          defaultFilterPopupState.copyWith(formatsAndStates: {'Standard'});
-      await settle();
-      expect(count.read(), 1);
-
-      // A new live event is asked for and counted.
-      live.add(const ['a', 'b', 'c']);
-      await settle();
-      expect(count.read(), 2);
-    });
-
-    test(
-      'the Events count keeps its last answer through a failed refetch',
-      () async {
-        final live = StreamController<List<String>>();
-        addTearDown(live.close);
-        final repository = _FakeGroupBroadcastRepository(
-          liveCurrent: [_broadcast('a')],
-        );
-        final container = ProviderContainer(
-          overrides: [
-            liveGroupBroadcastIdsProvider.overrideWith((ref) => live.stream),
-            groupBroadcastRepositoryProvider.overrideWithValue(repository),
-          ],
-        );
-        addTearDown(container.dispose);
-        final count = container.listen(
-          eventsLiveEventCountProvider,
-          (_, __) {},
-        );
-        addTearDown(count.close);
-        Future<void> settle() async {
-          for (var i = 0; i < 20; i++) {
-            await Future<void>.delayed(Duration.zero);
-          }
-        }
-
-        live.add(const ['a']);
-        await settle();
-        expect(count.read(), 1);
-
-        repository.failByIds = true;
-        live.add(const ['a', 'b']);
-        await settle();
-        expect(count.read(), 1);
-      },
-    );
-
-    test('the button is there while something is live, while the count is '
-        'unknown, or while on', () {
-      expect(showsHomeLiveFirst(liveCount: 0, on: false), isFalse);
-      expect(showsHomeLiveFirst(liveCount: 2, on: false), isTrue);
-      expect(showsHomeLiveFirst(liveCount: null, on: false), isTrue);
-      expect(showsHomeLiveFirst(liveCount: 0, on: true), isTrue);
-    });
-
-    test('a press that finds nothing says why', () {
-      final blitz = defaultFilterPopupState.copyWith(
-        formatsAndStates: {'Blitz'},
-      );
-      // Nothing in play: nothing is live, filters or not.
-      expect(
-        noLiveEventsMessage(liveIds: const {}, filters: blitz),
-        kNoLiveEventsRightNowMessage,
-      );
-      // In play but kept out by the filters: say so, not "nothing live".
-      expect(
-        noLiveEventsMessage(liveIds: const {'x'}, filters: blitz),
-        kNoLiveEventsMatchFiltersMessage,
-      );
-      expect(
-        noLiveEventsMessage(
-          liveIds: const {'x'},
-          filters: defaultFilterPopupState.copyWith(
-            eloRange: const RangeValues(2600, kFilterMaxElo),
-          ),
-        ),
-        kNoLiveEventsMatchFiltersMessage,
-      );
-      expect(
-        noLiveEventsMessage(
-          liveIds: const {'x'},
-          filters: defaultFilterPopupState,
-        ),
-        kNoLiveEventsRightNowMessage,
-      );
     });
   });
 }
 
-GroupEventCardModel _card(String id, {bool live = false}) =>
+GroupEventCardModel _card(String id, {bool live = false, DateTime? pinnedAt}) =>
     GroupEventCardModel(
       id: id,
       title: 'Event $id',
@@ -390,22 +294,8 @@ GroupEventCardModel _card(String id, {bool live = false}) =>
       timeControl: 'Standard',
       endDate: null,
       startDate: null,
+      pinnedAt: pinnedAt,
     );
-
-/// An event on Current, ongoing by the clock.
-GroupBroadcast _broadcast(String id, [String timeControl = 'standard']) {
-  final now = DateTime.now();
-  return GroupBroadcast(
-    id: id,
-    createdAt: DateTime.utc(2026),
-    name: 'Event $id',
-    search: ['Event $id'],
-    maxAvgElo: 2600,
-    dateStart: now.subtract(const Duration(days: 1)),
-    dateEnd: now.add(const Duration(days: 3)),
-    timeControl: timeControl,
-  );
-}
 
 /// In-memory stand-in for the SQLite cache the event lists persist into.
 class _FakeAppDatabase implements AppDatabase {
@@ -443,32 +333,9 @@ class _FakeAppDatabase implements AppDatabase {
 }
 
 class _FakeGroupBroadcastRepository extends GroupBroadcastRepository {
-  _FakeGroupBroadcastRepository({
-    this.current = const [],
-    this.liveCurrent = const [],
-  });
+  _FakeGroupBroadcastRepository({this.current = const []});
 
   final List<GroupBroadcast> current;
-
-  /// What Current answers when asked for events by id: the events in play
-  /// it holds.
-  final List<GroupBroadcast> liveCurrent;
-
-  /// Asking by id fails (the count stays unknown, or at its last answer).
-  bool failByIds = false;
-  final List<List<String>> currentByIds = [];
-
-  @override
-  Future<List<GroupBroadcast>> getCurrentGroupBroadcastsByIds(
-    List<String> ids,
-  ) async {
-    currentByIds.add(List.of(ids));
-    if (failByIds) throw StateError('offline');
-    return [
-      for (final broadcast in [...current, ...liveCurrent])
-        if (ids.contains(broadcast.id)) broadcast,
-    ];
-  }
 
   @override
   Future<List<GroupBroadcast>> getCurrentGroupBroadcasts({

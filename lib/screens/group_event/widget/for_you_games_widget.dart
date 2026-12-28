@@ -407,19 +407,17 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     );
   }
 
-  /// The list's end, clear of Today's floating buttons (the filter with
-  /// Live first above it, [InkFabStack.reach]) and of a bottom bar the page
-  /// runs under (the shell's padding beyond the home indicator's inset,
-  /// which the reach already holds), with the feed's own gap above them.
-  /// One height whether Live first is showing or not, so the end never
-  /// jumps as the capsule comes and goes.
+  /// The list's end, clear of Today's floating button (the search,
+  /// [InkFabStack.reach]) and of a bottom bar the page runs under (the
+  /// shell's padding beyond the home indicator's inset, which the reach
+  /// already holds), with the feed's own gap above them.
   double _listEndPadding(BuildContext context) {
     final viewInset = MediaQuery.viewPaddingOf(context).bottom;
     final barShare = math.max(
       0.0,
       MediaQuery.paddingOf(context).bottom - viewInset,
     );
-    return 16.sp + InkFabStack.reach(context, regularAbove: 1) + barShare;
+    return 16.sp + InkFabStack.reach(context) + barShare;
   }
 
   @override
