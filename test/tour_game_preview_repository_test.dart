@@ -54,20 +54,25 @@ void main() {
     'standings reconciliation reads every page including corrected player fields',
     () async {
       final pages = <int>[];
+      String? roundFilter;
       final client = SupabaseClient(
         'https://example.test',
         'placeholder',
         httpClient: MockClient((request) async {
           final q = request.url.queryParameters;
           expect(q['tour_id'], 'eq.tour');
-          expect(q['select'], 'id,round_id,round_slug,status,players,board_nr');
+          expect(
+            q['select'],
+            'id,round_id,round_slug,status,players,board_nr,last_move_time',
+          );
+          expect(q['round_id'], roundFilter);
           final offset = int.parse(q['offset'] ?? '0');
           final limit = int.parse(q['limit']!);
           pages.add(offset);
           return http.Response(
             jsonEncode([
               for (var i = offset; i < (offset + limit).clamp(0, 2400); i++)
-                _row(i),
+                {..._row(i), if (i == 0) 'last_move_time': '2026-12-28T15:00:00Z'},
             ]),
             200,
             request: request,
@@ -81,6 +86,14 @@ void main() {
       expect(rows.map((g) => g.id).toSet(), hasLength(2400));
       expect(pages, [0, 1000, 2000]);
       expect(rows.last.players!.first.rating, 2600);
+      expect((rows.first.hasBegun, rows.last.hasBegun), (true, false));
+
+      // Only the rounds in play, when asked for them.
+      roundFilter = 'in.("r1","r2")';
+      await _Repository(client).getTourGamesSafetyNet(
+        'tour',
+        roundIds: {'r1', 'r2'},
+      );
     },
   );
 

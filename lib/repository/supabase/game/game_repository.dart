@@ -58,6 +58,7 @@ class TourGameSafetyNetSnapshot {
     this.status,
     this.players,
     this.boardNr,
+    this.hasBegun = false,
   });
 
   factory TourGameSafetyNetSnapshot.fromJson(Map<String, dynamic> json) {
@@ -70,6 +71,7 @@ class TourGameSafetyNetSnapshot {
           ?.map((p) => Player.fromJson(Map<String, dynamic>.from(p as Map)))
           .toList(growable: false),
       boardNr: (json['board_nr'] as num?)?.toInt(),
+      hasBegun: json['last_move_time'] != null,
     );
   }
 
@@ -79,6 +81,9 @@ class TourGameSafetyNetSnapshot {
   final String? status;
   final List<Player>? players;
   final int? boardNr;
+
+  /// It has a move. Not part of [differsFrom]: the roster does not follow moves.
+  final bool hasBegun;
 
   bool differsFrom(Games game) =>
       (status != null && status != game.status) ||
@@ -1362,17 +1367,21 @@ class GameRepository extends BaseRepository {
   /// downloading all of that every few seconds caused avoidable UI-isolate
   /// encode/decode and cache work even when nothing changed.
   Future<List<TourGameSafetyNetSnapshot>> getTourGamesSafetyNet(
-    String tourId,
-  ) async {
+    String tourId, {
+    Set<String>? roundIds,
+  }) async {
     return handleApiCall(() async {
       final snapshots = <TourGameSafetyNetSnapshot>[];
       var pageOffset = 0;
 
       while (true) {
-        final response = await supabase
+        final games = supabase
             .from('games')
-            .select('id,round_id,round_slug,status,players,board_nr')
-            .eq('tour_id', tourId)
+            .select('id,round_id,round_slug,status,players,board_nr,last_move_time')
+            .eq('tour_id', tourId);
+        final response = await (roundIds == null
+                ? games
+                : games.inFilter('round_id', roundIds.toList()))
             .order('id', ascending: true)
             .range(pageOffset, pageOffset + _tourGamesFetchPageSize - 1);
         final responseList = response as List;

@@ -176,11 +176,9 @@ GamesTourModel? _watchMergedLiveGame({
 }) {
   final baseGame = _watchBaseGame(ref, params.gameId, mode);
   if (baseGame == null) return null;
-  final update = _watchLiveUpdate(
-    ref,
-    _resolveLiveWatchParams(baseGame, params),
-    mode,
-  );
+  final update =
+      _watchLiveUpdate(ref, _resolveLiveWatchParams(baseGame, params), mode) ??
+      _watchCorrectedResult(ref, baseGame);
   if (update == null) return baseGame;
 
   final mergedGame = _mergeLiveUpdate(
@@ -192,6 +190,24 @@ GamesTourModel? _watchMergedLiveGame({
     _storeLatestBaseGame(ref, mergedGame, mode);
   }
   return mergedGame;
+}
+
+/// A move the feed lost around the result, found shortly after it. A status
+/// that is neither the one it corrects nor its own came later and wins.
+LiveGameUpdate? _watchCorrectedResult(Ref ref, GamesTourModel game) {
+  if (game.source != GameSource.supabase || !game.gameStatus.isFinished) {
+    return null;
+  }
+  final found = ref.watch(liveFinalRowProvider(game.gameId));
+  if (found == null) return null;
+  final (:row, :status) = found;
+  final isLatest = [row.status, status].any(
+    (text) => _parseGameStatus(text, GameStatus.unknown) == game.gameStatus,
+  );
+  final moved = DateTime.tryParse(row.lastMoveTime ?? '');
+  final known = game.lastMoveTime;
+  final isOlder = known != null && (moved == null || moved.isBefore(known));
+  return isLatest && !isOlder ? row : null;
 }
 
 GamesTourModel? _watchBaseGame(
