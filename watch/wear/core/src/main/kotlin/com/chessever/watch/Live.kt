@@ -17,9 +17,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -52,7 +54,13 @@ class Feed(private val base: String, internal val key: String, internal val send
     // A large tournament is thousands of rows: never read on the thread that draws.
     private suspend inline fun <reified T> rows(table: String, vararg query: Pair<String, String>): List<T> {
         val text = send(request("rest/v1/$table", *query))
-        return withContext(Dispatchers.Default) { json.decodeFromString<List<T>>(text) }
+        return withContext(Dispatchers.Default) {
+            runCatching { json.decodeFromString<List<T>>(text) }.getOrElse { problem ->
+                // One malformed row must not take the others with it.
+                val all = json.parseToJsonElement(text) as? JsonArray ?: throw problem
+                all.mapNotNull { runCatching { json.decodeFromJsonElement<T>(it) }.getOrNull() }.ifEmpty { throw problem }
+            }
+        }
     }
 
     /** Every page of a table, a thousand rows at a time. */
@@ -91,7 +99,9 @@ class Feed(private val base: String, internal val key: String, internal val send
         if (sections.isEmpty()) return@coroutineScope emptyList()
         val ids = list(sections.map { it.id })
         val rounds = async { all<EventRound>("rounds", "select" to "id,name,starts_at,tour_id", "tour_id" to ids, "order" to "tour_id.asc,created_at.asc,id.asc") }
-        val games = all<GameRow>("games", "select" to "id,round_id,round_slug,tour_id,status,board_nr,last_move,last_move_time,players", "tour_id" to ids, "order" to "board_nr.asc.nullslast,id.asc")
+        val pages = all<GameRow>("games", "select" to "id,round_id,round_slug,tour_id,status,board_nr,last_move,last_move_time,players", "tour_id" to ids, "order" to "board_nr.asc.nullslast,id.asc")
+        // Pairings published between two pages push a row onto the next one as well.
+        val games = pages.distinctBy { it.id }
         val plan = rounds.await()
         withContext(Dispatchers.Default) { eventOrder(sections, plan, games, tournament.name, now) }
     }
@@ -251,6 +261,7 @@ class LiveGames(
         var failures = 0
         while (true) {
             var hasRead = false
+            var since = 0L
             try {
                 val found = find(feed)
                 // A game that ended while the wrist was down shows its result instead of vanishing.
@@ -261,19 +272,20 @@ class LiveGames(
                 // Nothing to listen to: the next look at the wrist asks again.
                 val playing = found.filter { !it.isFinished }
                 if (playing.isEmpty()) return
+                since = System.nanoTime()
                 source.changes(playing.map { it.id }).collect { change ->
                     when (change) {
                         is FeedChange.Game -> merge(change.row)
                         else -> feed.games(state.value.games.map { it.id }).forEach(::merge)
                     }
                     state.update { it.copy(isOffline = false) }
-                    // Only a working stream clears the waiting time, or a good read
-                    // before a failing stream would turn into polling.
-                    failures = 0
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                // Only a stream that held for a while clears the waiting time: one that joins
+                // and breaks again and again would turn into polling.
+                if (since != 0L && System.nanoTime() - since > 60_000_000_000) failures = 0
                 failures++
                 // Without the live stream the games still come with every retry.
                 state.update { it.copy(isOffline = !hasRead) }

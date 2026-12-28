@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.Modifier
@@ -52,6 +53,8 @@ import java.time.Instant
 import kotlinx.coroutines.delay
 
 val LocalWristDown = staticCompositionLocalOf { false }
+/** Counts the minutes for which the system wakes a dimmed screen; nothing else runs then. */
+val LocalMinute = compositionLocalOf { 0 }
 /** The games shown are the last known ones: no clock may claim to run. */
 val LocalOffline = staticCompositionLocalOf { false }
 
@@ -138,6 +141,12 @@ fun Flag(federation: String?, height: Dp = 9.dp) {
         alpha = if (LocalWristDown.current) 0.7f else 1f, filterQuality = FilterQuality.High)
 }
 
-/** The time, renewed every [seconds]. */
+/** The time, renewed every [seconds] while this page is on top. */
 @Composable
-fun now(seconds: Int): Instant = produceState(Instant.now(), seconds) { while (true) { value = Instant.now(); delay(seconds * 1000L) } }.value
+fun now(seconds: Int): Instant {
+    val onTop = LocalOnTop.current
+    return produceState(Instant.now(), seconds, onTop, LocalMinute.current) {
+        value = Instant.now()
+        while (onTop) { delay(seconds * 1000L); value = Instant.now() }
+    }.value
+}

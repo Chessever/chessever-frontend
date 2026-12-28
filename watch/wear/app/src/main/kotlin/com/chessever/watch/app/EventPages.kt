@@ -22,21 +22,26 @@ import com.chessever.watch.Side
 import com.chessever.watch.Standing
 import com.chessever.watch.scoreText
 import com.chessever.watch.table
+import kotlinx.coroutines.delay
 
 /** `8½ / 11`. */
 private fun standingScore(p: Standing) = p.score?.let(::scoreText).orEmpty() + p.played?.let { " / $it" }.orEmpty()
 
 private fun details(p: Standing) = listOfNotNull(p.rank?.let { "#$it" }, p.title, p.rating?.toString(), if (p.score == null) null else standingScore(p)).joinToString(" · ")
 
+@Composable
+private fun Loading(failed: Boolean) = if (failed) Note("No connection. ChessEver tries again by itself.") else CircularProgressIndicator(Modifier.size(32.dp))
+
 /** Everybody in a section with rank, rating and score. */
 @Composable
 fun TablePage(model: WatchModel, tour: String, open: (Page) -> Unit) {
     val event = model.events[tour]
     val table = remember(event) { table(event?.standings.orEmpty()) }
-    WhileAwake(tour) { model.loadEvent(tour) }
+    var failed by remember { mutableStateOf(false) }
+    WhileAwake(tour) { while (!model.loadEvent(tour)) { failed = true; delay(10_000) }; failed = false }
     RoundList {
         title("Players & scores")
-        if (event == null) item { CircularProgressIndicator(Modifier.size(32.dp)) }
+        if (event == null) item { Loading(failed) }
         else if (table.isEmpty()) item { Note("Standings have not been published yet.") }
         items(table) { player ->
             DetailRow(
@@ -56,10 +61,16 @@ fun TablePage(model: WatchModel, tour: String, open: (Page) -> Unit) {
 @Composable
 fun PlayerPage(model: WatchModel, page: Page.Player, open: (Page) -> Unit) {
     var games by remember { mutableStateOf<List<Pair<GameRow, String>>?>(null) }
+    var failed by remember { mutableStateOf(false) }
     val player = model.events[page.tour]?.standings?.firstOrNull { it.fideId == page.fide }
     WhileAwake(page) {
         if (model.events[page.tour] == null) model.loadEvent(page.tour)
-        games = model.scorecard(page.fide, page.tour) ?: games
+        while (true) {
+            val found = model.scorecard(page.fide, page.tour)
+            failed = found == null
+            if (found != null) { games = found; break }
+            delay(10_000)
+        }
     }
     RoundList {
         title(page.name)
@@ -69,7 +80,7 @@ fun PlayerPage(model: WatchModel, page: Page.Player, open: (Page) -> Unit) {
             listOfNotNull(player.performance?.let { "Performance $it" }, player.ratingDiff?.let { "Rating ${if (it >= 0) "+" else ""}$it" }).takeIf { it.isNotEmpty() }?.let { item { Note(it.joinToString("\n")) } }
         }
         val found = games
-        if (found == null) item { CircularProgressIndicator(Modifier.size(32.dp)) } else if (found.isEmpty()) item { Note("No individual games have been published.") }
+        if (found == null) item { Loading(failed) } else if (found.isEmpty()) item { Note("No individual games have been published.") }
         items(found.orEmpty(), key = { it.first.id }) { (game, round) ->
             val side = if (game.player(Side.WHITE)?.fideId?.toInt() == page.fide) Side.WHITE else Side.BLACK
             DetailRow(

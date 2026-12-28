@@ -21,15 +21,18 @@ class Answer:
 class Google:
     """Play as far as this script uses it."""
 
-    def __init__(self, tracks=(PHONE, WATCH), codes=(4320, 100004300), code=100004400, refuse=None, meddles=False):
+    def __init__(self, tracks=(PHONE, WATCH), codes=(4320, 100004300), code=100004400, refuse=None, status=400, meddles=False, phone=("PUBLISHED",)):
         self.tracks = {t['track']: copy.deepcopy(t) for t in tracks}
-        self.codes, self.code, self.refuse, self.meddles, self.calls = codes, code, refuse, meddles, []
+        self.codes, self.code, self.refuse, self.status, self.meddles, self.phone, self.calls = codes, code, refuse, status, meddles, phone, []
 
     def request(self, method, url, **more):
+        if '/edits' not in url:
+            self.calls.append((method, 'releases'))
+            return Answer({'releases': [{'releaseLifecycleState': 'RELEASE_LIFECYCLE_STATE_' + s} for s in self.phone]})
         path = url.split('/edits', 1)[1]
         self.calls.append((method, path))
         if self.refuse and self.refuse in path:
-            return Answer({'error': {'status': 'INVALID', 'message': 'CHANGES_ALREADY_IN_REVIEW'}}, 400)
+            return Answer({'error': {'status': 'INVALID', 'message': 'CHANGES_ALREADY_IN_REVIEW'}}, self.status)
         if method == 'POST' and path == '':
             return Answer({'id': 'e'})
         if method == 'GET' and path.endswith('/tracks'):
@@ -82,6 +85,18 @@ class WearUploadTest(unittest.TestCase):
             with self.subTest(name), self.assertRaises(wear.Stop):
                 self.go(google, track=track)
             self.assertEqual(google.committed(), [], name)
+
+    def test_a_phone_release_on_its_way_stops_it_before_any_edit(self):
+        for state in ('IN_REVIEW', 'APPROVED_NOT_PUBLISHED', 'NOT_SENT_FOR_REVIEW', 'QUEUED', 'NOT_APPROVED', 'SOMETHING_NEW'):
+            for mode in ('plan', 'upload'):
+                google = Google(phone=('PUBLISHED', state))
+                with self.subTest(state), self.assertRaises(wear.Stop):
+                    self.go(google, mode)
+                self.assertEqual(google.calls, [('GET', 'releases')])
+
+    def test_a_server_error_at_the_end_is_not_called_unchanged(self):
+        with self.assertRaises(wear.Unknown):
+            self.go(Google(refuse=':commit', status=503))
 
     def test_a_running_review_is_an_error(self):
         with self.assertRaisesRegex(wear.Stop, 'CHANGES_ALREADY_IN_REVIEW'):

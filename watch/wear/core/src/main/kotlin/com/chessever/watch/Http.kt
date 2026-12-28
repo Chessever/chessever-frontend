@@ -6,14 +6,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
 
-/** One HTTPS request; cancelling closes a request the server is holding. */
-suspend fun read(request: Request): ByteArray = withContext(Dispatchers.IO) {
+private val network = CoroutineScope(Dispatchers.IO)
+
+/** One HTTPS request. Cancelling returns at once and closes a request the server is holding. */
+suspend fun read(request: Request): ByteArray = suspendCancellableCoroutine { done ->
     val connection = URL(request.url).openConnection() as HttpURLConnection
-    suspendCancellableCoroutine { done ->
-        // Closing says goodbye to the server, which Android forbids on the thread that draws.
-        done.invokeOnCancellation { CoroutineScope(Dispatchers.IO).launch { connection.disconnect() } }
+    // Closing says goodbye to the server, which Android forbids on the thread that draws.
+    done.invokeOnCancellation { network.launch { connection.disconnect() } }
+    network.launch {
         done.resumeWith(runCatching {
             connection.connectTimeout = 10_000
             connection.readTimeout = request.timeoutSeconds * 1000

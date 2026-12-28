@@ -157,7 +157,7 @@ fun ScalingLazyListScope.title(text: String) = item {
 }
 
 @Composable
-fun Note(text: String) = Text(text, Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), style = type(12, color = Quiet), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+fun Note(text: String) = Text(text, Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 6.dp), style = type(readable(), color = Quiet), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
 
 /** What a row says: an icon, one line, and an arrow when it leads somewhere. */
 @Composable

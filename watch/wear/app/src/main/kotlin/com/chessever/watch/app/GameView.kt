@@ -33,7 +33,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
@@ -72,6 +74,7 @@ import com.chessever.watch.Side
 import com.chessever.watch.gameLink
 import kotlin.math.abs
 import kotlin.math.sqrt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 
@@ -79,13 +82,19 @@ import kotlinx.coroutines.launch
 @Composable
 fun GamePager(model: WatchModel, boards: RoundBoards, first: String, open: (Page) -> Unit) {
     val ids = boards.ids
-    val pager = rememberPagerState(ids.indexOf(first).coerceAtLeast(0)) { ids.size }
     val scope = rememberCoroutineScope()
     // The board alone, or the whole page with arrows and clocks.
     var alone by remember { mutableStateOf(true) }
-    val shown = ids.getOrNull(pager.currentPage)
+    // The game itself is kept, not its place: the order of the boards can change.
+    var shown by rememberSaveable { mutableStateOf(first) }
     LaunchedEffect(shown) { boards.look(shown) }
     WhileAwake(boards.listening) { boards.run() }
+    if (shown !in ids) return Waiting(boards.hasFailed || boards.isOffline)
+    val pager = rememberPagerState(ids.indexOf(shown)) { boards.ids.size }
+    LaunchedEffect(pager) {
+        pager.scrollToPage(boards.ids.indexOf(shown).coerceAtLeast(0))
+        snapshotFlow { boards.ids.getOrNull(pager.currentPage) }.collect { if (it != null) shown = it }
+    }
     CompositionLocalProvider(LocalOffline provides boards.isOffline) {
         // The pager itself leaves its left edge to the way back only on the first board.
         val inside = remember {
@@ -98,10 +107,16 @@ fun GamePager(model: WatchModel, boards: RoundBoards, first: String, open: (Page
             val id = ids[page]
             LaunchedEffect(id) { boards.need(id, scope) }
             val game = boards.game(id)
-            if (game == null) Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator(Modifier.size(32.dp)) }
+            if (game == null) Waiting(boards.hasFailed || boards.isOffline)
             else GameView(model, game, page == pager.currentPage && LocalOnTop.current, alone, open) { alone = it }
         }
     }
+}
+
+/** For a page that has nothing yet: that it is loading, or that there is no connection. */
+@Composable
+private fun Waiting(offline: Boolean) = Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+    if (offline) Note("No connection. ChessEver tries again by itself.") else CircularProgressIndicator(Modifier.size(32.dp))
 }
 
 /**
@@ -122,8 +137,10 @@ private fun GameView(model: WatchModel, game: GameRow, active: Boolean, alone: B
 
     val reviewing = !replay.followsGame
     val fen = (if (reviewing) replay.shown?.fen else null) ?: game.fen ?: EMPTY
-    LaunchedEffect(fen, active) { if (active) model.evaluate(fen) }
-    val evaluation = (if (reviewing) replay.shown?.eval else null) ?: model.evaluation(fen)
+    val known = if (reviewing) replay.shown?.eval else null
+    val evaluation = known ?: model.evaluation(fen)
+    // Not for every move the crown only passes by.
+    LaunchedEffect(fen, active) { if (active && known == null) { if (reviewing) delay(250); model.evaluate(fen) } }
     fun go(to: Int) {
         val moved = replay.go(to)
         if (moved.index == replay.index) return

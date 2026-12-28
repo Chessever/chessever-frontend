@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The start screen: the launcher icon on black. -->
-<resources>
-    <style name="App" parent="@android:style/Theme.DeviceDefault">
-        <item name="android:windowBackground">@android:color/black</item>
-        <item name="android:windowSplashScreenBackground">@android:color/black</item>
-    </style>
-</resources>

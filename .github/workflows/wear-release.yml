@@ -25,7 +25,7 @@ on:
     paths:
       - watch/wear/**
       - watch/fixtures/**
-      - scripts/ci/wear_play_upload.py
+      - scripts/ci/wear_*
       - scripts/ci/test_wear_play_upload.py
       - .github/workflows/wear-release.yml
 
@@ -80,10 +80,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: release
-    # One Google Play edit at a time, together with the phone's jobs.
+    # Not the phone's group: GitHub keeps one waiting job there and would cancel a
+    # phone release for this one. The step before Google Play looks for them instead.
     concurrency:
-      group: mobile-release-android
+      group: wear-release
       cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
     env:
       BUNDLE: watch/wear/app/build/outputs/bundle/release/app-release.aab
       TRACK: ${{ inputs.track }}
@@ -135,7 +139,24 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE"
           trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
           (cd watch/wear && gradle --console=plain --no-daemon :app:bundleRelease)
-          python3 scripts/ci/wear_bundle_check.py "$BUNDLE" signed
+          python3 scripts/ci/wear_bundle_check.py "$BUNDLE"
+          jarsigner -verify "$BUNDLE" | grep -q "jar verified" || { echo "::error::The bundle is not signed."; exit 1; }
+
+      - name: No phone release is running
+        # One account can have one open edit at Google: this one would end the phone's.
+        if: inputs.play != 'nothing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for workflow in mobile-release.yml mobile-store-promote.yml; do
+            open=$(gh api "repos/$GH_REPO/actions/workflows/$workflow/runs?per_page=30" \
+              --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+            if [ "$open" != 0 ]; then
+              echo '::error::A phone release is running or waiting. Start this again when it is done.'
+              exit 1
+            fi
+          done
 
       - name: Google Play
         if: inputs.play != 'nothing'

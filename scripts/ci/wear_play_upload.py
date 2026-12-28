@@ -5,8 +5,13 @@ The phone's release waits in the same Play listing, so this never uses Google's
 default. Without `changesInReviewBehavior` a commit cancels a running review and
 sends everything; here Google refuses as soon as anything is in review. With
 `changesNotSentForReview` nothing is sent for review either: a person does that
-in the Play Console. The phone's tracks are read before and after, and any
-difference stops the run before the commit.
+in the Play Console. If Google refuses that pair, upload the signed bundle by hand
+there; without it, unsent changes of the phone go to review as well.
+
+Google's check does not see a phone release that is approved and waits to be
+published. So nothing starts while a phone release is anything but a draft or
+public. The phone's tracks are also read before and after, and any difference
+stops the run before the commit.
 
   wear_play_upload.py plan   <aab> <track>   reads, says what it would do, changes nothing
   wear_play_upload.py upload <aab> <track>
@@ -27,11 +32,16 @@ API = f'https://androidpublisher.googleapis.com/androidpublisher/v3/applications
 UPLOAD = API.replace('.com/', '.com/upload/')
 FIRST = 100_000_000  # watch codes are above, phone codes below
 LAST = 2_100_000_000  # Google's limit
+AT_REST = {'DRAFT', 'PUBLISHED'}
 TRACK = re.compile(r'wear:[A-Za-z0-9_-]+')
 
 
 class Stop(Exception):
     """Nothing was changed at Google."""
+
+
+class Unknown(Exception):
+    """The last answer did not say whether it was."""
 
 
 def version():
@@ -54,6 +64,12 @@ def call(session, method, url, **more):
     return response.json() if response.content else {}
 
 
+def waiting(session, track):
+    """Whether a release on this track is on its way: in review, approved, queued, refused."""
+    found = call(session, 'GET', f'{API}/tracks/{urllib.parse.quote(track, safe="")}/releases').get('releases', [])
+    return any(r.get('releaseLifecycleState', '').removeprefix('RELEASE_LIFECYCLE_STATE_') not in AT_REST for r in found)
+
+
 def tracks(session, edit):
     return {t['track']: t for t in call(session, 'GET', f'{API}/edits/{edit}/tracks').get('tracks', [])}
 
@@ -70,6 +86,9 @@ def run(session, mode, bundle, track, say=print):
         raise Stop('Only the watch\'s own tracks, such as wear:alpha.')
     name, code = version()
     data = Path(bundle).read_bytes()
+    # Before the edit is opened: opening one already ends another of the same account.
+    if waiting(session, 'production'):
+        raise Stop('The phone app has a release on its way. Look at Publishing overview in the Play Console first.')
     edit = call(session, 'POST', f'{API}/edits', json={})['id']
     done = False
     try:
@@ -99,11 +118,21 @@ def run(session, mode, bundle, track, say=print):
         if {k: v for k, v in after.items() if k != track} != {k: v for k, v in before.items() if k != track}:
             raise Stop('Another track changed as well.')
         call(session, 'POST', f'{API}/edits/{edit}:validate')
-        call(session, 'POST', f'{API}/edits/{edit}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW&changesNotSentForReview=true')
+        # A server error here leaves it open whether Google took the change.
+        done = None
+        try:
+            call(session, 'POST', f'{API}/edits/{edit}:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW&changesNotSentForReview=true')
+        except Stop as why:
+            if re.match(r'Google answered 4', str(why)):
+                done = False
+                raise
+            raise Unknown(str(why))
+        except OSError as why:
+            raise Unknown(type(why).__name__)
         done = True
         say(f'{name} ({code}) is a draft on {track}.')
     finally:
-        if not done:
+        if done is False:
             # An edit that is not committed changes nothing; deleting it only tidies up.
             try:
                 call(session, 'DELETE', f'{API}/edits/{edit}')
@@ -121,6 +150,8 @@ def main():
         run(session, *sys.argv[1:4])
     except Stop as why:
         sys.exit(f'::error::{why} Nothing was changed.')
+    except Unknown as why:
+        sys.exit(f'::error::{why} It is not known whether the draft was made. Look in the Play Console before trying again.')
 
 
 if __name__ == '__main__':

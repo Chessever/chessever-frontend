@@ -1,5 +1,6 @@
 package com.chessever.watch.app
 
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,7 +52,8 @@ class RoundBoards(val tournament: Feed.Tournament?, private val only: String?, p
     private var pairings = emptyMap<String, GameRow>()
     private var center: String? = null
     private val wanted = mutableSetOf<String>()
-    private var nextLook = Instant.EPOCH
+    /** On the watch's own running clock: the time of day may be set back. */
+    private var nextLook = Long.MIN_VALUE
     private val several get() = rounds.distinctBy { it.tourId }.size > 1
 
     /** "Women · Round 9" when the tournament has several sections. */
@@ -82,18 +84,18 @@ class RoundBoards(val tournament: Feed.Tournament?, private val only: String?, p
     /** Runs while the page is up, and starts again when [listening] changes. */
     suspend fun run() {
         while (true) {
-            if (tournament != null && Instant.now() >= nextLook) load(tournament)
+            if (tournament != null && SystemClock.elapsedRealtime() >= nextLook) load(tournament)
             val before = listening
             chooseLive()
             // The page starts this again with the new boards.
             if (listening != before) return
             if (live.current.value.games.isNotEmpty()) delay(300)
             val near = listening
-            val rest = Duration.between(Instant.now(), nextLook).toMillis().coerceAtLeast(1000)
+            val rest = (nextLook - SystemClock.elapsedRealtime()).coerceAtLeast(1000)
             if (near.isNotEmpty()) withTimeoutOrNull(if (tournament == null) Long.MAX_VALUE else rest) { follow(near) }
             // A single game is over; a tournament goes on with its next round.
             if (tournament == null) return
-            delay(Duration.between(Instant.now(), nextLook).toMillis().coerceAtLeast(0))
+            delay(nextLook - SystemClock.elapsedRealtime())
         }
     }
 
@@ -112,12 +114,12 @@ class RoundBoards(val tournament: Feed.Tournament?, private val only: String?, p
             withoutMatch = alone
             ids = found.flatMap { r -> teams[r.id].orEmpty().flatMap { it.games } + (alone[r.id] ?: r.games) }.map { it.id }
             rounds = found
-            nextLook = Instant.now().plusSeconds(secondsToNextLook(found))
+            nextLook = SystemClock.elapsedRealtime() + secondsToNextLook(found) * 1000
             hasFailed = false
             refresh()
         } catch (e: CancellationException) { throw e } catch (_: Exception) {
             hasFailed = true
-            nextLook = Instant.now().plusSeconds(20)
+            nextLook = SystemClock.elapsedRealtime() + 20_000
         }
         hasLoaded = true
     }
@@ -128,12 +130,22 @@ class RoundBoards(val tournament: Feed.Tournament?, private val only: String?, p
         val at = ids.indexOf(center).coerceAtLeast(0)
         val near = old.filter { ids.indexOf(it) in at - 6..at + 6 }
         (old - near.toSet()).forEach(newest::remove)
-        feed.games(near).forEach { newest[it.id] = it }
+        feed.games(near).forEach(::keep)
     }
 
     private fun take(now: LiveGames.State) {
-        now.games.forEach { if (newest[it.id] != it) newest[it.id] = it }
+        now.games.forEach(::keep)
         isOffline = now.isOffline
+    }
+
+    /** Answers cross each other: an older position never replaces a newer one, and a finished game stays finished. */
+    private fun keep(row: GameRow) {
+        val old = newest[row.id]
+        if (old == row || old != null && old.isFinished && !row.isFinished) return
+        val before = old?.movedAt
+        val after = row.movedAt
+        if (!row.isFinished && before != null && after != null && after < before) return
+        newest[row.id] = row
     }
 
     /** Boards that come on screen together are asked for together. */
@@ -141,9 +153,9 @@ class RoundBoards(val tournament: Feed.Tournament?, private val only: String?, p
         if (id in newest || !wanted.add(id) || wanted.size > 1) return
         scope.launch {
             val ids = try { delay(60); wanted.toList() } finally { wanted.clear() }
-            try {
-                feed.games(ids).forEach { row -> if (live.current.value.games.none { it.id == row.id }) newest[row.id] = row }
-            } catch (e: CancellationException) { throw e } catch (_: Exception) {}
+            for (wait in listOf(3_000L, 10_000L, 30_000L, 0L)) {
+                try { return@launch feed.games(ids).forEach(::keep) } catch (e: CancellationException) { throw e } catch (_: Exception) { delay(wait) }
+            }
         }
     }
 }

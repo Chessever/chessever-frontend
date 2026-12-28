@@ -39,6 +39,10 @@ Everything after that is a person's click in the Play Console. Two traps:
 - Google's default for an upload is to cancel a running review and send everything.
   `scripts/ci/wear_play_upload.py` asks Google to refuse instead. Never swap it for the
   phone's upload tool, which cannot.
+- A phone release that is approved and waits is not "in review" for Google. So the script
+  does nothing while a phone release is anything but a draft or public, and the run stops
+  while a phone release workflow is running or waiting.
+- The other way round there is no guard: a phone upload cancels a running watch review.
 - With Managed publishing on, "Publish changes" publishes everything that is approved, also a
   phone release that waits there.
 

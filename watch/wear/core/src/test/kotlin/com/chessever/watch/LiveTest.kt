@@ -66,6 +66,29 @@ class LiveTest {
         assertEquals(listOf("1-0"), live.current.value.games.map { it.status })
     }
 
+    /** One that joins and breaks at once must not turn into a read every two seconds. */
+    @Test fun aStreamThatKeepsBreakingIsAskedLessOften() = runTest {
+        val row = "[${game("a", "40:00")}]"
+        val server = Server(*Array(12) { "first" to row }, *Array(12) { "\"a\"" to row })
+        val waits = mutableListOf<Int>()
+        val live = LiveGames(server.feed, { flow { emit(FeedChange.Joined); throw FeedException(410) } }, { waits += it; if (waits.size == 5) throw CancellationException() })
+        assertFailsWith<CancellationException> { live.run(::find) }
+        assertEquals(listOf(2, 4, 8, 10, 10), waits)
+    }
+
+    @Test fun oneBrokenRowDoesNotTakeTheOthersAlong() = runTest {
+        val server = Server("first" to """[${game("a", "40:00")},{"id":"b","players":{}},{"no":"id"},${game("c", "40:00")}]""")
+        assertEquals(listOf("a", "c"), find(server.feed).map { it.id })
+    }
+
+    /** Pairings published between two pages push a row onto the next one as well. */
+    @Test fun aGameReadTwiceIsListedOnce() = runTest {
+        val rows = List(1000) { game("g$it", "40:00").replaceFirst("{", "{\"tour_id\":\"t\",") }
+        val server = Server("tours" to """[{"id":"t","name":"Open"}]""", "rounds" to """[{"id":"r1","name":"Round 1","tour_id":"t"}]""",
+            "games" to "[${rows.joinToString(",")}]", "offset=1000" to "[${rows.last()}]")
+        assertEquals(1000, server.feed.rounds(Feed.Tournament("e", "Open")).single().games.size)
+    }
+
     @Test fun aFailingStreamIsAskedLessAndLessOften() = runTest {
         val server = Server(*Array(6) { "first" to "[${game("a", "40:00")}]" })
         val waits = mutableListOf<Int>()
