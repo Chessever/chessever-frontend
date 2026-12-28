@@ -16,10 +16,9 @@ private struct Rules: Decodable {
     struct Text: Decodable { let seconds: Int, text: String }
     struct Label: Decodable { let cp: Int?, mate: Int?, label: String }
     struct Share: Decodable { let pawns: Double, share: Double }
-    struct Mate: Decodable { let fen: String, won: String? }
     struct Board: Decodable { let name: String, light: String, dark: String, image: String? }
     let games: [Game], now: String, clocks: [Clock], clockTexts: [Text], calmTexts: [Text]
-    let evalLabels: [Label], evalShares: [Share], mates: [Mate]
+    let evalLabels: [Label], evalShares: [Share]
     struct Table: Decodable { let players: [Standing], order: [String] }
     struct Score: Decodable { let value: Double, text: String }
     let boards: [Board], pieceSets: [String], standings: [Table], scores: [Score]
@@ -66,9 +65,6 @@ private func evaluation(_ cp: Int?, _ mate: Int?) -> Evaluation? {
     for s in Rules.shared.evalShares {
         #expect(abs(Evaluation.centipawns(Int((s.pawns * 100).rounded())).whiteShare - s.share) < 0.0001)
     }
-    // Full for who gave mate, and nobody else.
-    for m in Rules.shared.mates { #expect(Position(fen: m.fen)?.winner == m.won.map { $0 == "white" ? .white : .black }, "\(m.fen)") }
-    #expect(Evaluation.won(.white).whiteShare == 1 && Evaluation.won(.black).whiteShare == 0)
 }
 
 @Test func ranksAsThePhoneDoes() {

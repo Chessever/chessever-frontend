@@ -211,9 +211,7 @@ public struct Feed: Sendable {
 
     /// ChessEver's stored evaluation; nil while there is none.
     public func evaluation(of fen: String) async throws -> Evaluation? {
-        // The server knows nothing about a finished position.
-        if let winner = Position(fen: fen)?.winner { return .won(winner) }
-        return try await lines(of: fen).first
+        try await lines(of: fen).first
     }
 
     private func lines(of fen: String) async throws -> [Evaluation] {

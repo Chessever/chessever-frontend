@@ -5,13 +5,10 @@ public enum Evaluation: Hashable, Codable, Sendable {
     case centipawns(Int)
     /// Mate in this many moves; negative for Black.
     case mate(Int)
-    /// Checkmate is on the board: no engine is asked, the bar is full for the winner.
-    case won(Side)
 
     /// White's share of the bar. The same curve as the phone's bar
     /// (`_normalizedEvalToRatio` in evaluation_bar_widget.dart).
     public var whiteShare: Double {
-        if case .won(let side) = self { return side == .white ? 1 : 0 }
         let share = 1 / (1 + exp(-min(max(pawns, -20), 20) / 3))
         return min(max(share, 0.02), 0.98)
     }
@@ -21,15 +18,13 @@ public enum Evaluation: Hashable, Codable, Sendable {
         switch self {
         case .centipawns(let cp): Double(cp) / 100
         case .mate(let moves): moves > 0 ? 10 : -10
-        case .won(let side): side == .white ? 10 : -10
         }
     }
 
-    /// `+1.3`, `−0.4`, `#3`, `#−2`, and `#` for a mate on the board.
+    /// `+1.3`, `−0.4`, `#3`, `#−2`.
     public var label: String {
         switch self {
         case .mate(let moves): return moves > 0 ? "#\(moves)" : "#−\(-moves)"
-        case .won: return "#"
         case .centipawns(let cp):
             // An even position has no better side, so no sign.
             return (abs(cp) < 5 ? "" : cp < 0 ? "−" : "+") + String(format: "%.1f", abs(Double(cp) / 100))
