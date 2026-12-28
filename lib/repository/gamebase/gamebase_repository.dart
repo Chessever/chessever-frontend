@@ -472,6 +472,10 @@ class GamebaseRepository {
         isOnline: isOnline,
       );
 
+      // Deep in a game the next moves' game lists cost the server too much to
+      // prepare ahead.
+      if (moves.length > 20) body['prewarmGames'] = false;
+
       if (kDebugMode &&
           moves.isNotEmpty &&
           (body['moves'] as List).length != moves.length) {
