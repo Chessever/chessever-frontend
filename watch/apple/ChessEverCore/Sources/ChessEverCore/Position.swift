@@ -18,7 +18,7 @@ public struct Square: Hashable, Sendable {
     }
 }
 
-public enum Side: Sendable {
+public enum Side: Codable, Sendable {
     case white, black
     public var opposite: Side { self == .white ? .black : .white }
 }
@@ -359,6 +359,14 @@ public struct Position: Sendable {
     }
 
     var isCheck: Bool { king(turn).map { isAttacked($0, by: turn.opposite) } ?? false }
+
+    /// Who has given mate; nil when the side to move still has a move.
+    public var winner: Side? {
+        guard isCheck else { return nil }
+        let all = squares.indices.map(Square.init)
+        let escapes = all.contains { from in piece(at: from)?.side == turn && all.contains { isLegal(Move(from: from, to: $0, promotion: nil)) } }
+        return escapes ? nil : turn.opposite
+    }
 
     /// Reads a move in standard notation. Nil when it is illegal, ambiguous
     /// or not a move.

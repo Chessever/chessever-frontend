@@ -10,7 +10,7 @@ import 'package:chessever2/watch/core/watch_repository.dart';
 import 'package:chessever2/watch/ui/watch_game_page.dart' show watchClock;
 import 'package:chessever2/watch/ui/watch_live_clock.dart';
 import 'package:chessground/chessground.dart' show ImageChessboardBackground;
-import 'package:dartchess/dartchess.dart' show PgnComment, PgnGame;
+import 'package:dartchess/dartchess.dart' show Chess, PgnComment, PgnGame, Setup;
 import 'package:flutter_watchos/flutter_watchos.dart'
     show WatchAlwaysOn, WatchCrown, WatchOSNativeBindings;
 import 'package:flutter_test/flutter_test.dart';
@@ -100,6 +100,12 @@ void main() {
     }
     for (final c in cases('evalLabels')) {
       c['label'] = WatchEval(cp: c['cp'], mate: c['mate']).label;
+    }
+    // After checkmate the bar is full for the winner, as on the phone's cards.
+    for (final c in cases('mates')) {
+      final setup = Setup.parseFen(c['fen'] as String);
+      final mated = Chess.fromSetup(setup).isCheckmate;
+      c['won'] = mated ? setup.turn.opposite.name : null;
     }
     final dial = json['dial'] as Map<String, dynamic>;
     final turning = WatchReplayDial();
