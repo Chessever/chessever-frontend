@@ -141,7 +141,9 @@ class AuthStateListener extends ConsumerWidget {
 
           // The answer to "Can we email you?" given before sign-in. A guest who
           // makes an account keeps their id.
-          if (shouldRunSync || previousState?.user?.isAnonymous == true) {
+          final madeAccount =
+              previousState?.user?.isAnonymous == true && !isAnonymous;
+          if (shouldRunSync || madeAccount) {
             unawaited(sendPendingEmailChoice());
           }
 

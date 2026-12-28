@@ -270,6 +270,7 @@ class NotifBellRow extends StatelessWidget {
               ),
             ),
             Semantics(
+              enabled: true,
               toggled: on,
               label: 'Notifications for $name',
               excludeSemantics: true,

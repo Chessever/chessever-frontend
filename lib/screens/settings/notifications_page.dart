@@ -102,10 +102,16 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
         foregroundColor: colors.textPrimary,
         centerTitle: false,
         actions: [
-          NotifSwitch(
-            value: phoneOn ?? false,
-            label: 'All notifications',
-            onChanged: phoneOn == null ? null : (_) => _phoneSwitch(),
+          // A tablet's switch is taller than the toolbar: smaller, not squashed.
+          Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: NotifSwitch(
+                value: phoneOn ?? false,
+                label: 'All notifications',
+                onChanged: phoneOn == null ? null : (_) => _phoneSwitch(),
+              ),
+            ),
           ),
           SizedBox(width: side + 2.sp),
         ],
