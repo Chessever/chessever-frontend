@@ -96,8 +96,9 @@ class WatchModel(private val feed: Feed) {
         // Asked twice, the second waits: the first may have been called off on the way.
         reading.getOrPut(game.id) { Mutex() }.withLock {
             histories[game.id]?.follow(game)?.let { histories[game.id] = it; return }
-            val moves = quietly { feed.replay(game.id) }.orEmpty()
-            if (moves.isEmpty()) return
+            var moves = quietly { feed.replay(game.id) }
+            for (wait in listOf(3_000L, 10_000L, 30_000L)) if (moves == null) { delay(wait); moves = quietly { feed.replay(game.id) } }
+            if (moves.isNullOrEmpty()) return
             val history = Replay().update(moves)
             if (histories.size > 40) histories.clear()
             histories[game.id] = history.follow(game) ?: history

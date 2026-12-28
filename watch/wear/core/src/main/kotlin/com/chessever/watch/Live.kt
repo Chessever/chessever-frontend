@@ -52,13 +52,16 @@ class Feed(private val base: String, internal val key: String, internal val send
     }
 
     // A large tournament is thousands of rows: never read on the thread that draws.
-    private suspend inline fun <reified T> rows(table: String, vararg query: Pair<String, String>): List<T> {
+    private suspend inline fun <reified T> rows(table: String, vararg query: Pair<String, String>): List<T> = page<T>(table, *query).first
+
+    /** The rows that can be read, and how many the server sent. */
+    private suspend inline fun <reified T> page(table: String, vararg query: Pair<String, String>): Pair<List<T>, Int> {
         val text = send(request("rest/v1/$table", *query))
         return withContext(Dispatchers.Default) {
-            runCatching { json.decodeFromString<List<T>>(text) }.getOrElse { problem ->
+            runCatching { json.decodeFromString<List<T>>(text).let { it to it.size } }.getOrElse { problem ->
                 // One malformed row must not take the others with it.
                 val all = json.parseToJsonElement(text) as? JsonArray ?: throw problem
-                all.mapNotNull { runCatching { json.decodeFromJsonElement<T>(it) }.getOrNull() }.ifEmpty { throw problem }
+                all.mapNotNull { runCatching { json.decodeFromJsonElement<T>(it) }.getOrNull() }.ifEmpty { throw problem } to all.size
             }
         }
     }
@@ -66,10 +69,12 @@ class Feed(private val base: String, internal val key: String, internal val send
     /** Every page of a table, a thousand rows at a time. */
     private suspend inline fun <reified T> all(table: String, vararg query: Pair<String, String>): List<T> {
         val found = mutableListOf<T>()
+        var sent = 0
         while (true) {
-            val page = rows<T>(table, *query, "offset" to "${found.size}", "limit" to "1000")
+            val (page, size) = page<T>(table, *query, "offset" to "$sent", "limit" to "1000")
             found += page
-            if (page.size < 1000) return found
+            sent += size
+            if (size < 1000) return found
         }
     }
 
@@ -295,13 +300,8 @@ class LiveGames(
         }
     }
 
-    /** An older position never replaces a newer one, and a finished game stays finished. */
     private fun merge(row: GameRow) {
         val old = state.value.games.firstOrNull { it.id == row.id } ?: return
-        if (old.isFinished && !row.isFinished) return
-        val before = old.movedAt
-        val after = row.movedAt
-        if (!row.isFinished && before != null && after != null && after < before) return
-        state.update { s -> s.copy(games = s.games.map { if (it.id == row.id) row else it }) }
+        if (row.replaces(old)) state.update { s -> s.copy(games = s.games.map { if (it.id == row.id) row else it }) }
     }
 }

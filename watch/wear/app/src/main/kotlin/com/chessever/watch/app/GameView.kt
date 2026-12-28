@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,28 +88,29 @@ fun GamePager(model: WatchModel, boards: RoundBoards, first: String, open: (Page
     var alone by remember { mutableStateOf(true) }
     // The game itself is kept, not its place: the order of the boards can change.
     var shown by rememberSaveable { mutableStateOf(first) }
-    LaunchedEffect(shown) { boards.look(shown) }
+    val onTop = LocalOnTop.current
+    LaunchedEffect(shown, boards.rounds, onTop) { if (onTop) boards.look(shown) }
     WhileAwake(boards.listening) { boards.run() }
     if (shown !in ids) return Waiting(boards.hasFailed || boards.isOffline)
-    val pager = rememberPagerState(ids.indexOf(shown)) { boards.ids.size }
-    LaunchedEffect(pager) {
-        pager.scrollToPage(boards.ids.indexOf(shown).coerceAtLeast(0))
-        snapshotFlow { boards.ids.getOrNull(pager.currentPage) }.collect { if (it != null) shown = it }
-    }
-    CompositionLocalProvider(LocalOffline provides boards.isOffline) {
-        // The pager itself leaves its left edge to the way back only on the first board.
-        val inside = remember {
-            object : GestureInclusion {
-                override fun ignoreGestureStart(offset: Offset, layoutCoordinates: LayoutCoordinates) =
-                    layoutCoordinates.localToScreen(offset).x <= layoutCoordinates.findRootCoordinates().size.width * PagerDefaults.LeftEdgeZoneFraction
+    // Another round or order of boards: start again at the same game, wherever it is now.
+    key(ids) {
+        val pager = rememberPagerState(ids.indexOf(shown)) { ids.size }
+        LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect { page -> ids.getOrNull(page)?.let { shown = it } } }
+        CompositionLocalProvider(LocalOffline provides boards.isOffline) {
+            // The pager itself leaves its left edge to the way back only on the first board.
+            val inside = remember {
+                object : GestureInclusion {
+                    override fun ignoreGestureStart(offset: Offset, layoutCoordinates: LayoutCoordinates) =
+                        layoutCoordinates.localToScreen(offset).x <= layoutCoordinates.findRootCoordinates().size.width * PagerDefaults.LeftEdgeZoneFraction
+                }
             }
-        }
-        HorizontalPager(pager, Modifier.fillMaxSize().background(Color.Black), key = { ids[it] }, gestureInclusion = inside) { page ->
-            val id = ids[page]
-            LaunchedEffect(id) { boards.need(id, scope) }
-            val game = boards.game(id)
-            if (game == null) Waiting(boards.hasFailed || boards.isOffline)
-            else GameView(model, game, page == pager.currentPage && LocalOnTop.current, alone, open) { alone = it }
+            HorizontalPager(pager, Modifier.fillMaxSize().background(Color.Black), key = { ids[it] }, gestureInclusion = inside) { page ->
+                val id = ids[page]
+                LaunchedEffect(id) { boards.need(id, scope) }
+                val game = boards.game(id)
+                if (game == null) Waiting(boards.hasFailed || boards.isOffline)
+                else GameView(model, game, page == pager.currentPage && LocalOnTop.current, alone, open) { alone = it }
+            }
         }
     }
 }

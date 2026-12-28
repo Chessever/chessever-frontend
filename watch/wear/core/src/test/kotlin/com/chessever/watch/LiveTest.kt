@@ -81,6 +81,18 @@ class LiveTest {
         assertEquals(listOf("a", "c"), find(server.feed).map { it.id })
     }
 
+    @Test fun aBrokenRowDoesNotEndTheList() = runTest {
+        val rows = List(1000) { if (it == 5) """{"id":"bad","players":{}}""" else game("g$it", "40:00").replaceFirst("{", "{\"tour_id\":\"t\",") }
+        val server = Server("offset=1000" to "[${game("last", "40:00").replaceFirst("{", "{\"tour_id\":\"t\",")}]", "tours" to """[{"id":"t","name":"Open"}]""", "rounds" to "[]", "games" to "[${rows.joinToString(",")}]")
+        assertEquals(1000, server.feed.rounds(Feed.Tournament("e", "Open")).single().games.size)
+    }
+
+    @Test fun aResultStaysUnlessTheRelayPlaysOn() {
+        fun g(at: String, status: String = "*") = json.decodeFromString<GameRow>(game("a", at, status = status))
+        assertTrue(!g("40:00").replaces(g("41:00")) && g("42:00").replaces(g("41:00")))
+        assertTrue(!g("41:00").replaces(g("41:00", "1-0")) && g("42:00").replaces(g("41:00", "1-0")) && g("40:00", "1-0").replaces(g("41:00")))
+    }
+
     /** Pairings published between two pages push a row onto the next one as well. */
     @Test fun aGameReadTwiceIsListedOnce() = runTest {
         val rows = List(1000) { game("g$it", "40:00").replaceFirst("{", "{\"tour_id\":\"t\",") }

@@ -91,7 +91,9 @@ fun TournamentPage(model: WatchModel, boards: RoundBoards, open: (Page) -> Unit)
     val list = rememberScalingLazyListState(initialCenterItemIndex = 1)
     val at by remember(list) { derivedStateOf { list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == list.centerItemIndex }?.key as? String } }
     val roundOf = remember(rounds) { rounds.flatMap { r -> r.games.map { it.id to r } + (r.id to r) }.toMap() }
-    LaunchedEffect(at) { boards.look(at) }
+    // Under an open game this list says nothing: both share the same boards.
+    val onTop = LocalOnTop.current
+    LaunchedEffect(at, onTop) { if (onTop) boards.look(at) }
     WhileAwake(boards.listening) { boards.run() }
     CompositionLocalProvider(LocalOffline provides boards.isOffline) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {

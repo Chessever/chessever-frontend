@@ -138,14 +138,9 @@ class RoundBoards(val tournament: Feed.Tournament?, private val only: String?, p
         isOffline = now.isOffline
     }
 
-    /** Answers cross each other: an older position never replaces a newer one, and a finished game stays finished. */
     private fun keep(row: GameRow) {
         val old = newest[row.id]
-        if (old == row || old != null && old.isFinished && !row.isFinished) return
-        val before = old?.movedAt
-        val after = row.movedAt
-        if (!row.isFinished && before != null && after != null && after < before) return
-        newest[row.id] = row
+        if (old != row && (old == null || row.replaces(old))) newest[row.id] = row
     }
 
     /** Boards that come on screen together are asked for together. */

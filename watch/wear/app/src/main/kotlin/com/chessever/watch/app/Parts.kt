@@ -44,6 +44,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.wear.compose.material3.Text
 import com.chessever.watch.Evaluation
 import com.chessever.watch.Side
@@ -141,12 +144,13 @@ fun Flag(federation: String?, height: Dp = 9.dp) {
         alpha = if (LocalWristDown.current) 0.7f else 1f, filterQuality = FilterQuality.High)
 }
 
-/** The time, renewed every [seconds] while this page is on top. */
+/** The time, renewed every [seconds] while this page is on top and the app in front. */
 @Composable
 fun now(seconds: Int): Instant {
-    val onTop = LocalOnTop.current
-    return produceState(Instant.now(), seconds, onTop, LocalMinute.current) {
+    val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val seen = LocalOnTop.current && state.isAtLeast(Lifecycle.State.STARTED)
+    return produceState(Instant.now(), seconds, seen, LocalMinute.current) {
         value = Instant.now()
-        while (onTop) { delay(seconds * 1000L); value = Instant.now() }
+        while (seen) { delay(seconds * 1000L); value = Instant.now() }
     }.value
 }

@@ -58,6 +58,17 @@ data class GameRow(
 
     val movedAt get() = lastMoveTime?.let(::timestamp)
 
+    /**
+     * Answers cross each other: an older position never replaces a newer one. A result
+     * stays, unless the relay took it back with a later move.
+     */
+    fun replaces(old: GameRow): Boolean {
+        val before = old.movedAt
+        val after = movedAt
+        if (old.isFinished && !isFinished) return before != null && after != null && after > before
+        return isFinished || before == null || after == null || after >= before
+    }
+
     fun player(side: Side) = players?.takeIf { it.size == 2 }?.get(side.ordinal)
 
     fun reportedSeconds(side: Side): Int? = (if (side == Side.WHITE) lastClockWhite else lastClockBlack)?.toInt()
