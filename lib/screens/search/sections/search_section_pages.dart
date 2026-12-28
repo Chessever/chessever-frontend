@@ -74,10 +74,6 @@ Future<void> openSearchSectionPage(
       container.read(selectedGroupCategoryProvider.notifier).state =
           GroupEventCategory.upcoming;
       container.read(eventsListLinkRequestProvider.notifier).state++;
-      for (final root in const [true, false]) {
-        container.read(eventsDirectoryViewProvider(root).notifier).state =
-            EventsView.list;
-      }
       container.read(eventsDirectoryMonthsProvider.notifier).state = const {};
       // The dock holds Events: Search closes onto it, on Upcoming. Only
       // with no home shell under Search is a page of its own pushed.

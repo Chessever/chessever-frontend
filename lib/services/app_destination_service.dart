@@ -538,8 +538,6 @@ void _openHome(
   ref.read(homeChromeRevealRequestProvider.notifier).state++;
   if (destination.kind == AppDestinationKind.events) {
     ref.read(eventsListLinkRequestProvider.notifier).state++;
-    ref.read(eventsDirectoryViewProvider(true).notifier).state =
-        EventsView.list;
     ref.read(eventsDirectoryMonthsProvider.notifier).state = const {};
   }
   if (destination.kind == AppDestinationKind.events &&
