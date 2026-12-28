@@ -1,0 +1,99 @@
+"""The watch's upload must never touch the phone's release, whatever Google says."""
+import copy
+import tempfile
+import unittest
+from unittest import mock
+
+import wear_play_upload as wear
+
+PHONE = {'track': 'production', 'releases': [{'versionCodes': ['4320'], 'status': 'completed'}]}
+WATCH = {'track': 'wear:alpha', 'releases': [{'versionCodes': ['100004300'], 'status': 'completed'}, {'versionCodes': ['100004301'], 'status': 'draft'}]}
+
+
+class Answer:
+    def __init__(self, body, status=200):
+        self.body, self.status_code, self.content = body, status, b'x'
+
+    def json(self):
+        return self.body
+
+
+class Google:
+    """Play as far as this script uses it."""
+
+    def __init__(self, tracks=(PHONE, WATCH), codes=(4320, 100004300), code=100004400, refuse=None, meddles=False):
+        self.tracks = {t['track']: copy.deepcopy(t) for t in tracks}
+        self.codes, self.code, self.refuse, self.meddles, self.calls = codes, code, refuse, meddles, []
+
+    def request(self, method, url, **more):
+        path = url.split('/edits', 1)[1]
+        self.calls.append((method, path))
+        if self.refuse and self.refuse in path:
+            return Answer({'error': {'status': 'INVALID', 'message': 'CHANGES_ALREADY_IN_REVIEW'}}, 400)
+        if method == 'POST' and path == '':
+            return Answer({'id': 'e'})
+        if method == 'GET' and path.endswith('/tracks'):
+            return Answer({'tracks': copy.deepcopy(list(self.tracks.values()))})
+        if method == 'GET':
+            return Answer({'bundles': [{'versionCode': c} for c in self.codes]})
+        if method == 'PUT':
+            self.tracks[more['json']['track']] = more['json']
+            if self.meddles:
+                self.tracks['production']['releases'][0]['status'] = 'halted'
+        return Answer({'versionCode': self.code})
+
+    def committed(self):
+        return [p for m, p in self.calls if ':commit' in p]
+
+
+class WearUploadTest(unittest.TestCase):
+    def setUp(self):
+        self.bundle = tempfile.NamedTemporaryFile()
+        self.addCleanup(self.bundle.close)
+        patch = mock.patch.object(wear, 'version', lambda: ('40.14.0', 100004400))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def go(self, google, mode='upload', track='wear:alpha'):
+        wear.run(google, mode, self.bundle.name, track, say=lambda text: None)
+
+    def test_a_draft_that_refuses_during_a_review_and_sends_nothing(self):
+        google = Google()
+        self.go(google)
+        self.assertEqual(google.committed(), ['/e:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW&changesNotSentForReview=true'])
+        self.assertEqual([(r['status'], r['versionCodes']) for r in google.tracks['wear:alpha']['releases']], [('completed', ['100004300']), ('draft', ['100004400'])])
+        self.assertEqual(google.tracks['production'], PHONE)
+
+    def test_a_dry_run_only_reads(self):
+        google = Google()
+        self.go(google, 'plan')
+        self.assertEqual({m for m, p in google.calls if p != ''}, {'GET', 'DELETE'})
+
+    def test_stops_without_a_commit(self):
+        cases = {
+            'a phone track': (Google(), 'production'),
+            'a missing track': (Google(), 'wear:beta'),
+            'a used code': (Google(codes=(4320, 100004400)), 'wear:alpha'),
+            'another code in the bundle': (Google(code=4400), 'wear:alpha'),
+            'a changed phone track': (Google(meddles=True), 'wear:alpha'),
+            'a refused check': (Google(refuse=':validate'), 'wear:alpha'),
+        }
+        for name, (google, track) in cases.items():
+            with self.subTest(name), self.assertRaises(wear.Stop):
+                self.go(google, track=track)
+            self.assertEqual(google.committed(), [], name)
+
+    def test_a_running_review_is_an_error(self):
+        with self.assertRaisesRegex(wear.Stop, 'CHANGES_ALREADY_IN_REVIEW'):
+            self.go(Google(refuse=':commit'))
+
+
+class VersionTest(unittest.TestCase):
+    def test_the_watch_counts_from_a_hundred_million(self):
+        name, code = wear.version()
+        self.assertRegex(name, r'^\d+\.\d+\.\d+$')
+        self.assertTrue(100_000_000 < code < 200_000_000)
+
+
+if __name__ == '__main__':
+    unittest.main()

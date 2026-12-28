@@ -1,0 +1,157 @@
+# The Wear OS app (watch/wear), apart from Mobile release and its phone builds.
+#
+# A push that touches it tests it, reads the real server once and builds the
+# bundle, without any signing key. Started by hand on stable it signs the bundle
+# with the phone app's upload key and, only when `play` says so, puts it on one
+# of the watch's own Play tracks as a draft. It never releases, never sends
+# anything for review and never touches the phone's tracks
+# (scripts/ci/wear_play_upload.py). Guide: watch/wear/README.md.
+name: Wear release
+
+on:
+  workflow_dispatch:
+    inputs:
+      play:
+        description: "nothing = keep the signed bundle in this run; dry-run = say what an upload would do; upload = draft on the watch's track"
+        type: choice
+        options: [nothing, dry-run, upload]
+        default: nothing
+      track:
+        description: "The watch's track (wear:qa is internal testing)"
+        type: string
+        default: wear:alpha
+  push:
+    branches-ignore: ['release/**']
+    paths:
+      - watch/wear/**
+      - watch/fixtures/**
+      - scripts/ci/wear_play_upload.py
+      - scripts/ci/test_wear_play_upload.py
+      - .github/workflows/wear-release.yml
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  GRADLE_SHA256: 553c78f50dafcd54d65b9a444649057857469edf836431389695608536d6b746
+
+jobs:
+  check:
+    name: Test and build, unsigned
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: wear-check-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        run: scripts/ci/wear_gradle.sh
+
+      - name: Test the upload script
+        run: cd scripts/ci && python3 -m unittest -q test_wear_play_upload
+
+      - name: Test the rules, read the real server, build
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: cd watch/wear && gradle --console=plain :core:test :app:lintRelease :app:bundleRelease
+
+      - name: Only the public key is inside
+        run: python3 scripts/ci/wear_bundle_check.py watch/wear/app/build/outputs/bundle/release/app-release.aab
+
+  release:
+    name: Signed bundle
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: release
+    # One Google Play edit at a time, together with the phone's jobs.
+    concurrency:
+      group: mobile-release-android
+      cancel-in-progress: false
+    env:
+      BUNDLE: watch/wear/app/build/outputs/bundle/release/app-release.aab
+      TRACK: ${{ inputs.track }}
+    steps:
+      - name: Require stable
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/stable ]; then
+            echo '::error::A signed watch build comes from stable only.'
+            exit 1
+          fi
+
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b843ebf9b913146b38da2eaa7aeddf76074ae1ad # v6.1.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Python
+        if: inputs.play != 'nothing'
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Install Google's sign-in library
+        if: inputs.play != 'nothing'
+        run: python -m pip install --quiet --require-hashes -r scripts/ci/release-tools.txt
+
+      - name: Set up Gradle
+        run: scripts/ci/wear_gradle.sh
+
+      - name: Build and sign
+        env:
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: my-key-alias
+          ANDROID_KEYSTORE: ${{ runner.temp }}/upload-keystore.jks
+        run: |
+          umask 077
+          for name in SUPABASE_ANON_KEY ANDROID_KEYSTORE_B64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            [ -n "${!name:-}" ] || { echo "::error::$name is not set"; exit 1; }
+          done
+          printf '%s' "$ANDROID_KEYSTORE_B64" | base64 --decode > "$ANDROID_KEYSTORE"
+          trap 'rm -f "$ANDROID_KEYSTORE"' EXIT
+          (cd watch/wear && gradle --console=plain --no-daemon :app:bundleRelease)
+          python3 scripts/ci/wear_bundle_check.py "$BUNDLE" signed
+
+      - name: Google Play
+        if: inputs.play != 'nothing'
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          PLAY: ${{ inputs.play }}
+        run: python scripts/ci/wear_play_upload.py "$([ "$PLAY" = upload ] && echo upload || echo plan)" "$BUNDLE" "$TRACK"
+
+      - name: Keep the signed bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wear-app-bundle
+          path: ${{ env.BUNDLE }}
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Remove signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/upload-keystore.jks"
