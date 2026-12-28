@@ -83,10 +83,20 @@ final eventsDirectoryHeartsProvider = FutureProvider.autoDispose
           .toSet()
           .toList(growable: false);
       if (eventIds.isEmpty) return const <String, int>{};
-      final favorites =
-          ref.watch(favoritePlayersProviderNew).valueOrNull ??
-          const <FavoritePlayer>[];
-      final favoriteFideIds = _favoriteFideIds(favorites);
+      // Only the followed ids matter: a refresh of the same players must not
+      // ask again.
+      final favoriteFideIds = ref
+          .watch(
+            favoritePlayersProviderNew.select(
+              (players) => _favoriteFideIds(
+                players.valueOrNull ?? const <FavoritePlayer>[],
+              ).join(','),
+            ),
+          )
+          .split(',')
+          .map(int.tryParse)
+          .nonNulls
+          .toList(growable: false);
       if (favoriteFideIds.isEmpty) return const <String, int>{};
       try {
         final matches = await ref

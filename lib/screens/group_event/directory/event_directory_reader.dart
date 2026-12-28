@@ -108,14 +108,11 @@ class EventDirectoryReader {
           return null;
         }
 
-        final feeds = <(List<EventCardData>, int?)>[
-          (major, pages[0].nextPage),
-          (chesscom, pages[2].nextPage),
-          (other, pages[1].nextPage),
-        ];
-        for (final (cards, pageNext) in feeds) {
-          if (pageNext == null) continue;
-          final day = lastDay(cards);
+        // Each feed as it was sent: one that only repeats another feed's
+        // events on this page still has more to come.
+        for (final page in pages) {
+          if (page.nextPage == null) continue;
+          final day = lastDay(cards(page));
           if (day == null) continue;
           if (completeUntil == null ||
               (past

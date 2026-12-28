@@ -526,6 +526,30 @@ void main() {
       },
     );
 
+    test('a feed that only repeats another one still counts', () async {
+      final reader = EventDirectoryReader(
+        MockClient(
+          (request) async => _jsonResponse(
+            request.url.queryParameters['filter'] == 'chesscom'
+                ? _feed(const [], nextPage: null)
+                : _feed([
+                    _card(slug: 'same', end: '2026-12-20'),
+                    if (request.url.queryParameters['filter'] == 'all')
+                      _card(slug: 'older', end: '2026-11-01'),
+                  ], nextPage: 1),
+          ),
+        ),
+      );
+      final page = await reader.directoryAll((
+        period: EventPeriod.past,
+        query: '',
+        date: null,
+        month: null,
+        page: 0,
+      ));
+      expect(page.completeUntil, DateTime(2026, 12, 20));
+    });
+
     test(
       'Upcoming holds cards behind the earliest reached day, pins always show',
       () async {
