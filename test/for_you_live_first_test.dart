@@ -335,6 +335,45 @@ void main() {
       ]);
     });
 
+    test('following a player lifts their event, and a star down the list '
+        'moves nothing else', () async {
+      final feed = _Feed([
+        _gb('a', 2900),
+        _gb('b', 2800),
+        _gb('c', 2700),
+        _gb('d', 2600),
+      ]);
+      final favorites = _FavoriteEvents(const []);
+      final players = _FavoritePlayers(const []);
+      final container = _container(
+        feed,
+        favoritesNotifier: favorites,
+        playersNotifier: players,
+        hearted: const {'c'},
+      );
+      await _loaded(container);
+      expect(_ids(container), ['a', 'b', 'c', 'd']);
+
+      players.replacePlayers([_favoritePlayer()]);
+      await _settle(() => _ids(container).first == 'c');
+      expect(_ids(container), ['c', 'a', 'b', 'd']);
+
+      final notifier = container.read(forYouEventsProvider.notifier);
+      notifier.readerAway = true;
+      players.replacePlayers(const []);
+      await _settle(
+        () =>
+            container.read(eventFavoritePlayersCacheProvider)['c']?.count == 0,
+      );
+      favorites.replaceFavorites([_favorite('d')]);
+      await _settle(() => _ids(container).first == 'd');
+      expect(_ids(container), ['d', 'c', 'a', 'b']);
+
+      notifier.readerAway = false;
+      await _settle(() => _ids(container).join() == 'dabc');
+      expect(_ids(container), ['d', 'a', 'b', 'c']);
+    });
+
     test(
       'starring an event reorders at once when the session order stays',
       () async {
@@ -486,6 +525,7 @@ ProviderContainer _container(
   List<FavoriteEvent> favorites = const [],
   _FavoriteEvents? favoritesNotifier,
   List<FavoritePlayer> favoritePlayers = const [],
+  _FavoritePlayers? playersNotifier,
   Set<String> hearted = const {},
 }) {
   final container = ProviderContainer(
@@ -495,7 +535,7 @@ ProviderContainer _container(
       liveStream,
       boardless,
       favoritesNotifier ?? _FavoriteEvents(favorites),
-      _FavoritePlayers(favoritePlayers),
+      playersNotifier ?? _FavoritePlayers(favoritePlayers),
       hearted,
     ),
   );
@@ -670,8 +710,13 @@ class _FavoriteEvents extends FavoriteEventsNotifier {
 class _FavoritePlayers extends FavoritePlayersNotifierNew {
   _FavoritePlayers(this._players);
 
-  final List<FavoritePlayer> _players;
+  List<FavoritePlayer> _players;
 
   @override
   Future<List<FavoritePlayer>> build() async => _players;
+
+  void replacePlayers(List<FavoritePlayer> players) {
+    _players = players;
+    state = AsyncValue.data(players);
+  }
 }

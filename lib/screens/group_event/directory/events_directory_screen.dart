@@ -143,6 +143,10 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     });
     ref.listen<int>(appResumedSignalProvider, (_, _) {
       if (activePeriod != EventPeriod.current) return;
+      // Down the list nothing moves; back at the top the minute clock reads
+      // it again.
+      final list = scrollControllers[EventPeriod.current]!;
+      if (list.hasClients && list.offset > _holdOffset) return;
       final selection = eventDirectorySelection(
         period: EventPeriod.current,
         months: months,
@@ -436,6 +440,9 @@ class _OwnChromeRegion extends StatelessWidget {
       owned ? ScrollChromeRegion(controller: controller, child: child) : child;
 }
 
+/// Past this offset the reader is down the list, and its order holds still.
+const double _holdOffset = 24;
+
 /// One period's list: Current grouped by activity, Past and Upcoming by
 /// month, as collapsible sections in one scroll.
 class _EventDirectoryList extends ConsumerStatefulWidget {
@@ -465,7 +472,6 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
 
 class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     with AutomaticKeepAliveClientMixin {
-  static const double _holdOffset = 24;
   List<EventDirectoryMergedPage> _more = const [];
   bool _loadingMore = false;
   bool _failedMore = false;
@@ -529,7 +535,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
   }
 
   Future<void> _loadMore(int next) async {
-    if (_loadingMore || next <= widget.selection.page) return;
+    if (_loadingMore || next <= widget.selection.page + _more.length) return;
     final generation = _generation;
     final selection = widget.selection;
     setState(() {
@@ -677,6 +683,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
             selection.period,
             cards,
             pages.lastOrNull?.completeUntil,
+            starredAt: starredAt,
           );
     final groups = current
         ? currentEventGroups(
@@ -692,30 +699,9 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
         (title: entry.key, cards: entry.value),
     ];
 
-    final holdingBack =
-        !current && next != null && shownCards.isEmpty && pages.isNotEmpty;
-    if (holdingBack &&
-        !firstAsync.isLoading &&
-        !firstAsync.hasError &&
-        !_loadingMore &&
-        !_failedMore) {
-      final generation = _generation;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted ||
-            generation != _generation ||
-            selection != widget.selection ||
-            _loadingMore ||
-            _failedMore) {
-          return;
-        }
-        unawaited(_loadMore(next));
-      });
-    }
-
     final showMore = next != null;
     final endClearance = _endClearance(
       context,
-      clearsFloatingButtons: true,
       regularButtonsAbove: widget.period == EventPeriod.current ? 0 : 1,
     );
 
@@ -769,12 +755,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
           () => ref.invalidate(eventDirectoryPageProvider(selection)),
         ),
       );
-    } else if (holdingBack && _failedMore) {
-      body = message(
-        "Couldn't load events",
-        action: actionButton('Retry', () => unawaited(_loadMore(next))),
-      );
-    } else if (pages.isEmpty || holdingBack) {
+    } else if (pages.isEmpty) {
       body = _DirectorySkeleton(endClearance: endClearance);
     } else if (sections.isEmpty) {
       body = message(
@@ -891,11 +872,9 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
 
   static double _endClearance(
     BuildContext context, {
-    required bool clearsFloatingButtons,
     required int regularButtonsAbove,
   }) {
     final viewInset = MediaQuery.viewPaddingOf(context).bottom;
-    if (!clearsFloatingButtons) return viewInset + 12.sp;
     final barShare = max(0.0, MediaQuery.paddingOf(context).bottom - viewInset);
     return InkFabStack.reach(context, regularAbove: regularButtonsAbove) +
         barShare;
@@ -1022,7 +1001,6 @@ class _EventDirectorySearchListState
     }
     final endClearance = _EventDirectoryListState._endClearance(
       context,
-      clearsFloatingButtons: true,
       regularButtonsAbove: 0,
     );
 

@@ -37,6 +37,7 @@ import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/utils/transient_request_retry.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -423,7 +424,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       final prevList = previous?.valueOrNull;
       if (identical(prevList, nextList)) return;
       if (_sameFavoriteEventIdSet(prevList, nextList)) return;
-      _reapplySessionOrderForFavoriteChange();
+      _reapplySessionOrderForFavoriteChange(starred: true);
     });
   }
 
@@ -1343,11 +1344,11 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   ///
   /// While the reader is down the list ([readerAway]) what is on screen keeps
   /// its place and new events join at the end; the order is laid out again
-  /// back at the top. [reorder] lays it out at once, for a star the reader
-  /// just pressed.
+  /// back at the top. A star the reader just pressed ([starred]) moves its
+  /// event at once, and nothing else.
   List<GroupEventCardModel> _present(
     List<GroupEventCardModel> session, {
-    bool reorder = false,
+    bool starred = false,
   }) {
     _sessionEvents = session;
     final liveIds = _liveIds();
@@ -1358,22 +1359,32 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         if (!loaded.contains(event.id) && _keepsLiveExtra(event, liveIds))
           event,
     ];
-    if (readerAway && !reorder && state.events.isNotEmpty) {
+    final starredAt = favoriteEventStars(
+      ref.read(favoriteEventsProvider).valueOrNull ?? const <FavoriteEvent>[],
+    );
+    final starredIds = {
+      for (final event in events)
+        if (starredAt([event.id], event.title) != null) event.id,
+    };
+    if (readerAway && state.events.isNotEmpty) {
       final waiting = {for (final event in events) event.id: event};
-      return [
+      final held = [
         for (final shown in state.events) ?waiting.remove(shown.id),
         ...waiting.values,
       ];
+      if (!starred) return held;
+      return [
+        for (final event in held)
+          if (starredIds.contains(event.id)) event,
+        for (final event in held)
+          if (!starredIds.contains(event.id)) event,
+      ];
     }
-    final favorites = ref.read(favoriteEventsProvider).valueOrNull;
     final players = ref.read(eventFavoritePlayersCacheProvider);
     return homeEventsOrder(
       events,
       liveIds: liveIds,
-      starredIds: {
-        for (final favorite in favorites ?? const <FavoriteEvent>[])
-          if (favorite.eventId.isNotEmpty) favorite.eventId,
-      },
+      starredIds: starredIds,
       heartedIds: {
         for (final event in events)
           if (players[event.id]?.hasFavorites ?? false) event.id,
@@ -1608,6 +1619,8 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
     _cacheFavoritePlayerMatches(eventIds: eventIds, matchesByEventId: matches);
     if (allowOrderHydrationFinalize) {
       _reapplySessionOrderForFavoriteChange();
+    } else {
+      _republish();
     }
   }
 
@@ -1634,6 +1647,9 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
 
     if (finalizeOrderAfterRefresh) {
       _finalizeSessionOrderAfterFavoriteHydration();
+    } else {
+      // A player was followed or unfollowed, or the account changed.
+      _republish();
     }
   }
 
@@ -1717,7 +1733,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
   /// Re-rank when the starred id set changes. Even when the session order is
   /// already correct, the presented order (stars laid over it) can differ, so
   /// it is published again at once.
-  void _reapplySessionOrderForFavoriteChange() {
+  void _reapplySessionOrderForFavoriteChange({bool starred = false}) {
     if (!mounted || state.events.isEmpty) return;
 
     final sortedEvents = _sortLikeCurrentTab(_sessionEvents);
@@ -1732,7 +1748,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
       }
     }
     if (!orderChanged) {
-      final next = _present(_sessionEvents, reorder: true);
+      final next = _present(_sessionEvents, starred: starred);
       if (!listEquals(next, state.events)) {
         state = state.copyWith(events: next);
       }
@@ -1745,7 +1761,7 @@ class ForYouNotifier extends StateNotifier<ForYouState> {
         sortedEvents.indexed.map((entry) => MapEntry(entry.$2.id, entry.$1)),
       );
     _nextSessionEventOrder = sortedEvents.length;
-    state = state.copyWith(events: _present(sortedEvents, reorder: true));
+    state = state.copyWith(events: _present(sortedEvents, starred: starred));
   }
 
   void _maybeFinalizePendingFavoritePlayerOrder() {

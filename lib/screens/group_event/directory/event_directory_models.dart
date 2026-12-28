@@ -108,6 +108,14 @@ class EventCardData {
   bool isLiveAmong(Set<String> liveEventIds) =>
       state == 'live' || groupIds.any((id) => liveEventIds.contains(id));
 
+  /// Whether the round planned for [next] has not begun yet but still may: up
+  /// to [lateRoundGrace] after its planned time, as on the website.
+  bool isLateAt(DateTime next, DateTime now) =>
+      state == 'current' &&
+      !nextRoundDateOnly &&
+      !next.isAfter(now) &&
+      now.difference(next) <= lateRoundGrace;
+
   /// The id the app's favorites and event menu use for this card: a group
   /// broadcast id when it has one, the calendar card id for a calendar
   /// entry, else the event slug.
@@ -305,8 +313,8 @@ DateTime? _dateKey(EventCardData card, {required bool past}) =>
           : (card.start ?? card.startsAt ?? card.end),
     );
 
-/// Inside a month: Past newest finish first, Upcoming soonest start first,
-/// then title.
+/// Inside a month: Past newest finish first, Upcoming soonest start first.
+/// On one day the strongest event leads, then title.
 List<EventCardData> orderEventDirectoryCardsByDate(
   Iterable<EventCardData> cards, {
   required bool past,
@@ -321,40 +329,43 @@ List<EventCardData> orderEventDirectoryCardsByDate(
     if (db == null) return -1;
     final byDate = past ? db.compareTo(da) : da.compareTo(db);
     if (byDate != 0) return byDate;
+    final byRating = _compareRating(a, b);
+    if (byRating != 0) return byRating;
     return _compareTitleSlugEdition(a, b);
   });
   return ordered;
 }
 
 /// Cards past [completeUntil] wait for the next page so a later page never
-/// lands above what is already shown. Admin pins on Upcoming always show.
+/// lands above what is already shown. That day itself is still incomplete and
+/// waits too, unless nothing else would show. Starred events and admin pins,
+/// which lead Upcoming, always show.
 List<EventCardData> shownDirectoryCards(
   EventPeriod period,
   Iterable<EventCardData> cards,
-  DateTime? completeUntil,
-) {
-  if (completeUntil == null) return [...cards];
+  DateTime? completeUntil, {
+  DateTime? Function(EventCardData card)? starredAt,
+}) {
+  if (completeUntil == null || period == EventPeriod.current) return [...cards];
   final past = period == EventPeriod.past;
-  final upcoming = period == EventPeriod.upcoming;
   final until = _dayOnly(completeUntil);
-  final shown = <EventCardData>[];
-  for (final card in cards) {
-    if (upcoming && card.pinnedAt != null) {
-      shown.add(card);
-      continue;
-    }
-    if (!past && !upcoming) {
-      shown.add(card);
-      continue;
-    }
+  bool leads(EventCardData card) =>
+      !past && (card.pinnedAt != null || starredAt?.call(card) != null);
+  // How far a card is from the limit: below 0 is on the finished side.
+  int? side(EventCardData card) {
     final day = _dateKey(card, past: past);
-    if (day == null) continue;
-    final calendarDay = _dayOnly(day);
-    if (past ? calendarDay.isAfter(until) : calendarDay.isBefore(until)) {
-      shown.add(card);
-    }
+    if (day == null) return null;
+    final order = _dayOnly(day).compareTo(until);
+    return past ? -order : order;
   }
-  return shown;
+
+  final limit = cards.any((card) => !leads(card) && (side(card) ?? 0) < 0)
+      ? -1
+      : 0;
+  return [
+    for (final card in cards)
+      if (leads(card) || (side(card) ?? 1) <= limit) card,
+  ];
 }
 
 /// The server clock is UTC. Regroup after combining pages, using the device's
@@ -409,13 +420,7 @@ Map<String, List<EventCardData>> currentEventGroups(
       continue;
     }
     final next = DateTime.tryParse(card.nextRoundAt ?? '');
-    final late =
-        card.state == 'current' &&
-        !card.nextRoundDateOnly &&
-        next != null &&
-        !next.isAfter(now) &&
-        now.difference(next) <= lateRoundGrace;
-    if (late) {
+    if (next != null && card.isLateAt(next, now)) {
       today.add(card);
     } else if (next != null &&
         next.isAfter(now) &&

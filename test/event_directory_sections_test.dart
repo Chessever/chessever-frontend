@@ -346,6 +346,15 @@ void main() {
     });
   });
 
+  test('on one day the strongest event leads a month', () {
+    final sections = monthSections(EventPeriod.past, [
+      _card(slug: 'a_small', end: '2026-12-20'),
+      _card(slug: 'z_strong', end: '2026-12-20', maxAvgElo: 2700),
+      _card(slug: 'newer', end: '2026-12-21'),
+    ]);
+    expect(_slugs(sections.values.single), ['newer', 'z_strong', 'a_small']);
+  });
+
   group('hearts and stars helpers', () {
     test('key is unique sorted group ids, count is highest group id', () {
       final cards = [
@@ -525,6 +534,30 @@ void main() {
         expect(_slugs(shownSecond).take(shownFirst.length), _slugs(shownFirst));
       },
     );
+
+    test('a day still loading shows alone, and starred events always do', () {
+      final until = DateTime(2027, 1, 2);
+      final sameDay = [
+        _card(slug: 'a', start: '2027-01-02'),
+        _card(slug: 'b', start: '2027-01-02'),
+        _card(slug: 'far', start: '2027-02-01'),
+        _card(slug: 'far_star', start: '2027-02-01'),
+      ];
+      List<String> shown(List<EventCardData> cards) => _slugs(
+        shownDirectoryCards(
+          EventPeriod.upcoming,
+          cards,
+          until,
+          starredAt: (card) =>
+              card.slug == 'far_star' ? DateTime(2026, 12) : null,
+        ),
+      );
+      expect(shown(sameDay), ['a', 'b', 'far_star']);
+      expect(shown([_card(slug: 'first', start: '2027-01-01'), ...sameDay]), [
+        'first',
+        'far_star',
+      ]);
+    });
 
     test('a feed that only repeats another one still counts', () async {
       final reader = EventDirectoryReader(

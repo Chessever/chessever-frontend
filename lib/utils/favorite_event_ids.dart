@@ -6,6 +6,8 @@
 // Calendar community cards historically stored synthetic `cal_event_*` ids.
 // These helpers keep star state and dispatch aligned across surfaces.
 
+import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+
 /// Sanitize an event display name the same way calendar cards build their id.
 String sanitizeEventNameForFavoriteId(String name) {
   return name
@@ -97,4 +99,42 @@ bool favoriteEventMatchesId({
   }
 
   return false;
+}
+
+/// When an event was starred, looked up by its ids and its name the way a
+/// card's own star is (`eventIsFavorited`): the stored id, the aliases written
+/// with the star, the calendar alias of its name, or the name. The newest star
+/// wins, null is not starred. Indexed once, for lists that ask for every event
+/// they hold.
+DateTime? Function(Iterable<String> eventIds, String eventName)
+favoriteEventStars(Iterable<FavoriteEvent> favorites) {
+  final byId = <String, DateTime>{};
+  final byName = <String, DateTime>{};
+  void add(Map<String, DateTime> index, String? key, DateTime at) {
+    if (key == null || key.isEmpty) return;
+    final known = index[key];
+    if (known == null || at.isAfter(known)) index[key] = at;
+  }
+
+  for (final favorite in favorites) {
+    final at = favorite.createdAt;
+    add(byId, favorite.eventId, at);
+    // A starred collection titled like an event is not its star.
+    if (isNonEventFavoriteId(favorite.eventId)) continue;
+    final name = favorite.eventName.trim();
+    add(byId, favorite.metadata['cal_event_alias'] as String?, at);
+    add(byId, favorite.metadata['source_event_id'] as String?, at);
+    if (name.isEmpty) continue;
+    add(byId, calendarEventFavoriteIdFromName(name), at);
+    add(byName, name.toLowerCase(), at);
+  }
+  return (eventIds, eventName) {
+    if (byId.isEmpty) return null;
+    var newest = byName[eventName.trim().toLowerCase()];
+    for (final id in eventIds) {
+      final at = byId[id];
+      if (at != null && (newest == null || at.isAfter(newest))) newest = at;
+    }
+    return newest;
+  };
 }

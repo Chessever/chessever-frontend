@@ -146,6 +146,7 @@ class ForYouGamesWidget extends ConsumerStatefulWidget {
 class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     with WidgetsBindingObserver, RouteAware, AutomaticKeepAliveClientMixin {
   late final StateController<bool> _surfaceVisibility;
+  late final ForYouNotifier _feed;
   PageRoute<dynamic>? _pageRoute;
   bool _routeSubscribed = false;
   bool _isSubscribingToRoute = false;
@@ -157,13 +158,19 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   void initState() {
     super.initState();
     _surfaceVisibility = ref.read(forYouSurfaceVisibleProvider.notifier);
+    _feed = ref.read(forYouEventsProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     widget.scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _publishSurfaceVisibility();
+      _publishReaderAway(widget.scrollController);
       Future<void>.microtask(_refreshRealtimeGamesNow);
     });
   }
+
+  /// Tells the feed, which outlives this list, whether the reader is down it.
+  void _publishReaderAway(ScrollController list) =>
+      _feed.readerAway = list.hasClients && list.offset > kForYouAwayOffset;
 
   /// The enclosing route, handed over by [_PageRouteProbe]. Read there, not
   /// here: `ModalRoute.of` depends on every aspect of the route, so a dialog
@@ -203,11 +210,13 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   @override
   void dispose() {
     _isDisposing = true;
+    final list = widget.scrollController;
     // Riverpod forbids provider mutations from dispose. Queue the cleanup so
     // it runs after this tree update; a replacement widget publishes its own
     // visibility in the subsequent post-frame callback.
     unawaited(
       Future<void>.microtask(() {
+        _publishReaderAway(list);
         if (!_surfaceVisibility.mounted) return;
         if (_surfaceVisibility.state) {
           _surfaceVisibility.state = false;
