@@ -72,7 +72,7 @@ Found while building the Android watch app, decided on 28 December 2026. No rele
 them alone: they go out together with this branch.
 
 - **After checkmate the evaluation bar is full for the winner.** Done in the shared rules
-  and in Swift, commit cb486dd37 on `t3/wear-os-play`.
+  and in Swift, on this branch.
 - **A round that starts while its tournament is open does not appear.** `RoundBoards.run`
   reads the rounds once and stops when no board is in play, so the page must be left and
   opened again. To do in Swift, as `RoundBoards.kt` does it: read the rounds again about
