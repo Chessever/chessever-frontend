@@ -154,9 +154,12 @@ class MiniaturePlayersState {
 /// Maps a Supabase [ChessPlayer] into the card model used by Miniatures Players
 /// (same standing model as Favorites → Players).
 PlayerStandingModel chessPlayerToStandingModel(ChessPlayer player) {
+  final country = player.country ?? '';
   return PlayerStandingModel(
     name: player.name,
-    countryCode: CountryUtils.toIso2Code(player.country ?? ''),
+    countryCode: CountryUtils.isWithoutCountry(country)
+        ? country
+        : CountryUtils.toIso2Code(country),
     score: player.rating ?? 0,
     scoreChange: 0,
     matchScore: null,
