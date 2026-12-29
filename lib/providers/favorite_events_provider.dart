@@ -561,6 +561,30 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     state = await AsyncValue.guard(() => _loadFavorites());
   }
 
+  /// Shows what another device changed. The list stays as it is until then,
+  /// and when the account cannot be read.
+  Future<void> fetchChanges() async {
+    try {
+      await future;
+      final userId = _getCurrentUserId();
+      if (userId == null) return;
+      final untouched = _metadataWrites.untouched();
+      final epoch = _confirmedEditEpoch;
+      final rows = await _supabase
+          .from('user_favorite_events')
+          .select()
+          .eq('user_id', userId)
+          .order('created_at', ascending: false);
+      if (!_alive || !untouched() || _getCurrentUserId() != userId) return;
+      if (_confirmedEdits > 0 || epoch != _confirmedEditEpoch) return;
+      final events = [for (final row in rows) FavoriteEvent.fromSupabase(row)];
+      state = AsyncValue.data(events);
+      unawaited(_cacheEvents(events, userId));
+    } catch (e) {
+      debugPrint('[FavoriteEvents] Not reloaded: $e');
+    }
+  }
+
   /// Sync favorites from Supabase to local cache
   Future<void> syncFromSupabase() async {
     debugPrint('[FavoriteEvents] Starting sync...');

@@ -139,8 +139,8 @@ class AuthStateListener extends ConsumerWidget {
             );
           }
 
-          // A guest who makes an account keeps their id, and with it the answer
-          // they gave to "Can we email you?".
+          // The answer to "Can we email you?" goes with a guest who makes an
+          // account, whether that keeps their id or gives them another.
           final madeAccount =
               previousState?.user?.isAnonymous == true && !isAnonymous;
           if (shouldRunSync || madeAccount) {

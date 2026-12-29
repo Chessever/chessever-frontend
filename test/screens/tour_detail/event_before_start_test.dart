@@ -184,5 +184,14 @@ void main() {
       StarAlertsHold.choice,
     );
     expect(hold(const EventAlerts(start: false)), StarAlertsHold.none);
+    expect(starAlertsNote(const EventAlerts()), 'When each round starts');
+    expect(
+      starAlertsNote(const EventAlerts(start: false)),
+      'When each round ends',
+    );
+    expect(
+      starAlertsNote(const EventAlerts(start: false, result: false, reminder: 5)),
+      '5 min before each round',
+    );
   });
 }

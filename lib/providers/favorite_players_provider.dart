@@ -544,6 +544,25 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     );
   }
 
+  /// Shows what another device changed. The list stays as it is until then,
+  /// and when the account cannot be read.
+  Future<void> fetchChanges() async {
+    try {
+      await future;
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) return;
+      final untouched = _metadataWrites.untouched();
+      final fresh = await _fetchFromSupabase(userId);
+      if (!_alive || !untouched()) return;
+      if (_supabase.auth.currentUser?.id != userId) return;
+      if (_hasDifferentPlayers(state.valueOrNull ?? const [], fresh)) {
+        state = AsyncValue.data(fresh);
+      }
+    } catch (e) {
+      debugPrint('[FavoritePlayers] Not reloaded: $e');
+    }
+  }
+
   /// Sync favorites from Supabase to local cache
   Future<void> syncFromSupabase() async {
     debugPrint('[FavoritePlayers] Starting sync...');

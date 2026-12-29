@@ -15,21 +15,28 @@ final emailTopicsProvider =
       EmailTopicsNotifier.new,
     );
 
-class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
-  bool _alive = true;
-  String? _owner;
-  Future<void> _tail = Future.value();
-  int _waiting = 0;
+/// The changes under way for one account's switches. A sign-out or another
+/// account starts anew, so a late save can touch neither.
+class _TopicWrites {
+  _TopicWrites(this.owner);
+
+  final String? owner;
+  bool shown = true;
+  Future<void> tail = Future.value();
+  int waiting = 0;
 
   /// What the account has, once a change is on its way.
-  EmailTopics? _saved;
+  EmailTopics? saved;
+}
+
+class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
+  _TopicWrites _writes = _TopicWrites(null);
 
   @override
   Future<EmailTopics?> build() async {
-    _alive = true;
-    ref.onDispose(() => _alive = false);
     final user = ref.watch(currentUserProvider.select((user) => user?.id));
-    _owner = user;
+    final writes = _writes = _TopicWrites(user);
+    ref.onDispose(() => writes.shown = false);
     if (user == null) return null;
     return _topics(await Supabase.instance.client.rpc('my_email_topics'));
   }
@@ -40,22 +47,23 @@ class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
 
   /// Shown at once and saved one after another, also when the page closes.
   Future<void> set({bool? weekly, bool? news}) {
+    final writes = _writes;
+    final owner = writes.owner;
     final before = state.valueOrNull;
-    final owner = _owner;
     if (before == null || owner == null) return Future.value();
-    if (_waiting++ == 0) _saved = before;
+    if (writes.waiting++ == 0) writes.saved = before;
     EmailTopics changed(EmailTopics topics) =>
         (weekly: weekly ?? topics.weekly, news: news ?? topics.news);
     state = AsyncData(changed(before));
-    bool mine() => Supabase.instance.client.auth.currentUser?.id == owner;
 
-    final write = _tail.then((_) async {
+    final write = writes.tail.then((_) async {
       try {
-        final saved = _saved;
-        if (saved == null || !mine()) return;
+        final client = Supabase.instance.client;
+        final saved = writes.saved;
+        if (saved == null || client.auth.currentUser?.id != owner) return;
         final next = changed(saved);
-        _saved = _topics(
-          await Supabase.instance.client
+        writes.saved = _topics(
+          await client
               .rpc(
                 'set_my_email_topics',
                 params: {
@@ -67,25 +75,41 @@ class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
               .timeout(const Duration(seconds: 20)),
         );
         // Older than this choice, whatever sign-up left on the phone.
-        await signUpEmailAnswers.forget();
+        await signUpEmailAnswers.forget(owner);
       } finally {
-        if (--_waiting == 0 && _alive && mine()) state = AsyncData(_saved);
+        if (--writes.waiting == 0 && writes.shown) {
+          state = AsyncData(writes.saved);
+        }
       }
     });
-    _tail = write.catchError((Object _) {});
+    writes.tail = write.catchError((Object _) {});
     return write;
   }
 }
 
+/// Who is signed in. [isNew]: this sign-in is the one that made the account.
+typedef EmailAnswerAccount = ({String id, bool guest, bool isNew});
+
 /// The answer to "Can we email you?". Consent is only ever the person's own:
 /// it is filed for the account that finishes the sign-up it was given in, or
-/// for that same guest once they make an account. It never moves to another
-/// account, a no as little as a yes.
+/// for the one a guest makes of theirs ([guestUpgrades]). Any other sign-in
+/// drops it.
 final signUpEmailAnswers = SignUpEmailAnswers(
   storage: () => AppDatabase.instance,
   account: () {
     final user = Supabase.instance.client.auth.currentUser;
-    return user == null ? null : (id: user.id, guest: user.isAnonymous);
+    if (user == null) return null;
+    final made = DateTime.tryParse(user.createdAt);
+    final signedIn = DateTime.tryParse(user.lastSignInAt ?? '');
+    return (
+      id: user.id,
+      guest: user.isAnonymous,
+      // Both are the server's clock.
+      isNew:
+          made != null &&
+          signedIn != null &&
+          signedIn.difference(made) < const Duration(seconds: 5),
+    );
   },
   rpc: (name, [params]) =>
       Supabase.instance.client.rpc<Object?>(name, params: params),
@@ -99,62 +123,100 @@ class SignUpEmailAnswers {
   });
 
   final AppDatabase Function() storage;
-  final ({String id, bool guest})? Function() account;
+  final EmailAnswerAccount? Function() account;
   final Future<Object?> Function(String name, [Map<String, dynamic>? params])
   rpc;
 
   static const _key = 'email_choice_pending';
   Future<void> _tail = Future.value();
 
+  /// The guest who is signing in right now, whose id the account replaces.
+  String? _upgrading;
+
+  /// Before the sign-in itself: [retry] can run before it returns.
+  void guestUpgrades(String guest) => _upgrading = guest;
+
+  /// That sign-in was cancelled or failed.
+  void guestStays() => _upgrading = null;
+
   /// Sign-up ended with [yes] for the account now signed in. A guest has no
   /// address, so theirs waits.
-  Future<void> finish(bool yes) => _inTurn((owner) async {
-    await storage().setString(_key, jsonEncode({'yes': yes, 'user': owner.id}));
-    if (!owner.guest) await _file(owner.id, yes);
+  Future<void> finish(bool yes) => _forAccount(
+    (owner) => _inTurn(() async {
+      await _keep(owner.id, yes);
+      if (!owner.guest) await _file(owner.id, yes);
+    }),
+  );
+
+  /// Files an answer that waits for the account now signed in.
+  Future<void> retry() => _forAccount((owner) {
+    final guest = owner.guest ? null : _upgrading;
+    if (!owner.guest) _upgrading = null;
+    return _inTurn(() async {
+      final waiting = await _waiting();
+      if (waiting == null) return;
+      final (:user, :yes) = waiting;
+      if (user != owner.id) {
+        // A guest's no follows them to any account, a yes only to a new one.
+        if (user != guest || yes && !owner.isNew) return _remove(user);
+        await _keep(owner.id, yes);
+      }
+      if (owner.guest || account()?.id != owner.id) return;
+      // Any choice the account already made stands.
+      if (await rpc('my_email_choice') != null) return _remove(owner.id);
+      await _file(owner.id, yes);
+    });
   });
 
-  /// Files an answer that waits for the account now signed in, and drops one
-  /// that belongs to any other.
-  Future<void> retry() => _inTurn((owner) async {
-    final json = await storage().getString(_key);
-    if (json == null) return;
-    final waiting = jsonDecode(json) as Map<String, dynamic>;
-    if (waiting['user'] != owner.id) return storage().remove(_key);
-    if (owner.guest) return;
-    // Answered since, in Settings or from an email: that one stands.
-    if (await rpc('my_email_choice') != null) return storage().remove(_key);
-    await _file(owner.id, waiting['yes'] as bool);
-  });
-
-  Future<void> forget() => _inTurn((_) => storage().remove(_key));
+  /// [owner] chose for themselves since.
+  Future<void> forget(String owner) => _inTurn(() => _remove(owner));
 
   Future<void> _file(String owner, bool yes) async {
+    // A reply that took too long must not bring back an older answer.
+    if (await _waiting() != (user: owner, yes: yes)) return;
     if (account()?.id != owner) return;
     final saved = await rpc('set_my_email_choice', {
       'p_yes': yes,
       'p_source': 'app sign-up',
     });
     // Null: no confirmed address yet to file it under.
-    if (saved != null) await storage().remove(_key);
+    if (saved != null) await _remove(owner);
   }
 
-  /// One at a time, for the account signed in when asked. Never throws and
-  /// never holds the caller long: sign-up goes on.
-  Future<void> _inTurn(
-    Future<void> Function(({String id, bool guest}) owner) work,
+  Future<({String user, bool yes})?> _waiting() async {
+    final json = await storage().getString(_key);
+    if (json == null) return null;
+    final waiting = jsonDecode(json) as Map<String, dynamic>;
+    return (user: waiting['user'] as String, yes: waiting['yes'] as bool);
+  }
+
+  Future<void> _keep(String user, bool yes) =>
+      storage().setString(_key, jsonEncode({'user': user, 'yes': yes}));
+
+  /// Only while it is still [user]'s: work that took too long ends late.
+  Future<void> _remove(String user) async {
+    if ((await _waiting())?.user == user) await storage().remove(_key);
+  }
+
+  Future<void> _forAccount(
+    Future<void> Function(EmailAnswerAccount owner) work,
   ) async {
     try {
       final owner = account();
-      if (owner == null) return;
-      final turn = _tail.then(
-        (_) => work(owner).timeout(const Duration(seconds: 20)),
-      );
-      _tail = turn.catchError((Object error) {
-        debugPrint('[EmailChoice] Not sent yet: $error');
-      });
-      await _tail.timeout(const Duration(seconds: 5), onTimeout: () {});
+      if (owner != null) await work(owner);
     } catch (error) {
       debugPrint('[EmailChoice] Not sent yet: $error');
     }
+  }
+
+  /// One at a time. Never throws and never holds the caller long: sign-up
+  /// goes on.
+  Future<void> _inTurn(Future<void> Function() work) {
+    _tail = _tail
+        .then((_) => work().timeout(const Duration(seconds: 20)))
+        .catchError((Object error) {
+          debugPrint('[EmailChoice] Not sent yet: $error');
+        });
+    return _tail.timeout(const Duration(seconds: 5), onTimeout: () {});
   }
 }

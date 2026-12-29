@@ -555,7 +555,10 @@ void main() {
   });
 
   group('the email answer given at sign-up', () {
-    late ({String id, bool guest})? account;
+    late EmailAnswerAccount? account;
+    EmailAnswerAccount guest() => (id: 'guest', guest: true, isNew: true);
+    EmailAnswerAccount real(String id, {bool isNew = true}) =>
+        (id: id, guest: false, isNew: isNew);
     late String? known;
     late bool offline;
     late List<(String, bool)> filed;
@@ -582,7 +585,7 @@ void main() {
     });
 
     test('is filed once, though sign-in asks at the same moment', () async {
-      account = (id: 'new', guest: false);
+      account = real('new');
       await Future.wait([
         answers.retry(),
         answers.finish(true),
@@ -593,7 +596,7 @@ void main() {
     });
 
     test('waits for its own account after a failed save', () async {
-      account = (id: 'new', guest: false);
+      account = real('new');
       offline = true;
       await answers.finish(true);
       expect(filed, isEmpty);
@@ -602,21 +605,76 @@ void main() {
       expect(filed, [('new', true)]);
     });
 
-    test('follows a guest who makes an account', () async {
-      account = (id: 'guest', guest: true);
-      await answers.finish(true);
+    /// The guest's sign-in gives them an account with another id.
+    Future<void> upgrade(bool yes, {required bool isNew}) async {
+      account = guest();
+      await answers.finish(yes);
       await answers.retry();
       expect(filed, isEmpty);
-      account = (id: 'guest', guest: false);
+      answers.guestUpgrades('guest');
+      account = real('made', isNew: isNew);
+      // The auth listener asks before the sign-in has returned, and again.
+      await Future.wait([answers.retry(), answers.retry()]);
+      expect(phone.values, isEmpty);
+    }
+
+    test('follows a guest to the account they make', () async {
+      await upgrade(true, isNew: true);
+      expect(filed, [('made', true)]);
+    });
+
+    test('a no follows them to an account they had, a yes does not', () async {
+      await upgrade(false, isNew: false);
+      expect(filed, [('made', false)]);
+      filed.clear();
+      known = null;
+      await upgrade(true, isNew: false);
+      expect(filed, isEmpty);
+    });
+
+    test('leaves what that account already chose', () async {
+      known = 'yes';
+      await upgrade(false, isNew: false);
+      expect(filed, isEmpty);
+    });
+
+    test('a failed upgrade is tried again for the new account', () async {
+      account = guest();
+      await answers.finish(false);
+      answers.guestUpgrades('guest');
+      account = real('made');
+      offline = true;
       await answers.retry();
-      expect(filed, [('guest', true)]);
+      offline = false;
+      await answers.retry();
+      expect(filed, [('made', false)]);
+    });
+
+    test('a cancelled sign-in does not lend it to the next one', () async {
+      account = guest();
+      await answers.finish(false);
+      answers.guestUpgrades('guest');
+      answers.guestStays();
+      account = real('someone else');
+      await answers.retry();
+      expect(filed, isEmpty);
+      expect(phone.values, isEmpty);
+    });
+
+    test('late work removes only its own account\'s answer', () async {
+      account = guest();
+      await answers.finish(true);
+      await answers.forget('someone else');
+      expect(phone.values, isNotEmpty);
+      await answers.forget('guest');
+      expect(phone.values, isEmpty);
     });
 
     for (final yes in [true, false]) {
       test('never moves to another account (${yes ? 'yes' : 'no'})', () async {
-        account = (id: 'guest', guest: true);
+        account = guest();
         await answers.finish(yes);
-        account = (id: 'someone else', guest: false);
+        account = real('someone else');
         await answers.retry();
         expect(filed, isEmpty);
         expect(phone.values, isEmpty);
@@ -624,7 +682,7 @@ void main() {
     }
 
     test('gives way to a later answer', () async {
-      account = (id: 'new', guest: false);
+      account = real('new');
       offline = true;
       await answers.finish(true);
       offline = false;
@@ -633,6 +691,20 @@ void main() {
       expect(filed, isEmpty);
       expect(phone.values, isEmpty);
     });
+  });
+
+  test('"Use for all players" from a player without "Every game"', () {
+    const all = PlayerAlerts(blitz: false);
+    const loud = PlayerAlerts(everyGame: true);
+    // Not offered there, so it neither differs nor is switched off elsewhere.
+    expect(loud.sameAs(const PlayerAlerts(), everyGame: false), isTrue);
+    expect(loud.sameAs(const PlayerAlerts(), everyGame: true), isFalse);
+    expect(
+      all.ownAfterUseForAll(loud, everyGame: false),
+      const PlayerAlerts(blitz: false, everyGame: true),
+    );
+    expect(all.ownAfterUseForAll(loud, everyGame: true), isNull);
+    expect(all.ownAfterUseForAll(all, everyGame: false), isNull);
   });
 
   test('a star from the calendar stays listed until its event is over', () {

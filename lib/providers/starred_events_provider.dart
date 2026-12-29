@@ -5,8 +5,13 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// A star on a real event. Collections, their authors and smart events have
-/// their own bell.
+/// A star on a collection's author or a smart event: its alerts go by
+/// `starAlertsOptIn` alone. A collection has its own bell where it is shown.
+bool isBellOnlyStar(FavoriteEvent star) =>
+    star.eventId.startsWith('collection_author:') ||
+    star.eventId.startsWith('smart_event:');
+
+/// A star on a real event.
 bool isEventStar(FavoriteEvent star) =>
     !isNonEventFavoriteId(star.eventId) &&
     !const {'collection', 'smart_event'}.contains(star.metadata['kind']) &&

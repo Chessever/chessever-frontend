@@ -37,6 +37,15 @@ Future<void> patchFavoriteMetadata(
 class FavoriteMetadataWrites {
   Future<void> _tail = Future.value();
   final _rows = <String, _RowWrites>{};
+  int _changes = 0;
+
+  /// Asked before a list is read again, answers after it: whether that list
+  /// can be shown, with no change made or saved in the meantime.
+  bool Function() untouched() {
+    final idle = _rows.isEmpty;
+    final changes = _changes;
+    return () => idle && changes == _changes;
+  }
 
   /// Shows [patch] on [row], whose metadata is [current], and saves it with
   /// [send]. After the row's last change what the account has is shown again:
@@ -50,6 +59,7 @@ class FavoriteMetadataWrites {
   }) {
     final writes = _rows[row] ??= _RowWrites();
     writes.waiting++;
+    _changes++;
     for (final key in patch.keys) {
       writes.saved.putIfAbsent(key, () => current[key]);
     }

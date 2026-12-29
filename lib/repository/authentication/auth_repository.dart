@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:io' show Platform;
 
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/providers/error_logger_provider.dart';
 import 'package:chessever2/config/app_environment.dart';
@@ -274,6 +275,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
         );
         return appUser;
       } catch (e, st) {
+        signUpEmailAnswers.guestStays();
         await ref.read(errorLoggerProvider).logError(e, st);
         // _linkProviderForAnonymous for Google now handles the switch internally via signInWithIdToken
         // If it throws, it means something else failed.
@@ -489,6 +491,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
           );
           return appUser;
         } catch (e, st) {
+          signUpEmailAnswers.guestStays();
           await ref.read(errorLoggerProvider).logError(e, st);
           // Fallback logic for Apple if needed, or just rethrow
           // Since we removed _fallbackToExistingOauth, we just rethrow here
@@ -811,6 +814,8 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     _anonymousFavoritesSnapshot = await _snapshotAnonymousFavorites(
       currentUser.id,
     );
+    // The same for their answer to "Can we email you?".
+    signUpEmailAnswers.guestUpgrades(currentUser.id);
 
     // For Google, we use the native flow to avoid stuck webviews
     if (provider == OAuthProvider.google) {

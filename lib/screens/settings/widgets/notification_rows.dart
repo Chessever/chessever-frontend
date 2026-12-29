@@ -191,11 +191,14 @@ class NotifBellRow extends StatelessWidget {
   final bool open;
   final VoidCallback onOpen;
   final VoidCallback onBell;
-  final Widget choices;
+
+  /// Null where the bell is the only choice: the row does not open.
+  final Widget? choices;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final opens = choices != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -203,13 +206,15 @@ class NotifBellRow extends StatelessWidget {
           children: [
             Expanded(
               child: Semantics(
-                button: true,
-                expanded: open,
+                button: opens,
+                expanded: opens ? open : null,
                 child: InkWell(
-                  onTap: () {
-                    HapticFeedbackService.selection();
-                    onOpen();
-                  },
+                  onTap: !opens
+                      ? null
+                      : () {
+                          HapticFeedbackService.selection();
+                          onOpen();
+                        },
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: 64.sp),
                     child: Padding(
@@ -238,18 +243,20 @@ class NotifBellRow extends StatelessWidget {
                                         ),
                                       ),
                                     ),
-                                    SizedBox(width: 3.sp),
-                                    AnimatedRotation(
-                                      turns: open ? .5 : 0,
-                                      duration: const Duration(
-                                        milliseconds: 180,
+                                    if (opens) ...[
+                                      SizedBox(width: 3.sp),
+                                      AnimatedRotation(
+                                        turns: open ? .5 : 0,
+                                        duration: const Duration(
+                                          milliseconds: 180,
+                                        ),
+                                        child: Icon(
+                                          Icons.expand_more_rounded,
+                                          size: 18.ic,
+                                          color: colors.textTertiary,
+                                        ),
                                       ),
-                                      child: Icon(
-                                        Icons.expand_more_rounded,
-                                        size: 18.ic,
-                                        color: colors.textTertiary,
-                                      ),
-                                    ),
+                                    ],
                                   ],
                                 ),
                                 if (summary.isNotEmpty)
@@ -304,7 +311,9 @@ class NotifBellRow extends StatelessWidget {
               : const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
-          child: open ? choices : const SizedBox(width: double.infinity),
+          child: open && opens
+              ? choices
+              : const SizedBox(width: double.infinity),
         ),
       ],
     );

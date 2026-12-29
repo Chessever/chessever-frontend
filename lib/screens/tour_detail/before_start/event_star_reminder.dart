@@ -56,6 +56,17 @@ Set<TimeControlBucket> starAlertKinds(
       : {?timeControlBucketFor(eventTimeControl)};
 }
 
+/// When the alerts of an event come, in a few words.
+@visibleForTesting
+String starAlertsNote(EventAlerts alerts) {
+  if (alerts.start) return 'When each round starts';
+  final reminder = '${alerts.reminder} min before each round';
+  if (!alerts.result) return reminder;
+  return alerts.reminder > 0
+      ? '$reminder, and its result'
+      : 'When each round ends';
+}
+
 @visibleForTesting
 ({StarAlertsHold hold, Set<TimeControlBucket> silent}) resolveStarAlerts({
   required FavoriteEvent star,
@@ -218,7 +229,12 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
           '${kind.name[0].toUpperCase()}${kind.name.substring(1)}',
     ].join(' and ');
     final (title, note) = switch (hold) {
-      StarAlertsHold.none => ('Starred. Alerts on', 'When each round starts'),
+      StarAlertsHold.none => (
+        'Starred. Alerts on',
+        starAlertsNote(
+          EventAlerts.ownOf(star.metadata) ?? const EventAlerts(),
+        ),
+      ),
       StarAlertsHold.phone => (
         'Starred. No alerts yet',
         'Notifications are off on this phone',

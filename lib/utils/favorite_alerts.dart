@@ -105,6 +105,18 @@ class PlayerAlerts {
     reminder: reminder ?? this.reminder,
   );
 
+  /// The same choices; "Every game" counts only where it is offered.
+  bool sameAs(PlayerAlerts other, {required bool everyGame}) =>
+      this == (everyGame ? other : other.copyWith(everyGame: this.everyGame));
+
+  /// What "Use for all players" leaves as a player's own choice, once these
+  /// alerts are the account's: none, or where the tapped player was not
+  /// offered "Every game" ([everyGame] false), the one that keeps [own]'s.
+  PlayerAlerts? ownAfterUseForAll(PlayerAlerts own, {required bool everyGame}) {
+    if (everyGame || own.everyGame == this.everyGame) return null;
+    return copyWith(everyGame: own.everyGame);
+  }
+
   /// What differs from the app's usual alerts, in a few words; empty when
   /// nothing does.
   String get summary {
