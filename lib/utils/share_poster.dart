@@ -365,7 +365,10 @@ class SharePosterPortrait extends StatelessWidget {
   Widget _bigFlag(double width, double height) {
     final code = federation.trim().toUpperCase();
     final iso2 = code.length == 2 ? code : CountryUtils.toIso2Code(code);
-    if (iso2.length == 2 && FlagCode.fromCountryCode(iso2) != null) {
+    // Without a country the code is XX, which the package draws as a white box.
+    if (!CountryUtils.isWithoutCountry(code) &&
+        iso2.length == 2 &&
+        FlagCode.fromCountryCode(iso2) != null) {
       return CountryFlag.fromCountryCode(
         iso2,
         theme: ImageTheme(width: width, height: height),

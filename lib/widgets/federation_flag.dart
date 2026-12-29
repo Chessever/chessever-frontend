@@ -46,10 +46,10 @@ class FederationFlag extends StatelessWidget {
 
   /// Federation values from the Gamebase API that mean "no real federation
   /// resolved" — TWIC fills this in for historical / unrated / unknown players.
-  /// Treat them as an unknown placeholder, not as a FIDE-stateless tag.
+  /// Treat them as an unknown placeholder, not as a player without a country
+  /// ([CountryUtils.isWithoutCountry]), who gets the FIDE mark.
   static const Set<String> _unknownSentinels = {
     'unknown',
-    'none',
     'unrated',
     'n/a',
     'na',
@@ -68,7 +68,7 @@ class FederationFlag extends StatelessWidget {
     if (raw.isEmpty) return false;
     final lowerRaw = raw.toLowerCase();
     if (_unknownSentinels.contains(lowerRaw)) return false;
-    if (normalized == 'FID' || normalized == 'FIDE') return true;
+    if (CountryUtils.isWithoutCountry(raw)) return true;
     if (_ukSubdivisions.containsKey(normalized)) return true;
     if (lowerRaw == 'england' ||
         lowerRaw == 'scotland' ||
@@ -90,7 +90,7 @@ class FederationFlag extends StatelessWidget {
     if (raw.isEmpty || _unknownSentinels.contains(raw.toLowerCase())) {
       return null;
     }
-    if (normalized == 'FID' || normalized == 'FIDE') return null;
+    if (CountryUtils.isWithoutCountry(raw)) return null;
     if (_ukSubdivisions.containsKey(normalized)) return null;
     final iso2 = _resolveIso2(raw, normalized);
     return iso2 != null && iso2.length == 2 ? iso2 : null;
@@ -142,9 +142,10 @@ class FederationFlag extends StatelessWidget {
       return _noFlag();
     }
 
-    // FID/FIDE = sanctioned/neutral players (e.g. RU/BY). Show the FIDE
-    // logo so the slot isn't blank when no backfill resolved a real country.
-    if (normalized == 'FID' || normalized == 'FIDE') {
+    // Neutral players (FID, e.g. RU/BY) and players FIDE lists under no
+    // country (NON). Show the FIDE logo so the slot isn't blank when no
+    // backfill resolved a real country.
+    if (CountryUtils.isWithoutCountry(raw)) {
       return _fideLogoFlag();
     }
 
