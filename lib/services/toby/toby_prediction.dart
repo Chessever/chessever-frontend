@@ -15,7 +15,8 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:math' as math;
 
-import 'package:dartchess/dartchess.dart' show Side, kInitialFEN;
+import 'package:dartchess/dartchess.dart'
+    show File, Move, Position, Rule, Setup, Side, kInitialFEN;
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart'
@@ -80,15 +81,95 @@ const int _maxCandidates = 24;
 final math.Random _jitter = math.Random();
 final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
 final RegExp _sessionPattern = RegExp(r'^[A-Za-z0-9_-]{8,64}$');
-final RegExp _nonStandardVariant = RegExp(
-  r'960|fischer|crazyhouse|atomic|antichess|horde|racing kings|three.check|king of the hill',
+final RegExp _freestyleVariant = RegExp(
+  r'960|fischer|freestyle',
+  caseSensitive: false,
+);
+final RegExp _otherVariant = RegExp(
+  r'crazyhouse|atomic|antichess|horde|racing kings|three.check|king of the hill',
   caseSensitive: false,
 );
 
-/// Whether Toby reads games of [variant] (a PGN `Variant` tag). Toby knows
-/// standard chess only; an absent tag is standard.
+/// Whether [variant] (a PGN `Variant` tag) names freestyle chess (Chess960).
+/// The tag alone proves little: some freestyle games are tagged `Standard`
+/// or `From Position`, so what Toby reads is decided by [tobyReadableLine].
+bool tobyIsFreestyle(String? variant) =>
+    variant != null && _freestyleVariant.hasMatch(variant);
+
+/// Whether Toby can read games of [variant] (a PGN `Variant` tag) at all.
+/// An absent tag is standard. Freestyle games are read from the moment
+/// [tobyReadableLine] finds; games with other rules never are.
 bool tobyReadsVariant(String? variant) =>
-    variant == null || !_nonStandardVariant.hasMatch(variant);
+    variant == null || !_otherVariant.hasMatch(variant);
+
+/// Whether the rules of standard chess say everything about [position]:
+/// every castling right left belongs to a king on the e-file and a rook on
+/// the a- or h-file. True once neither side can castle, and from the first
+/// move in the 18 freestyle set-ups with king and rooks on the usual squares.
+///
+/// Rights are only ever lost, so it stays true for the rest of the game.
+bool tobyCastlingIsStandard(Position position) {
+  for (final rook in position.castles.castlingRights.squares) {
+    final side = rook.rank.value == 0 ? Side.white : Side.black;
+    if (position.board.kingOf(side)?.file != File.e) return false;
+    if (rook.file != File.a && rook.file != File.h) return false;
+  }
+  return true;
+}
+
+/// The start and moves to send Toby for the position [moves] reach from
+/// [startFen] (null is the standard start), or null while Toby cannot read
+/// it.
+///
+/// Toby and Gamebase know standard castling only. They drop the castling
+/// rights of a freestyle start without a word, and would answer as if nobody
+/// could castle. So a freestyle game is sent from its first position where
+/// [tobyCastlingIsStandard], with the moves after it; before that there is
+/// no answer. That FEN says "no castling", so its reading never shares a
+/// cache entry with a position that differs in castling. A line that starts
+/// readable, as every standard game does, is returned as it came.
+///
+/// [startIsKnown] is false for a freestyle game whose PGN names no start
+/// position: the standard start it falls back to is not the one played.
+({String? startFen, List<String> moves})? tobyReadableLine({
+  required String? startFen,
+  required List<String> moves,
+  bool startIsKnown = true,
+}) {
+  if (!startIsKnown) return null;
+  if (startFen == null || startFen == kInitialFEN) {
+    return (startFen: startFen, moves: moves);
+  }
+  try {
+    var position = Position.setupPosition(
+      Rule.chess,
+      Setup.parseFen(startFen),
+      ignoreImpossibleCheck: true,
+    );
+    if (tobyCastlingIsStandard(position)) {
+      return (startFen: startFen, moves: moves);
+    }
+    for (var ply = 0; ply < moves.length; ply++) {
+      final move = Move.parse(moves[ply]);
+      if (move == null || !position.isLegal(move)) return null;
+      position = position.playUnchecked(move);
+      if (tobyCastlingIsStandard(position)) {
+        return (startFen: position.fen, moves: moves.sublist(ply + 1));
+      }
+    }
+  } catch (_) {
+    // A start the rules do not allow is nothing Toby can read either.
+  }
+  return null;
+}
+
+/// Whether Toby can judge a game of [variant] from [startFen] as a whole,
+/// from its first move, as the report's Toby rating needs. Never a game
+/// tagged freestyle, nor one with a freestyle start under another tag.
+bool tobyReadsWholeGame(String? variant, {required String? startFen}) =>
+    tobyReadsVariant(variant) &&
+    !tobyIsFreestyle(variant) &&
+    tobyReadableLine(startFen: startFen, moves: const <String>[]) != null;
 
 /// A fresh id for one Toby panel. Gamebase drops a panel's previous position
 /// as soon as the same panel asks for a new one, so two panels on screen at

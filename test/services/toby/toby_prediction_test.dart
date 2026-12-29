@@ -334,12 +334,11 @@ void main() {
       expect(newTobySession() == newTobySession(), isFalse);
     });
 
-    test('Toby reads standard chess only', () {
-      expect(tobyReadsVariant(null), isTrue);
-      expect(tobyReadsVariant('Standard'), isTrue);
+    test('games with other rules are never read', () {
+      for (final variant in [null, 'Standard', 'From Position', 'Chess960']) {
+        expect(tobyReadsVariant(variant), isTrue, reason: '$variant');
+      }
       for (final variant in [
-        'Chess960',
-        'Fischerandom',
         'Crazyhouse',
         'Three-check',
         'King of the Hill',
@@ -347,6 +346,134 @@ void main() {
       ]) {
         expect(tobyReadsVariant(variant), isFalse, reason: variant);
       }
+    });
+  });
+
+  group('freestyle games are read once castling is standard', () {
+    // Real games. Castling is written king to rook, as the board has it.
+    ({String? startFen, List<String> moves})? line(
+      String start,
+      String moves,
+    ) => tobyReadableLine(startFen: start, moves: moves.split(' '));
+
+    test('both sides castled: from the move the second one castled', () {
+      // Fecker - Schoppen, Grenke 2026: 9. O-O (ply 17), 10... O-O (ply 20).
+      const start = 'rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w KQkq - 0 1';
+      const before =
+          'd2d4 f7f5 b1c3 g8f6 e2e4 f5e4 c3e4 b8c6 g1f3 e7e6 f1b5 f8e7 '
+          'e1e2 a7a6 b5c6 b7c6 d1h1 e8g6 e4c5';
+      expect(line(start, 'd2d4'), isNull);
+      expect(line(start, before), isNull);
+      final ready = line(start, '$before d8h8')!;
+      expect(
+        ready.startFen,
+        'r1b2rk1/2ppb1pp/p1p1pnq1/2N5/3P4/5N2/PPP1QPPP/R1B2RK1 w - - 4 11',
+      );
+      expect(ready.moves, isEmpty);
+      // Later moves follow that same start.
+      final later = line(start, '$before d8h8 c2c4 a6a5')!;
+      expect(later.startFen, ready.startFen);
+      expect(later.moves, ['c2c4', 'a6a5']);
+    });
+
+    test('a king that walks loses the right too, whatever the tag says', () {
+      // Carlsen - Caruana, Singapore 2024, tagged Standard: Black castled at
+      // ply 20, White's king went to d2 at ply 23.
+      const start = 'nnbrkrqb/pppppppp/8/8/8/8/PPPPPPPP/NNBRKRQB w KQkq - 0 1';
+      const before =
+          'f2f4 a8b6 b1c3 f7f5 a1b3 b8a6 d2d3 c7c6 c1e3 g7g5 f4g5 e7e5 '
+          'g2g4 f5f4 e3b6 a7b6 g1b6 g8g5 b3a5 e8f8 h1e4 g5h4';
+      expect(line(start, before), isNull);
+      expect(
+        line(start, '$before e1d2')!.startFen,
+        '2br1rkb/1p1p3p/nQp5/N3p3/4BpPq/2NP4/PPPKP2P/3R1R2 b - - 5 12',
+      );
+      expect(tobyReadsWholeGame('Standard', startFen: start), isFalse);
+    });
+
+    test('a right left on the usual squares is an ordinary castle', () {
+      // Keymer - Yakubboev, Grenke 2026: White castled; Black's king is on
+      // e8 and only the h-rook has not moved.
+      const start = 'nrbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/NRBQKBNR w KQkq - 0 1';
+      const before =
+          'e2e4 d7d5 e4e5 c8f5 a1b3 e7e6 g1e2 d8h4 d2d3 c7c5 e2f4 h7h6 '
+          'c1e3 b8c8 f1e2 a8b6';
+      expect(line(start, before), isNull);
+      final ready = line(start, '$before e1h1')!;
+      expect(ready.startFen!.split(' ')[2], 'k');
+    });
+
+    test('castling still possible to the end: never', () {
+      // Laemmel - Duda, Grenke 2026: only Black castled.
+      expect(
+        line(
+          'rkqrbbnn/pppppppp/8/8/8/8/PPPPPPPP/RKQRBBNN w KQkq - 0 1',
+          'd2d4 d7d5 e2e3 f7f6 f2f3 e7e5 e1g3 c8e6 h1f2 e8g6 f1d3 d8d7 '
+              'g1h3 b8a8 d4e5 f6e5',
+        ),
+        isNull,
+      );
+    });
+
+    test('of the 960 set-ups, 18 are read from the first move', () {
+      final setUps = <String>{};
+      void place(String row, List<String> left) {
+        if (left.isEmpty) {
+          final bishops = [
+            for (var i = 0; i < 8; i++)
+              if (row[i] == 'b') i,
+          ];
+          final king = row.indexOf('k');
+          if ((bishops[0] + bishops[1]).isOdd &&
+              row.indexOf('r') < king &&
+              king < row.lastIndexOf('r')) {
+            setUps.add(row);
+          }
+          return;
+        }
+        for (final piece in left.toSet()) {
+          place('$row$piece', [...left]..remove(piece));
+        }
+      }
+
+      place('', 'rnbqkbnr'.split(''));
+      expect(setUps, hasLength(960));
+      final read = [
+        for (final row in setUps)
+          if (tobyReadableLine(
+                startFen:
+                    '$row/pppppppp/8/8/8/8/PPPPPPPP/${row.toUpperCase()} '
+                    'w KQkq - 0 1',
+                moves: const [],
+              ) !=
+              null)
+            row,
+      ];
+      expect(read, hasLength(18));
+      expect(read, everyElement(matches(r'^r...k..r$')));
+    });
+
+    test('standard games are sent as they always were', () {
+      const moves = ['e2e4', 'e7e5'];
+      expect(tobyReadableLine(startFen: null, moves: moves)!.moves, moves);
+      const endgame = '8/8/4k3/8/8/3K4/8/R7 w - - 12 60';
+      final fromEndgame = tobyReadableLine(startFen: endgame, moves: ['a1a5'])!;
+      expect(fromEndgame.startFen, endgame);
+      expect(fromEndgame.moves, ['a1a5']);
+    });
+
+    test('nothing is asked about an unknown start or a broken line', () {
+      expect(
+        tobyReadableLine(startFen: null, moves: const [], startIsKnown: false),
+        isNull,
+      );
+      expect(
+        line(
+          'rnbkqbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBKQBNR w KQkq - 0 1',
+          'e2e5',
+        ),
+        isNull,
+      );
     });
   });
 
