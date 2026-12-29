@@ -70,6 +70,7 @@ class GroupEventCardModel extends Equatable {
       timeControl: _formatTimeControl(groupBroadcast.timeControl),
       endDate: utcEnd,
       startDate: utcStart,
+      location: groupBroadcast.location,
       searchTerms: groupBroadcast.search,
       pinnedAt: groupBroadcast.pinnedAt,
       eventSource: EventSource.lichessBroadcast,
@@ -88,6 +89,23 @@ class GroupEventCardModel extends Equatable {
         .toLowerCase();
     final eventId = 'cal_event_$sanitizedName';
 
+    final rawLocation = calendarEvent.location?.trim();
+    final rawCountry = calendarEvent.country?.trim();
+    final location =
+        (rawLocation != null && rawLocation.isNotEmpty)
+            ? rawLocation
+            : (rawCountry != null && rawCountry.isNotEmpty)
+            ? rawCountry
+            : null;
+    final searchTerms = <String>{
+      for (final term in [
+        calendarEvent.country,
+        calendarEvent.city,
+        calendarEvent.countryCode,
+      ])
+        if (term != null && term.trim().isNotEmpty) term.trim(),
+    }.toList(growable: false);
+
     return GroupEventCardModel(
       id: eventId,
       title: calendarEvent.name,
@@ -103,8 +121,8 @@ class GroupEventCardModel extends Equatable {
       timeControl: _formatTimeControl(calendarEvent.timeControl),
       endDate: utcEnd,
       startDate: utcStart,
-      location: calendarEvent.location,
-      searchTerms: const [],
+      location: location,
+      searchTerms: searchTerms,
       eventSource: EventSource.communityEvent,
       isMajorUpcoming: calendarEvent.isMajorUpcoming,
     );

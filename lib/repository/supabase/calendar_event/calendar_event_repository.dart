@@ -1,6 +1,7 @@
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/repository/supabase/calendar_event/calendar_event.dart';
 import 'package:chessever2/repository/supabase/fetch_all_pages.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -67,15 +68,33 @@ class CalendarEventRepository extends BaseRepository {
 
   /// Search calendar events by query string
   Future<List<CalendarEvent>> searchCalendarEvents(String query) async {
-    if (query.trim().isEmpty) return [];
+    final safe = query.trim().toLowerCase().replaceAll(RegExp(r'[,()]'), '');
+    if (safe.isEmpty) return [];
 
     return handleApiCall(() async {
-      final q = query.trim().toLowerCase();
+      final clauses = <String>{
+        'name.ilike.%$safe%',
+        'location.ilike.%$safe%',
+        'country.ilike.%$safe%',
+        'city.ilike.%$safe%',
+        'time_control.ilike.%$safe%',
+      };
+      for (final variation
+          in eventLocationCountryTerms(query.trim()) ?? const <String>[]) {
+        final v = variation.trim().toLowerCase().replaceAll(
+          RegExp(r'[,()]'),
+          '',
+        );
+        if (v.length >= 4 && v != safe) {
+          clauses.add('country.ilike.%$v%');
+          clauses.add('location.ilike.%$v%');
+        }
+      }
 
       final response = await supabase
           .from('calendar_events')
           .select()
-          .or('name.ilike.%$q%,location.ilike.%$q%,time_control.ilike.%$q%');
+          .or(clauses.join(','));
 
       return (response as List)
           .map((json) => CalendarEvent.fromJson(json))
