@@ -100,90 +100,6 @@ Games _makeGame({
 
 void main() {
   group('selectDefaultTour', () {
-    test('reuses saved valid selection', () {
-      final now = DateTime.now();
-      final tourA = _makeTour(
-        id: 'tour-a',
-        name: 'Open',
-        dates: [now.subtract(const Duration(days: 1)), now],
-      );
-      final tourB = _makeTour(
-        id: 'tour-b',
-        name: 'Challengers',
-        dates: [now.subtract(const Duration(days: 1)), now],
-        avgElo: 2600,
-      );
-
-      final selected = selectDefaultTour(
-        tourModels: [
-          TourModel(tour: tourA, roundStatus: RoundStatus.ongoing),
-          TourModel(tour: tourB, roundStatus: RoundStatus.ongoing),
-        ],
-        liveTourIds: const [],
-        savedTourId: 'tour-b',
-      );
-
-      expect(selected.id, 'tour-b');
-    });
-
-    test('honors fresh saved upcoming selection over a started tour', () {
-      final now = DateTime.now();
-      final liveTour = _makeTour(
-        id: 'tour-live',
-        name: 'Live Section',
-        dates: [now.subtract(const Duration(hours: 2)), now],
-      );
-      final upcomingTour = _makeTour(
-        id: 'tour-upcoming',
-        name: 'Future Section',
-        dates: [
-          now.add(const Duration(days: 1)),
-          now.add(const Duration(days: 2)),
-        ],
-      );
-
-      final selected = selectDefaultTour(
-        tourModels: [
-          TourModel(tour: liveTour, roundStatus: RoundStatus.live),
-          TourModel(tour: upcomingTour, roundStatus: RoundStatus.upcoming),
-        ],
-        liveTourIds: const ['tour-live'],
-        savedTourId: 'tour-upcoming',
-      );
-
-      expect(selected.id, 'tour-upcoming');
-    });
-
-    test('fresh saved category overrides a live category', () {
-      final now = DateTime.now();
-      final liveRapid = _makeTour(
-        id: 'rapid-live',
-        name: 'Biel Rapid',
-        dates: [now.subtract(const Duration(hours: 2)), now],
-        avgElo: 2650,
-      );
-      final savedClassical = _makeTour(
-        id: 'classical-saved',
-        name: 'Biel Classical',
-        dates: [
-          now.subtract(const Duration(days: 2)),
-          now.add(const Duration(days: 3)),
-        ],
-        avgElo: 2750,
-      );
-
-      final selected = selectDefaultTour(
-        tourModels: [
-          TourModel(tour: savedClassical, roundStatus: RoundStatus.ongoing),
-          TourModel(tour: liveRapid, roundStatus: RoundStatus.live),
-        ],
-        liveTourIds: const ['rapid-live'],
-        savedTourId: 'classical-saved',
-      );
-
-      expect(selected.id, 'classical-saved');
-    });
-
     test(
       'multiple live categories prioritize average Elo over recent activity',
       () {
@@ -286,7 +202,7 @@ void main() {
           selectDefaultTour(
             tourModels: models,
             liveTourIds: live,
-            savedTourId: link,
+            linkTourId: link,
             now: DateTime.parse(now),
           ).id;
 
@@ -357,6 +273,243 @@ void main() {
         selectDefaultTour(tourModels: models, liveTourIds: const []).id,
         'tour-a',
       );
+    });
+  });
+
+  // The table both apps share (chessever_frontend_desktop has the same rows). Times are UTC, Dec 2026 unless said otherwise.
+  group('a pick and what is played now', () {
+    Tour section(
+      String id,
+      String first,
+      String last,
+      int elo, {
+      bool mirror = false,
+    }) => Tour.fromJson(
+      _makeTour(
+        id: id,
+        name: id,
+        dates: [DateTime.parse('${first}Z'), DateTime.parse('${last}Z')],
+        avgElo: elo,
+      ).toJson()..['is_mirror'] = mirror,
+    );
+    String opens(
+      List<Tour> sections,
+      String now, {
+      List<String> live = const [],
+      SectionPick? pick,
+      SectionVisit? visit,
+      String? link,
+    }) => selectDefaultTour(
+      tourModels: [
+        for (final tour in sections)
+          TourModel(tour: tour, roundStatus: RoundStatus.ongoing),
+      ],
+      liveTourIds: live,
+      now: DateTime.parse('${now}Z'),
+      pick: pick,
+      lastVisit: visit,
+      linkTourId: link,
+    ).id;
+    final world = [
+      section('Rapid Open', '2026-12-26T11:05', '2026-12-28T15:05', 2699),
+      section('Rapid Women', '2026-12-26T11:05', '2026-12-28T13:45', 2426),
+      section('Blitz Open', '2026-12-29T11:02', '2026-12-30T13:32', 2730),
+      section('Blitz Women', '2026-12-29T11:02', '2026-12-30T13:02', 2411),
+    ];
+    final finals = [
+      ...world,
+      section('Finals Open', '2026-12-30T16:00', '2026-12-30T18:00', 2780),
+      section('Finals Women', '2026-12-30T16:00', '2026-12-30T18:00', 2500),
+    ];
+    final sideBySide = [
+      section('Open', '2026-12-10T12:00', '2026-12-18T12:00', 2600),
+      section('Women', '2026-12-10T12:00', '2026-12-18T12:00', 2300),
+      section(
+        'Combined',
+        '2026-12-10T12:00',
+        '2026-12-18T12:00',
+        2700,
+        mirror: true,
+      ),
+    ];
+    final festival = [
+      section('Main event', '2026-12-10T12:00', '2026-12-18T12:00', 2500),
+      section('Side Blitz', '2026-12-14T17:00', '2026-12-14T19:00', 2650),
+    ];
+    final thursday = [
+      section('Early', '2026-12-17T16:00', '2026-12-17T18:00', 2650),
+      section('Late', '2026-12-18T00:00', '2026-12-18T02:00', 2600),
+    ];
+    final league = [
+      section('1st division', '2026-10-01T12:00', '2027-04-20T12:00', 2500),
+      section('2nd division', '2026-10-01T12:00', '2027-04-20T12:00', 2300),
+    ];
+    const blitz = ['Blitz Open', 'Blitz Women'];
+    for (final (name, sections, now, live, picked, at, expected) in [
+      (
+        'picked the Rapid yesterday, the Blitz is live',
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        'Rapid Open',
+        '2026-12-28T14:30',
+        'Blitz Open',
+      ),
+      (
+        "picked the Women's Rapid yesterday, the Blitz is live",
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        'Rapid Women',
+        '2026-12-28T14:30',
+        'Blitz Women',
+      ),
+      (
+        'picked the Rapid 5 minutes ago while the Blitz is live',
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        'Rapid Open',
+        '2026-12-29T13:59',
+        'Rapid Open',
+      ),
+      (
+        'picked the Women on day 1, day 2 before its first round',
+        world,
+        '2026-12-30T09:00',
+        <String>[],
+        'Blitz Women',
+        '2026-12-29T12:00',
+        'Blitz Women',
+      ),
+      (
+        'no pick, the Blitz is live',
+        world,
+        '2026-12-29T14:04',
+        blitz,
+        null,
+        null,
+        'Blitz Open',
+      ),
+      (
+        "picked the Women's Blitz, the finals are live",
+        finals,
+        '2026-12-30T16:30',
+        ['Finals Open', 'Finals Women'],
+        'Blitz Women',
+        '2026-12-29T12:00',
+        'Finals Women',
+      ),
+      (
+        'the evening after the Rapid, picked 3 hours ago, nothing is on',
+        world,
+        '2026-12-28T20:00',
+        <String>[],
+        'Rapid Open',
+        '2026-12-28T17:00',
+        'Rapid Open',
+      ),
+      (
+        'half an hour before the Blitz, picked the Rapid this morning',
+        world,
+        '2026-12-29T10:32',
+        <String>[],
+        'Rapid Open',
+        '2026-12-29T08:00',
+        'Blitz Open',
+      ),
+      (
+        'picked the Women, only the Open is in the live list',
+        sideBySide,
+        '2026-12-14T15:00',
+        ['Open', 'Combined'],
+        'Women',
+        '2026-12-12T12:00',
+        'Women',
+      ),
+      (
+        'picked the main event, a side Blitz is live',
+        festival,
+        '2026-12-14T17:30',
+        ['Side Blitz'],
+        'Main event',
+        '2026-12-11T12:00',
+        'Main event',
+      ),
+      (
+        'picked Early, it is over and Late is live',
+        thursday,
+        '2026-12-18T00:30',
+        ['Late'],
+        'Early',
+        '2026-12-17T16:10',
+        'Late',
+      ),
+      (
+        'picked the 2nd division three weeks ago, still running',
+        league,
+        '2026-12-20T12:00',
+        <String>[],
+        '2nd division',
+        '2026-11-29T12:00',
+        '2nd division',
+      ),
+      (
+        'everything is over, picked the Women 2 hours ago',
+        world,
+        '2027-01-02T12:00',
+        <String>[],
+        'Rapid Women',
+        '2027-01-02T10:00',
+        'Rapid Women',
+      ),
+      (
+        'everything is over, picked 2 days ago',
+        world,
+        '2027-01-02T12:00',
+        <String>[],
+        'Rapid Women',
+        '2026-12-31T12:00',
+        'Blitz Open',
+      ),
+      (
+        'a picked mirror is kept, though it never opens by itself',
+        sideBySide,
+        '2026-12-14T15:00',
+        ['Open', 'Women', 'Combined'],
+        'Combined',
+        '2026-12-12T12:00',
+        'Combined',
+      ),
+    ]) {
+      test(name, () {
+        expect(
+          opens(
+            sections,
+            now,
+            live: live,
+            pick: picked == null
+                ? null
+                : (id: picked, at: DateTime.parse('${at}Z')),
+          ),
+          expected,
+        );
+      });
+    }
+
+    test('the last visit counts for 30 minutes, a link only once', () {
+      final leftAt = DateTime.parse('2026-12-29T14:00Z');
+      const women = 'Blitz Women';
+      final pick = (id: women, at: DateTime.parse('2026-12-29T12:00Z'));
+      final visit = (id: 'Rapid Open', leftAt: leftAt);
+      String at(String now, {SectionVisit? visit, String? link}) =>
+          opens(world, now, live: blitz, pick: pick, visit: visit, link: link);
+      expect(at('2026-12-29T14:30', visit: visit), 'Rapid Open');
+      expect(at('2026-12-29T14:31', visit: visit), women);
+      final open = (id: 'Rapid Open', leftAt: null);
+      expect(at('2026-12-30T12:00', visit: open), 'Rapid Open');
+      expect(at('2026-12-29T14:04', link: 'Rapid Women'), 'Rapid Women');
+      expect(at('2026-12-29T14:05'), women);
     });
   });
 

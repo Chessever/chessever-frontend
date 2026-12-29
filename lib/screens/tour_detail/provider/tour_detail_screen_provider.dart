@@ -16,6 +16,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_p
     show tournamentDataActiveProvider;
 import 'package:chessever2/screens/tour_detail/provider/interface/itour_detail_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_section_visits.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_category_ordering.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_selection_logic.dart';
@@ -333,7 +334,6 @@ class _TourDetailScreenNotifier
 
       final selectedTour = await determineSelectedTour(
         tourModels,
-        state.valueOrNull,
         relevantLiveTourIds,
       );
       final tourDetailViewModel = createViewModel(
@@ -390,13 +390,8 @@ class _TourDetailScreenNotifier
       final persistence = ref
           .read(tourDetailRepoProvider)
           .saveSelectedTourId(groupEventId: groupBroadcast.id, tourId: tourId);
-
-      final updatedViewModel = createViewModelFromExisting(
-        currentState,
-        selectedTourModel.tour,
-        _liveTourIdsForTours(_currentLiveTourIds, currentState.tours),
-      );
-      setDataState(updatedViewModel);
+      ref.read(eventSectionVisitsProvider).picked(groupBroadcast.id, tourId);
+      showSection(groupBroadcast.id, tourId);
 
       try {
         await persistence;
@@ -406,6 +401,22 @@ class _TourDetailScreenNotifier
     } catch (e, st) {
       setErrorState(e, st);
     }
+  }
+
+  /// Shows a section of the loaded event without it being a pick.
+  void showSection(String eventId, String tourId) {
+    final current = state.valueOrNull;
+    if (current == null || eventId != groupBroadcast.id) return;
+    if (current.aboutTourModel.id == tourId) return;
+    final tour = findTourById(current.tours, tourId);
+    if (tour == null) return;
+    setDataState(
+      createViewModelFromExisting(
+        current,
+        tour,
+        _liveTourIdsForTours(_currentLiveTourIds, current.tours),
+      ),
+    );
   }
 
   @override
@@ -538,19 +549,12 @@ class _TourDetailScreenNotifier
   @override
   Future<Tour> determineSelectedTour(
     List<TourModel> tourModels,
-    TourDetailViewModel? currentState,
     List<String> liveTourIds,
   ) async {
-    final currentSelectedId = currentState?.aboutTourModel.id;
-
-    String? savedTourId;
+    SectionPick? pick;
     try {
-      savedTourId = await ref
-          .read(tourDetailRepoProvider)
-          .getSelectedTourId(groupBroadcast.id);
-    } catch (_) {
-      savedTourId = null;
-    }
+      pick = await ref.read(tourDetailRepoProvider).getPick(groupBroadcast.id);
+    } catch (_) {}
 
     // Only sections without dates need to be asked about.
     String? activityTourId;
@@ -565,11 +569,13 @@ class _TourDetailScreenNotifier
       } catch (_) {}
     }
 
+    final visits = ref.read(eventSectionVisitsProvider);
     return selectDefaultTour(
       tourModels: tourModels,
       liveTourIds: liveTourIds,
-      currentSelectedId: currentSelectedId,
-      savedTourId: savedTourId,
+      linkTourId: visits.linkedSection(groupBroadcast.id),
+      lastVisit: visits.lastVisit(groupBroadcast.id),
+      pick: pick,
       activityTourId: activityTourId,
     );
   }
@@ -620,7 +626,12 @@ class _TourDetailScreenNotifier
 
   @override
   void setDataState(TourDetailViewModel viewModel) {
-    if (mounted) state = AsyncValue.data(viewModel);
+    if (!mounted) return;
+    state = AsyncValue.data(viewModel);
+    if (viewModel.tours.isEmpty) return;
+    ref
+        .read(eventSectionVisitsProvider)
+        .shown(groupBroadcast.id, viewModel.aboutTourModel.id);
   }
 
   @override

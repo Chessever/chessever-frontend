@@ -10,13 +10,25 @@ each with its tests.
 
 An event with several sections opens the strongest live one; otherwise the one
 played next; when all are over, the one played last. Ties: average Elo, then
-Open before Women, then id. A section the reader picked or followed a link to
-always wins. The menu lists what is live or still to come first, by the UTC
-day it starts, then the finished sections, the one whose last round started
-latest first; mirrors
-last, ties as above.
-The rule lives in `lib/screens/tour_detail/provider/event_sections.dart` and in
-the website's `src/lib/event-sections.ts`: change both, with their tests.
+Open before Women, then id. Before that come, in this order:
+
+- The section a link, notification or in-app jump names. Once: it is no pick.
+- The section on screen, and for 30 minutes after the page was left.
+- The reader's pick, as long as its section is on (live, or between its first
+  and last round with an hour on both sides). While only others are on it counts
+  for 30 minutes, then the one of the same kind (Women or not) opens. While
+  nothing is on it counts for 12 hours.
+
+`selectDefaultTour` (`tour_selection_logic.dart`) alone decides;
+`EventSectionVisits` holds what is on screen, was left, or a link asked for.
+The website has the same rule and the same table of cases (`sectionToOpen` in
+`chessever_frontend_desktop`): change both.
+
+The menu lists what is live or still to come first, by the UTC day it starts,
+then the finished sections, the one whose last round started latest first;
+mirrors last, ties as above. That order lives in
+`lib/screens/tour_detail/provider/event_sections.dart` and in the website's
+`src/lib/event-sections.ts`: change both, with their tests.
 
 ## Games tab round order
 
