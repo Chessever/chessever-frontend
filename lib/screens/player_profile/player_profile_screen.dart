@@ -30,6 +30,7 @@ import 'package:chessever2/screens/player_profile/player_profile_data_source.dar
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
 import 'package:chessever2/repository/supabase/player_trophies/player_trophies_provider.dart';
 import 'package:chessever2/screens/player_profile/tabs/player_about_tab.dart';
+import 'package:chessever2/screens/player_profile/widgets/trophy_shelf/trophy_lottie.dart';
 import 'package:chessever2/screens/player_profile/utils/player_profile_share_utils.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_share_image_card.dart';
 import 'package:chessever2/screens/player_profile/widgets/player_profile_sources.dart';
@@ -1143,7 +1144,10 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     _biographyResolved = biographyAsync == null || !biographyAsync.isLoading;
     if (fideId != null && fideId > 0 && biographyAsync != null) {
       // Read with the profile, so the shelf is there when its tab opens.
-      ref.listen(playerTrophiesProvider(fideId), (_, _) {});
+      ref.listen(
+        playerTrophiesProvider(fideId),
+        (_, next) => TrophyLottieCache.warm(next.valueOrNull),
+      );
     }
     final onlinePrepId = widget.onlinePrepProfileId;
     final onlinePrep = onlinePrepId == null

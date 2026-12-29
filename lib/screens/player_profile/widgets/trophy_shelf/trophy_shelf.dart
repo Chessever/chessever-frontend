@@ -575,24 +575,18 @@ class _TrophyShelfItemState extends State<TrophyShelfItem>
   }
 
   Future<void> _load() async {
-    final trophy = widget.trophy;
-    final cached = TrophyLottieCache.peekBundled(trophy.assetPath);
+    final cached = TrophyLottieCache.peek(widget.trophy);
     if (cached != null) _apply(cached);
-    final bundledFuture = TrophyLottieCache.loadBundled(trophy.assetPath);
-    final remoteFuture = trophy.artUrl != null
-        ? TrophyLottieCache.loadRemote(trophy.artUrl!)
-        : Future<LottieComposition?>.value(null);
-    final bundled = await bundledFuture;
-    if (!mounted) return;
-    if (bundled != null && _composition == null) {
-      setState(() => _apply(bundled));
-    }
-    final remote = await remoteFuture;
-    if (!mounted) return;
-    if (remote != null && !identical(remote, _composition)) {
-      setState(() => _apply(remote));
-    } else if (_composition == null) {
-      setState(() => _failed = true);
+    await for (final art in TrophyLottieCache.artFor(widget.trophy)) {
+      if (!mounted) return;
+      if (identical(art, _composition) && art != null) continue;
+      setState(() {
+        if (art != null) {
+          _apply(art);
+        } else if (_composition == null) {
+          _failed = true;
+        }
+      });
     }
   }
 

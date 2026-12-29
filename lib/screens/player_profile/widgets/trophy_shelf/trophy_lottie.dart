@@ -1,11 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:chessever2/repository/supabase/player_trophies/player_trophies.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:http/http.dart' as http;
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:lottie/lottie.dart';
 
 /// Loads and parses each bundled or remote trophy Lottie file once and shares
@@ -45,45 +44,78 @@ class TrophyLottieCache {
 
   static Future<LottieComposition?> _fetchRemote(String url) async {
     try {
-      final uri = Uri.tryParse(url);
-      if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+      if (Uri.tryParse(url)?.host.isEmpty ?? true) {
         _remoteFailed.add(url);
         return null;
       }
-      final response = await http.get(uri).timeout(const Duration(seconds: 8));
-      if (response.statusCode < 200 || response.statusCode >= 300) {
+      // Kept on the phone, so the shelf looks the same on the next visit.
+      final file = await DefaultCacheManager()
+          .getSingleFile(url)
+          .timeout(const Duration(seconds: 8));
+      final bytes = await file.readAsBytes();
+      try {
+        final composition = await LottieComposition.fromBytes(bytes);
+        _remoteResolved[url] = composition;
+        return composition;
+      } catch (_) {
         _remoteFailed.add(url);
+        unawaited(DefaultCacheManager().removeFile(url));
         return null;
       }
-      final composition = await LottieComposition.fromBytes(response.bodyBytes);
-      _remoteResolved[url] = composition;
-      return composition;
-    } catch (error) {
-      final transient =
-          error is TimeoutException ||
-          error is SocketException ||
-          error is http.ClientException;
-      if (!transient) {
-        _remoteFailed.add(url);
-      }
+    } on HttpExceptionWithStatus {
+      _remoteFailed.add(url);
+      return null;
+    } catch (_) {
+      // Offline or too slow: the next visit asks again.
       return null;
     } finally {
-      _remoteFutures.remove(url);
+      unawaited(_remoteFutures.remove(url));
     }
   }
 
-  /// Already parsed bundled art, if any.
-  static LottieComposition? peekBundled(String assetPath) =>
-      _bundledResolved[assetPath];
+  /// Reads the event artwork of a shelf ahead of its tab.
+  static void warm(PlayerTrophyShelf? shelf) {
+    if (shelf == null) return;
+    final urls = shelf.trophies.map((t) => t.artUrl).nonNulls.toSet();
+    for (final url in urls.take(12)) {
+      unawaited(loadRemote(url));
+    }
+  }
+
+  /// The artwork to draw, best first. An event's own artwork gets a moment to
+  /// arrive, so the standard cup does not flash up in its place; when it is
+  /// slower than that the standard one stands in until it comes. Null when
+  /// there is nothing to draw.
+  static Stream<LottieComposition?> artFor(PlayerTrophy trophy) async* {
+    final url = trophy.artUrl;
+    final own = url == null ? null : loadRemote(url);
+    if (own != null) {
+      final quick = await own.timeout(
+        const Duration(milliseconds: 1500),
+        onTimeout: () => null,
+      );
+      if (quick != null) {
+        yield quick;
+        return;
+      }
+    }
+    final standard = await loadBundled(trophy.assetPath);
+    if (standard != null) yield standard;
+    final late = await own;
+    if (late != null) {
+      yield late;
+    } else if (standard == null) {
+      yield null;
+    }
+  }
 
   /// Already parsed art, if any, so a destination can draw on its first frame.
   static LottieComposition? peek(PlayerTrophy trophy) {
     final url = trophy.artUrl;
-    if (url != null) {
-      final remote = _remoteResolved[url];
-      if (remote != null) return remote;
+    if (url == null || _remoteFailed.contains(url)) {
+      return _bundledResolved[trophy.assetPath];
     }
-    return _bundledResolved[trophy.assetPath];
+    return _remoteResolved[url];
   }
 }
 

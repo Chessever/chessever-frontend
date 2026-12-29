@@ -29,7 +29,17 @@ create table public.chess_players (
   name text
 );
 
+create schema storage;
+create table storage.buckets (
+  id text primary key,
+  name text,
+  public boolean,
+  file_size_limit bigint,
+  allowed_mime_types text[]
+);
+
 \ir ../migrations/20261228200000_player_trophies.sql
+\ir ../migrations/20261229030000_player_trophy_art.sql
 
 create function pg_temp.expect_error(p_sql text, p_contains text) returns void
 language plpgsql as $$
@@ -1206,6 +1216,47 @@ do $$
 begin
   if (select count(*) from public.player_trophies) = 0 then raise exception 'service_role cannot read'; end if;
   perform public.player_trophies_admin_list(null, null, null, 1, 0);
+end $$;
+reset role;
+
+-- Artwork rules: words, place, the excluded word, the shown kind, priority, and
+-- a trophy's own artwork above them all.
+do $$
+declare r jsonb; v_id uuid;
+begin
+  insert into public.player_trophies (fide_id, kind, tier, place, title, event_date, status, source, tour_id)
+  values
+    (777001, 'cup', 'gold', 1, 'Lava Open 2026: Masters', '2026-05-01', 'published', 'manual', 'lava'),
+    (777001, 'medal', 'silver', 2, 'LAVA OPEN 2026: Blitz', '2026-05-02', 'published', 'manual', 'lava'),
+    (777001, 'medal', 'bronze', 3, 'Other Open 2026', '2026-05-03', 'published', 'manual', 'lava');
+  insert into public.player_trophy_art (key, label, art_url, kind, basis) values
+    ('lava-1', 'Lava', 'https://art.test/lava.json', 'medal', 'photo'),
+    ('plain', 'Plain', 'https://art.test/plain.json', null, 'theme');
+  insert into public.player_trophy_art_rules (art_key, title_words, not_words, place, priority) values
+    ('plain', array['open'], array['other'], null, 0),
+    ('lava-1', array['lava open'], array['blitz'], 1, 5);
+  r := public.player_trophies(777001);
+  if (select array_agg((t ->> 'title') || '=' || coalesce(t ->> 'artUrl', '-') || '=' || (t ->> 'kind') order by t ->> 'eventDate')
+      from jsonb_array_elements(r -> 'trophies') t) is distinct from array[
+        'Lava Open 2026: Masters=https://art.test/lava.json=medal',
+        'LAVA OPEN 2026: Blitz=https://art.test/plain.json=medal',
+        'Other Open 2026=-=medal'] then
+    raise exception 'artwork rules wrong: %', r;
+  end if;
+  if (r #>> '{counts,cups}')::int <> 0 then raise exception 'shown kind not counted: %', r; end if;
+  update public.player_trophies set art_url = 'https://art.test/own.json' where fide_id = 777001 and place = 1 returning id into v_id;
+  r := public.player_trophies(777001);
+  if r #>> '{trophies,0,artUrl}' <> 'https://art.test/own.json' or r #>> '{trophies,0,kind}' <> 'cup' then
+    raise exception 'own artwork must win: %', r;
+  end if;
+end $$;
+
+set role anon;
+do $$
+begin
+  perform 1 from public.player_trophy_art_rules limit 1;
+  raise exception 'anon read artwork rules';
+exception when insufficient_privilege then null;
 end $$;
 reset role;
 
