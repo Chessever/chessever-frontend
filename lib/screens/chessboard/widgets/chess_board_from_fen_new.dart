@@ -7,6 +7,7 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever2/screens/chessboard/utils/gamebase_preview_game.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new_worker.dart';
@@ -18,6 +19,8 @@ import 'package:chessever2/screens/player_profile/player_profile_data_source.dar
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
+    show withLiveRoundRow;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -539,6 +542,7 @@ class ChessBoardFromFENNew extends ConsumerWidget {
     this.playerProfileDataSource = PlayerProfileDataSource.supabase,
     this.showPin = true,
     this.menuActions,
+    this.liveRoundRow,
   });
 
   /// Replaces the long-press menu's rows for a host whose game is its own
@@ -546,6 +550,9 @@ class ChessBoardFromFENNew extends ConsumerWidget {
   final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
 
   final GamesTourModel gamesTourModel;
+
+  /// Newer than [gamesTourModel] where the feed runs late; only drawn.
+  final LiveRoundRow? liveRoundRow;
   final VoidCallback onChanged;
   final List<String> pinnedIds;
   final FutureOr<void> Function(GamesTourModel game) onPinToggle;
@@ -615,7 +622,8 @@ class ChessBoardFromFENNew extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final showEvalBar = _shouldShowEvalBarForGame(ref, gamesTourModel);
+    final shown = withLiveRoundRow(gamesTourModel, liveRoundRow);
+    final showEvalBar = _shouldShowEvalBarForGame(ref, shown);
     final sideBarWidth =
         showEvalBar ? gameCardGaugeLane(PlayerView.listView) : 0.w;
 
@@ -633,7 +641,9 @@ class ChessBoardFromFENNew extends ConsumerWidget {
             bool animateEnding = true,
           }) => _ChessBoardLayout(
             gamesTourModel: gamesTourModel,
-            lastMove: _uciToMove(gamesTourModel.lastMove ?? ''),
+            shown: shown,
+            liveRoundRow: liveRoundRow,
+            lastMove: _uciToMove(shown.lastMove ?? ''),
             sideBarWidth: sideBarWidth,
             boardSize: boardSize,
             isPinned: isPinned,
@@ -686,6 +696,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
     this.playerProfileDataSource = PlayerProfileDataSource.supabase,
     this.showPin = true,
     this.menuActions,
+    this.liveRoundRow,
   });
 
   /// Replaces the long-press menu's rows for a host whose game is its own
@@ -693,6 +704,9 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
   final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
 
   final GamesTourModel gamesTourModel;
+
+  /// Newer than [gamesTourModel] where the feed runs late; only drawn.
+  final LiveRoundRow? liveRoundRow;
   final VoidCallback onChanged;
   final List<String> pinnedIds;
   final FutureOr<void> Function(GamesTourModel game) onPinToggle;
@@ -758,6 +772,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
   /// Player row, board, player row: the grid card as laid out in the list,
   /// and the copy the long-press menu lifts (with the engine off).
   Widget _cardColumn({
+    required GamesTourModel shown,
     required double boardSize,
     required double sideBarWidth,
     required bool showEvalBar,
@@ -771,8 +786,10 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
       children: [
         _PlayerRow(
           gamesTourModel: gamesTourModel,
+          shown: shown,
+          liveRoundRow: liveRoundRow,
           isWhitePlayer: topSide == Side.white,
-          isCurrentPlayer: gamesTourModel.activePlayer == topSide,
+          isCurrentPlayer: shown.activePlayer == topSide,
           isPinned: isPinned,
           playerView: PlayerView.gridView,
           liveBatchKey: liveBatchKey,
@@ -782,8 +799,8 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
         ),
         SizedBox(height: 4.h),
         _ChessBoardWithEvaluation(
-          gamesTourModel: gamesTourModel,
-          lastMove: _uciToMove(gamesTourModel.lastMove ?? ''),
+          gamesTourModel: shown,
+          lastMove: _uciToMove(shown.lastMove ?? ''),
           sideBarWidth: sideBarWidth,
           boardSize: boardSize,
           playerView: PlayerView.gridView,
@@ -796,8 +813,10 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
         SizedBox(height: 4.h),
         _PlayerRow(
           gamesTourModel: gamesTourModel,
+          shown: shown,
+          liveRoundRow: liveRoundRow,
           isWhitePlayer: bottomSide == Side.white,
-          isCurrentPlayer: gamesTourModel.activePlayer == bottomSide,
+          isCurrentPlayer: shown.activePlayer == bottomSide,
           isPinned: false,
           playerView: PlayerView.gridView,
           liveBatchKey: liveBatchKey,
@@ -811,7 +830,8 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final showEvalBar = _shouldShowEvalBarForGame(ref, gamesTourModel);
+    final shown = withLiveRoundRow(gamesTourModel, liveRoundRow);
+    final showEvalBar = _shouldShowEvalBarForGame(ref, shown);
     final sideBarWidth =
         showEvalBar ? gameCardGaugeLane(PlayerView.gridView) : 0.w;
     final bottomSide = fixedBottomSide ?? Side.white;
@@ -824,6 +844,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
     }) {
       Widget column({required bool allowStockfish, bool animateEnding = true}) {
         final content = _cardColumn(
+          shown: shown,
           boardSize: boardSize,
           sideBarWidth: sideBarWidth,
           showEvalBar: showEvalBar,
@@ -917,6 +938,8 @@ Side _oppositeSide(Side side) => side == Side.white ? Side.black : Side.white;
 class _ChessBoardLayout extends ConsumerWidget {
   const _ChessBoardLayout({
     required this.gamesTourModel,
+    required this.shown,
+    required this.liveRoundRow,
     required this.lastMove,
     required this.sideBarWidth,
     required this.boardSize,
@@ -932,6 +955,10 @@ class _ChessBoardLayout extends ConsumerWidget {
   });
 
   final GamesTourModel gamesTourModel;
+
+  /// [gamesTourModel] with [liveRoundRow].
+  final GamesTourModel shown;
+  final LiveRoundRow? liveRoundRow;
   final Move? lastMove;
   final double sideBarWidth;
   final double boardSize;
@@ -956,8 +983,10 @@ class _ChessBoardLayout extends ConsumerWidget {
       children: [
         _PlayerRow(
           gamesTourModel: gamesTourModel,
+          shown: shown,
+          liveRoundRow: liveRoundRow,
           isWhitePlayer: topSide == Side.white,
-          isCurrentPlayer: gamesTourModel.activePlayer == topSide,
+          isCurrentPlayer: shown.activePlayer == topSide,
           isPinned: isPinned,
           playerView: PlayerView.listView,
           liveBatchKey: liveBatchKey,
@@ -967,7 +996,7 @@ class _ChessBoardLayout extends ConsumerWidget {
         ),
         SizedBox(height: 4.h),
         _ChessBoardWithEvaluation(
-          gamesTourModel: gamesTourModel,
+          gamesTourModel: shown,
           lastMove: lastMove,
           sideBarWidth: sideBarWidth,
           boardSize: boardSize,
@@ -981,8 +1010,10 @@ class _ChessBoardLayout extends ConsumerWidget {
         SizedBox(height: 4.h),
         _PlayerRow(
           gamesTourModel: gamesTourModel,
+          shown: shown,
+          liveRoundRow: liveRoundRow,
           isWhitePlayer: bottomSide == Side.white,
-          isCurrentPlayer: gamesTourModel.activePlayer == bottomSide,
+          isCurrentPlayer: shown.activePlayer == bottomSide,
           isPinned: false,
           playerView: PlayerView.listView,
           liveBatchKey: liveBatchKey,
@@ -998,6 +1029,8 @@ class _ChessBoardLayout extends ConsumerWidget {
 class _PlayerRow extends StatelessWidget {
   const _PlayerRow({
     required this.gamesTourModel,
+    required this.shown,
+    required this.liveRoundRow,
     required this.isWhitePlayer,
     required this.isCurrentPlayer,
     required this.isPinned,
@@ -1008,7 +1041,12 @@ class _PlayerRow extends StatelessWidget {
     required this.playerProfileDataSource,
   });
 
+  /// The feed's game: the row stores what it is given as the base game.
   final GamesTourModel gamesTourModel;
+
+  /// [gamesTourModel] with [liveRoundRow].
+  final GamesTourModel shown;
+  final LiveRoundRow? liveRoundRow;
   final bool isWhitePlayer;
   final bool isCurrentPlayer;
   final bool isPinned;
@@ -1022,11 +1060,12 @@ class _PlayerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return PlayerFirstRowDetailWidget(
       gamesTourModel: gamesTourModel,
+      liveRoundRow: liveRoundRow,
       isWhitePlayer: isWhitePlayer,
       isCurrentPlayer: isCurrentPlayer,
       playerView: playerView,
       isPinned: isPinned,
-      showClock: gamesTourModel.hasStarted,
+      showClock: shown.hasStarted,
       liveBatchKey: liveBatchKey,
       scoreCardViewSource: scoreCardViewSource,
       scoreCardGamesContext: scoreCardGamesContext,

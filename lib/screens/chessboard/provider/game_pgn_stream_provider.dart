@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever2/repository/supabase/game/live_catch_up.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever2/utils/owned_stream.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -17,6 +18,9 @@ final liveCatchUpProvider = Provider<LiveCatchUp>((ref) {
         ref.read(corrected.notifier).state = (row: row, status: status);
       }
     },
+    isCovered: (gameId) =>
+        ref.exists(liveRoundRowsProvider) &&
+        ref.read(liveRoundRowsProvider).covers(gameId),
     isForeground: () => switch (WidgetsBinding.instance.lifecycleState) {
       null || AppLifecycleState.resumed || AppLifecycleState.inactive => true,
       _ => false,
@@ -152,6 +156,7 @@ final gameUpdatesBatchStreamProvider =
                     open: open,
                     toRows: (rows) => rows,
                     fromRows: (rows) => rows,
+                    onlyCards: true,
                   ),
       );
     });

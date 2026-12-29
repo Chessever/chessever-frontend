@@ -24,7 +24,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
-    show watchLiveGamePosition;
+    show watchLiveGamePosition, watchLiveRoundRow, withLiveRoundRow;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/eco_openings.dart';
@@ -1362,9 +1362,13 @@ class _GameTile extends ConsumerWidget {
     // A finished game's board is final; only a game that can still move
     // (once its players are known, so a bare pin never streams) watches it.
     final batchKey = ready ? spaceLiveBatchKey(game) : null;
-    final live = ready && !game.gameStatus.isFinished
+    final fed = ready && !game.gameStatus.isFinished
         ? watchLiveGamePosition(ref, game, batchKey: batchKey)
         : game;
+    final liveRoundRow = ready
+        ? watchLiveRoundRow(ref, fed, batchKey: batchKey)
+        : null;
+    final live = withLiveRoundRow(fed, liveRoundRow);
     final lane = SpaceMetrics.wide - SpaceMetrics.board;
     final inset = spacePlayerRowLead(ref, live, PlayerView.gridView) > 0
         ? 0.0
@@ -1383,7 +1387,8 @@ class _GameTile extends ConsumerWidget {
         row: Padding(
           padding: EdgeInsets.only(left: inset),
           child: SpaceGamePlayerRow(
-            game: live,
+            game: fed,
+            liveRoundRow: liveRoundRow,
             white: white,
             view: PlayerView.gridView,
             liveBatchKey: batchKey,

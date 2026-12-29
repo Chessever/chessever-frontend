@@ -29,6 +29,9 @@ import 'package:chessever2/screens/chessboard/widgets/context_pop_up_menu.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
+    show withLiveRoundRow;
 
 class GameCard extends ConsumerWidget {
   const GameCard({
@@ -43,6 +46,7 @@ class GameCard extends ConsumerWidget {
     this.showPin = true,
     this.menuActions,
     this.showPieceColorMarks = false,
+    this.liveRoundRow,
     super.key,
   });
 
@@ -56,6 +60,9 @@ class GameCard extends ConsumerWidget {
   final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
 
   final MatchWithComparison matchComparison;
+
+  /// Newer than the game where the feed runs late; only drawn.
+  final LiveRoundRow? liveRoundRow;
   final FutureOr<void> Function(GamesTourModel game) onPinToggle;
 
   /// Optional metadata line for the footer strip, used by archive lists where
@@ -105,7 +112,10 @@ class GameCard extends ConsumerWidget {
     final body = SizedBox(
       width: double.infinity,
       child: _GameCardContent(
-        matchComparison: matchComparison,
+        matchComparison: MatchWithComparison(
+          game: withLiveRoundRow(matchComparison.game, liveRoundRow),
+          comparison: matchComparison.comparison,
+        ),
         allowStockfishFallback: allowStockfishFallback,
         footerDetail: footerDetail,
         finishedFooter: finishedFooter,

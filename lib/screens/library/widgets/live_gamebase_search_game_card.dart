@@ -69,6 +69,13 @@ class LiveGamebaseSearchGameCard extends ConsumerWidget {
       streamEnabled: streamEnabled,
     );
 
+    final liveRoundRow = watchLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: liveBatchKey,
+      streamEnabled: streamEnabled,
+    );
+
     // Build updated games list with live data for navigation
     final updatedGames = List<GamesTourModel>.from(allGames);
     if (gameIndex >= 0 && gameIndex < updatedGames.length) {
@@ -78,6 +85,7 @@ class LiveGamebaseSearchGameCard extends ConsumerWidget {
     return GamebaseSearchGameCard(
       key: ValueKey('live_gamebase_${liveGame.gameId}'),
       game: liveGame,
+      liveRoundRow: liveRoundRow,
       allGames: updatedGames,
       gameIndex: gameIndex,
       onAdd: () {

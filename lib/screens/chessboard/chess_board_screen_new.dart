@@ -117,7 +117,12 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spo
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
-    show baseGameProvider, watchLiveGamePosition, liveBatchKeysForGames;
+    show
+        baseGameProvider,
+        liveBatchKeysForGames,
+        watchLiveGamePosition,
+        watchLiveRoundRow,
+        withLiveRoundRow;
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/screens/chessboard/widgets/player_first_row_detail_widget.dart';
 import 'package:chessever2/screens/chessboard/widgets/player_side_marker.dart';
@@ -7734,8 +7739,16 @@ class _GameSelectorCard extends ConsumerWidget {
       batchKey: liveBatchKey,
       streamEnabled: streamEnabled,
     );
-    final boardFen = (liveGame.fen != null && liveGame.fen!.trim().isNotEmpty)
-        ? liveGame.fen!
+    // Fresher than the feed when it lags; drawn, never opened or stored.
+    final liveRoundRow = watchLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: liveBatchKey,
+      streamEnabled: streamEnabled,
+    );
+    final shownGame = withLiveRoundRow(liveGame, liveRoundRow);
+    final boardFen = (shownGame.fen != null && shownGame.fen!.trim().isNotEmpty)
+        ? shownGame.fen!
         : Chess.initial.fen;
 
     // Eval bar — wired exactly like the games grid card
@@ -7749,15 +7762,15 @@ class _GameSelectorCard extends ConsumerWidget {
             ?.shouldShowEngineGaugeInGrid ??
         true;
     var hideEventEvaluation = false;
-    if (liveGame.source == GameSource.supabase) {
-      final spoiler = ref.watch(eventNoSpoilersProvider(liveGame.tourId));
+    if (shownGame.source == GameSource.supabase) {
+      final spoiler = ref.watch(eventNoSpoilersProvider(shownGame.tourId));
       hideEventEvaluation = shouldHideEventEvaluation(
         isBroadcastGame: true,
         spoilerState: spoiler,
       );
     }
     final showEvalBar =
-        showEngineGauge && liveGame.hasStarted && !hideEventEvaluation;
+        showEngineGauge && shownGame.hasStarted && !hideEventEvaluation;
 
     // Player rows are the exact game grid-card rows
     // (PlayerFirstRowDetailWidget in gridView): federation flag, title, full
@@ -7767,11 +7780,12 @@ class _GameSelectorCard extends ConsumerWidget {
     // bottom, matching the board's white-at-bottom orientation.
     Widget playerRow(bool isWhite) => PlayerFirstRowDetailWidget(
       gamesTourModel: liveGame,
+      liveRoundRow: liveRoundRow,
       isWhitePlayer: isWhite,
       isCurrentPlayer:
-          liveGame.activePlayer == (isWhite ? Side.white : Side.black),
+          shownGame.activePlayer == (isWhite ? Side.white : Side.black),
       playerView: PlayerView.gridView,
-      showClock: liveGame.hasStarted,
+      showClock: shownGame.hasStarted,
       liveBatchKey: liveBatchKey,
       scoreCardViewSource: viewSource,
       scoreCardGamesContext: gamesContext,
@@ -7867,12 +7881,12 @@ class _GameSelectorCard extends ConsumerWidget {
                                   child: GameCardChessboard(
                                     fen: boardFen,
                                     lastMove: _dropdownLastMove(
-                                      liveGame.lastMove,
+                                      shownGame.lastMove,
                                     ),
                                     boardSize: side,
                                     orientation: Side.white,
                                     showCoordinates: false,
-                                    gameStatus: liveGame.gameStatus,
+                                    gameStatus: shownGame.gameStatus,
                                     // The lifted copy matches the pressed
                                     // thumbnail: game-end marks at rest.
                                     animateEnding: !isPreview,

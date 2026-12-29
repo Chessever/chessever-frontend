@@ -75,6 +75,12 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamEnabled,
     );
+    final liveRoundRow = watchLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: effectiveLiveBatchKey,
+      streamEnabled: streamEnabled,
+    );
     // `streamEnabled: false` means "no realtime subscription" (archive feeds
     // such as Miniatures), not "no evaluation". Only live cards answer to the
     // global streaming switch; archive cards still need the engine to fill in
@@ -98,6 +104,7 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
     return GridChessBoardFromFENNew(
       key: ValueKey('grid_game_${liveGame.gameId}'),
       gamesTourModel: liveGame,
+      liveRoundRow: liveRoundRow,
       onChanged: () => onChangedWithLiveGames(getUpdatedGamesList()),
       pinnedIds: pinnedIds,
       onPinToggle: onPinToggle,

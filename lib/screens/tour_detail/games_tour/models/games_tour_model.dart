@@ -229,6 +229,9 @@ class GamesTourModel {
     String? sourceGameId,
     List<EventVideoStream>? collectionVideoStreams,
     bool? isCollectionGame,
+    bool clearPgn = false,
+    bool clearLastMove = false,
+    bool clearLastMoveTime = false,
   }) {
     return GamesTourModel(
       gameId: gameId ?? this.gameId,
@@ -249,16 +252,18 @@ class GamesTourModel {
           (gameStatus != null && gameStatus != this.gameStatus
               ? false
               : this.isDoubleForfeit),
-      lastMove: lastMove ?? this.lastMove,
+      lastMove: clearLastMove ? null : lastMove ?? this.lastMove,
       fen: fen ?? this.fen,
-      pgn: pgn ?? this.pgn,
+      pgn: clearPgn ? null : pgn ?? this.pgn,
       isPgnDeferred: isPgnDeferred ?? this.isPgnDeferred,
       boardNr: boardNr ?? this.boardNr,
       roundId: roundId ?? this.roundId,
       roundSlug: roundSlug ?? this.roundSlug,
       tourId: tourId ?? this.tourId,
       tourSlug: tourSlug ?? this.tourSlug,
-      lastMoveTime: lastMoveTime ?? this.lastMoveTime,
+      lastMoveTime: clearLastMoveTime
+          ? null
+          : lastMoveTime ?? this.lastMoveTime,
       dateStart: dateStart ?? this.dateStart,
       gameDay: gameDay ?? this.gameDay,
       eco: eco ?? this.eco,

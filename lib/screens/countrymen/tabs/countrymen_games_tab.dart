@@ -1508,6 +1508,12 @@ class _CountrymenLiveBoardGameCardState
       batchKey: liveBatchKey,
       streamEnabled: widget.streamEnabled,
     );
+    final liveRoundRow = watchLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: liveBatchKey,
+      streamEnabled: widget.streamEnabled,
+    );
     final gameId = liveGame.gameId;
     final updatedGames = List<GamesTourModel>.from(widget.allGames);
     if (widget.gameIndex >= 0 && widget.gameIndex < updatedGames.length) {
@@ -1520,6 +1526,7 @@ class _CountrymenLiveBoardGameCardState
       child: ChessBoardFromFENNew(
         key: ValueKey('cmen_board_game_${liveGame.gameId}'),
         gamesTourModel: liveGame,
+        liveRoundRow: liveRoundRow,
         onChanged: () => _handleNavigate(updatedGames),
         pinnedIds: widget.gamesData.pinnedGamedIs,
         allowStockfishFallback:
