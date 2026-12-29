@@ -59,8 +59,13 @@ class WireBoard {
   bool assertsNull(String key) => json.containsKey(key) && json[key] == null;
 
   /// This board with what [next] says over it. A correction is said once.
-  WireBoard merge(WireBoard next) =>
-      WireBoard({...json, 'cor': false, ...next.json});
+  WireBoard merge(WireBoard next) => WireBoard({
+    ...json,
+    'cor': false,
+    // The position of another ply is not this one's.
+    if (next.ply != ply) ...{'fen': null, 'lm': null},
+    ...next.json,
+  });
 
   WireBoard get withoutCorrection => WireBoard({...json, 'cor': false});
 }
@@ -296,7 +301,11 @@ LiveBoardResult reduceLiveBoard(LiveBoardState state, LiveIncoming incoming) {
   final shown = livePositionKey(state.fen);
   if (position != null && shown != null && position != shown) {
     if (source == LiveSource.stream) return fetch(next);
-    if (source.isSnapshot && source == state.lastSource) {
+    // Beside a stream the stream decides. Without one the table does, also
+    // after a stream that ended; a single Realtime row never does.
+    if (source.isSnapshot &&
+        !incoming.streamAlive &&
+        (source == state.lastSource || state.lastSource == LiveSource.stream)) {
       return _secondRead(next, incoming, fetch);
     }
     return LiveBoardResult(LiveAction.ignore, next);
@@ -379,7 +388,8 @@ LiveBoardResult _secondRead(
   LiveIncoming incoming,
   LiveBoardResult Function(LiveBoardState state) accept,
 ) {
-  final last = state.lastSourceAt;
+  // Another source's time says nothing about this one's.
+  final last = state.lastSource == incoming.source ? state.lastSourceAt : null;
   final before = state.pendingTakeback;
   if ((last != null && incoming.at <= last) ||
       (before != null &&
@@ -424,8 +434,9 @@ LiveBoardResult _sameMoves(
 
   if (said != state.status) {
     if (said == '*') {
-      // A result stays, whoever forgets it.
-      if (source.isSnapshot) {
+      // A result stays, whoever forgets it. Only the table can take it back,
+      // and not while a stream, which is ahead of it, still has it.
+      if (source.isSnapshot && !incoming.streamAlive) {
         return _secondRead(
           next,
           incoming,
@@ -453,6 +464,10 @@ LiveBoardResult _sameMoves(
     } else {
       status = said;
     }
+  } else if (source != LiveSource.stream) {
+    // Withdrawn, so an earlier read of a result counts for nothing. A clock
+    // tick of the stream does not refute the table.
+    next = next._with(pendingDbFinish: () => null);
   }
 
   next = _withClocks(next, incoming, force: !besideStream);
@@ -593,7 +608,7 @@ String _withResultTag(String pgn, String result) =>
     pgn.replaceFirst(_resultTag, '[Result "$result"]');
 
 String _clockText(double seconds) {
-  final whole = seconds < 0 ? 0 : seconds.floor();
+  final whole = seconds < 0 ? 0 : seconds.round();
   String two(int value) => value.toString().padLeft(2, '0');
   return '${whole ~/ 3600}:${two(whole ~/ 60 % 60)}:${two(whole % 60)}';
 }

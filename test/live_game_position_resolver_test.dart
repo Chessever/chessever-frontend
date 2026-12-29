@@ -149,8 +149,10 @@ final Map<String, dynamic> _contract =
         )
         as Map<String, dynamic>;
 
-LiveSource _source(Object? wire) =>
-    LiveSource.values.firstWhere((source) => source.wire == wire);
+// One case writes `live_round` for `liveRound`.
+LiveSource _source(Object? wire) => LiveSource.values.firstWhere(
+  (source) => source.wire == (wire == 'live_round' ? 'liveRound' : wire),
+);
 
 LiveBoardState _initial(Map<String, dynamic> json) => LiveBoardState(
   epoch: json['epoch'] as String?,
@@ -248,9 +250,15 @@ class _LiveServer {
   final List<_FakeSocket> sockets = [];
   LiveWsConfig? config = const LiveWsConfig(enabled: true, rolloutPct: 100);
   LiveWsForce force = LiveWsForce.server;
+  Duration? answersAfter;
+  int asked = 0;
 
   late final client = LiveWsClient(
-    fetchConfig: () async => config ?? (throw Exception('no answer')),
+    fetchConfig: () async {
+      asked++;
+      if (answersAfter case final wait?) await Future<void>.delayed(wait);
+      return config ?? (throw Exception('no answer'));
+    },
     open: (uri) {
       final socket = _FakeSocket(uri);
       sockets.add(socket);
@@ -301,7 +309,11 @@ class _FakeSink implements WebSocketSink {
   final _FakeSocket socket;
 
   @override
-  void add(dynamic message) => socket.sent.add(message as String);
+  void add(dynamic message) {
+    socket.sent.add(message as String);
+    // As the server does. Without it a quiet line counts as dead.
+    if (message == 'ping') socket._incoming.add('pong');
+  }
 
   @override
   Future<void> close([int? closeCode, String? closeReason]) async {
@@ -317,7 +329,7 @@ void _liveStreamTests() {
     final fixtures = (_contract['fixtures'] as List)
         .cast<Map<String, dynamic>>();
 
-    test('all 16 shared cases are here', () => expect(fixtures.length, 16));
+    test('all 17 shared cases are here', () => expect(fixtures.length, 17));
 
     for (final fixture in fixtures) {
       final subcases = (fixture['subcases'] as List?)
@@ -356,8 +368,49 @@ void _liveStreamTests() {
       expect(
         result.state.pgn,
         '[Result "1-0"]\n\n1. e4 {[%clk 0:03:00]} e5 {[%clk 0:03:00]} '
-        '2. Nf3 {[%clk 0:02:05]} 1-0',
+        '2. Nf3 {[%clk 0:02:06]} 1-0',
       );
+    });
+  });
+
+  group('the table beside a stream', () {
+    LiveBoardState play(String status) => LiveBoardState.fromPgn(
+      '1. e4 e5 2. Nf3 $status',
+      status: status,
+    )!;
+    LiveIncoming read(int at, String status, {required bool alive}) =>
+        LiveIncoming(
+          source: LiveSource.liveRound,
+          at: at,
+          streamAlive: alive,
+          board: WireBoard({'id': 'g', 'ply': 3, 'st': status}),
+        );
+
+    test('a stale table reopens a finished game only without a stream', () {
+      for (final alive in [true, false]) {
+        var state = play('1-0');
+        for (var at = 1; at <= 5; at++) {
+          state = reduceLiveBoard(
+            state,
+            read(at * 10000, '*', alive: alive),
+          ).state;
+        }
+        expect(state.status, alive ? '1-0' : '*');
+      }
+    });
+
+    test('a result the table withdrew does not count minutes later', () {
+      var state = play('*');
+      void take(int second, String status) => state = reduceLiveBoard(
+        state,
+        read(second * 1000, status, alive: true),
+      ).state;
+      take(1, '0-1');
+      take(4, '*');
+      take(120, '0-1');
+      expect(state.status, '*');
+      take(126, '0-1');
+      expect(state.status, '0-1');
     });
   });
 
@@ -394,7 +447,10 @@ void _liveStreamTests() {
         VoidCallback watch(String id) => client.watch(
           'r',
           id,
-          (incoming) => (seen[id] ??= []).add(incoming.board.ply),
+          (incoming) {
+            (seen[id] ??= []).add(incoming.board.ply);
+            return incoming.board.clockWhite == null;
+          },
         );
         final stopA = watch('a');
         final stopB = watch('b');
@@ -419,6 +475,14 @@ void _liveStreamTests() {
         expect(client.painted.percentile(0.95), 120);
         expect(client.relayed.percentile(0.95), 40);
 
+        // A frame that changes nothing on screen is no paint.
+        first.boards(5, []);
+        first.boards(6, [
+          {'id': 'x', 'bn': 9, 'ply': 4, 'st': '*'},
+        ]);
+        async.flushMicrotasks();
+        expect(client.painted.count, 1);
+
         // A second place that shows the game has it at once.
         final stopBoard = watch('a');
         async.flushMicrotasks();
@@ -439,7 +503,7 @@ void _liveStreamTests() {
         client.foreground = true;
         expect(server.sockets.last.uri.queryParameters, {
           'epoch': 'e1',
-          'since': '5',
+          'since': '6',
           'ids': 'a',
         });
 
@@ -455,7 +519,7 @@ void _liveStreamTests() {
     test('a lost socket comes back in 1 to 8 s, a switched off one does not', () {
       fakeAsync((async) {
         final server = _LiveServer();
-        server.client.watch('r', 'a', (_) {});
+        server.client.watch('r', 'a', (_) => true);
         async.elapse(const Duration(seconds: 1));
         server.sockets.single.drop();
         async.elapse(const Duration(milliseconds: 900));
@@ -478,6 +542,122 @@ void _liveStreamTests() {
         expect(server.sockets, hasLength(opened));
         server.client.dispose();
         expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('cards built one after another share the first address', () {
+      fakeAsync((async) {
+        final server = _LiveServer();
+        final client = server.client;
+        client.watch('other', 'x', (_) => true);
+        async.elapse(const Duration(seconds: 1));
+        client.watch('r', 'a', (_) => true);
+        async.elapse(const Duration(milliseconds: 50));
+        client.watch('r', 'b', (_) => true);
+        async.elapse(const Duration(milliseconds: 60));
+        expect(server.sockets, hasLength(2));
+        expect(server.sockets.last.uri.queryParameters, {'ids': 'a,b'});
+        client.dispose();
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('a long list resumes with a whole snapshot', () {
+      fakeAsync((async) {
+        final server = _LiveServer();
+        final client = server.client;
+        for (var i = 0; i < 101; i++) {
+          client.watch('r', 'g$i', (_) => true);
+        }
+        async.elapse(const Duration(seconds: 1));
+        server.sockets.single.boards(3, snap: true, [
+          {'id': 'g0', 'bn': 1, 'ply': 3, 'st': '*', 'fen': _afterNf3},
+        ]);
+        async.flushMicrotasks();
+        client.foreground = false;
+        client.foreground = true;
+        expect(server.sockets.last.uri.queryParameters, isEmpty);
+        client.dispose();
+      });
+    });
+
+    test('the switch is still asked after the live screens were left', () {
+      fakeAsync((async) {
+        final server = _LiveServer();
+        final client = server.client;
+        client.watch('r', 'a', (_) => true)();
+        async.elapse(const Duration(seconds: 1));
+        final leave = client.watch('r', 'a', (_) => true);
+        async.elapse(const Duration(seconds: 1));
+        leave();
+        async.elapse(const Duration(seconds: 15));
+        expect(async.pendingTimers, isEmpty, reason: 'nobody watches');
+        final asked = server.asked;
+        client.watch('r', 'a', (_) => true);
+        async.elapse(const Duration(seconds: 10));
+        expect(server.asked, asked, reason: 'not due with every card');
+        expect(server.sockets.last.isClosed, isFalse);
+        server.config = LiveWsConfig.off;
+        async.elapse(const Duration(seconds: 75));
+        expect(server.asked, greaterThan(asked));
+        expect(server.sockets.last.isClosed, isTrue);
+        client.dispose();
+      });
+    });
+
+    test('a switch thrown while the server is asked is not lost', () {
+      fakeAsync((async) {
+        final server = _LiveServer()
+          ..answersAfter = const Duration(seconds: 2);
+        final client = server.client;
+        client.watch('r', 'a', (_) => true);
+        async.elapse(const Duration(seconds: 1));
+        server.force = LiveWsForce.off;
+        unawaited(client.refresh());
+        async.elapse(const Duration(seconds: 5));
+        expect(server.sockets, isEmpty);
+        client.dispose();
+      });
+    });
+
+    test('an open board asks for its round only beside a stream', () {
+      fakeAsync((async) {
+        final server = _LiveServer()..config = LiveWsConfig.off;
+        var asked = 0;
+        final rows = LiveRoundRows((_) async {
+          asked++;
+          return (
+            at: clock.now(),
+            rows: {
+              'a': LiveGameUpdate(
+                gameId: 'a',
+                fen: _afterNf3,
+                lastMoveTime: clock.now().toUtc().toIso8601String(),
+                status: '*',
+              ),
+            },
+          );
+        }, stream: server.client);
+        final reads = <LiveIncoming>[];
+        rows.watchReads('r', 'a', reads.add);
+        server.client.watch('r', 'a', (_) => true);
+        async.elapse(const Duration(minutes: 10));
+        expect(asked, 0, reason: 'rollout 0, switched off, or not ours');
+
+        server.config = const LiveWsConfig(enabled: true, rolloutPct: 100);
+        async.elapse(const Duration(minutes: 2));
+        expect(asked, 0, reason: 'connected, but nothing is published');
+        server.sockets.single.boards(1, snap: true, [
+          {'id': 'a', 'bn': 1, 'ply': 3, 'st': '*', 'fen': _afterNf3},
+        ]);
+        async.elapse(const Duration(seconds: 9));
+        expect(asked, 0);
+        async.elapse(const Duration(seconds: 51));
+        expect(asked, inInclusiveRange(4, 6));
+        expect(reads, hasLength(asked));
+        expect(reads.every((read) => read.streamAlive), isTrue);
+        rows.dispose();
+        server.client.dispose();
       });
     });
 
@@ -521,6 +701,8 @@ void _liveStreamTests() {
         expect(card!.row.fen, _afterNc6);
         // Not said, so still known.
         expect((card!.row.lastClockWhite, card!.row.lastClockBlack), (90, 80));
+        expect(rows.covers('a'), isTrue);
+        expect(rows.covers('b'), isFalse);
 
         // The database is a move behind, for as long as it likes.
         asked = 0;

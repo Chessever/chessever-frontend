@@ -605,7 +605,9 @@ GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
     if (ply == shownPly &&
         movedAt != null &&
         shownAt != null &&
-        movedAt.isBefore(shownAt)) {
+        // The table counts microseconds, the stream milliseconds: the same
+        // moment must not look like an earlier one.
+        movedAt.millisecondsSinceEpoch < shownAt.millisecondsSinceEpoch) {
       return live;
     }
     if (samePosition && live.gameStatus.isFinished && !status.isFinished) {
@@ -649,8 +651,9 @@ GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
   );
 }
 
+/// Sources write castling rights and en passant squares differently.
 String _fenPositionKey(String fen) =>
-    fen.trim().split(RegExp(r'\s+')).take(4).join(' ');
+    fen.trim().split(RegExp(r'\s+')).take(2).join(' ');
 
 GamesTourModel watchLiveGamePosition(
   WidgetRef ref,
@@ -837,11 +840,13 @@ bool _shouldUseIncomingGame(
   if (current == null) return true;
   if (current == incoming) return false;
 
-  final currentTime = current.lastMoveTime;
-  final incomingTime = incoming.lastMoveTime;
+  // In milliseconds: an open board's streamed result or clock belongs to the
+  // very move the table dates to the microsecond.
+  final currentTime = current.lastMoveTime?.millisecondsSinceEpoch;
+  final incomingTime = incoming.lastMoveTime?.millisecondsSinceEpoch;
   if (currentTime != null && incomingTime != null) {
-    if (incomingTime.isBefore(currentTime)) return false;
-    if (incomingTime.isAfter(currentTime)) return true;
+    if (incomingTime < currentTime) return false;
+    if (incomingTime > currentTime) return true;
   } else if (currentTime != null && incomingTime == null) {
     return false;
   } else if (currentTime == null && incomingTime != null) {
@@ -917,11 +922,11 @@ bool _incomingHasRicherPgn(GamesTourModel current, GamesTourModel incoming) {
   final currentPgnLength = current.pgn?.trim().length ?? 0;
   if (incomingPgnLength <= currentPgnLength) return false;
 
-  final currentTime = current.lastMoveTime;
-  final incomingTime = incoming.lastMoveTime;
+  final currentTime = current.lastMoveTime?.millisecondsSinceEpoch;
+  final incomingTime = incoming.lastMoveTime?.millisecondsSinceEpoch;
   if (currentTime != null &&
       incomingTime != null &&
-      incomingTime.isBefore(currentTime)) {
+      incomingTime < currentTime) {
     return false;
   }
 

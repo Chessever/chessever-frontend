@@ -45,7 +45,8 @@ read between all readers of a place.
 - `LiveCatchUp` skips games that an answer of the last 15 s covers, on card
   streams only (`onlyCards`). An open board needs the moves and keeps its look.
 - Nothing is asked in the background, while the list scrolls, or once the
-  round is over. Under an open board only that board's round is asked for.
+  round is over. Under an open board only that board's round is asked for, and
+  only while it is streamed.
 - `{"off": true}` (the Worker's `LIVE_ROUND=off`) stops it for 5 minutes at a
   time; the feed and `LiveCatchUp` then work as before. How to switch it:
   `docs/agents/web.md` in chessever_frontend_desktop.
@@ -56,7 +57,7 @@ read between all readers of a place.
 `live.chessever.com` where the server's rollout allows it. The contract is
 `../_hubs/chessever/contracts/live-durable-objects-v1.md`; its section 5 is
 `live_board_reducer.dart`, the same in chessever_frontend_desktop and checked
-by the hub's 16 cases (a copy is in `test/fixtures`).
+by the hub's 17 cases (a copy is in `test/fixtures`).
 
 - Cards, lists, the board switcher and board grids get the frames through
   `LiveRoundRows`, so a surface that takes `liveRoundRow` needs nothing more.
@@ -64,9 +65,13 @@ by the hub's 16 cases (a copy is in `test/fixtures`).
 - An open board has `LiveBoardFeed`: the next move is played from the frame
   alone; a gap, a correction or a move taken back reads the exact row once,
   with retries, because the stream speaks before the database is written.
-  Without a stream the round's answers do the same job, under the board too.
+  Beside a stream it also takes the round's answers every 10 s. Without one it
+  asks for nothing: Realtime and `LiveCatchUp` bring the moves as before. It
+  lets go of the round 15 s after the result.
 - The ply always comes from the notation. Do not add a counter.
 - A source that lags never takes a move back, and a result stays.
+- Compare move times in milliseconds. The table has microseconds and the stream
+  does not, so the same moment looks earlier when compared as `DateTime`.
 - Internal check: seven taps on the version in the profile, then hold it. The
   dialog shows p50/p95 from publish to paint and forces the socket on or off
   for this phone. `--dart-define=LIVE_WS_FORCE=on` does the same at build time.

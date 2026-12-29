@@ -35,9 +35,11 @@ class LiveRoundRow {
 }
 
 /// Names a position by its ply, and once more together with its result.
+/// Castling rights and en passant squares are left out: sources write them
+/// differently.
 List<String> liveRoundPositionKeys(String fen, GameStatus status) {
   final position =
-      '${plyFromFen(fen)} ${fen.trim().split(RegExp(r'\s+')).take(4).join(' ')}';
+      '${plyFromFen(fen)} ${fen.trim().split(RegExp(r'\s+')).take(2).join(' ')}';
   return [position, '$position ${status.name}'];
 }
 
@@ -107,7 +109,7 @@ class LiveRoundRows {
   }
 
   /// Whether the app can be seen at all. An open board covers the cards and
-  /// still wants its own round ([watchReads]).
+  /// still wants its own round while that is streamed ([watchReads]).
   set foreground(bool value) {
     if (_foreground == value) return;
     _foreground = value;
@@ -123,13 +125,16 @@ class LiveRoundRows {
 
   bool _isWanted(_Round round) =>
       _foreground &&
-      (round.readers.isNotEmpty ||
+      ((round.streaming && round.readers.isNotEmpty) ||
           (_active && !_onHold && round.watchers.isNotEmpty));
 
   void _streamChanged(String roundId, bool alive) {
     final round = _rounds[roundId];
     if (round == null) return;
     round.streaming = alive;
+    if (alive && round.watchers.isEmpty && round.nextAt != null) {
+      round.nextAt = _besideStream();
+    }
     if (!alive && round.nextAt != null) {
       _askSoon(round);
       // A stream ends for everybody in the same second.
@@ -152,12 +157,14 @@ class LiveRoundRows {
       _rounds[roundId]?.rows[gameId];
 
   /// Whether the database was asked about the game just now, so that nobody
-  /// has to ask whether the feed has lost something.
+  /// has to ask whether the feed has lost something. A streamed game needs no
+  /// question at all.
   bool covers(String gameId) => _rounds.values.any(
     (round) =>
-        round.games.containsKey(gameId) &&
-        round.answeredAt != null &&
-        _elapsed - round.answeredAt! < _current,
+        (round.streaming && round._streamed.containsKey(gameId)) ||
+        (round.games.containsKey(gameId) &&
+            round.answeredAt != null &&
+            _elapsed - round.answeredAt! < _current),
   );
 
   /// Keeps [gameId] current while its card is on screen. Returns how to stop.
@@ -167,6 +174,11 @@ class LiveRoundRows {
     void Function(LiveRoundRow?) onRow,
   ) {
     final round = _open(roundId);
+    if (_isDue(round)) {
+      // An open board alone waits longer than cards do.
+      if (round.watchers.isEmpty && round.failures == 0) round.nextAt = null;
+      round.nextAt ??= _soon();
+    }
     (round.watchers[gameId] ??= {}).add(onRow);
     final stream = _stream;
     if (stream != null) {
@@ -190,12 +202,17 @@ class LiveRoundRows {
 
   /// Every answer about [gameId] as it came, for an open board. It has the
   /// moves and decides for itself; cards take [watch].
+  ///
+  /// Only beside a running stream, every [besideStream]: it finds what the
+  /// stream missed. A round without one costs no question here, its board has
+  /// Realtime and `LiveCatchUp`.
   void Function() watchReads(
     String roundId,
     String gameId,
     void Function(LiveIncoming read) onRead,
   ) {
     final round = _open(roundId);
+    if (_isDue(round)) round.nextAt ??= _besideStream();
     (round.readers[gameId] ??= {}).add(onRead);
     _schedule();
     return () {
@@ -215,16 +232,19 @@ class LiveRoundRows {
           !round.asking &&
           now - (round.answeredAt ?? now) > offPause,
     );
-    final round = _rounds.putIfAbsent(
+    return _rounds.putIfAbsent(
       roundId,
       () => _Round()..streaming = _stream?.isAlive(roundId) ?? false,
     );
-    final answered = round.answeredAt;
-    if (answered == null || now - answered > lookAgain) {
-      round.nextAt ??= _soon();
-    }
-    return round;
   }
+
+  bool _isDue(_Round round) {
+    final answered = round.answeredAt;
+    return answered == null || _elapsed - answered > lookAgain;
+  }
+
+  Duration _besideStream() =>
+      _elapsed + besideStream * (1 + _random.nextDouble() * 0.2);
 
   Duration _soon() {
     final soon = _elapsed + _gather;
@@ -441,6 +461,7 @@ class _Round {
   }
 
   void tellReaders(LiveRoundAnswer answer) {
+    if (!streaming) return;
     for (final id in readers.keys.toList()) {
       final row = answer.rows[id];
       if (row == null || !isValidGameFen(row.fen)) continue;
@@ -456,7 +477,8 @@ class _Round {
   }
 
   /// Takes a frame of the stream, or an answer about a game that has one.
-  void advance(String id, LiveIncoming incoming) {
+  /// Answers whether the card changes.
+  bool advance(String id, LiveIncoming incoming) {
     final held = rows[id];
     var takenBack = held?.takenBack ?? const <String>{};
     final fen = incoming.board.fen;
@@ -467,7 +489,7 @@ class _Round {
           liveRoundPositionKeys(fen!, GameStatus.unknown).first,
         )) {
       // The database hears of a move taken back after the stream does.
-      return;
+      return false;
     }
     final before = _streamed[id] ?? _stateOf(held?.row);
     final result = reduceLiveBoard(before, incoming);
@@ -481,10 +503,10 @@ class _Round {
       _streamed.remove(id);
     }
     if (result.action == LiveAction.ignore || !isValidGameFen(state.fen)) {
-      return;
+      return false;
     }
     final row = _rowOf(id, state);
-    if (held?.row == row) return;
+    if (held?.row == row) return false;
     final now = liveRoundPositionKeys(
       row.fen!,
       GameStatus.fromString(row.status),
@@ -504,6 +526,7 @@ class _Round {
     }
     if (takenBack.isNotEmpty) takenBack = takenBack.difference(now.toSet());
     _tell(id, rows[id] = LiveRoundRow(row, takenBack: takenBack));
+    return true;
   }
 
   LiveBoardState _stateOf(LiveGameUpdate? row) {
@@ -534,10 +557,15 @@ class _Round {
   static bool _isBehind(LiveGameUpdate next, LiveGameUpdate held) {
     final plies = (plyFromFen(next.fen) ?? 0) - (plyFromFen(held.fen) ?? 0);
     if (plies != 0) return plies < 0;
-    final nextAt = DateTime.tryParse(next.lastMoveTime ?? '');
-    final heldAt = DateTime.tryParse(held.lastMoveTime ?? '');
+    // The table counts microseconds, a streamed row milliseconds.
+    final nextAt = DateTime.tryParse(
+      next.lastMoveTime ?? '',
+    )?.millisecondsSinceEpoch;
+    final heldAt = DateTime.tryParse(
+      held.lastMoveTime ?? '',
+    )?.millisecondsSinceEpoch;
     if (nextAt != null && heldAt != null && nextAt != heldAt) {
-      return nextAt.isBefore(heldAt);
+      return nextAt < heldAt;
     }
     return _position(next) == _position(held) &&
         GameStatus.fromString(held.status).isFinished &&

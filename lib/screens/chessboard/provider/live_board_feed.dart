@@ -30,6 +30,7 @@ class LiveBoardFeed {
     required this._shown,
     required this._apply,
     required this._readRow,
+    required this._isStreamed,
     Random? random,
   }) : _random = random ?? Random();
 
@@ -37,6 +38,9 @@ class LiveBoardFeed {
   final LiveBoardState? Function() _shown;
   final ApplyLiveRow _apply;
   final Future<LiveGameUpdate?> Function() _readRow;
+
+  /// Whether the round's stream delivers at the moment.
+  final bool Function() _isStreamed;
   final Random _random;
 
   /// The stream speaks before the database is written, so the first reads can
@@ -58,57 +62,100 @@ class LiveBoardFeed {
   /// Positions that were taken back. A slower source can still bring them.
   final Set<String> _withdrawn = {};
 
+  /// All the stream has said of the game so far.
+  LiveIncoming? _latest;
+
   LiveIncoming? _wanted;
   Timer? _timer;
   int _attempt = 0;
   bool _reading = false;
+  bool _takingExact = false;
   bool _disposed = false;
 
-  void take(LiveIncoming incoming) {
-    if (_disposed) return;
+  /// Answers whether the board changes.
+  bool take(LiveIncoming incoming) {
+    if (_disposed) return false;
+    if (incoming.source == LiveSource.stream) {
+      final latest = _latest;
+      _latest = latest == null
+          ? incoming
+          : incoming.withBoard(latest.board.merge(incoming.board));
+    }
     final shown = _shown();
     if (shown == null) {
       final earlier = _waiting[incoming.source];
       _waiting[incoming.source] = earlier == null
           ? incoming
           : incoming.withBoard(earlier.board.merge(incoming.board));
-      return;
+      return false;
     }
     final position = livePositionKey(incoming.board.fen);
     if (incoming.source != LiveSource.stream &&
         incoming.streamAlive &&
         _withdrawn.contains(position)) {
-      return;
+      return false;
     }
     final before = shown.withOrderOf(_order);
     final result = reduceLiveBoard(before, incoming);
     _order = result.state;
     switch (result.action) {
       case LiveAction.ignore:
-        break;
+        return false;
       case LiveAction.updateMeta:
-        if (_changesBoard(before, result.state)) {
-          _applyState(result.state, incoming.source);
-        }
+        if (!_changesBoard(before, result.state)) return false;
+        _applyState(result.state, incoming.source);
+        return true;
       case LiveAction.appendMove:
         _withdrawn.remove(position);
         _stopReading();
         _applyState(result.state, incoming.source);
+        return true;
       case LiveAction.fetchExactPgn:
         _want(incoming);
+        return false;
     }
   }
 
-  /// The moves have loaded.
+  /// The board has read its moves, the first ones or an exact row's.
   void loaded() {
-    if (_waiting.isEmpty || _shown() == null) return;
+    if (_disposed || _shown() == null) return;
     final waiting = _waiting.values.toList();
     _waiting.clear();
     waiting.forEach(take);
+    // [_read] goes on by itself.
+    if (!_takingExact) _catchUp();
+  }
+
+  /// Plays on to what the stream had said while the board was still reading,
+  /// or reads again when that is further off.
+  void _catchUp() {
+    final latest = _latest;
+    final shown = _shown();
+    if (_disposed ||
+        latest == null ||
+        shown == null ||
+        latest.board.ply <= shown.ply ||
+        _withdrawn.contains(livePositionKey(latest.board.fen))) {
+      return;
+    }
+    // Its number was counted when it came, so it goes by its position alone.
+    final result = reduceLiveBoard(
+      shown,
+      latest.withBoard(latest.board.withoutCorrection),
+    );
+    if (result.action == LiveAction.appendMove) {
+      _order = result.state;
+      _stopReading();
+      _applyState(result.state, latest.source);
+    } else if (_wanted == null) {
+      _want(latest);
+    }
   }
 
   /// A Realtime row as far as it still says something, or null. Until another
-  /// source has spoken it passes as it is.
+  /// source has spoken it passes as it is. Beside a running stream a row that
+  /// is not later brings the notation and the result, but no other position
+  /// and no clocks.
   Map<String, dynamic>? admit(Map<String, dynamic> row) {
     final shown = _order == null ? null : _shown();
     if (shown == null) return row;
@@ -128,16 +175,22 @@ class LiveBoardFeed {
     if (ply > shown.ply) return row;
     final movedAt = _ms(row['last_move_time'] as String?);
     final known = shown.lastMoveTime;
-    final isOlder = known != null && movedAt != null && movedAt < known;
-    if (position != livePositionKey(shown.fen)) return isOlder ? null : row;
+    final isStreamed = _isStreamed();
+    var isOlder = known != null && movedAt != null && movedAt < known;
+    if (position != livePositionKey(shown.fen)) {
+      return isStreamed || isOlder ? null : row;
+    }
+    if (isStreamed) {
+      isOlder = movedAt == null || (known != null && movedAt <= known);
+    }
     return {
       ...row,
       if (isPgnBehind) 'pgn': null,
       if (shown.isFinished && row['status'] == '*') 'status': shown.status,
       if (isOlder) ...{
-        'last_move_time': null,
-        'last_clock_white': null,
-        'last_clock_black': null,
+        if (known != null) 'last_move_time': null,
+        if (shown.clockWhite != null) 'last_clock_white': null,
+        if (shown.clockBlack != null) 'last_clock_black': null,
       },
     };
   }
@@ -223,11 +276,14 @@ class LiveBoardFeed {
     _reading = false;
     final wanted = _wanted;
     if (_disposed || wanted == null) return;
-    if (row != null && _takeExact(row, wanted)) {
-      _wanted = null;
-    } else {
-      _plan();
+    _takingExact = true;
+    try {
+      if (row != null && _takeExact(row, wanted)) _stopReading();
+    } finally {
+      _takingExact = false;
     }
+    _catchUp();
+    if (_wanted != null && _timer == null) _plan();
   }
 
   /// Whether [row] is, or is past, what [wanted] announced.

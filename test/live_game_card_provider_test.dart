@@ -555,6 +555,38 @@ void main() {
       expect(mergeLiveRoundRow(over, LiveRoundRow(row(4))), same(over));
     });
 
+    test('the same moment in milliseconds is not an earlier one', () {
+      // Postgres keeps microseconds, the stream sends milliseconds.
+      final live = fed(4).copyWith(
+        lastMoveTime: movedAt(4).add(const Duration(microseconds: 123456)),
+      );
+      LiveRoundRow streamed(int milliseconds) => LiveRoundRow(
+        LiveGameUpdate(
+          gameId: 'g',
+          fen: after(4).fen,
+          lastMove: after(4).uci,
+          lastMoveTime: movedAt(
+            4,
+          ).add(Duration(milliseconds: milliseconds)).toIso8601String(),
+          lastClockWhite: 7,
+          status: '1-0',
+        ),
+      );
+      final shown = mergeLiveRoundRow(live, streamed(123));
+      expect(shown.gameStatus, GameStatus.whiteWins);
+      expect(shown.whiteClockSeconds, 7);
+      expect(mergeLiveRoundRow(live, streamed(122)), same(live));
+      // An open board hands its clocks and result on the same way.
+      final board = live.copyWith(
+        lastMoveTime: movedAt(4).add(const Duration(milliseconds: 123)),
+        gameStatus: GameStatus.whiteWins,
+      );
+      expect(
+        selectFreshestNavigationGame(current: live, incoming: board),
+        same(board),
+      );
+    });
+
     test('time added at move 40 counts once while the notation is behind', () {
       String clock(int seconds) =>
           '0:${'${seconds ~/ 60}'.padLeft(2, '0')}:'

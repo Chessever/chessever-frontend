@@ -709,6 +709,69 @@
           }
         }
       ]
+    },
+    {
+      "id": "17_equal_ply_different_fen_fallback_two_reads",
+      "description": "When DO stream is dead after lastSource=do, equal-ply different FEN is ignored on single realtime read and first snapshot read, then triggers fetchExactPgn on second distinct-at snapshot read.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 170,
+        "lastSource": "do",
+        "lastSourceAt": 1798560170000,
+        "pgn": "1. e4 e5 *",
+        "ply": 2,
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+        "lastMove": "e7e5",
+        "lastMoveTime": 1798560170000,
+        "clockWhite": 179.0,
+        "clockBlack": 178.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "sequence": [
+        {
+          "source": "realtime",
+          "at": 1798560171000,
+          "streamAlive": false,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 2,
+            "st": "*",
+            "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+            "lm": "c7c5"
+          },
+          "expectAction": "ignore"
+        },
+        {
+          "source": "live_round",
+          "at": 1798560172000,
+          "streamAlive": false,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 2,
+            "st": "*",
+            "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+            "lm": "c7c5"
+          },
+          "expectAction": "ignore"
+        },
+        {
+          "source": "live_round",
+          "at": 1798560175000,
+          "streamAlive": false,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 2,
+            "st": "*",
+            "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+            "lm": "c7c5"
+          },
+          "expectAction": "fetchExactPgn"
+        }
+      ]
     }
   ]
 }

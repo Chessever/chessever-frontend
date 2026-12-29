@@ -390,6 +390,10 @@ class ChessBoardScreenNotifierNew
   LiveBoardFeed? _liveFeed;
   final List<void Function()> _stopLiveFeed = [];
 
+  /// A result is often corrected at once; after that nothing more comes.
+  static const Duration _afterResult = Duration(seconds: 15);
+  Timer? _liveFeedEnd;
+
   // Deep equality is required because nag values are List<int>; MapEquality
   // alone would fall back to reference comparison on the list values.
   static const _autoSaveEquality = DeepCollectionEquality();
@@ -993,9 +997,20 @@ class ChessBoardScreenNotifierNew
 
     final currentState = state.valueOrNull;
     if (currentState == null) return;
+    if (gameData['status'] case final String text) {
+      _followWhilePlayed(_parseGameStatus(text));
+    }
     if (_analysisNavigator?.state.game.hasLocalNotationCut == true) {
       // Keep the latest relay snapshot for Undo while the edited line is open.
-      _notationCutSourceUpdate = (data: gameData, source: source);
+      // What a row does not say, such as notation that lags, stays known.
+      _notationCutSourceUpdate = (
+        data: {
+          ...?_notationCutSourceUpdate?.data,
+          for (final MapEntry(:key, :value) in gameData.entries)
+            if (value != null) key: value,
+        },
+        source: source,
+      );
       return;
     }
     // A game taken back below what the reader sees, or one that replaces the
@@ -1278,9 +1293,8 @@ class ChessBoardScreenNotifierNew
     if (admitted != null) _handleGameStreamUpdate(admitted, source: source);
   }
 
-  /// Moves within a moment where the round is streamed, and a look at the
-  /// round every few seconds where it is not. Realtime alone can run a minute
-  /// late and reports nothing when it loses a move.
+  /// Moves within a moment where the round is streamed. Elsewhere Realtime and
+  /// `LiveCatchUp` bring them, and nothing more is asked for.
   void _setupLiveFeed() {
     final roundId = game.roundId;
     final gameId = game.gameId;
@@ -1289,7 +1303,8 @@ class ChessBoardScreenNotifierNew
         !isLiveRoundId(roundId)) {
       return;
     }
-    final feed = _liveFeed = LiveBoardFeed(
+    _liveFeed = LiveBoardFeed(
+      isStreamed: () => ref.read(liveWsClientProvider).isAlive(roundId),
       shown: _shownBroadcast,
       apply: (row, {required source, required takenBack}) {
         if (!mounted) return;
@@ -1302,11 +1317,41 @@ class ChessBoardScreenNotifierNew
         return rows.firstOrNull;
       },
     );
+    _followLiveFeed();
+  }
+
+  void _followLiveFeed() {
+    final feed = _liveFeed;
+    if (feed == null || _stopLiveFeed.isNotEmpty) return;
+    final roundId = game.roundId;
+    final gameId = game.gameId;
     _stopLiveFeed
       ..add(ref.read(liveWsClientProvider).watch(roundId, gameId, feed.take))
       ..add(
         ref.read(liveRoundRowsProvider).watchReads(roundId, gameId, feed.take),
       );
+  }
+
+  /// Lets go of the round a moment after the result, and takes it up again if
+  /// the game goes on. [_liveFeed] stays, to keep late rows out.
+  void _followWhilePlayed(GameStatus status) {
+    if (_liveFeed == null) return;
+    if (!status.isFinished) {
+      _liveFeedEnd?.cancel();
+      _liveFeedEnd = null;
+      if (status.isOngoing) _followLiveFeed();
+    } else if (_stopLiveFeed.isNotEmpty) {
+      _liveFeedEnd ??= Timer(_afterResult, _leaveLiveFeed);
+    }
+  }
+
+  void _leaveLiveFeed() {
+    _liveFeedEnd?.cancel();
+    _liveFeedEnd = null;
+    for (final stop in _stopLiveFeed) {
+      stop();
+    }
+    _stopLiveFeed.clear();
   }
 
   /// The broadcast's game as the board has it, whatever the reader looks at.
@@ -1537,6 +1582,7 @@ class ChessBoardScreenNotifierNew
         state = AsyncValue.data(
           currentState.copyWith(game: game, isLoadingMoves: false),
         );
+        _liveFeed?.loaded();
         return;
       }
 
@@ -8958,9 +9004,7 @@ class ChessBoardScreenNotifierNew
 
   @override
   void dispose() {
-    for (final stop in _stopLiveFeed) {
-      stop();
-    }
+    _leaveLiveFeed();
     _liveFeed?.dispose();
     _evaluationTimer?.cancel();
     _cancelLiveEvalRequeries();

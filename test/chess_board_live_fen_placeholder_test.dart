@@ -17,6 +17,9 @@ import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
+import 'package:chessever2/screens/chessboard/provider/live_board_feed.dart';
+import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -153,7 +156,6 @@ ProviderContainer _createContainer({
   bool stubEvaluation = false,
   GameStreamRepository? streamRepository,
   LiveWsClient? live,
-  FetchLiveRound? liveRound,
 }) {
   return ProviderContainer(
     overrides: [
@@ -169,7 +171,7 @@ ProviderContainer _createContainer({
       ),
       // Never the network.
       liveWsClientProvider.overrideWithValue(live ?? _FakeLiveClient()),
-      liveRoundFetchProvider.overrideWithValue(liveRound ?? (_) async => null),
+      liveRoundFetchProvider.overrideWithValue((_) async => null),
       chessBoardPersistenceEnabledProvider.overrideWithValue(false),
       if (stubEvaluation)
         cascadeEvalProviderForBoard.overrideWith(
@@ -1059,7 +1061,7 @@ void main() {
         StreamController<Map<String, dynamic>?>,
       )
     >
-    open({FetchLiveRound? liveRound}) async {
+    open() async {
       final feed = StreamController<Map<String, dynamic>?>();
       addTearDown(feed.close);
       final live = _FakeLiveClient();
@@ -1068,7 +1070,6 @@ void main() {
         gameRepository: _StaticGameRepository(e4e5),
         streamRepository: repository,
         live: live,
-        liveRound: liveRound,
         stubEvaluation: true,
       );
       container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
@@ -1232,29 +1233,114 @@ void main() {
       );
     });
 
-    test('without the stream the round itself brings the moves', () async {
-      final (container, params, _, repository, _) = await open(
-        liveRound: (_) async => (
-          at: DateTime.now(),
-          rows: {
-            'test-game-1': const LiveGameUpdate(
-              gameId: 'test-game-1',
-              fen: fenNc6,
-              lastMove: 'b8c6',
-              status: '*',
-            ),
-          },
+    test('beside the stream a row of the same move changes no clock and no '
+        'position', () async {
+      final (container, params, live, _, feed) = await open();
+      live
+        ..alive = true
+        ..say(nf3);
+      const fenNc3 =
+          'rnbqkbnr/pppp1ppp/8/4p3/4P3/2N5/PPPP1PPP/R1BQKBNR b KQkq - 1 2';
+      Future<ChessBoardStateNew> after(Map<String, dynamic> row) async {
+        feed.add(row);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        return container.read(chessBoardScreenProviderNew(params)).requireValue;
+      }
+
+      final other = {
+        'pgn': pgn('1. e4 e5 2. Nc3'),
+        'fen': fenNc3,
+        'last_move': 'b1c3',
+        'last_clock_white': 60,
+        'status': '*',
+      };
+      var board = await after(other);
+      expect(moves(container, params).last, 'Nf3');
+      expect(board.game.whiteClockSeconds, 100);
+      final same = pgn('1. e4 e5 2. Nf3 {[%clk 0:01:40]}');
+      board = await after({
+        ...other,
+        'pgn': same,
+        'fen': fenNf3,
+        'last_move': 'g1f3',
+      });
+      expect(board.pgnData, same);
+      expect(board.game.whiteClockSeconds, 100);
+      // Without the stream the feed is what there is.
+      live.alive = false;
+      await after(other);
+      expect(moves(container, params).last, 'Nc3');
+    });
+
+    test('a move that came while the exact row was read is played after it', () {
+      LiveBoardState shown = LiveBoardState.fromPgn('1. e4 *')!;
+      LiveBoardState? parsing;
+      final feed = LiveBoardFeed(
+        shown: () => shown,
+        // The board reads its notation later than it is told.
+        apply: (row, {required source, required takenBack}) =>
+            parsing = LiveBoardState.fromPgn(row['pgn'] as String),
+        readRow: () async => LiveGameUpdate(
+          gameId: 'test-game-1',
+          pgn: pgn('1. e4 e5 2. Nf3'),
+          fen: fenNf3,
+          status: '*',
         ),
+        isStreamed: () => true,
       );
-      repository.exact = LiveGameUpdate(
-        gameId: 'test-game-1',
-        pgn: pgn('1. e4 e5 2. Nf3 Nc6'),
-        fen: fenNc6,
-        lastMove: 'b8c6',
-        status: '*',
+      LiveIncoming frame(int seq, Map<String, dynamic> board) => LiveIncoming(
+        source: LiveSource.stream,
+        epoch: 'e1',
+        seq: seq,
+        at: seq,
+        streamAlive: true,
+        board: WireBoard({'id': 'test-game-1', 'st': '*', ...board}),
       );
-      await soon(() => moves(container, params).length == 4);
-      expect(repository.exactReads, 1);
+      fakeAsync((async) {
+        feed.take(frame(1, nf3));
+        async.elapse(const Duration(milliseconds: 500));
+        expect(parsing!.ply, 3);
+        feed.take(frame(2, {'ply': 4, 'fen': fenNc6, 'lm': 'b8c6'}));
+        shown = parsing!;
+        feed.loaded();
+        shown = parsing!;
+        expect(shown.ply, 4);
+        expect(shown.lastMove, 'b8c6');
+        async.elapse(const Duration(minutes: 1));
+        expect(async.pendingTimers, isEmpty);
+        feed.dispose();
+      });
+    });
+
+    test('a finished game is let go of after a moment, a resumed one not', () {
+      fakeAsync((async) {
+        final live = _FakeLiveClient();
+        final container = _createContainer(
+          gameRepository: _StaticGameRepository(e4e5),
+          live: live,
+          stubEvaluation: true,
+        );
+        container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+        final params = ChessBoardProviderParams(
+          game: _dummyGame(fen: fenE4e5, pgn: e4e5, lastMove: 'e7e5'),
+          index: 0,
+        );
+        container.listen(chessBoardScreenProviderNew(params), (_, __) {});
+        async.elapse(const Duration(seconds: 1));
+        expect(live.listeners, hasLength(1));
+        live.say({'ply': 2, 'st': '1-0'});
+        async.elapse(const Duration(seconds: 10));
+        live.say({'ply': 2, 'cor': true});
+        live.say({...nf3});
+        async.elapse(const Duration(seconds: 30));
+        expect(live.listeners, hasLength(1), reason: 'played on');
+        live.say({'ply': 3, 'st': '1-0'});
+        async.elapse(const Duration(seconds: 14));
+        expect(live.listeners, hasLength(1));
+        async.elapse(const Duration(seconds: 2));
+        expect(live.listeners, isEmpty);
+        container.dispose();
+      });
     });
   });
 }

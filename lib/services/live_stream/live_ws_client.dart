@@ -119,7 +119,8 @@ class LiveLatency {
       : 'p50 ${percentile(0.5)} ms, p95 ${percentile(0.95)} ms ($count)';
 }
 
-typedef LiveFrameListener = void Function(LiveIncoming incoming);
+/// Answers whether anything on screen changed.
+typedef LiveFrameListener = bool Function(LiveIncoming incoming);
 
 /// The rounds on screen over `wss://live.chessever.com`: one socket per round,
 /// whoever watches its games, and none in the background.
@@ -148,6 +149,12 @@ class LiveWsClient {
   static const Duration _silentLimit = Duration(seconds: 60);
   static const Duration _viewportPause = Duration(milliseconds: 150);
 
+  /// Cards built together are asked for together.
+  static const Duration _gather = Duration(milliseconds: 100);
+
+  /// More ids go in a message: they would not fit an address.
+  static const int _idsInAddress = 100;
+
   /// A card gives way to its board and back without a new connection.
   static const Duration _linger = Duration(seconds: 10);
   static const Duration _configEvery = Duration(seconds: 60);
@@ -168,6 +175,11 @@ class LiveWsClient {
   LiveWsForce _force = LiveWsForce.server;
   Timer? _configTimer;
   bool _readingConfig = false;
+  bool _readAgain = false;
+
+  /// Outlives the screens: leaving the live ones for a while must not end the
+  /// questions, nor start them anew with every card.
+  DateTime? _nextConfigAt;
   int _configFailures = 0;
   bool _foreground = true;
   bool _disposed = false;
@@ -206,8 +218,8 @@ class LiveWsClient {
       });
     }
     _planViewport(round);
-    _connect(round);
-    if (_config == null) _planConfig(Duration.zero);
+    _connectSoon(round);
+    _planConfig();
     return () {
       final listeners = round.watchers[gameId];
       if (listeners == null || !listeners.remove(listener)) return;
@@ -232,7 +244,7 @@ class LiveWsClient {
         round.failures = 0;
         _connect(round);
       }
-      _planConfig(Duration.zero);
+      _askConfigNow();
     } else {
       _configTimer?.cancel();
       _configTimer = null;
@@ -245,7 +257,8 @@ class LiveWsClient {
 
   /// Takes a changed override without a restart.
   Future<void> refresh() async {
-    _config = null;
+    // The answer on its way still goes by the old one.
+    if (_readingConfig) _readAgain = true;
     await _readConfig();
   }
 
@@ -262,14 +275,33 @@ class LiveWsClient {
 
   // The switch.
 
-  void _planConfig(Duration wait) {
-    if (_disposed || !_foreground || _rounds.isEmpty || _readingConfig) return;
-    _configTimer?.cancel();
+  /// Asks when it is due, at once if it was due already.
+  void _planConfig() {
+    if (_disposed ||
+        !_foreground ||
+        _rounds.isEmpty ||
+        _readingConfig ||
+        _configTimer != null) {
+      return;
+    }
+    var wait = _nextConfigAt?.difference(clock.now()) ?? Duration.zero;
+    if (wait.isNegative) wait = Duration.zero;
+    // The phone's time can be set back meanwhile.
+    if (wait > _configRetryMost * 1.2) wait = _configEvery;
     _configTimer = Timer(wait, () => unawaited(_readConfig()));
+  }
+
+  void _askConfigNow() {
+    _nextConfigAt = null;
+    _configTimer?.cancel();
+    _configTimer = null;
+    _planConfig();
   }
 
   Future<void> _readConfig() async {
     if (_disposed || _readingConfig) return;
+    _configTimer?.cancel();
+    _configTimer = null;
     _readingConfig = true;
     var wait = _configEvery;
     try {
@@ -289,14 +321,19 @@ class LiveWsClient {
       _readingConfig = false;
     }
     if (_disposed) return;
+    if (_readAgain) {
+      _readAgain = false;
+      return _readConfig();
+    }
     for (final round in _rounds.values.toList()) {
       if (_allowed(round)) {
-        _connect(round);
+        _connectSoon(round);
       } else {
         _close(round);
       }
     }
-    _planConfig(_spread(wait, 0.2));
+    _nextConfigAt = clock.now().add(_spread(wait, 0.2));
+    _planConfig();
   }
 
   bool _allowed(_RoundSocket round) =>
@@ -304,7 +341,21 @@ class LiveWsClient {
 
   // The connection.
 
+  void _connectSoon(_RoundSocket round) {
+    // A reconnect keeps its own wait.
+    if (round.channel != null ||
+        round.reconnect != null ||
+        round.opening != null ||
+        !_foreground ||
+        !_allowed(round)) {
+      return;
+    }
+    round.opening = Timer(_gather, () => _connect(round));
+  }
+
   void _connect(_RoundSocket round) {
+    round.opening?.cancel();
+    round.opening = null;
     if (_disposed ||
         !_foreground ||
         round.channel != null ||
@@ -316,11 +367,13 @@ class LiveWsClient {
     round.reconnect = null;
     // The server resumes these games after [seq] and sends a game that joins
     // the viewport whole. One we hold nothing of has to join, not resume.
-    final held = round.watchers.keys.where(round.boards.containsKey).toList();
-    final resumes = round.epoch != null && held.isNotEmpty;
-    final ids = resumes ? held : round.watchers.keys.toList();
-    // A longer list goes in a message: it would not fit an address.
-    final short = ids.length <= 100;
+    // Without the ids in the address the server takes every game as known, so
+    // a long list starts with a whole snapshot.
+    final watched = round.watchers.keys.toList();
+    final short = watched.length <= _idsInAddress;
+    final held = watched.where(round.boards.containsKey).toList();
+    final resumes = short && round.epoch != null && held.isNotEmpty;
+    final ids = resumes ? held : watched;
     final uri =
         Uri.parse(
           '${_config!.wsBase}/v1/round/${Uri.encodeComponent(round.id)}/ws',
@@ -389,6 +442,8 @@ class LiveWsClient {
 
   /// Ends the connection and keeps what it brought, to resume after it.
   void _close(_RoundSocket round) {
+    round.opening?.cancel();
+    round.opening = null;
     round.reconnect?.cancel();
     round.reconnect = null;
     round.ping?.cancel();
@@ -463,7 +518,7 @@ class LiveWsClient {
           _setAlive(round, false);
         case 'bye':
           _lost(round, channel);
-          _planConfig(Duration.zero);
+          _askConfigNow();
       }
     } catch (error) {
       debugPrint('Live frame left out: $error');
@@ -488,7 +543,7 @@ class LiveWsClient {
       ..failures = 0;
     _setAlive(round, true);
 
-    var shown = false;
+    var shown = false, changed = false;
     for (final json in (frame['boards'] as List).cast<Map<String, dynamic>>()) {
       final id = json['id'];
       if (id is! String || json['ply'] is! num) continue;
@@ -496,7 +551,7 @@ class LiveWsClient {
       final said = WireBoard(json);
       // The position names its own ply. A game that starts from a set-up
       // position is counted from there, as its notation is.
-      final ply = plyFromFen(said.fen ?? held?.fen) ?? said.ply;
+      final ply = plyFromFen(said.fen) ?? said.ply;
       final board = WireBoard({...json, 'ply': ply});
       round.boards[id] = (board: held?.merge(board) ?? board, seq: seq);
       final listeners = round.watchers[id];
@@ -504,11 +559,13 @@ class LiveWsClient {
       shown = true;
       final incoming = _incoming(round, board, seq: seq, full: full);
       for (final listener in listeners.toList()) {
-        listener(incoming);
+        if (listener(incoming)) changed = true;
       }
     }
     if (!isNews || !shown || pubAt == null) return;
     if (doAt != null) relayed.add(doAt - pubAt);
+    // A frame that changes nothing is not painted, and must not cost a frame.
+    if (!changed) return;
     _afterPaint(() => painted.add(clock.now().millisecondsSinceEpoch - pubAt));
   }
 
@@ -540,6 +597,7 @@ class _RoundSocket {
   WebSocketChannel? channel;
   StreamSubscription<dynamic>? messages;
   Timer? ping;
+  Timer? opening;
   Timer? reconnect;
   Timer? viewport;
   Timer? linger;
