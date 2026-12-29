@@ -1,3 +1,4 @@
+import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/utils/time_utils.dart';
@@ -365,9 +366,22 @@ List<EventCardData> shownDirectoryCards(
   ];
 }
 
-/// Current in the app's order: what the reader starred, then events with a
-/// player they follow, then admin pins, each under its own title; then the
-/// live events, then the others by their next round. The server clock is UTC:
+/// When each card was starred ([favoriteEventStars]), by every group id it
+/// holds and its calendar alias.
+DateTime? Function(EventCardData card) eventDirectoryStarredAt(
+  Iterable<FavoriteEvent> favorites,
+) {
+  final starredAt = favoriteEventStars(favorites);
+  return (card) => starredAt([
+    ...card.groupIds,
+    calendarEventFavoriteIdFromName(card.title),
+  ], card.title);
+}
+
+/// Current in the app's order: what the reader starred, then admin pins, both
+/// in `Pinned`; then the live events, then the others by their next round. An
+/// event with a player they follow has no place of its own here: Today leads
+/// with those. The server clock is UTC:
 /// regrouped after combining pages, using the device's calendar boundaries
 /// (including 23- and 25-hour days).
 ///
@@ -378,13 +392,11 @@ Map<String, List<EventCardData>> currentEventGroups(
   DateTime now, {
   Set<String> liveEventIds = const {},
   DateTime? Function(EventCardData card)? starredAt,
-  int Function(EventCardData card)? hearts,
 }) {
   final local = now.toLocal();
   final tomorrow = DateTime(local.year, local.month, local.day + 1);
   final afterTomorrow = DateTime(local.year, local.month, local.day + 2);
   final stars = <EventCardData, DateTime>{};
-  final counts = <EventCardData, int>{};
   final pinned = <EventCardData>[];
   final live = <EventCardData>[];
   final today = <EventCardData>[];
@@ -397,11 +409,8 @@ Map<String, List<EventCardData>> currentEventGroups(
       continue;
     }
     final star = starredAt?.call(card);
-    final count = hearts?.call(card) ?? 0;
     if (star != null) {
       stars[card] = star;
-    } else if (count > 0) {
-      counts[card] = count;
     } else if (card.pinnedAt != null) {
       pinned.add(card);
     } else if (isLive(card)) {
@@ -443,13 +452,6 @@ Map<String, List<EventCardData>> currentEventGroups(
       final byStar = stars[b]!.compareTo(stars[a]!);
       return byStar != 0 ? byStar : _compareTitleSlugEdition(a, b);
     });
-  final hearted = counts.keys.toList()
-    ..sort((a, b) {
-      final byLive = liveFirst(a, b);
-      if (byLive != 0) return byLive;
-      final byCount = counts[b]!.compareTo(counts[a]!);
-      return byCount != 0 ? byCount : byRating(a, b);
-    });
   pinned.sort((a, b) {
     final byPin = b.pinnedAt!.compareTo(a.pinnedAt!);
     return byPin != 0 ? byPin : _compareTitleSlugEdition(a, b);
@@ -458,10 +460,9 @@ Map<String, List<EventCardData>> currentEventGroups(
   for (final section in [today, nextDay, between]) {
     section.sort(byNextRound);
   }
+  final top = [...starred, ...pinned];
   return {
-    if (starred.isNotEmpty) 'Starred': starred,
-    if (hearted.isNotEmpty) 'With your favorites': hearted,
-    if (pinned.isNotEmpty) 'Pinned': pinned,
+    if (top.isNotEmpty) 'Pinned': top,
     if (live.isNotEmpty) 'Live now': live,
     if (today.isNotEmpty) 'Playing later today': today,
     if (nextDay.isNotEmpty) 'Playing tomorrow': nextDay,
@@ -519,8 +520,8 @@ Map<String, List<EventCardData>> monthSections(
   final months = dated.keys.toList()..sort();
   final label = DateFormat.yMMMM('en_US');
   return {
-    if (starred.isNotEmpty) 'Starred': starred,
-    if (pinned.isNotEmpty) 'Pinned': pinned,
+    if (starred.isNotEmpty || pinned.isNotEmpty)
+      'Pinned': [...starred, ...pinned],
     for (final month in past ? months.reversed : months)
       label.format(month): orderEventDirectoryCardsByDate(
         dated[month]!,

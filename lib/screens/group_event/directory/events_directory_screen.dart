@@ -8,7 +8,6 @@ import 'package:chessever2/screens/for_you/for_you_screen.dart'
     show ForYouPageTabs;
 import 'package:chessever2/screens/group_event/directory/event_directory_card.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_filters.dart';
-import 'package:chessever2/screens/group_event/directory/event_directory_hearts.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
@@ -39,7 +38,7 @@ import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/stable_height_slot.dart';
-import 'package:flutter/foundation.dart' show mapEquals, setEquals;
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -50,10 +49,9 @@ import 'package:skeletonizer/skeletonizer.dart';
 /// grouped in one scroll instead of behind scope choices.
 ///
 /// Periods (Past, Current, Upcoming) and the month filter on Past and
-/// Upcoming. Current leads with Starred, With your favorites and Pinned, then
-/// groups by activity (Live now, Playing later today, Playing tomorrow,
-/// Between rounds). Past and Upcoming go by month, Upcoming after Starred and
-/// Pinned. Each group is a collapsible section.
+/// Upcoming. Current groups by activity (Pinned, Live now, Playing later
+/// today, Playing tomorrow, Between rounds), Past and Upcoming by month. Each
+/// group is a collapsible section.
 ///
 /// With [root] true it is the dock's Events section in the home shell. With
 /// [root] false it has its own back button and scroll chrome, and it is what
@@ -485,9 +483,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
   // back at the top.
   DateTime? _groupNow;
   Set<String> _groupLiveIds = const {};
-  Map<String, int> _groupHearts = const {};
   EventDirectorySelection? _groupSelection;
-  Map<String, int> _lastHearts = const {};
   bool _refreshSnapshots = false;
   bool _catchUpScheduled = false;
 
@@ -602,11 +598,9 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
   bool _snapshotsOld() {
     final current = widget.period == EventPeriod.current;
     final live = current ? widget.liveIds : const <String>{};
-    final hearts = current ? _lastHearts : const <String, int>{};
     return _groupNow != widget.now ||
         _groupSelection != widget.selection ||
-        !setEquals(_groupLiveIds, live) ||
-        !mapEquals(_groupHearts, hearts);
+        !setEquals(_groupLiveIds, live);
   }
 
   void _scheduleCatchUp() {
@@ -651,16 +645,6 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
         ? null
         : eventDirectoryStarredAt(favorites);
 
-    var hearts = const <String, int>{};
-    if (current) {
-      final heartsAsync = ref.watch(
-        eventsDirectoryHeartsProvider(eventsDirectoryHeartsKey(cards)),
-      );
-      final latest = heartsAsync.valueOrNull;
-      if (latest != null) _lastHearts = latest;
-      hearts = _lastHearts;
-    }
-
     final atTop =
         !widget.scrollController.hasClients ||
         widget.scrollController.offset <= _holdOffset;
@@ -670,13 +654,11 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
         _refreshSnapshots) {
       _groupNow = widget.now;
       _groupLiveIds = current ? widget.liveIds : const {};
-      _groupHearts = current ? hearts : const {};
       _groupSelection = selection;
       _refreshSnapshots = false;
     }
     final groupNow = _groupNow!;
     final groupLive = _groupLiveIds;
-    final groupHearts = _groupHearts;
 
     final shownCards = current
         ? cards
@@ -692,7 +674,6 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
             groupNow,
             liveEventIds: groupLive,
             starredAt: starredAt,
-            hearts: (card) => eventCardHearts(card, groupHearts),
           )
         : monthSections(selection.period, shownCards, starredAt: starredAt);
     final sections = [
