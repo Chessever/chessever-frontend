@@ -2,9 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
+import 'package:chessever2/providers/starred_events_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,6 +22,8 @@ class _MemoryCache implements AppDatabase {
   Future<String?> getString(String key) async => values[key];
   @override
   Future<void> setString(String key, String value) async => values[key] = value;
+  @override
+  Future<void> remove(String key) async => values.remove(key);
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -446,5 +452,285 @@ void main() {
         {'user_id': 'account-a', 'daily_digest': true},
       ]);
     });
+  });
+
+  test('a favorite keeps its own alerts and older rows follow the account', () {
+    const own = PlayerAlerts(blitz: false, everyGame: true, reminder: 5);
+    expect(PlayerAlerts.ownOf({kFavoriteAlertsKey: own.toJson()}), own);
+    // Rows without a choice, and one a newer build may write differently.
+    expect(PlayerAlerts.ownOf({'title': 'GM'}), isNull);
+    expect(PlayerAlerts.ownOf({kFavoriteAlertsKey: null}), isNull);
+    expect(
+      PlayerAlerts.ownOf({
+        kFavoriteAlertsKey: {'blitz': 'maybe', 'reminder': 7},
+      }),
+      const PlayerAlerts(),
+    );
+    const event = EventAlerts(start: false, reminder: 30);
+    expect(EventAlerts.ownOf({kFavoriteAlertsKey: event.toJson()}), event);
+    // The older reminder switch still holds until a player has its own.
+    final old = NotificationPreferences.defaults.copyWith(
+      headsUpAlerts: true,
+      headsUpLeadMinutes: 5,
+    );
+    expect(old.playerAlerts.reminder, 5);
+    expect(old.copyWith(fpReminderMinutes: 0).playerAlerts.reminder, 0);
+  });
+
+  test('a change to one favorite keeps what another device chose', () async {
+    Map<String, dynamic>? sent;
+    final rows = SupabaseClient(
+      'https://fixture.invalid',
+      'synthetic-public-key',
+      httpClient: MockClient((request) async {
+        if (request.method == 'PATCH') {
+          sent = jsonDecode(request.body) as Map<String, dynamic>;
+        }
+        return http.Response(
+          '{"metadata":{"title":"GM","alerts":{"blitz":false}}}',
+          200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }),
+    );
+    addTearDown(rows.dispose);
+    await patchFavoriteMetadata(
+      rows,
+      table: 'user_favorite_players',
+      userId: 'account-a',
+      column: 'id',
+      value: 'favorite',
+      patch: {'starAlertsOptIn': false},
+    );
+    expect(sent, {
+      'metadata': {
+        'title': 'GM',
+        'alerts': {'blitz': false},
+        'starAlertsOptIn': false,
+      },
+    });
+  });
+
+  test('quick changes land in order and only saved ones stay', () async {
+    var shown = <String, dynamic>{'bell': 0};
+    final sent = <Object?>[];
+    final writes = FavoriteMetadataWrites();
+    Future<void> tap(int bell, {bool fails = false}) => writes.write(
+      'favorite',
+      current: shown,
+      patch: {'bell': bell},
+      show: (changes) => shown = {...shown, ...changes},
+      send: () async {
+        sent.add(bell);
+        if (fails) throw StateError('offline');
+      },
+    );
+    final lost = [tap(1, fails: true), tap(2, fails: true)];
+    expect(shown['bell'], 2);
+    await Future.wait([for (final t in lost) expectLater(t, throwsStateError)]);
+    expect(shown['bell'], 0);
+    await Future.wait([
+      tap(3),
+      expectLater(tap(4, fails: true), throwsStateError),
+    ]);
+    expect(shown['bell'], 3);
+    expect(sent, [1, 2, 3, 4]);
+  });
+
+  test('"Use for all players" that is not saved changes nothing', () async {
+    final c = device();
+    addTearDown(c.dispose);
+    final before = await c.read(notificationPreferencesProvider.future);
+    failWrite = true;
+    await expectLater(
+      c
+          .read(notificationPreferencesProvider.notifier)
+          .setPlayerAlerts(const PlayerAlerts(blitz: false, reminder: 5)),
+      throwsA(isA<PostgrestException>()),
+    );
+    final after = c.read(notificationPreferencesProvider).requireValue;
+    expect(after.playerAlerts, before.playerAlerts);
+    expect(after.fpReminderMinutes, isNull);
+  });
+
+  group('the email answer given at sign-up', () {
+    late EmailAnswerAccount? account;
+    EmailAnswerAccount guest() => (id: 'guest', guest: true, isNew: true);
+    EmailAnswerAccount real(String id, {bool isNew = true}) =>
+        (id: id, guest: false, isNew: isNew);
+    late String? known;
+    late bool offline;
+    late List<(String, bool)> filed;
+    late _MemoryCache phone;
+    late SignUpEmailAnswers answers;
+    setUp(() {
+      account = null;
+      known = null;
+      offline = false;
+      filed = [];
+      phone = _MemoryCache();
+      answers = SignUpEmailAnswers(
+        storage: () => phone,
+        account: () => account,
+        rpc: (name, [params]) async {
+          await Future<void>.delayed(Duration.zero);
+          if (offline) throw StateError('offline');
+          if (name == 'my_email_choice') return known;
+          final yes = params!['p_yes'] as bool;
+          filed.add((account!.id, yes));
+          return known = yes ? 'yes' : 'no';
+        },
+      );
+    });
+
+    test('is filed once, though sign-in asks at the same moment', () async {
+      account = real('new');
+      await Future.wait([
+        answers.retry(),
+        answers.finish(true),
+        answers.retry(),
+      ]);
+      expect(filed, [('new', true)]);
+      expect(phone.values, isEmpty);
+    });
+
+    test('waits for its own account after a failed save', () async {
+      account = real('new');
+      offline = true;
+      await answers.finish(true);
+      expect(filed, isEmpty);
+      offline = false;
+      await answers.retry();
+      expect(filed, [('new', true)]);
+    });
+
+    /// The guest's sign-in gives them an account with another id.
+    Future<void> upgrade(bool yes, {required bool isNew}) async {
+      account = guest();
+      await answers.finish(yes);
+      await answers.retry();
+      expect(filed, isEmpty);
+      answers.guestUpgrades('guest');
+      account = real('made', isNew: isNew);
+      // The auth listener asks before the sign-in has returned, and again.
+      await Future.wait([answers.retry(), answers.retry()]);
+      expect(phone.values, isEmpty);
+    }
+
+    test('follows a guest to the account they make', () async {
+      await upgrade(true, isNew: true);
+      expect(filed, [('made', true)]);
+    });
+
+    test('a no follows them to an account they had, a yes does not', () async {
+      await upgrade(false, isNew: false);
+      expect(filed, [('made', false)]);
+      filed.clear();
+      known = null;
+      await upgrade(true, isNew: false);
+      expect(filed, isEmpty);
+    });
+
+    test('leaves what that account already chose', () async {
+      known = 'yes';
+      await upgrade(false, isNew: false);
+      expect(filed, isEmpty);
+    });
+
+    test('a failed upgrade is tried again for the new account', () async {
+      account = guest();
+      await answers.finish(false);
+      answers.guestUpgrades('guest');
+      account = real('made');
+      offline = true;
+      await answers.retry();
+      offline = false;
+      await answers.retry();
+      expect(filed, [('made', false)]);
+    });
+
+    test('a cancelled sign-in does not lend it to the next one', () async {
+      account = guest();
+      await answers.finish(false);
+      answers.guestUpgrades('guest');
+      answers.guestStays();
+      account = real('someone else');
+      await answers.retry();
+      expect(filed, isEmpty);
+      expect(phone.values, isEmpty);
+    });
+
+    test('late work removes only its own account\'s answer', () async {
+      account = guest();
+      await answers.finish(true);
+      await answers.forget('someone else');
+      expect(phone.values, isNotEmpty);
+      await answers.forget('guest');
+      expect(phone.values, isEmpty);
+    });
+
+    for (final yes in [true, false]) {
+      test('never moves to another account (${yes ? 'yes' : 'no'})', () async {
+        account = guest();
+        await answers.finish(yes);
+        account = real('someone else');
+        await answers.retry();
+        expect(filed, isEmpty);
+        expect(phone.values, isEmpty);
+      });
+    }
+
+    test('gives way to a later answer', () async {
+      account = real('new');
+      offline = true;
+      await answers.finish(true);
+      offline = false;
+      known = 'no';
+      await answers.retry();
+      expect(filed, isEmpty);
+      expect(phone.values, isEmpty);
+    });
+  });
+
+  test('"Use for all players" from a player without "Every game"', () {
+    const all = PlayerAlerts(blitz: false);
+    const loud = PlayerAlerts(everyGame: true);
+    // Not offered there, so it neither differs nor is switched off elsewhere.
+    expect(loud.sameAs(const PlayerAlerts(), everyGame: false), isTrue);
+    expect(loud.sameAs(const PlayerAlerts(), everyGame: true), isFalse);
+    expect(
+      all.ownAfterUseForAll(loud, everyGame: false),
+      const PlayerAlerts(blitz: false, everyGame: true),
+    );
+    expect(all.ownAfterUseForAll(loud, everyGame: true), isNull);
+    expect(all.ownAfterUseForAll(all, everyGame: false), isNull);
+  });
+
+  test('a star from the calendar stays listed until its event is over', () {
+    final now = DateTime.utc(2026, 12, 29);
+    expect(
+      upcomingStars(
+        {
+          'cal_event_tata_steel_2027': 'Jan 15 - 31, 2027',
+          'cal_event_match_2026': 'Nov 22 - 12 Dec, 2026',
+          'cal_event_no_dates': null,
+          'broadcast': 'Dec 1 - 3, 2026',
+          'over': 'Jan 15 - 31, 2027',
+        },
+        {
+          'broadcast': (start: now, end: now),
+          'over': (
+            start: DateTime.utc(2026, 12),
+            end: DateTime.utc(2026, 12, 9),
+          ),
+        },
+        now,
+      ),
+      ['broadcast', 'cal_event_tata_steel_2027', 'cal_event_no_dates'],
+    );
+    final across = starredEventDays('Dec 28 - 5 Jan, 2027')!;
+    expect(across.start, DateTime.utc(2026, 12, 28));
+    expect(starredEventDays('Dec 28, 2026 - Jan 5, 2027'), across);
   });
 }

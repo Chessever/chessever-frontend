@@ -41,7 +41,6 @@ import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
-import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/home/home_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
@@ -274,7 +273,6 @@ void main() {
     repertoireSyncRunnerProvider.overrideWith((ref) {}),
     favoriteEventsProvider.overrideWith(_NoFavoriteEvents.new),
     favoritePlayersProviderNew.overrideWith(_NoFavoritePlayers.new),
-    todayLiveEventCountProvider.overrideWith((ref) => 0),
     eventVideoConfigurationProvider.overrideWithValue(null),
   ];
 

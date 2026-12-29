@@ -428,6 +428,13 @@ class _GamesAppBarNotifier
     for (int attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0) {
         await Future.delayed(Duration(milliseconds: retryDelays[attempt]));
+        // Closed meanwhile, or another round was picked: a filter can hide
+        // this one's boards for longer than the retries take.
+        if (!mounted) return;
+        final picked = ref.read(userSelectedRoundProvider);
+        if (picked != null && picked.userSelected && picked.id != roundId) {
+          return;
+        }
       }
 
       final scrollProvider = ref.read(
@@ -566,6 +573,8 @@ class _GamesAppBarNotifier
       final repo = ref.read(roundRepositoryProvider);
       final rounds = await repo.getRoundsByTourId(tourId!);
       if (!mounted) return true;
+      final games = gamesTourProvider(tourId!);
+      if (ref.exists(games)) ref.read(games.notifier).noteRounds(rounds);
 
       _roundSortMeta.addEntries(
         rounds.map(

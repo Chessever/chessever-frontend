@@ -4,6 +4,7 @@ import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/gamebase/memorial_player.dart';
 import 'package:chessever2/repository/gamebase/memorial_player_about.dart';
+import 'package:chessever2/repository/gamebase/player_biography.dart';
 import 'package:chessever2/repository/gamebase/memorial_player_local_search.dart';
 import 'package:chessever2/repository/gamebase/memorial_tree_scope.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
@@ -284,13 +285,47 @@ void main() {
     });
   });
 
-  group('Memorial profile tabs', () {
-    test('memorial profiles retain About, Games, and Events', () {
-      expect(playerProfileTabsFor(isMemorial: true), PlayerProfileTab.values);
+  group('Profile tabs', () {
+    test('a biography adds a tab and moves none of the others', () {
+      const today = [
+        PlayerProfileTab.about,
+        PlayerProfileTab.games,
+        PlayerProfileTab.events,
+      ];
+      expect(playerProfileTabsFor(), today);
+      expect(playerProfileTabsFor(hasBiography: true), [
+        ...today,
+        PlayerProfileTab.biography,
+      ]);
     });
 
-    test('regular profiles retain all existing tabs', () {
-      expect(playerProfileTabsFor(isMemorial: false), PlayerProfileTab.values);
+    test('parses published player biographies and ignores empty ones', () {
+      final bio = PlayerBiography.fromJson({
+        'birthYear': 1990,
+        'peakClassical': {'rating': 2882.0, 'month': '2014-05'},
+        'about': {
+          'summary': ['Norwegian grandmaster.'],
+          'birthDate': '1990-11-30',
+          'birthPlace': 'Tonsberg, Norway',
+          'titleYear': '2004',
+          'achievements': [
+            {'year': '', 'label': 'Five-time world champion.'},
+          ],
+          'sources': [
+            {'label': 'FIDE', 'url': 'https://ratings.fide.com/profile/1503014'},
+          ],
+        },
+      });
+      expect(bio, isNotNull);
+      expect(bio!.birthDate, '1990-11-30');
+      expect(bio.peakRating, 2882);
+      expect(bio.peakMonth, '2014-05');
+      expect(bio.about.achievements, hasLength(1));
+
+      expect(
+        PlayerBiography.fromJson({'about': {'summary': <String>[]}}),
+        isNull,
+      );
     });
   });
 

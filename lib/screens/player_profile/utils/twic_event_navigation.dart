@@ -1,8 +1,12 @@
+import 'dart:async';
+
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/utils/twic_event_identity.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
@@ -19,6 +23,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 ///   virtual Gamebase event. TWIC events never surface "Unable to open event" —
 ///   a database-only event is an expected, useful destination, not an error.
 ///
+/// [sectionTourId] opens a ChessEver event on that section (a trophy knows which
+/// one it was won in) instead of the event's default one.
+///
 /// See Trello "Route TWIC database event clicks to ChessEver Database".
 Future<void> openProfileEvent({
   required BuildContext context,
@@ -30,6 +37,7 @@ Future<void> openProfileEvent({
   String? broadcastSlug,
   String? gamebaseKey,
   String? canonicalBroadcastId,
+  String? sectionTourId,
 }) async {
   HapticFeedbackService.buttonPress();
   final repo = ref.read(groupBroadcastRepositoryProvider);
@@ -44,6 +52,7 @@ Future<void> openProfileEvent({
           !context.mounted) {
         return true;
       }
+      _preselectSection(ref, broadcast.id, sectionTourId);
       ref.read(selectedBroadcastModelProvider.notifier).state = broadcast;
       ref.read(selectedTourModeProvider.notifier).state =
           TournamentDetailScreenMode.games;
@@ -64,11 +73,7 @@ Future<void> openProfileEvent({
   if (dataSource != PlayerProfileDataSource.twic) {
     if (!await openBroadcastById(tourId)) {
       if (!context.mounted) return;
-      showAppSnack(
-        context,
-        'Unable to open event',
-        tone: AppSnackTone.danger,
-      );
+      showAppSnack(context, 'Unable to open event', tone: AppSnackTone.danger);
     }
     return;
   }
@@ -114,12 +119,11 @@ Future<void> openProfileEvent({
   final broadcast = virtualGroupBroadcastForEvent(
     eventName.trim(),
     site: site,
-    slug:
-        (rawGamebaseKey != null && rawGamebaseKey.isNotEmpty)
-            ? rawGamebaseKey
-            : (rawBroadcastSlug != null && rawBroadcastSlug.isNotEmpty)
-            ? rawBroadcastSlug
-            : siteSlug,
+    slug: (rawGamebaseKey != null && rawGamebaseKey.isNotEmpty)
+        ? rawGamebaseKey
+        : (rawBroadcastSlug != null && rawBroadcastSlug.isNotEmpty)
+        ? rawBroadcastSlug
+        : siteSlug,
   );
   if (!await ensurePastEventAccess(context, broadcast: broadcast) ||
       !context.mounted) {
@@ -129,4 +133,23 @@ Future<void> openProfileEvent({
   ref.read(selectedTourModeProvider.notifier).state =
       TournamentDetailScreenMode.games;
   Navigator.pushNamed(context, '/tournament_detail_screen');
+}
+
+/// Records the section the event page opens on, as an event link does.
+void _preselectSection(WidgetRef ref, String broadcastId, String? tourId) {
+  final id = tourId?.trim();
+  if (id == null || id.isEmpty) return;
+  // Kept for this session before its disk write, so nothing waits for storage.
+  unawaited(
+    ref
+        .read(tourDetailRepoProvider)
+        .saveSelectedTourId(groupEventId: broadcastId, tourId: id)
+        .catchError((Object _) {}),
+  );
+  // An event that is still loaded keeps its section until it is read again.
+  if (ref.read(selectedBroadcastModelProvider)?.id == broadcastId &&
+      ref.exists(tourDetailScreenProvider) &&
+      ref.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id != id) {
+    ref.invalidate(tourDetailScreenProvider);
+  }
 }

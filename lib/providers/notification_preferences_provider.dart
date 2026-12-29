@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../services/watch_companion_service.dart';
 
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -27,8 +28,13 @@ class NotificationPreferences {
   final bool seClassical;
   final bool seRapid;
   final bool seBlitz;
-  // Configurable heads-up lead time: 10 or 30 minutes before round start
+  // Heads-up lead time: 5, 10 or 30 minutes before round start
   final int headsUpLeadMinutes;
+  // Favourite Players: the result, each game, and their own reminder. A null
+  // reminder follows the older heads-up switch, which also covers events.
+  final bool fpResult;
+  final bool fpEveryGame;
+  final int? fpReminderMinutes;
 
   const NotificationPreferences({
     required this.favoriteEventAlerts,
@@ -46,7 +52,36 @@ class NotificationPreferences {
     required this.seRapid,
     required this.seBlitz,
     required this.headsUpLeadMinutes,
+    this.fpResult = true,
+    this.fpEveryGame = false,
+    this.fpReminderMinutes,
   });
+
+  int get _headsUp => headsUpAlerts ? headsUpLeadMinutes : 0;
+
+  /// What every favorite player without a choice of its own sends.
+  PlayerAlerts get playerAlerts => PlayerAlerts(
+    classical: fpClassical,
+    rapid: fpRapid,
+    blitz: fpBlitz,
+    result: fpResult,
+    news: favoritePlayerNewsAlerts,
+    everyGame: fpEveryGame,
+    reminder: fpReminderMinutes ?? _headsUp,
+  );
+
+  /// What every starred event without a choice of its own sends.
+  EventAlerts get eventAlerts => EventAlerts(reminder: _headsUp);
+
+  /// Whether starred events of [timeControl] send anything. The website and
+  /// older builds still switch these; an event's own choice stands above it.
+  bool eventSpeedOn(String? timeControl) =>
+      switch (timeControl?.trim().toLowerCase()) {
+        'blitz' => seBlitz,
+        'rapid' => seRapid,
+        'classical' || 'standard' => seClassical,
+        _ => true,
+      };
 
   NotificationPreferences copyWith({
     bool? favoriteEventAlerts,
@@ -64,6 +99,9 @@ class NotificationPreferences {
     bool? seRapid,
     bool? seBlitz,
     int? headsUpLeadMinutes,
+    bool? fpResult,
+    bool? fpEveryGame,
+    int? fpReminderMinutes,
   }) {
     return NotificationPreferences(
       favoriteEventAlerts: favoriteEventAlerts ?? this.favoriteEventAlerts,
@@ -82,6 +120,50 @@ class NotificationPreferences {
       seRapid: seRapid ?? this.seRapid,
       seBlitz: seBlitz ?? this.seBlitz,
       headsUpLeadMinutes: headsUpLeadMinutes ?? this.headsUpLeadMinutes,
+      fpResult: fpResult ?? this.fpResult,
+      fpEveryGame: fpEveryGame ?? this.fpEveryGame,
+      fpReminderMinutes: fpReminderMinutes ?? this.fpReminderMinutes,
+    );
+  }
+
+  /// These, with what [before] had in the confirmed [columns].
+  NotificationPreferences _withColumns(
+    NotificationPreferences before,
+    List<String> columns,
+  ) {
+    T was<T>(String column, T old, T now) =>
+        columns.contains(column) ? old : now;
+    return NotificationPreferences(
+      favoriteEventAlerts: favoriteEventAlerts,
+      favoritePlayerAlerts: favoritePlayerAlerts,
+      favoritePlayerNewsAlerts: was(
+        'favorite_player_news_alerts',
+        before.favoritePlayerNewsAlerts,
+        favoritePlayerNewsAlerts,
+      ),
+      headsUpAlerts: headsUpAlerts,
+      dailyDigest: dailyDigest,
+      callToActionAlerts: callToActionAlerts,
+      bookUpdateAlerts: bookUpdateAlerts,
+      repertoireAlerts: was(
+        'repertoire_alerts',
+        before.repertoireAlerts,
+        repertoireAlerts,
+      ),
+      fpClassical: was('fp_classical', before.fpClassical, fpClassical),
+      fpRapid: was('fp_rapid', before.fpRapid, fpRapid),
+      fpBlitz: was('fp_blitz', before.fpBlitz, fpBlitz),
+      seClassical: seClassical,
+      seRapid: seRapid,
+      seBlitz: seBlitz,
+      headsUpLeadMinutes: headsUpLeadMinutes,
+      fpResult: was('fp_result', before.fpResult, fpResult),
+      fpEveryGame: was('fp_every_game', before.fpEveryGame, fpEveryGame),
+      fpReminderMinutes: was(
+        'fp_reminder_minutes',
+        before.fpReminderMinutes,
+        fpReminderMinutes,
+      ),
     );
   }
 
@@ -96,11 +178,10 @@ class NotificationPreferences {
     repertoireAlerts: true,
     fpClassical: true,
     fpRapid: true,
-    // Blitz notifications are OFF by default — users opt in manually.
-    fpBlitz: false,
+    fpBlitz: true,
     seClassical: true,
     seRapid: true,
-    seBlitz: false,
+    seBlitz: true,
     headsUpLeadMinutes: 30,
   );
 }
@@ -222,6 +303,13 @@ class NotificationPreferencesNotifier
         headsUpLeadMinutes:
             response['heads_up_lead_minutes'] as int? ??
             NotificationPreferences.defaults.headsUpLeadMinutes,
+        fpResult:
+            response['fp_result'] as bool? ??
+            NotificationPreferences.defaults.fpResult,
+        fpEveryGame:
+            response['fp_every_game'] as bool? ??
+            NotificationPreferences.defaults.fpEveryGame,
+        fpReminderMinutes: response['fp_reminder_minutes'] as int?,
       );
 
       unawaited(_cachePreferences(prefs, userId));
@@ -237,46 +325,73 @@ class NotificationPreferencesNotifier
   // Setters — parent toggles
   // ---------------------------------------------------------------------------
 
-  /// Enables favourite-player alerts and auto-resets all three sub-filters to
-  /// true (matching the "all selected" initial state shown in the UI).
-  /// Disabling only silences the parent; sub-filter choices are preserved.
+  /// Turning favourite-player alerts on brings back every kind of game when
+  /// none was left, because a yes that sends nothing is no yes.
   Future<void> setFavoritePlayerAlerts(bool value) async {
-    await _updatePreferences((prefs) {
-      if (value) {
-        return prefs.copyWith(
-          favoritePlayerAlerts: true,
-          fpClassical: true,
-          fpRapid: true,
-          // Blitz stays off on parent re-enable — manual opt-in only.
-          fpBlitz: false,
-        );
-      }
-      return prefs.copyWith(favoritePlayerAlerts: false);
-    }, [
-      'favorite_player_alerts',
-      if (value) ...const ['fp_classical', 'fp_rapid', 'fp_blitz'],
-    ]);
+    final prefs = state.valueOrNull;
+    final none =
+        prefs != null && !prefs.fpClassical && !prefs.fpRapid && !prefs.fpBlitz;
+    await _updatePreferences(
+      (prefs) => value && none
+          ? prefs.copyWith(
+              favoritePlayerAlerts: true,
+              fpClassical: true,
+              fpRapid: true,
+              fpBlitz: true,
+            )
+          : prefs.copyWith(favoritePlayerAlerts: value),
+      [
+        'favorite_player_alerts',
+        if (value && none) ...const ['fp_classical', 'fp_rapid', 'fp_blitz'],
+      ],
+    );
   }
 
-  /// Enables starred-event alerts and auto-resets all three sub-filters to
-  /// true.  Disabling preserves sub-filter choices.
+  /// The same for starred-event alerts.
   Future<void> setFavoriteEventAlerts(bool value) async {
-    await _updatePreferences((prefs) {
-      if (value) {
-        return prefs.copyWith(
-          favoriteEventAlerts: true,
-          seClassical: true,
-          seRapid: true,
-          // Blitz stays off on parent re-enable — manual opt-in only.
-          seBlitz: false,
-        );
-      }
-      return prefs.copyWith(favoriteEventAlerts: false);
-    }, [
-      'favorite_event_alerts',
-      if (value) ...const ['se_classical', 'se_rapid', 'se_blitz'],
-    ]);
+    final prefs = state.valueOrNull;
+    final none =
+        prefs != null && !prefs.seClassical && !prefs.seRapid && !prefs.seBlitz;
+    await _updatePreferences(
+      (prefs) => value && none
+          ? prefs.copyWith(
+              favoriteEventAlerts: true,
+              seClassical: true,
+              seRapid: true,
+              seBlitz: true,
+            )
+          : prefs.copyWith(favoriteEventAlerts: value),
+      [
+        'favorite_event_alerts',
+        if (value && none) ...const ['se_classical', 'se_rapid', 'se_blitz'],
+      ],
+    );
   }
+
+  /// "Use for all players": what every favorite without its own choice sends.
+  /// Fails when the account did not take it, so that nobody's own choice is
+  /// cleared for one that was not saved.
+  Future<void> setPlayerAlerts(PlayerAlerts alerts) => _updatePreferences(
+    (prefs) => prefs.copyWith(
+      fpClassical: alerts.classical,
+      fpRapid: alerts.rapid,
+      fpBlitz: alerts.blitz,
+      favoritePlayerNewsAlerts: alerts.news,
+      fpResult: alerts.result,
+      fpEveryGame: alerts.everyGame,
+      fpReminderMinutes: alerts.reminder,
+    ),
+    const [
+      'fp_classical',
+      'fp_rapid',
+      'fp_blitz',
+      'favorite_player_news_alerts',
+      'fp_result',
+      'fp_every_game',
+      'fp_reminder_minutes',
+    ],
+    confirmed: true,
+  );
 
   /// One account setting shared by every registered device. Only this column
   /// is written, so changing News cannot overwrite game/event choices.
@@ -419,6 +534,9 @@ class NotificationPreferencesNotifier
         seRapid: current.seRapid,
         seBlitz: current.seBlitz,
         headsUpLeadMinutes: current.headsUpLeadMinutes,
+        fpResult: current.fpResult,
+        fpEveryGame: current.fpEveryGame,
+        fpReminderMinutes: current.fpReminderMinutes,
       ),
       const [
         'favorite_event_alerts',
@@ -460,16 +578,16 @@ class NotificationPreferencesNotifier
     if (known && !confirmed) unawaited(_cachePreferences(updated, userId));
 
     final all = _columns(updated);
-    final changes = {for (final column in columns) column: all[column]};
+    final changes = {
+      for (final column in columns) column: all[column],
+      ..._legacyFilters(updated, columns, userId),
+    };
     try {
       if (confirmed) {
         await _write(userId, changes);
         await _unsaved.saved(userId, changes);
       } else {
-        await _save(userId, {
-          ...changes,
-          ..._legacyFilters(updated, columns, userId),
-        });
+        await _save(userId, changes);
       }
       if (known && _currentUserId() == userId) {
         unawaited(_cachePreferences(state.valueOrNull ?? updated, userId));
@@ -479,12 +597,7 @@ class NotificationPreferencesNotifier
       if (confirmed) {
         if (_currentUserId() == userId) {
           final latest = state.valueOrNull ?? current;
-          state = AsyncData(
-            latest.copyWith(
-              favoritePlayerNewsAlerts: current.favoritePlayerNewsAlerts,
-              repertoireAlerts: current.repertoireAlerts,
-            ),
-          );
+          state = AsyncData(latest._withColumns(current, columns));
         }
         rethrow;
       }
@@ -513,7 +626,8 @@ class NotificationPreferencesNotifier
         'fp_classical,fp_rapid,fp_blitz,'
         'se_classical,se_rapid,se_blitz,'
         'notify_classical,notify_rapid,notify_blitz,'
-        'heads_up_lead_minutes,updated_at',
+        'heads_up_lead_minutes,'
+        'fp_result,fp_every_game,fp_reminder_minutes,updated_at',
       )
       .eq('user_id', userId)
       .maybeSingle();
@@ -554,6 +668,9 @@ class NotificationPreferencesNotifier
     'se_rapid': prefs.seRapid,
     'se_blitz': prefs.seBlitz,
     'heads_up_lead_minutes': prefs.headsUpLeadMinutes,
+    'fp_result': prefs.fpResult,
+    'fp_every_game': prefs.fpEveryGame,
+    'fp_reminder_minutes': prefs.fpReminderMinutes,
   };
 
   /// The legacy shared filters, kept for older dispatchers and builds, of the
@@ -602,6 +719,9 @@ class NotificationPreferencesNotifier
         'seRapid': prefs.seRapid,
         'seBlitz': prefs.seBlitz,
         'headsUpLeadMinutes': prefs.headsUpLeadMinutes,
+        'fpResult': prefs.fpResult,
+        'fpEveryGame': prefs.fpEveryGame,
+        'fpReminderMinutes': prefs.fpReminderMinutes,
       });
       await db.setString('${_cacheKey}_$userId', json);
     } catch (e) {
@@ -667,6 +787,13 @@ class NotificationPreferencesNotifier
         headsUpLeadMinutes:
             map['headsUpLeadMinutes'] as int? ??
             NotificationPreferences.defaults.headsUpLeadMinutes,
+        fpResult:
+            map['fpResult'] as bool? ??
+            NotificationPreferences.defaults.fpResult,
+        fpEveryGame:
+            map['fpEveryGame'] as bool? ??
+            NotificationPreferences.defaults.fpEveryGame,
+        fpReminderMinutes: map['fpReminderMinutes'] as int?,
       );
     } catch (e) {
       debugPrint('[NotificationPreferences] Error reading cache: $e');

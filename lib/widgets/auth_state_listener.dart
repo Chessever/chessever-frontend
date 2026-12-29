@@ -13,6 +13,7 @@ import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/screens/authentication/auth_screen_provider.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -135,6 +136,7 @@ class AuthStateListener extends ConsumerWidget {
               unawaited(
                 PushNotificationsService.instance.loginUser(currentUserId),
               );
+              unawaited(signUpEmailAnswers.retry());
             }
           } else if (authState.status == AppAuthStatus.unauthenticated) {
             unawaited(AnalyticsService.instance.clearUser());
@@ -172,6 +174,14 @@ class AuthStateListener extends ConsumerWidget {
             unawaited(
               PushNotificationsService.instance.loginUser(currentUserId),
             );
+          }
+
+          // The answer to "Can we email you?" goes with a guest who makes an
+          // account, whether that keeps their id or gives them another.
+          final madeAccount =
+              previousState?.user?.isAnonymous == true && !isAnonymous;
+          if (shouldRunSync || madeAccount) {
+            unawaited(signUpEmailAnswers.retry());
           }
 
           if (shouldRunSync && currentUserId != null) {

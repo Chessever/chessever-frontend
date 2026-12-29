@@ -1,3 +1,4 @@
+import 'package:chessever2/repository/supabase/game/live_catch_up.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -110,6 +111,27 @@ final gameStreamRepositoryProvider = AutoDisposeProvider<GameStreamRepository>((
 
 /// Repository for streaming game updates from Supabase Realtime.
 class GameStreamRepository {
+  /// Whether these games moved on, for [LiveCatchUp]: no notation, one request.
+  Future<List<LiveGameMark>> fetchLiveGameMarks(List<String> gameIds) async {
+    final rows = await Supabase.instance.client
+        .from('games')
+        .select('id,status,last_move,last_move_time')
+        .inFilter('id', gameIds);
+    return [for (final row in rows) LiveGameMark.fromRow(row)];
+  }
+
+  /// The columns [LiveGameUpdate] holds, for the games that did.
+  Future<List<LiveGameUpdate>> fetchLiveGameRows(List<String> gameIds) async {
+    final rows = await Supabase.instance.client
+        .from('games')
+        .select(
+          'id,pgn,fen,last_move,last_move_time,last_clock_white,'
+          'last_clock_black,status,players',
+        )
+        .inFilter('id', gameIds);
+    return [for (final row in rows) LiveGameUpdate.fromRow(row)];
+  }
+
   /// Subscribe to PGN updates for a specific game
   Stream<String?> subscribeToPgn(String gameId) {
     return Supabase.instance.client

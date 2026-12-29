@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import '../services/watch_companion_service.dart';
+import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
@@ -111,8 +112,13 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     return '$_cacheKeyPrefix$userId';
   }
 
+  /// False between an invalidation and the next build, when `state` is shut.
+  bool _alive = true;
+
   @override
   Future<List<FavoritePlayer>> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     return await _loadFavorites(preferCacheFirst: true);
   }
 
@@ -161,6 +167,15 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
   }
 
   Future<List<FavoritePlayer>> _fetchFromSupabase(String userId) async {
+    final players = await _readFromSupabase(userId);
+    // Cache locally in background (Supabase stays primary path)
+    if (_supabase.auth.currentUser?.id == userId) {
+      unawaited(_cachePlayers(players));
+    }
+    return players;
+  }
+
+  Future<List<FavoritePlayer>> _readFromSupabase(String userId) async {
     final response = await _supabase
         .from('user_favorite_players')
         .select()
@@ -170,9 +185,6 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     final players = (response as List)
         .map((json) => FavoritePlayer.fromSupabase(json))
         .toList();
-
-    // Cache locally in background (Supabase stays primary path)
-    unawaited(_cachePlayers(players));
     debugPrint(
       '[FavoritePlayers] Fetched ${players.length} players from Supabase',
     );
@@ -390,6 +402,43 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     }
   }
 
+  final _metadataWrites = FavoriteMetadataWrites();
+
+  /// Merges [patch] into a favorite's `metadata`, as
+  /// `FavoriteEventsNotifier.updateMetadata` does for a starred event.
+  Future<void> updateMetadata(String id, Map<String, dynamic> patch) async {
+    final userId = _supabase.auth.currentUser?.id;
+    final player = state.valueOrNull?.where((p) => p.id == id).firstOrNull;
+    if (userId == null || player == null) return;
+    await _metadataWrites.write(
+      id,
+      current: player.metadata,
+      patch: patch,
+      show: (changes) {
+        if (!_alive || _supabase.auth.currentUser?.id != userId) return;
+        final next = [
+          for (final p in state.valueOrNull ?? const <FavoritePlayer>[])
+            p.id == id
+                ? p.copyWith(
+                    metadata: {...p.metadata, ...changes},
+                    updatedAt: DateTime.now(),
+                  )
+                : p,
+        ];
+        state = AsyncValue.data(next);
+        unawaited(_cachePlayers(next));
+      },
+      send: () => patchFavoriteMetadata(
+        _supabase,
+        table: 'user_favorite_players',
+        userId: userId,
+        column: 'id',
+        value: id,
+        patch: patch,
+      ),
+    );
+  }
+
   /// Toggle player favorite status
   Future<bool> toggleFavorite({
     String? fideId,
@@ -534,6 +583,26 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     state = await AsyncValue.guard(
       () => _loadFavorites(preferCacheFirst: false),
     );
+  }
+
+  /// Shows what another device changed. The list stays as it is until then,
+  /// and when the account cannot be read.
+  Future<void> fetchChanges() async {
+    try {
+      await future;
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) return;
+      final untouched = _metadataWrites.untouched();
+      final fresh = await _readFromSupabase(userId);
+      if (!_alive || !untouched()) return;
+      if (_supabase.auth.currentUser?.id != userId) return;
+      unawaited(_cachePlayers(fresh));
+      if (_hasDifferentPlayers(state.valueOrNull ?? const [], fresh)) {
+        state = AsyncValue.data(fresh);
+      }
+    } catch (e) {
+      debugPrint('[FavoritePlayers] Not reloaded: $e');
+    }
   }
 
   /// Sync favorites from Supabase to local cache

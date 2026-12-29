@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/chat/botvinnik_icon.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
+import 'package:chessever2/screens/settings/notifications_page.dart';
 import 'package:chessever2/screens/settings/widgets/board_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/botvinnik_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/engine_settings_body.dart';
-import 'package:chessever2/screens/settings/widgets/notification_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
 import 'package:chessever2/screens/settings/widgets/start_screen_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/story_row_settings_body.dart';
@@ -27,7 +27,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
-enum SettingsSection { botvinnik, board, engine, notification, customization }
+enum SettingsSection { botvinnik, board, engine, customization }
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key, this.initiallyExpanded});
@@ -49,10 +49,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   SettingsSection? _expanded;
   bool _botvinnikExpanded = false;
 
-  // Used to scroll the Picture-in-Picture card into view when the page is opened
-  // straight to the notification section.
-  final GlobalKey _liveWidgetsKey = GlobalKey();
-
   @override
   void initState() {
     super.initState();
@@ -60,25 +56,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _expanded = _botvinnikExpanded
         ? SettingsSection.customization
         : widget.initiallyExpanded;
-    if (widget.initiallyExpanded == SettingsSection.notification) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        _scrollToLiveWidgets();
-      });
-    }
-  }
-
-  Future<void> _scrollToLiveWidgets() async {
-    // Let the page lay out, then centre the Picture-in-Picture card so it is
-    // immediately in view (it sits below a tall push card).
-    await Future<void>.delayed(const Duration(milliseconds: 280));
-    final ctx = _liveWidgetsKey.currentContext;
-    if (!mounted || ctx == null || !ctx.mounted) return;
-    await Scrollable.ensureVisible(
-      ctx,
-      alignment: 0.5,
-      duration: const Duration(milliseconds: 450),
-      curve: Curves.easeOutCubic,
-    );
   }
 
   /// A save in flight holds the page (its back swipe and back button wait
@@ -246,18 +223,13 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   child: EngineSettingsBody(trackPersist: _trackPersist),
                 ),
                 SizedBox(height: 14.h),
-                _CollapsibleSection(
-                  title: 'Notification Settings',
-                  leading: Icon(
-                    Icons.notifications_active_outlined,
-                    color: context.colors.iconPrimary,
-                    size: 22.ic,
-                  ),
-                  expanded: _expanded == SettingsSection.notification,
-                  onTap: () => _toggle(SettingsSection.notification),
-                  child: NotificationSettingsBody(
-                    trackPersist: _trackPersist,
-                    liveWidgetsKey: _liveWidgetsKey,
+                SettingsNavRow(
+                  icon: Icons.notifications_active_outlined,
+                  title: 'Notifications',
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const NotificationsPage(),
+                    ),
                   ),
                 ),
                 SizedBox(height: 24.h),

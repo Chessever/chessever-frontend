@@ -13,6 +13,23 @@ final eventMuteProvider =
       EventMuteNotifier.new,
     );
 
+/// Takes the mute off an event, and fails when that was not saved: the bell
+/// that asked for it must not claim to ring.
+Future<void> unmuteEvent(
+  ProviderContainer container,
+  String groupBroadcastId,
+) async {
+  final client = Supabase.instance.client;
+  final userId = client.auth.currentUser?.id;
+  if (userId == null) return;
+  await client
+      .from('user_muted_events')
+      .delete()
+      .eq('user_id', userId)
+      .eq('group_broadcast_id', groupBroadcastId);
+  container.invalidate(eventMuteProvider(groupBroadcastId));
+}
+
 class EventMuteNotifier extends AutoDisposeFamilyAsyncNotifier<bool, String> {
   SupabaseClient get _supabase => Supabase.instance.client;
   bool _listening = false;

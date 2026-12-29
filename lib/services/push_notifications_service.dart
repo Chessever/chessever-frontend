@@ -192,16 +192,14 @@ class PushNotificationsService with WidgetsBindingObserver {
               'book_update_alerts': true,
               'fp_classical': true,
               'fp_rapid': true,
-              // Blitz notifications OFF by default — users opt in manually.
-              'fp_blitz': false,
+              'fp_blitz': true,
               'se_classical': true,
               'se_rapid': true,
-              'se_blitz': false,
-              // Legacy shared filters for older dispatchers/builds. Blitz is
-              // off by default, matching the split category defaults above.
+              'se_blitz': true,
+              // Legacy shared filters for older dispatchers/builds.
               'notify_classical': true,
               'notify_rapid': true,
-              'notify_blitz': false,
+              'notify_blitz': true,
               'heads_up_lead_minutes': 30,
             },
             onConflict: 'user_id',

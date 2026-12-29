@@ -28,16 +28,15 @@ subprojects {
             androidExt.compileOptions.sourceCompatibility = JavaVersion.VERSION_17
             androidExt.compileOptions.targetCompatibility = JavaVersion.VERSION_17
 
-            // Plugins that still compile against an old SDK fail
-            // checkReleaseAarMetadata once AndroidX needs a newer one:
-            // amplitude_flutter 4.7.1 pins android-34 while androidx.core
-            // 1.16 and androidx.activity 1.10 need 35. Raising only the
-            // compile SDK changes no runtime behaviour (targetSdk and minSdk
-            // stay the plugin's), so lift every plugin to the app's level.
+            // Keep every plugin aligned with the app's compileSdk (36): older
+            // plugins fail checkReleaseAarMetadata once AndroidX needs 35+,
+            // and receive_sharing_intent 1.9.0 asks for 37 even though it uses
+            // no API 37 symbols (and neither local SDKs nor CI install 37).
             val pluginCompileSdk = androidExt.compileSdkVersion
                 ?.removePrefix("android-")
+                ?.substringBefore('.')
                 ?.toIntOrNull()
-            if (pluginCompileSdk != null && pluginCompileSdk < 36) {
+            if (project.name != "app" && pluginCompileSdk != null && pluginCompileSdk != 36) {
                 androidExt.compileSdkVersion(36)
             }
 

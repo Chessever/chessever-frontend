@@ -116,7 +116,7 @@ Future<SurfacesBoard> pumpSurfacesBoard(
   // The screenshot nudge listens for screenshots through a plugin that a
   // widget test does not have.
   tester.binding.defaultBinaryMessenger.setMockStreamHandler(
-    const EventChannel('com.ss.detect/events'),
+    const EventChannel('dev.flutter.pigeon.screenshot_detect.ScreenshotDetectApi.screenshotEvents'),
     MockStreamHandler.inline(onListen: (_, _) {}),
   );
 

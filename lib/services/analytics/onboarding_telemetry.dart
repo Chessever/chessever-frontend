@@ -2,7 +2,14 @@ import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 
-enum OnboardingStep { welcome, country, players, notifications, account }
+enum OnboardingStep {
+  welcome,
+  country,
+  players,
+  notifications,
+  email,
+  account,
+}
 
 enum OnboardingPath { welcomeSignIn, accountSignIn, guest, signedIn }
 

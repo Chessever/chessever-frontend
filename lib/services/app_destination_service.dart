@@ -56,6 +56,7 @@ import 'package:chessever2/screens/my_prep/providers/prep_providers.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart';
+import 'package:chessever2/screens/settings/notifications_page.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/streaks/models/streak_models.dart';
 import 'package:chessever2/screens/streaks/streak_player_screen.dart';
@@ -415,6 +416,9 @@ Future<bool> openAppDestination(
             },
           ),
         );
+      case AppDestinationKind.settings
+          when destination.section == 'notifications':
+        push(const NotificationsPage());
       case AppDestinationKind.settings:
         push(
           SettingsPage(
@@ -422,7 +426,6 @@ Future<bool> openAppDestination(
               'board' => SettingsSection.board,
               'engine' => SettingsSection.engine,
               'botvinnik' => SettingsSection.botvinnik,
-              'notifications' => SettingsSection.notification,
               'customization' => SettingsSection.customization,
               _ => null,
             },
@@ -538,8 +541,6 @@ void _openHome(
   ref.read(homeChromeRevealRequestProvider.notifier).state++;
   if (destination.kind == AppDestinationKind.events) {
     ref.read(eventsListLinkRequestProvider.notifier).state++;
-    ref.read(eventsDirectoryViewProvider(true).notifier).state =
-        EventsView.list;
     ref.read(eventsDirectoryMonthsProvider.notifier).state = const {};
   }
   if (destination.kind == AppDestinationKind.events &&

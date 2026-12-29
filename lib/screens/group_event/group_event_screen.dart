@@ -140,6 +140,3 @@ const String kEventsSearchCloseKey = 'events_search_close';
 
 /// The key of the line the dock's Events page starts on, under the bar.
 const String kEventsRootPageTopKey = 'events_root_page_top';
-
-/// The key of the Events lists' Live first button.
-const String kHomeLiveFirstButtonKey = 'events_live_first_button';

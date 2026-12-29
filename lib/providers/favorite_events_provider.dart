@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:chessever2/utils/confirmed_saved_row_edit.dart';
 import '../services/watch_companion_service.dart';
+import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
@@ -33,8 +34,13 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   int _confirmedEdits = 0;
   String? _confirmedEditUserId;
 
+  /// False between an invalidation and the next build, when `state` is shut.
+  bool _alive = true;
+
   @override
   Future<List<FavoriteEvent>> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     return await _loadFavorites();
   }
 
@@ -390,6 +396,8 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     }
   }
 
+  final _metadataWrites = FavoriteMetadataWrites();
+
   /// Merge [patch] into a saved favorite's `metadata` JSONB (optimistic local
   /// update + Supabase UPDATE). No-op if the event isn't currently saved.
   ///
@@ -402,39 +410,44 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   ) async {
     final userId = _getCurrentUserId();
     if (userId == null) return;
-
-    final currentEvents = state.valueOrNull ?? [];
-    final index = currentEvents.indexWhere((e) => e.eventId == eventId);
-    if (index < 0) return; // not saved — nothing to update
-
-    final existing = currentEvents[index];
-    final newMetadata = <String, dynamic>{...existing.metadata, ...patch};
-    final optimistic = FavoriteEvent(
-      id: existing.id,
-      userId: existing.userId,
-      eventId: existing.eventId,
-      eventName: existing.eventName,
-      metadata: newMetadata,
-      createdAt: existing.createdAt,
-      updatedAt: DateTime.now(),
-    );
-    final updatedEvents = [...currentEvents]..[index] = optimistic;
-    state = AsyncValue.data(updatedEvents);
-    await _cacheEvents(updatedEvents, userId);
+    final star = state.valueOrNull
+        ?.where((e) => e.eventId == eventId)
+        .firstOrNull;
+    if (star == null) return; // not saved — nothing to update
 
     try {
-      await _supabase
-          .from('user_favorite_events')
-          .update({'metadata': newMetadata})
-          .eq('user_id', userId)
-          .eq('event_id', eventId);
+      await _metadataWrites.write(
+        eventId,
+        current: star.metadata,
+        patch: patch,
+        show: (changes) {
+          if (!_alive || _getCurrentUserId() != userId) return;
+          final next = [
+            for (final e in state.valueOrNull ?? const <FavoriteEvent>[])
+              e.eventId == eventId
+                  ? e.copyWith(
+                      metadata: {...e.metadata, ...changes},
+                      updatedAt: DateTime.now(),
+                    )
+                  : e,
+          ];
+          state = AsyncValue.data(next);
+          unawaited(_cacheEvents(next, userId));
+        },
+        send: () => patchFavoriteMetadata(
+          _supabase,
+          table: 'user_favorite_events',
+          userId: userId,
+          column: 'event_id',
+          value: eventId,
+          patch: patch,
+        ),
+      );
       debugPrint('[FavoriteEvents] Updated metadata for $eventId');
       WatchCompanionService.instance.scheduleSync();
     } catch (e, st) {
       debugPrint('[FavoriteEvents] Error updating metadata: $e');
       debugPrint('[FavoriteEvents] Stack: $st');
-      state = AsyncValue.data(currentEvents);
-      await _cacheEvents(currentEvents, userId);
       rethrow;
     }
   }
@@ -546,6 +559,30 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   Future<void> refresh() async {
     state = const AsyncValue.loading();
     state = await AsyncValue.guard(() => _loadFavorites());
+  }
+
+  /// Shows what another device changed. The list stays as it is until then,
+  /// and when the account cannot be read.
+  Future<void> fetchChanges() async {
+    try {
+      await future;
+      final userId = _getCurrentUserId();
+      if (userId == null) return;
+      final untouched = _metadataWrites.untouched();
+      final epoch = _confirmedEditEpoch;
+      final rows = await _supabase
+          .from('user_favorite_events')
+          .select()
+          .eq('user_id', userId)
+          .order('created_at', ascending: false);
+      if (!_alive || !untouched() || _getCurrentUserId() != userId) return;
+      if (_confirmedEdits > 0 || epoch != _confirmedEditEpoch) return;
+      final events = [for (final row in rows) FavoriteEvent.fromSupabase(row)];
+      state = AsyncValue.data(events);
+      unawaited(_cacheEvents(events, userId));
+    } catch (e) {
+      debugPrint('[FavoriteEvents] Not reloaded: $e');
+    }
   }
 
   /// Sync favorites from Supabase to local cache

@@ -31,6 +31,7 @@ class SearchNoMatches extends StatelessWidget {
     this.filtered = false,
     this.onClear,
     this.clearLabel,
+    this.title,
   });
 
   /// [SearchNoMatches] in a `CustomScrollView`.
@@ -71,6 +72,10 @@ class SearchNoMatches extends StatelessWidget {
   /// The action's words; [clearLabelFor] by default.
   final String? clearLabel;
 
+  /// The line in its own words, for a list that knows better what is missing;
+  /// [titleFor] by default.
+  final String? title;
+
   /// The line: the query echoed, or what the list holds.
   static String titleFor({String? query, String subject = 'games'}) {
     final words = query?.trim() ?? '';
@@ -101,7 +106,7 @@ class SearchNoMatches extends StatelessWidget {
             Semantics(
               liveRegion: true,
               child: Text(
-                titleFor(query: query, subject: subject),
+                title ?? titleFor(query: query, subject: subject),
                 key: const ValueKey('search_no_matches_title'),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,

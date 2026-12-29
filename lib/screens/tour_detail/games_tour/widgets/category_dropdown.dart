@@ -48,6 +48,10 @@ void scrollToRoundFromTournamentContext(WidgetRef ref, String roundId) {
   final scrollNotifier = ref.read(gamesTourScrollProvider(scopeId).notifier);
   final controller = scrollNotifier.scrollController;
 
+  // A filter over the boards (what to watch) leaves only its round in the
+  // list: it moves to this one first, so there is a place to scroll to.
+  scrollNotifier.showsRound(roundId);
+
   // Calculate the index using the app bar provider
   final itemIndex = ref
       .read(gamesAppBarProvider.notifier)

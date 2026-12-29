@@ -23,6 +23,78 @@ export type PreferenceRow = {
 };
 
 /**
+ * What an alert is, for the reader's own choices per favorite player and per
+ * starred event (`favorite_alert_wanted` and `starred_event_alert_wanted` in
+ * the database, chosen on the app's Notifications page).
+ */
+export type AlertChoice = {
+  kind: "start" | "result" | "reminder" | "game_start" | "game_result";
+  speed: NotifTimeControl | null;
+  /** About one game: it goes to the players' favorites, never to stars. */
+  game: boolean;
+  /** Minutes before the start; reminders only. */
+  lead: number | null;
+};
+
+/** Null for rows that are not about a game, a round or an event. */
+export function alertChoiceFor(
+  eventType: string,
+  payload: Record<string, unknown> | null | undefined,
+  speed: NotifTimeControl | null,
+): AlertChoice | null {
+  // One start and one score a day is the rule in rapid and blitz; the
+  // database lets a single game through only for those who want every game.
+  const everyGame = payload?.every_game_only === true;
+  const choice = (kind: AlertChoice["kind"], lead: number | null = null) => ({
+    kind,
+    speed,
+    game: eventType.startsWith("game_"),
+    lead,
+  });
+  switch (eventType) {
+    case "round_started":
+      return choice("start");
+    case "round_finished":
+      return choice("result");
+    case "round_heads_up":
+      return choice("reminder", Number(payload?.lead_minutes ?? 30));
+    case "game_started":
+      return choice(everyGame ? "game_start" : "start");
+    case "game_finished":
+      return choice(everyGame ? "game_result" : "result");
+    default:
+      return null;
+  }
+}
+
+/**
+ * Preferences once the lookup has applied every choice: the account's time
+ * controls and heads-up switch must not be asked again, because a player's or
+ * an event's own choice stands above them. The phone's switch stays. Every
+ * one of [userIds] gets an entry: a reader without a preferences row can have
+ * chosen a reminder on a player or an event too.
+ */
+export function preferencesAfterChoices(
+  prefs: Map<string, Record<string, unknown>>,
+  userIds: Iterable<string>,
+  lead: number | null = null,
+): Map<string, Record<string, unknown>> {
+  return new Map(
+    Array.from(userIds, (userId) => [userId, {
+      ...prefs.get(userId),
+      fp_classical: true,
+      fp_rapid: true,
+      fp_blitz: true,
+      se_classical: true,
+      se_rapid: true,
+      se_blitz: true,
+      heads_up_alerts: true,
+      heads_up_lead_minutes: lead,
+    }]),
+  );
+}
+
+/**
  * Whether a user who already passed applyPreferences should receive a
  * per-game `game_started` push for a favorite-player board.
  *

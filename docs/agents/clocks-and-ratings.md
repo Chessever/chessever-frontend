@@ -1,5 +1,31 @@
 # Broadcast clocks and FIDE rating changes
 
+## A clock at zero that jumps back: the live feed lost a change
+
+Under load Supabase Realtime drops changes for up to three minutes and reports
+no error. `LiveCatchUp` (`lib/repository/supabase/game/live_catch_up.dart`)
+finds them for every card and board: all live rows pass through its `follow`.
+
+- One small shared read 10 to 20 s after a running clock reached zero, when an
+  open stream is silent for 25 to 50 s, then 50, then 100 s, 2 to 5 s after such
+  a silence ends, about 15 s after a result that came without a new move, and
+  every 5 minutes in any case. Never two within 10 s.
+- A game without a move is asked for only when the event page's own read says
+  that it has begun (`noteBegun`), so pages of pairings cost nothing.
+- Only a game that moved on is read in full, and the row goes into the same
+  stream. The Supabase client sends its own old copy again with every change,
+  so a repair is laid over it until the feed brings something newer.
+- Do not repair a card's stored game alone: the last stream row covers it.
+- The event page reads the rounds in play every 10 s and the whole event once
+  a minute (`GamesTourNotifier._changingRounds`), and at once when a round is
+  new, after a longer time on another screen, or after a failed whole read.
+- Time comes from the moves that just arrived, not from the phone alone: with a
+  wrong phone clock every chess clock would be at zero, or no game running.
+- Other copies of the rule: the Wear OS watch (`LiveGames` in `watch/wear`) has
+  its on branch `t3/live-games-catch-up`, the Apple Watch with its live moves on
+  `t3/watch-live-moves`, chessever_frontend_desktop one of its own. None of the
+  watches has it on `stable` yet.
+
 ## Clocks: the event's time control is only a guess for a game
 
 `lib/utils/time_control_bonus.dart` adds a classical event's second period

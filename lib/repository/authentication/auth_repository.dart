@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:io' show Platform;
 
+import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/error_logger_provider.dart';
@@ -290,6 +291,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
         );
         return appUser;
       } catch (e, st) {
+        signUpEmailAnswers.guestStays();
         await ref.read(errorLoggerProvider).logError(e, st);
         state = AsyncValue.data(AppAuthState.error(_exceptionMessage(e)));
         unawaited(
@@ -503,6 +505,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
           );
           return appUser;
         } catch (e, st) {
+          signUpEmailAnswers.guestStays();
           await ref.read(errorLoggerProvider).logError(e, st);
           // Fallback logic for Apple if needed, or just rethrow
           // Since we removed _fallbackToExistingOauth, we just rethrow here
@@ -779,6 +782,11 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     if (currentUser == null || currentUser.isAnonymous != true) {
       throw Exception('No anonymous session to upgrade.');
     }
+
+    // Their answer to "Can we email you?" goes with them. A new account keeps
+    // the guest's id and so the answer; for one that exists already this says
+    // whose answer it is.
+    signUpEmailAnswers.guestUpgrades(currentUser.id);
 
     // For Google, we use the native flow to avoid stuck webviews
     if (provider == OAuthProvider.google) {

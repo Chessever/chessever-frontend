@@ -171,6 +171,13 @@ cohort definitions, limitations, changed legacy properties and verification.
 | `Botvinnik Response Rated` | `rating` (up, down, cleared) | Thumbs on a reply | `chat_screen.dart` |
 | `Paywall Viewed` | `paywall_kind` (rewarded_choice, sign_in_gate), `trigger` (settings, favorites, favoriteGames, countrymen, database, pastEvent), `feature_id`, `is_expired` | A Premium gate the existing `paywall_shown` did not report | `widgets/paywall/premium_paywall_sheet.dart`, `rewarded_premium/rewarded_access_ui.dart` |
 
+## Events added with the Trophy Shelf
+
+| Event | Properties | Fires when | Where |
+|---|---|---|---|
+| `Trophy Opened` | `kind` (cup, medal), `tier` (gold, silver, bronze), `place` (1, 2, 3, or 0 when unknown), `featured`, `has_event`, `from` (shelf, all) | A trophy on a player's profile opens | `screens/player_profile/widgets/trophy_shelf/trophy_detail.dart` |
+| `Trophy Event Opened` | `kind`, `tier`, `target` (broadcast, tour, url) | "Open event" is pressed on an opened trophy | `screens/player_profile/widgets/trophy_shelf/trophy_detail.dart` |
+
 ## Existing event names
 
 These names are triggers for in-app message publications. Never rename them.

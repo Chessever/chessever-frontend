@@ -146,6 +146,7 @@ class ForYouGamesWidget extends ConsumerStatefulWidget {
 class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     with WidgetsBindingObserver, RouteAware, AutomaticKeepAliveClientMixin {
   late final StateController<bool> _surfaceVisibility;
+  late final ForYouNotifier _feed;
   PageRoute<dynamic>? _pageRoute;
   bool _routeSubscribed = false;
   bool _isSubscribingToRoute = false;
@@ -157,12 +158,24 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   void initState() {
     super.initState();
     _surfaceVisibility = ref.read(forYouSurfaceVisibleProvider.notifier);
+    _feed = ref.read(forYouEventsProvider.notifier);
     WidgetsBinding.instance.addObserver(this);
     widget.scrollController.addListener(_onScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
       _publishSurfaceVisibility();
+      _publishReaderAway(widget.scrollController);
       Future<void>.microtask(_refreshRealtimeGamesNow);
     });
+  }
+
+  /// Tells the feed, which outlives this list, whether the reader is down it.
+  void _publishReaderAway(ScrollController list) {
+    if (!_feed.mounted) return;
+    // Two lists share the controller for a moment while the layout changes.
+    final at = list.positions.length == 1 ? list.position : null;
+    _feed.readerAway =
+        at != null && at.hasPixels && at.pixels > kForYouAwayOffset;
   }
 
   /// The enclosing route, handed over by [_PageRouteProbe]. Read there, not
@@ -203,11 +216,13 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   @override
   void dispose() {
     _isDisposing = true;
+    final list = widget.scrollController;
     // Riverpod forbids provider mutations from dispose. Queue the cleanup so
     // it runs after this tree update; a replacement widget publishes its own
     // visibility in the subsequent post-frame callback.
     unawaited(
       Future<void>.microtask(() {
+        _publishReaderAway(list);
         if (!_surfaceVisibility.mounted) return;
         if (_surfaceVisibility.state) {
           _surfaceVisibility.state = false;
@@ -274,6 +289,12 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
       setState(() => _routeIsCurrent = isActive);
     }
     _publishSurfaceVisibility();
+    if (isActive) {
+      // The list may have come back at its top.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _publishReaderAway(widget.scrollController);
+      });
+    }
     if (!isActive) {
       _stopTransientWork();
     } else if (refreshNow) {
@@ -407,19 +428,17 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     );
   }
 
-  /// The list's end, clear of Today's floating buttons (the filter with
-  /// Live first above it, [InkFabStack.reach]) and of a bottom bar the page
-  /// runs under (the shell's padding beyond the home indicator's inset,
-  /// which the reach already holds), with the feed's own gap above them.
-  /// One height whether Live first is showing or not, so the end never
-  /// jumps as the capsule comes and goes.
+  /// The list's end, clear of Today's floating button (the search,
+  /// [InkFabStack.reach]) and of a bottom bar the page runs under (the
+  /// shell's padding beyond the home indicator's inset, which the reach
+  /// already holds), with the feed's own gap above them.
   double _listEndPadding(BuildContext context) {
     final viewInset = MediaQuery.viewPaddingOf(context).bottom;
     final barShare = math.max(
       0.0,
       MediaQuery.paddingOf(context).bottom - viewInset,
     );
-    return 16.sp + InkFabStack.reach(context, regularAbove: 1) + barShare;
+    return 16.sp + InkFabStack.reach(context) + barShare;
   }
 
   @override

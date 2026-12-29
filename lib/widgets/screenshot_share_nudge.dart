@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_screenshot_detect/flutter_screenshot_detect.dart';
+import 'package:screenshot_detect/screenshot_detect.dart';
 
 /// Wraps [child] and, while it is the current visible route, watches for device
 /// screenshots. When the user grabs one, it directly opens the branded share
@@ -34,8 +34,7 @@ class ScreenshotShareNudge extends StatefulWidget {
 }
 
 class _ScreenshotShareNudgeState extends State<ScreenshotShareNudge> {
-  final FlutterScreenshotDetect _detector = FlutterScreenshotDetect();
-  StreamSubscription<FlutterScreenshotEvent>? _subscription;
+  StreamSubscription<void>? _subscription;
   DateTime? _lastShown;
   bool _shareInFlight = false;
 
@@ -43,7 +42,7 @@ class _ScreenshotShareNudgeState extends State<ScreenshotShareNudge> {
   void initState() {
     super.initState();
     try {
-      _subscription = _detector.onScreenshot.listen(
+      _subscription = ScreenshotDetect().onScreenshot.listen(
         (_) => _onScreenshot(),
         onError: (_) {},
       );
@@ -55,7 +54,6 @@ class _ScreenshotShareNudgeState extends State<ScreenshotShareNudge> {
   @override
   void dispose() {
     _subscription?.cancel();
-    _detector.dispose();
     super.dispose();
   }
 
