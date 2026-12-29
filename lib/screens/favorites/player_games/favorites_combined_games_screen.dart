@@ -17,6 +17,7 @@ import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/utils/foreground_task_scheduler.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/game_filter/game_filter.dart';
@@ -615,6 +616,7 @@ class _FavoritesCombinedGamesScreenState
             SizedBox(width: 8.w),
             Expanded(
               child: TextField(
+                inputFormatters: shortTextOnly,
                 controller: _searchController,
                 focusNode: _searchFocusNode,
                 style: AppTypography.textSmRegular.copyWith(

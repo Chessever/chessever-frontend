@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:chessever2/screens/standings/standings_search_text.dart';
 import 'package:chessever2/utils/player_name_search.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// How well [playerName] answers [query], 0 for not at all: as typed, or as
@@ -35,6 +36,7 @@ Future<List<Map<String, dynamic>>> lookupPlayersByName(
   String query, {
   int limit = 25,
 }) async {
+  query = clipSearchText(query);
   Object? error;
   StackTrace? trace;
   final found = <Object, Map<String, dynamic>>{};

@@ -1,5 +1,6 @@
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -622,6 +623,7 @@ class _PlayerSearchInput extends HookConsumerWidget {
         Focus(
           onFocusChange: (hasFocus) => isFocused.value = hasFocus,
           child: TextField(
+            inputFormatters: shortTextOnly,
             controller: searchController,
             focusNode: focusNode,
             style: AppTypography.textSmRegular.copyWith(

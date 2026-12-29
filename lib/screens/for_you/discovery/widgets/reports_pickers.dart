@@ -4,6 +4,7 @@ import 'package:chessever2/repository/supabase/chess_player/chess_player_reposit
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -123,6 +124,7 @@ class _ReportsPlayerPickerSheetState
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 16.w),
           child: TextField(
+            inputFormatters: shortTextOnly,
             key: const ValueKey('reports_player_search'),
             controller: _field,
             autofocus: true,
@@ -399,6 +401,7 @@ class _ReportsEventPickerSheetState extends State<_ReportsEventPickerSheet> {
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 16.w),
           child: TextField(
+            inputFormatters: shortTextOnly,
             key: const ValueKey('reports_event_search'),
             controller: _field,
             autofocus: true,

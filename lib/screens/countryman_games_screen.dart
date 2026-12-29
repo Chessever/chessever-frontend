@@ -24,6 +24,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -448,6 +449,7 @@ class _GamesAppBarWidgetState extends ConsumerState<CountrymanGamesAppBar> {
                             SizedBox(width: 4.w),
                             Expanded(
                               child: TextField(
+                                inputFormatters: shortTextOnly,
                                 key: e2eKey(E2eIds.countrymenSearchField),
                                 controller: _searchController,
                                 focusNode: _focusNode,

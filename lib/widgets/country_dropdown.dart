@@ -2,6 +2,7 @@ import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
@@ -248,6 +249,7 @@ selectedCountryCode,
                     right: 12.w,
                   ),
                   child: TextFormField(
+                    inputFormatters: shortTextOnly,
                     expands: true,
                     maxLines: null,
                     controller: _searchController,

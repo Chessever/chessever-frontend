@@ -7,6 +7,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/simple_search_bar.dart' show SpringHintWord;
@@ -228,6 +229,7 @@ class _PlayerGamesSearchBarState extends State<PlayerGamesSearchBar> {
                           children: [
                             if (showRotating) _buildRotatingSearchHint(),
                             TextField(
+                              inputFormatters: shortTextOnly,
                               key: widget.searchFieldKey,
                               controller: controller,
                               focusNode: focusNode,

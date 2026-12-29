@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../repository/library/library_repository.dart';
@@ -137,6 +138,7 @@ class _LibraryGameVideosState extends ConsumerState<LibraryGameVideos> {
                             child: Column(
                               children: [
                                 TextFormField(
+                                  inputFormatters: shortTextOnly,
                                   key: ValueKey((
                                     'language',
                                     game.id,

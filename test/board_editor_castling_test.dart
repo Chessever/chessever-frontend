@@ -158,4 +158,18 @@ void main() {
       n.toggleCastling(whiteKingside: false);
     }
   });
+
+  test('pasted text that is no game leaves the position alone', () {
+    expect(
+      readPastedPgn(
+        'Well, Prince, so Genoa and Lucca are now just family estates. '
+        '(But I warn you, if you do not tell me that this means war...) *',
+      ),
+      isNull,
+    );
+    expect(readPastedPgn('1. e4 e5 *')?.hasMoves, isTrue);
+    final position = readPastedPgn('[FEN "8/8/8/8/8/4k3/8/4K2R w K - 0 1"]\n\n*');
+    expect(position?.hasMoves, isFalse);
+    expect(position?.finalFen, startsWith('8/8/8/8/8/4k3/8/4K2R'));
+  });
 }

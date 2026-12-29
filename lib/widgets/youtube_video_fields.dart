@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:flutter/material.dart';
 import '../utils/youtube_video.dart';
 
@@ -111,6 +112,7 @@ class _YoutubeVideoFieldsState extends State<YoutubeVideoFields> {
     String label, {
     bool url = false,
   }) => TextFormField(
+    inputFormatters: oneLinkOnly,
     controller: controller,
     enabled: widget.enabled,
     keyboardType: url ? TextInputType.url : TextInputType.text,

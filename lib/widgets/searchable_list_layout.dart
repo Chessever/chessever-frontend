@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:flutter/material.dart';
 
 class SearchableListViewLayout<T> extends StatelessWidget {
@@ -28,6 +29,7 @@ class SearchableListViewLayout<T> extends StatelessWidget {
           // Add padding around the TextField [1, 3]
           padding: const EdgeInsets.all(8.0),
           child: TextField(
+            inputFormatters: shortTextOnly,
             controller: searchController, // Control text input [4, 5]
             onChanged: onSearchChanged, // Notify parent on change [4, 5]
             decoration: InputDecoration(

@@ -25,6 +25,7 @@ import 'package:chessever2/utils/favorite_player_identity.dart'
     show favoriteCountryCode;
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/card_context_menu.dart'
     show CardActionButton;
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
@@ -1050,6 +1051,7 @@ class _SearchField extends StatelessWidget {
           SizedBox(width: 8.w),
           Expanded(
             child: TextField(
+              inputFormatters: shortTextOnly,
               controller: controller,
               focusNode: focusNode,
               onChanged: (_) => onChanged(),

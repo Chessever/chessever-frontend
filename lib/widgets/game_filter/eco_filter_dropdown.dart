@@ -2,6 +2,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
@@ -616,6 +617,7 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
         ),
       ),
       child: TextField(
+        inputFormatters: shortTextOnly,
         controller: _searchController,
         focusNode: _searchFocusNode,
         autofocus: false,

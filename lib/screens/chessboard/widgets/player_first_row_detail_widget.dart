@@ -39,6 +39,7 @@ import 'package:flutter_svg/svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
+import 'package:chessever2/utils/text_limits.dart';
 
 enum PlayerView { listView, gridView, boardView }
 
@@ -1240,6 +1241,7 @@ void _showEditNameDialog(
             SizedBox(height: 16.h),
             TextField(
               controller: controller,
+              inputFormatters: shortTextOnly,
               autofocus: true,
               style: AppTypography.textSmRegular.copyWith(
                 color: dialogContext.colors.textPrimary,

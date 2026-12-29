@@ -13,6 +13,7 @@ import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/material.dart';
@@ -202,6 +203,7 @@ class _SearchBar extends StatelessWidget {
             SizedBox(width: 10.w),
             Expanded(
               child: TextField(
+                inputFormatters: shortTextOnly,
                 controller: controller,
                 focusNode: focusNode,
                 style: AppTypography.textSmRegular.copyWith(color: context.colors.textPrimary),

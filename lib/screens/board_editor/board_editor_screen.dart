@@ -247,22 +247,17 @@ class _BoardEditorScreenState extends ConsumerState<BoardEditorScreen> {
 
     try {
       final rawPgn = pgn;
-      final pgnGame = PgnGame.parsePgn(rawPgn);
-      // Determine starting position
-      final fenHeader = pgnGame.headers['FEN'];
-      final startPos = fenHeader != null
-          ? Chess.fromSetup(Setup.parseFen(fenHeader))
-          : Chess.initial;
-
-      // Play through mainline to get final position
-      Position currentPos = startPos;
-      for (final node in pgnGame.moves.mainline()) {
-        final move = currentPos.parseSan(node.san);
-        if (move == null) break;
-        currentPos = currentPos.play(move);
+      final pasted = readPastedPgn(rawPgn);
+      if (pasted == null) {
+        // Any other text: the position on the board stays as it is.
+        _showSnack(
+          'Clipboard does not contain a valid PGN',
+          backgroundColor: kRedColor.withValues(alpha: 0.9),
+        );
+        return;
       }
-
-      final finalFen = currentPos.fen;
+      final pgnGame = pasted.game;
+      final finalFen = pasted.finalFen;
       final whiteName = (pgnGame.headers['White'] ?? 'White').trim();
       final blackName = (pgnGame.headers['Black'] ?? 'Black').trim();
       final whiteElo =
@@ -293,7 +288,7 @@ class _BoardEditorScreenState extends ConsumerState<BoardEditorScreen> {
       if (!mounted) return;
 
       // If there are moves, we go straight to analysis
-      if (pgnGame.moves.children.isNotEmpty) {
+      if (pasted.hasMoves) {
         final timestamp = DateTime.now().millisecondsSinceEpoch;
         final whitePlayer = PlayerCard(
           name: _analysisWhiteName,
