@@ -1,15 +1,25 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/repository/api_utils/api_exceptions.dart';
+import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
+import 'package:chessever2/screens/chessboard/widgets/save_analysis_sheet.dart';
 import 'package:chessever2/screens/library/pgn_import_preview_screen.dart';
 import 'package:chessever2/screens/library/providers/library_folders_provider.dart';
+import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/bulk_add_to_folder_sheet.dart';
+import 'package:chessever2/screens/library/widgets/import_pgn_to_folder_sheet.dart';
+import 'package:chessever2/screens/library/widgets/move_game_to_database_sheet.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -66,9 +76,102 @@ class _LibraryRepository extends LibraryRepository {
   }
 }
 
-class _PremiumSubscription extends StateNotifier<SubscriptionState>
+/// A slow line to the server that can go dead between two writes.
+class _FlakyLibrary extends _LibraryRepository {
+  bool offline = false;
+
+  /// Writes that still get through; null for all of them.
+  int? writesLeft;
+
+  void _write() {
+    if (writesLeft == 0) throw NetworkException('No internet connection');
+    if (writesLeft != null) writesLeft = writesLeft! - 1;
+  }
+
+  @override
+  Future<int> getTotalAnalysisCountForCurrentUser() async {
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (offline) throw NetworkException('No internet connection');
+    return saved.length;
+  }
+
+  @override
+  Future<ResolvedLibraryGameEvent?> resolveCanonicalGameEvent({
+    String? sourceGameId,
+    String? sourceTournamentId,
+  }) async => null;
+
+  @override
+  Future<Set<String>> getExistingSourceGameIdsInFolder({
+    required String folderId,
+    required List<String> sourceGameIds,
+  }) async => {
+    for (final row in saved)
+      if (row.folderId == folderId) ?row.sourceGameId,
+  };
+
+  final created = <LibraryFolder>[];
+
+  @override
+  Future<LibraryFolder> createFolder({
+    required String name,
+    String? color,
+    String? icon,
+    int? orderIndex,
+    String? parentId,
+    String nodeType = LibraryFolder.nodeTypeFolder,
+  }) async {
+    _write();
+    final folder = _database.copyWith(
+      id: 'created-${created.length}',
+      name: name,
+      parentId: parentId,
+      nodeType: nodeType,
+    );
+    created.add(folder);
+    return folder;
+  }
+
+  @override
+  Future<List<LibraryFolder>> getFolders() async => [
+    ...await super.getFolders(),
+    ...created,
+  ];
+
+  @override
+  Future<List<SavedAnalysis>> getSavedAnalysesBySourceGame({
+    required String sourceGameId,
+  }) async => [];
+
+  @override
+  Future<SavedAnalysis> createSavedAnalysis(SavedAnalysis analysis) async {
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    _write();
+    final row = analysis.copyWith(id: 'row-${saved.length}');
+    saved.add(row);
+    return row;
+  }
+
+  /// The database of every game that was moved.
+  final moves = <String>[];
+
+  @override
+  Future<void> moveAnalysisToFolder(String analysisId, String folderId) async {
+    _write();
+    moves.add(folderId);
+  }
+
+  @override
+  Future<void> createSavedAnalysesBulk(List<SavedAnalysis> analyses) async {
+    _write();
+    saved.addAll(analyses);
+  }
+}
+
+class _Subscription extends StateNotifier<SubscriptionState>
     implements SubscriptionNotifier {
-  _PremiumSubscription() : super(SubscriptionState(isSubscribed: true));
+  _Subscription({required bool paid})
+    : super(SubscriptionState(isSubscribed: paid));
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -91,7 +194,7 @@ Future<void> _openImportSheet(
         libraryRepositoryProvider.overrideWithValue(repository),
         libraryFolderAuthenticatedUserIdProvider.overrideWithValue('user-1'),
         libraryFolderStreamFactoryProvider.overrideWithValue(streamFactory),
-        subscriptionProvider.overrideWith((ref) => _PremiumSubscription()),
+        subscriptionProvider.overrideWith((ref) => _Subscription(paid: true)),
       ],
       child: MaterialApp(
         builder: (context, child) {
@@ -142,6 +245,102 @@ Future<void> _openImportSheet(
     find.text(bulk ? 'Add to My Library' : 'Import to My Library'),
     findsOneWidget,
   );
+}
+
+class _Board extends StateNotifier<AsyncValue<ChessBoardStateNew>>
+    implements ChessBoardScreenNotifierNew {
+  _Board(ChessBoardStateNew initial) : super(AsyncData(initial));
+
+  @override
+  SavedAnalysisData? get savedAnalysisData => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _NoLikes extends LikedGamesNotifier {
+  @override
+  Future<List<SavedAnalysis>> build() async => const [];
+
+  @override
+  Future<void> refresh() async {}
+}
+
+Future<void> _signIn() => Supabase.instance.client.auth.recoverSession(
+  jsonEncode(
+    Session(
+      accessToken: 'test-access-token',
+      refreshToken: 'test-refresh-token',
+      tokenType: 'bearer',
+      expiresIn: 3600,
+      user: const User(
+        id: 'user-1',
+        appMetadata: {},
+        userMetadata: {},
+        aud: 'authenticated',
+        createdAt: '2026-09-08T00:00:00Z',
+      ),
+    ).toJson(),
+  ),
+);
+
+/// Home, with a page on it that opens a save sheet: closing one screen too
+/// many shows.
+Future<void> _openPageThatSaves(
+  WidgetTester tester, {
+  required LibraryRepository repository,
+  required bool paid,
+  required Future<void> Function(BuildContext context) save,
+  List<LibraryFolder>? folders,
+  List<Override> overrides = const [],
+}) async {
+  tester.view.physicalSize = const Size(393, 852);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await _signIn();
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        libraryRepositoryProvider.overrideWithValue(repository),
+        libraryFolderAuthenticatedUserIdProvider.overrideWithValue('user-1'),
+        libraryFolderStreamFactoryProvider.overrideWithValue(
+          () => Stream.value(folders ?? [_database]),
+        ),
+        subscribedBooksProvider.overrideWith((ref) async => []),
+        subscriptionProvider.overrideWith((ref) => _Subscription(paid: paid)),
+        ...overrides,
+      ],
+      child: MaterialApp(
+        builder: (context, child) {
+          ResponsiveHelper.init(context);
+          return child!;
+        },
+        initialRoute: '/page',
+        routes: {
+          '/': (_) => const Scaffold(body: Text('Home')),
+          '/page': (_) => Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => unawaited(save(context)),
+                child: const Text('Save'),
+              ),
+            ),
+          ),
+        },
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Two taps, as fast as a thumb goes.
+Future<void> _tapTwice(WidgetTester tester, Finder target) async {
+  final spot = tester.getCenter(target);
+  await tester.tapAt(spot);
+  await tester.pump(const Duration(milliseconds: 120));
+  await tester.tapAt(spot);
+  await tester.pump(const Duration(seconds: 1));
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -454,23 +653,7 @@ void main() {
   testWidgets('a refused folder subscription still saves the parsed games', (
     tester,
   ) async {
-    await Supabase.instance.client.auth.recoverSession(
-      jsonEncode(
-        Session(
-          accessToken: 'test-access-token',
-          refreshToken: 'test-refresh-token',
-          tokenType: 'bearer',
-          expiresIn: 3600,
-          user: const User(
-            id: 'user-1',
-            appMetadata: {},
-            userMetadata: {},
-            aud: 'authenticated',
-            createdAt: '2026-09-08T00:00:00Z',
-          ),
-        ).toJson(),
-      ),
-    );
+    await _signIn();
     final repository = _LibraryRepository();
     await _openImportSheet(
       tester,
@@ -504,5 +687,250 @@ void main() {
     expect(repository.saved.map((row) => row.chessGame), orderedEquals(_games));
     expect(find.byType(PgnImportPreviewScreen), findsNothing);
     expect(find.text('Open PGN'), findsOneWidget);
+  });
+
+  final board = buildPgnImportBoardNavigation(
+    visibleGames: _games,
+    selectedIndex: 0,
+  ).games;
+  final second = _database.copyWith(id: 'database-2', name: 'Endgames');
+
+  for (final bulk in [false, true]) {
+    testWidgets('two quick taps save ${bulk ? 'a selection' : 'a game'} once '
+        'and close only the sheet', (tester) async {
+      final repository = _FlakyLibrary();
+      await _openPageThatSaves(
+        tester,
+        repository: repository,
+        paid: false,
+        save: (context) => bulk
+            ? showBulkAddToFolderSheet(context: context, games: board)
+            : showAddToFolderSheet(context: context, game: board.first),
+      );
+      await _tapTwice(tester, find.text('Save'));
+      expect(find.text('New Database'), findsOneWidget, reason: 'one sheet');
+
+      await tester.tap(find.text(_database.name).last);
+      await tester.pumpAndSettle();
+      await _tapTwice(tester, find.text('Add (1)'));
+
+      expect(repository.saved, hasLength(bulk ? board.length : 1));
+      expect(find.text('Save'), findsOneWidget, reason: 'the page stays open');
+    });
+  }
+
+  testWidgets('without a connection the save button says so', (tester) async {
+    await _openPageThatSaves(
+      tester,
+      repository: _FlakyLibrary()..offline = true,
+      paid: false,
+      save: (context) =>
+          showAddToFolderSheet(context: context, game: board.first),
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.byType(AppSnackCapsule), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
+  testWidgets('a save cut off halfway goes on where it stopped', (
+    tester,
+  ) async {
+    final repository = _FlakyLibrary()..writesLeft = 1;
+    await _openPageThatSaves(
+      tester,
+      repository: repository,
+      paid: true,
+      folders: [_database, second],
+      save: (context) =>
+          showAddToFolderSheet(context: context, game: board.first),
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_database.name).last);
+    await tester.tap(find.text(second.name).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add (2)'));
+    await tester.pumpAndSettle();
+    expect(repository.saved, hasLength(1));
+
+    repository.writesLeft = null;
+    await tester.tap(find.text('Add (2)'));
+    await tester.pumpAndSettle();
+    expect(repository.saved.map((row) => row.folderId), [
+      _database.id,
+      second.id,
+    ]);
+  });
+
+  testWidgets('an import cut off halfway does not import games twice', (
+    tester,
+  ) async {
+    final repository = _FlakyLibrary()..writesLeft = 1;
+    final games = [
+      for (var i = 0; i < 300; i++)
+        ChessGame.fromPgn('import-$i', '[White "White $i"]\n\n1. e4 e5 *'),
+    ];
+    await _openPageThatSaves(
+      tester,
+      repository: repository,
+      paid: true,
+      save: (context) =>
+          showImportPgnToFolderSheet(context: context, games: games),
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_database.name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Import (1)'));
+    await tester.pumpAndSettle();
+    expect(repository.saved, hasLength(250));
+
+    repository.writesLeft = null;
+    await tester.tap(find.text('Import (1)'));
+    await tester.pumpAndSettle();
+    expect(repository.saved.map((row) => row.chessGame), orderedEquals(games));
+  });
+
+  testWidgets('a move can be undone, and says so when that fails', (
+    tester,
+  ) async {
+    final repository = _FlakyLibrary()..writesLeft = 1;
+    final other = _database.copyWith(id: 'database-2', name: 'Endgames');
+    var listed = 0;
+    // Not until all is still: by then the snack has left.
+    Future<void> settle() async {
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await _openPageThatSaves(
+      tester,
+      repository: repository,
+      paid: true,
+      folders: [_database, other],
+      overrides: [
+        folderAnalysisCountProvider.overrideWith((ref, id) async => 1),
+      ],
+      save: (context) => showMoveGameToDatabaseSheet(
+        context: context,
+        analysis: SavedAnalysis(
+          id: 'row-1',
+          userId: 'user-1',
+          folderId: _database.id,
+          title: 'White One vs Black One',
+          chessGame: _games.first,
+          analysisState: const {},
+          variationComments: const {},
+          moveNags: const {},
+          lastViewedPosition: 0,
+          tags: const [],
+          isFavorite: false,
+          createdAt: DateTime(2026),
+          updatedAt: DateTime(2026),
+        ),
+        onMoved: () => listed++,
+      ),
+    );
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Endgames'));
+    await settle();
+    expect(repository.moves, ['database-2']);
+    expect(listed, 1);
+
+    // The line is dead when Undo is tapped, and back for the second try.
+    await tester.tap(find.text('Undo'));
+    await settle();
+    expect(find.text('Try again'), findsOneWidget);
+    repository.writesLeft = null;
+    await tester.tap(find.text('Try again'));
+    await settle();
+    expect(repository.moves, ['database-2', 'database-1']);
+    expect(listed, 2, reason: 'the list shows the game again');
+    await tester.pumpAndSettle(const Duration(seconds: 10));
+  });
+
+  group('the board\'s Save sheet', () {
+    // Analysis cleared, so the save does not look for a stored report.
+    final open = ChessBoardStateNew(game: board.first);
+    final state = open.copyWith(
+      analysisState: open.analysisState.copyWith(
+        game: _games.first.copyWith(analysisCleared: true),
+      ),
+    );
+    final params = ChessBoardProviderParams(game: board.first, index: 0);
+    Future<void> openSheet(
+      WidgetTester tester,
+      _FlakyLibrary repository, {
+      required bool paid,
+    }) async {
+      await _openPageThatSaves(
+        tester,
+        repository: repository,
+        paid: paid,
+        save: (context) => showSaveAnalysisSheet(
+          context: context,
+          state: state,
+          params: params,
+        ),
+        overrides: [
+          chessBoardScreenProviderNew(
+            params,
+          ).overrideWith((ref) => _Board(state)),
+          likedGamesProvider.overrideWith(_NoLikes.new),
+          likedGamePendingTagsProvider(
+            board.first.likeId,
+          ).overrideWith((ref) => const <String>[]),
+          folderAnalysisCountProvider.overrideWith((ref, id) async => 1),
+        ],
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+    }
+
+    final saveButton = find.widgetWithText(FilledButton, 'Save Analysis');
+
+    testWidgets('saves once for two quick taps', (tester) async {
+      final repository = _FlakyLibrary();
+      await openSheet(tester, repository, paid: false);
+      await tester.tap(find.text(_database.name));
+      await tester.pumpAndSettle();
+      await _tapTwice(tester, saveButton);
+
+      expect(repository.saved, hasLength(1));
+      expect(find.text('Save'), findsOneWidget, reason: 'the page stays open');
+    });
+
+    testWidgets('makes one new database when the first try is cut off', (
+      tester,
+    ) async {
+      final repository = _FlakyLibrary()
+        ..created.add(
+          _database.copyWith(id: 'folder', nodeType: 'folder', name: 'Mine'),
+        )
+        ..writesLeft = 1;
+      await openSheet(tester, repository, paid: true);
+      await tester.tap(find.text('New Database'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Najdorf');
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      expect(repository.saved, isEmpty);
+
+      repository.writesLeft = null;
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      expect(
+        repository.created.where((folder) => folder.name == 'Najdorf'),
+        hasLength(1),
+      );
+      expect(repository.saved, hasLength(1));
+    });
   });
 }

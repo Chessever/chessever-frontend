@@ -2,7 +2,6 @@ import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
@@ -27,10 +26,10 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/services/pgn_file_intake_service.dart';
-import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/pgn_multi_parser.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/save_to_library_guard.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:file_picker/file_picker.dart';
@@ -43,7 +42,6 @@ import 'package:chessever2/widgets/search_mode/search_mode.dart'
 import 'package:chessever2/widgets/search/search_cancel_button.dart';
 import 'package:chessever2/widgets/simple_search_bar.dart';
 import 'package:chessever2/widgets/search/search_motion.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -190,22 +188,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   Future<void> _handleCreateFolder() async {
-    final isPremium = ref.read(subscriptionProvider).isSubscribed;
-    if (!isPremium) {
-      final folders = await ref.read(libraryFoldersStreamProvider.future);
-      final ownedBookCount = ownedDatabaseCount(folders);
-      if (ownedBookCount >= kFreeBookCreationLimit) {
-        if (!mounted) return;
-        await showPremiumPaywallSheet(
-          context: context,
-          allowRewarded: false,
-          trigger: PaywallTrigger.database,
-        );
-        return;
-      }
-    }
-
-    if (!mounted) return;
+    if (!await canCreateMoreDatabases(context) || !mounted) return;
     final data = await showCreateFolderDialog(context);
     if (data == null || data.name.isEmpty) return;
 

@@ -1,4 +1,3 @@
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
@@ -17,13 +16,12 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
-import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/save_to_library_guard.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
@@ -101,12 +99,13 @@ class _AddToFolderPage extends ConsumerStatefulWidget {
 class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
   final Set<String> _selectedFolderIds = <String>{};
   final Set<String> _expandedFolderIds = <String>{};
+  final Set<String> _savedToFolderIds = <String>{};
   bool _isSaving = false;
 
   Future<({ChessGame chessGame, String? sourceTournamentId})>
-  _resolveChessGame() async {
-    final gameRepository = ref.read(gameRepositoryProvider);
-    final gamebaseRepository = ref.read(gamebaseRepositoryProvider);
+  _resolveChessGame(ProviderContainer container) async {
+    final gameRepository = container.read(gameRepositoryProvider);
+    final gamebaseRepository = container.read(gamebaseRepositoryProvider);
 
     String? pgn = widget.game.pgn;
     final hasMoves = pgn != null && pgnHasMoves(pgn);
@@ -170,7 +169,7 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
       meta['BlackElo'] = widget.game.blackPlayer.rating.toString();
     }
 
-    final canonicalEvent = await ref
+    final canonicalEvent = await container
         .read(libraryRepositoryProvider)
         .resolveCanonicalGameEvent(
           sourceGameId: widget.game.gameId,
@@ -224,22 +223,7 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
   Future<void> _handleCreateNewBook() async {
     if (_isSaving) return;
 
-    final isPremium = ref.read(subscriptionProvider).isSubscribed;
-    if (!isPremium) {
-      final folders = await ref.read(libraryFoldersStreamProvider.future);
-      final ownedBookCount = ownedDatabaseCount(folders);
-      if (ownedBookCount >= kFreeBookCreationLimit) {
-        if (!mounted) return;
-        await showPremiumPaywallSheet(
-          context: context,
-          allowRewarded: false,
-          trigger: PaywallTrigger.database,
-        );
-        return;
-      }
-    }
-
-    if (!mounted) return;
+    if (!await canCreateMoreDatabases(context) || !mounted) return;
     HapticFeedbackService.light();
     final data = await showCreateFolderDialog(context, defaultToDatabase: true);
     if (data == null || data.name.trim().isEmpty) return;
@@ -298,17 +282,26 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
     if (!allowed || !mounted) return;
 
     setState(() => _isSaving = true);
+    // The save goes on when the reader closes the sheet, and `ref` does not
+    // outlive it.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      final resolvedGame = await _resolveChessGame();
-      final userId =
-          ref.read(libraryRepositoryProvider).supabase.auth.currentUser?.id;
+      final repository = container.read(libraryRepositoryProvider);
+      final resolvedGame = await _resolveChessGame(container);
+      final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) throw Exception('User not authenticated');
 
-      final repository = ref.read(libraryRepositoryProvider);
       final now = DateTime.now();
       var successCount = 0;
 
       for (final folder in selected) {
+        // Saved here before the connection dropped: a second try goes on
+        // with the rest.
+        if (_savedToFolderIds.contains(folder.id)) {
+          successCount += 1;
+          continue;
+        }
         final analysis = SavedAnalysis(
           id: '',
           userId: userId,
@@ -329,6 +322,7 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
         );
 
         await repository.createSavedAnalysis(analysis);
+        _savedToFolderIds.add(folder.id);
         successCount += 1;
       }
 
@@ -337,12 +331,10 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
         gamesCount: 1,
         foldersCount: successCount,
       );
-      ref.invalidate(libraryFoldersStreamProvider);
-      ref.invalidate(folderAnalysisCountProvider);
+      container.invalidate(libraryFoldersStreamProvider);
+      container.invalidate(folderAnalysisCountProvider);
 
-      if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context, rootNavigator: true).pop();
+      if (mounted) popOwnRoute(context);
       showAppSnackOn(
         messenger,
         successCount == 1
@@ -352,9 +344,8 @@ class _AddToFolderPageState extends ConsumerState<_AddToFolderPage> {
       HapticFeedbackService.success();
     } catch (e, st) {
       talker.handle(e, st);
-      if (!mounted) return;
-      showAppSnack(
-        context,
+      showAppSnackOn(
+        messenger,
         userFacingError(
           e,
           fallback: 'Could not add this game. Please try again.',

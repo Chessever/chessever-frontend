@@ -1,5 +1,4 @@
 import 'package:chessever2/services/restart_safety.dart';
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/screens/library/utils/library_telemetry.dart';
@@ -36,9 +35,9 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
-import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/pgn_multi_parser.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/save_to_library_guard.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_button.dart';
@@ -245,41 +244,55 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
       // comments / move nags are preserved so the user's work survives.
       final snapshot = analysis;
       final targetFolderId = widget.folder.id;
+      final messenger = ScaffoldMessenger.of(context);
 
-      showAppSnack(
-        context,
+      Future<void> undo() async {
+        try {
+          final now = DateTime.now();
+          final restored = SavedAnalysis(
+            id: '',
+            userId: snapshot.userId,
+            folderId: targetFolderId,
+            title: snapshot.title,
+            sourceGameId: snapshot.sourceGameId,
+            sourceTournamentId: snapshot.sourceTournamentId,
+            chessGame: snapshot.chessGame,
+            analysisState: snapshot.analysisState,
+            variationComments: snapshot.variationComments,
+            moveNags: snapshot.moveNags,
+            lastViewedPosition: snapshot.lastViewedPosition,
+            tags: snapshot.tags,
+            notes: snapshot.notes,
+            isFavorite: snapshot.isFavorite,
+            createdAt: snapshot.createdAt,
+            updatedAt: now,
+          );
+          await repository.createSavedAnalysis(restored);
+          if (!mounted) return;
+          unawaited(_refreshCurrentBook());
+          ref.invalidate(folderAnalysisCountProvider);
+          ref.invalidate(libraryFoldersStreamProvider);
+        } catch (e, st) {
+          // The game is off the server by now: this snack is the only way
+          // back to it.
+          talker.handle(e, st);
+          if (!messenger.mounted) return;
+          showAppSnackOn(
+            messenger,
+            userFacingError(e, fallback: 'Could not bring the game back.'),
+            tone: AppSnackTone.danger,
+            actionLabel: 'Try again',
+            onAction: undo,
+            duration: const Duration(seconds: 10),
+          );
+        }
+      }
+
+      showAppSnackOn(
+        messenger,
         'Removed from "${widget.folder.name}"',
         actionLabel: 'Undo',
-        onAction: () async {
-          try {
-            final now = DateTime.now();
-            final restored = SavedAnalysis(
-              id: '',
-              userId: snapshot.userId,
-              folderId: targetFolderId,
-              title: snapshot.title,
-              sourceGameId: snapshot.sourceGameId,
-              sourceTournamentId: snapshot.sourceTournamentId,
-              chessGame: snapshot.chessGame,
-              analysisState: snapshot.analysisState,
-              variationComments: snapshot.variationComments,
-              moveNags: snapshot.moveNags,
-              lastViewedPosition: snapshot.lastViewedPosition,
-              tags: snapshot.tags,
-              notes: snapshot.notes,
-              isFavorite: snapshot.isFavorite,
-              createdAt: snapshot.createdAt,
-              updatedAt: now,
-            );
-            await repository.createSavedAnalysis(restored);
-            if (!mounted) return;
-            unawaited(_refreshCurrentBook());
-            ref.invalidate(folderAnalysisCountProvider);
-            ref.invalidate(libraryFoldersStreamProvider);
-          } catch (_) {
-            // Best-effort undo; show nothing if it fails.
-          }
-        },
+        onAction: undo,
       );
     } catch (e, st) {
       talker.handle(e, st);
@@ -410,19 +423,8 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
       defaultToDatabase: true,
     );
     if (data == null || data.name.trim().isEmpty) return;
-    if (data.nodeType == LibraryFolder.nodeTypeDatabase &&
-        !ref.read(subscriptionProvider).isSubscribed) {
-      final folders = await ref.read(libraryFoldersStreamProvider.future);
-      final owned = ownedDatabaseCount(folders);
-      if (!mounted) return;
-      if (owned >= kFreeBookCreationLimit) {
-        await showPremiumPaywallSheet(
-          context: context,
-          allowRewarded: false,
-          trigger: PaywallTrigger.database,
-        );
-        return;
-      }
+    if (data.nodeType == LibraryFolder.nodeTypeDatabase) {
+      if (!mounted || !await canCreateMoreDatabases(context)) return;
     }
 
     try {

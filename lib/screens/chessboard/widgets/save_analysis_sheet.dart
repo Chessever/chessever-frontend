@@ -1,7 +1,4 @@
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/widgets/main_button.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'dart:async';
 
 import 'package:chessever2/e2e/e2e_ids.dart';
@@ -10,6 +7,7 @@ import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_review_provider.dart';
 import 'package:chessever2/screens/chessboard/models/like_tag.dart';
@@ -26,6 +24,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/utils/save_to_library_guard.dart';
@@ -37,6 +36,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
 import 'package:chessever2/screens/chessboard/utils/legible_ink.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 
@@ -182,6 +182,10 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
   final Map<String, LibraryFolder> _selectedFoldersById = {};
   final Set<String> _selectedFolderIds = <String>{};
   final Map<String, SavedAnalysis> _savedAnalysesByFolderId = {};
+
+  /// The copies this save has made so far, while duplicating. A second try
+  /// after a dropped connection updates them instead of making them again.
+  final Map<String, SavedAnalysis> _copiesByFolderId = {};
   bool _isSaving = false;
   String? _errorMessage;
   bool _isCreatingNewFolder = false;
@@ -580,8 +584,9 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
             : _selectedFoldersById.keys
                 .where(
                   (folderId) =>
-                      _isDuplicateMode ||
-                      !_savedAnalysesByFolderId.containsKey(folderId),
+                      _isDuplicateMode
+                          ? !_copiesByFolderId.containsKey(folderId)
+                          : !_savedAnalysesByFolderId.containsKey(folderId),
                 )
                 .length;
     if (insertCount > 0) {
@@ -589,18 +594,12 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       if (!allowed || !mounted) return;
     }
 
-    if (_isCreatingNewFolder && !ref.read(subscriptionProvider).isSubscribed) {
-      final nodes = await ref.read(libraryRepositoryProvider).getFolders();
-      final owned = ownedDatabaseCount(nodes);
-      if (!mounted) return;
-      if (owned >= kFreeBookCreationLimit) {
-        await showPremiumPaywallSheet(
-          context: context,
-          allowRewarded: false,
-          trigger: PaywallTrigger.database,
-        );
-        return;
-      }
+    if (_isCreatingNewFolder) {
+      final allowed = await canCreateMoreDatabases(
+        context,
+        folders: ref.read(libraryRepositoryProvider).getFolders,
+      );
+      if (!allowed || !mounted) return;
     }
 
     setState(() {
@@ -608,8 +607,17 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       _errorMessage = null;
     });
 
+    // The save goes on when the reader closes the sheet, and `ref` does not
+    // outlive it.
+    final container = ProviderScope.containerOf(context, listen: false);
+    // Said when it is done, whatever the sheet has become by then.
+    final doneMessage = _isDuplicateMode
+        ? 'Saved a copy'
+        : (saveSeparateFromLiked
+              ? 'Saved to database'
+              : (_isEditMode ? 'Game updated' : 'Analysis saved'));
     try {
-      final repository = ref.read(libraryRepositoryProvider);
+      final repository = container.read(libraryRepositoryProvider);
       final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) {
         throw Exception('User not authenticated');
@@ -644,6 +652,10 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         );
         targetFoldersById[newFolder.id] = newFolder;
         _selectFolder(newFolder);
+        // It exists now. When saving the game fails below, the next try saves
+        // into it rather than making a second one of the same name.
+        container.invalidate(_foldersProvider);
+        if (mounted) setState(() => _isCreatingNewFolder = false);
       }
 
       final state = widget.config.state;
@@ -657,8 +669,10 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       // this the classifications would live only in this device's report store
       // and the same game would open bare everywhere else.
       final reportState =
-          ref.read(mobileGameReviewProvider(widget.config.params)).reportState;
-      final viewSession = ref.read(
+          container
+              .read(mobileGameReviewProvider(widget.config.params))
+              .reportState;
+      final viewSession = container.read(
         analysisViewSessionProvider(widget.config.params.game.gameId),
       );
       final analysisCleared = !viewSession.showReport(
@@ -780,18 +794,20 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         final targetFolderId = entry.key;
         final targetFolder = entry.value;
         var existing =
-            _isDuplicateMode ? null : _savedAnalysesByFolderId[targetFolderId];
+            _isDuplicateMode
+                ? _copiesByFolderId[targetFolderId]
+                : _savedAnalysesByFolderId[targetFolderId];
 
         if (targetFolder.isLikedGames && existing == null) {
           existing = _findLikedAnalysis(
-            ref.read(likedGamesProvider).valueOrNull,
+            container.read(likedGamesProvider).valueOrNull,
           );
           if (existing == null) {
-            await ref
+            await container
                 .read(likedGamesProvider.notifier)
                 .toggle(widget.config.likeGame, method: 'save_sheet', source: 'board');
             existing = _findLikedAnalysis(
-              ref.read(likedGamesProvider).valueOrNull,
+              container.read(likedGamesProvider).valueOrNull,
             );
           }
           if (existing != null && existing.folderId != null) {
@@ -821,6 +837,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
             updatedAt: DateTime.now(),
           );
           final updated = await repository.updateSavedAnalysis(savedAnalysis);
+          unawaited(container.read(savedGameEditsProvider).saved(updated));
           _savedAnalysesByFolderId[targetFolderId] = updated;
           savedResults.add(updated);
           continue;
@@ -846,14 +863,16 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         );
         final created = await repository.createSavedAnalysis(savedAnalysis);
         _savedAnalysesByFolderId[targetFolderId] = created;
+        if (_isDuplicateMode) _copiesByFolderId[targetFolderId] = created;
         savedResults.add(created);
       }
+      _copiesByFolderId.clear();
 
       // Library home cards show per-folder counts; without invalidating the
       // count family + folder stream they stay stale after a save.
-      ref.invalidate(folderAnalysisCountProvider);
-      ref.invalidate(libraryFoldersStreamProvider);
-      unawaited(ref.read(likedGamesProvider.notifier).refresh());
+      container.invalidate(folderAnalysisCountProvider);
+      container.invalidate(libraryFoldersStreamProvider);
+      unawaited(container.read(likedGamesProvider.notifier).refresh());
 
       // Refresh provider's snapshot so auto-save uses the latest title/folder
       // and treats current tree as the saved baseline. A board can only attach
@@ -874,70 +893,61 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
           _selectedFolder = attachedFolder;
           _editingLikedAnalysis = attachedFolder.isLikedGames;
         }
-        ref
-            .read(chessBoardScreenProviderNew(widget.config.params).notifier)
-            .attachSavedAnalysisId(
-              analysisId: attached.id,
-              title: title,
-              folderId: attached.folderId,
-              tags: selectedTags,
-              // A moves-only copy stays moves-only: auto-save and Update
-              // never write the board's analysis over it.
-              movesOnly: movesOnly,
-            );
+        // Gone when the reader left the board meanwhile; reading it would
+        // build a new one.
+        final board = chessBoardScreenProviderNew(widget.config.params);
+        if (container.exists(board)) {
+          container
+              .read(board.notifier)
+              .attachSavedAnalysisId(
+                analysisId: attached.id,
+                title: title,
+                folderId: attached.folderId,
+                tags: selectedTags,
+                // A moves-only copy stays moves-only: auto-save and Update
+                // never write the board's analysis over it.
+                movesOnly: movesOnly,
+              );
+        }
       }
 
-      if (mounted && context.mounted) {
-        HapticFeedback.mediumImpact();
-
-        // Drop the spinner *before* attempting to pop. If the host context
-        // is in a weird state (e.g. the user just bought premium through the
-        // paywall and the surrounding nav stack reshuffled mid-flight), the
-        // pop call below can silently no-op — without this reset the button
-        // would stay stuck in the loading state even though the analysis
-        // already landed in the library.
-        setState(() {
-          _isSaving = false;
-        });
-
-        // Show success feedback
+      HapticFeedback.mediumImpact();
+      if (widget.config.hostContext.mounted) {
         showAppSnack(
           widget.config.hostContext,
-          _isDuplicateMode
-          ? 'Saved a copy'
-          : (saveSeparateFromLiked
-            ? 'Saved to database'
-            : (_isEditMode ? 'Game updated' : 'Analysis saved')),
+          doneMessage,
           tone: AppSnackTone.success,
         );
-
-        // Close the sheet. Prefer the host navigator (which owns the route
-        // wrapping the whole PagedSheet), but fall back to the local
-        // context if the host stack got reshuffled — the spinner has
-        // already been reset above, so the worst case is the sheet sticks
-        // around in its idle state rather than locked.
-        final hostNav = Navigator.maybeOf(widget.config.hostContext);
-        if (hostNav != null && hostNav.canPop()) {
-          hostNav.pop();
-        } else if (context.mounted) {
-          Navigator.maybeOf(context)?.maybePop();
-        }
+      }
+      if (mounted) {
+        // Drop the spinner *before* closing: when the host stack got
+        // reshuffled (the user just bought premium through the paywall, say),
+        // the sheet stays around idle rather than locked.
+        setState(() => _isSaving = false);
+        popOwnRoute(context);
       }
     } catch (e, st) {
       talker.handle(e, st);
+      final verb =
+          _isDuplicateMode
+              ? 'duplicate'
+              : (_isEditMode && !saveSeparateFromLiked ? 'update' : 'save');
+      final message = userFacingError(
+        e,
+        fallback: 'Could not $verb this analysis. Please try again.',
+      );
       if (mounted) {
         setState(() {
-          final verb =
-              _isDuplicateMode
-                  ? 'duplicate'
-                  : (_isEditMode && !saveSeparateFromLiked ? 'update' : 'save');
-          _errorMessage = userFacingError(
-            e,
-            fallback: 'Could not $verb this analysis. Please try again.',
-          );
+          _errorMessage = message;
           _isSaving = false;
         });
         HapticFeedback.lightImpact();
+      } else if (widget.config.hostContext.mounted) {
+        showAppSnack(
+          widget.config.hostContext,
+          message,
+          tone: AppSnackTone.danger,
+        );
       }
     }
   }
@@ -1191,6 +1201,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
   void _toggleDuplicateMode() {
     setState(() {
       _isDuplicateMode = !_isDuplicateMode;
+      _copiesByFolderId.clear();
       if (_isDuplicateMode) {
         // Force a fresh folder choice — duplicating into the same database is
         // allowed, but starting with the originating folder pre-selected is a
@@ -1647,6 +1658,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       child: TextField(
         controller: controller,
         enabled: !_isSaving,
+        inputFormatters: shortTextOnly,
         style: AppTypography.textSmRegular.copyWith(
           color: context.colors.textPrimary,
         ),
@@ -1697,8 +1709,11 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                         isNumeric ? TextInputType.number : TextInputType.text,
                     inputFormatters:
                         isNumeric
-                            ? [FilteringTextInputFormatter.digitsOnly]
-                            : null,
+                            ? [
+                              FilteringTextInputFormatter.digitsOnly,
+                              LengthLimitingTextInputFormatter(4),
+                            ]
+                            : shortTextOnly,
                     style: AppTypography.textSmRegular.copyWith(
                       color: context.colors.textPrimary,
                     ),

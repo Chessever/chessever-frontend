@@ -1,6 +1,5 @@
 import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/repository/library/library_book_publication.dart';
 import 'package:chessever2/screens/library/library_book_screen.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
@@ -25,9 +24,9 @@ import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/utils/pgn_multi_parser.dart';
+import 'package:chessever2/utils/save_to_library_guard.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -366,20 +365,7 @@ Future<void> _createDatabase(
   WidgetRef ref,
   ScaffoldMessengerState? messenger,
 ) async {
-  if (!ref.read(subscriptionProvider).isSubscribed) {
-    final folders = await ref.read(libraryFoldersStreamProvider.future);
-    final owned = ownedDatabaseCount(folders);
-    if (owned >= kFreeBookCreationLimit) {
-      if (!context.mounted) return;
-      await showPremiumPaywallSheet(
-        context: context,
-        allowRewarded: false,
-        trigger: PaywallTrigger.database,
-      );
-      return;
-    }
-  }
-  if (!context.mounted) return;
+  if (!await canCreateMoreDatabases(context) || !context.mounted) return;
   final container = ProviderScope.containerOf(context, listen: false);
   final repository = ref.read(libraryRepositoryProvider);
   final data = await showCreateFolderDialog(context);

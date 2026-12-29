@@ -826,6 +826,30 @@ class LibraryRepository extends BaseRepository {
         return SavedAnalysis.fromSupabase(response);
       });
 
+  /// Writes [columns] of a saved game and leaves the rest of its row alone.
+  ///
+  /// A board left open holds an old copy of the row. Writing that back whole
+  /// undid what had changed meanwhile, here or on another device: a move to
+  /// another database, tags, a note, someone else's comments.
+  ///
+  /// Throws the server's own error, which tells a refused value from a lost
+  /// connection ([UnsavedColumns.save]).
+  Future<void> updateSavedAnalysisColumns(
+    String analysisId,
+    Map<String, Object?> columns,
+  ) async {
+    final userId = supabase.auth.currentUser?.id;
+    if (userId == null) throw Exception('User not authenticated');
+    await supabase
+        .from('user_saved_analyses')
+        .update({
+          ...columns,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        })
+        .eq('id', analysisId)
+        .eq('user_id', userId);
+  }
+
   /// Update only the user-facing classification tags for a saved analysis.
   ///
   /// Immediate tag changes should not write a stale chess tree, comments, or
