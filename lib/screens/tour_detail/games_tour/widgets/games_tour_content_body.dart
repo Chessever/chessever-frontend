@@ -4,6 +4,10 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_list_vie
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/group_event/widget/tour_loading_widget.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_player_marks.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
+import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
@@ -46,13 +50,27 @@ class GamesTourContentBody extends ConsumerWidget {
         .read(gamesTourScrollProvider(scopeId).notifier)
         .itemPositionsListener;
 
-    return GamesListView(
+    final watched = ref.watch(whatToWatchFilterProvider);
+    if (watched != null && presentation.layout.orderedGames.isEmpty) {
+      return SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        child: SearchNoMatches(
+          title: watchFilterEmpty(watched.filter),
+          clearLabel: 'Show all games',
+          onClear: () =>
+              ref.read(whatToWatchProvider(watched.tourId).notifier).clear(),
+        ),
+      );
+    }
+
+    final list = GamesListView(
       // A search's hits and every game are two lists: the hits start at
       // their top, and every game comes back where the reader left it
       // ([startAt]). Opening or closing a search with nothing searched keeps
-      // this very list.
+      // this very list. So does a filter over a round (what to watch).
       key: ValueKey(
-        'games_list_${gamesListViewMode.name}_search_$isSearchMode',
+        'games_list_${gamesListViewMode.name}_search_$isSearchMode'
+        '_watch_${watched?.filter.name}_${watched?.roundId}',
       ),
       startAt: startAt,
       gamesByRound: gamesByRound,
@@ -66,6 +84,16 @@ class GamesTourContentBody extends ConsumerWidget {
         // The scrolling is already handled in GamesListView
         // This callback can be used for additional logic if needed
       },
+    );
+    final marksOf = ref.watch(whatToWatchTourIdProvider);
+    final marks = marksOf == null
+        ? const WhatToWatchState()
+        : ref.watch(whatToWatchProvider(marksOf));
+    return EventPlayerMarks(
+      onFire: marks.onFire,
+      unbeaten: marks.unbeaten,
+      pool: marks.pool,
+      child: list,
     );
   }
 }

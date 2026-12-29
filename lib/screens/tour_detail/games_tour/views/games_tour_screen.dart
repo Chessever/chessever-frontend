@@ -21,6 +21,9 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/group_event_ga
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_no_matches.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_bar.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -98,9 +101,60 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
     return start;
   }
 
+  /// The filter over a round (what to watch) the list was last built with,
+  /// and where every game stood before it.
+  WatchedFilter? _watched;
+  ({String roundId, ListResumePoint? point})? _beforeWatch;
+  ListResumePoint? _afterWatch;
+
+  /// Where every game starts once a filter is taken off: the reader's place
+  /// before it, or the round they went to meanwhile.
+  ListResumePoint? _startAfterWatch(WatchedFilter? watched) {
+    final was = _watched;
+    _watched = watched;
+    if (was == null && watched != null) {
+      final scopeId = ref.read(gamesTourScrollScopeProvider);
+      _beforeWatch = (
+        roundId: watched.roundId,
+        point: ListResumePoint.capture(
+          ref
+              .read(gamesTourScrollProvider(scopeId).notifier)
+              .itemPositionsListener,
+        ),
+      );
+    } else if (was != null && watched == null) {
+      final before = _beforeWatch;
+      final roundId = ref.read(gamesTourRoundOnScreenProvider) ?? was.roundId;
+      final header = ref
+          .read(gamesTourListPresentationProvider)
+          .layout
+          .roundHeaderIndex(roundId);
+      _afterWatch = before?.roundId == roundId
+          ? before?.point
+          : header == null
+          ? null
+          : ListResumePoint(index: header, alignment: 0);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _afterWatch = null);
+    }
+    return watched == null ? _afterWatch : null;
+  }
+
+  /// A round without filters (a small one) lets go of the picked one, so it
+  /// does not come back by itself over the next big round.
+  void _onWatchRound(WatchedRound? previous, WatchedRound? next) {
+    if (previous == null || next != null) return;
+    if (ref.read(whatToWatchTourIdProvider) != previous.tourId ||
+        (ref.read(gamesTourScreenProvider).valueOrNull?.isSearchMode ??
+            false)) {
+      return;
+    }
+    ref.read(whatToWatchProvider(previous.tourId).notifier).clear();
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.listen<WatchedRound?>(whatToWatchRoundProvider, _onWatchRound);
     final gamesListViewMode = ref.watch(gamesListViewModeProvider);
     final gamesTourMode = ref.watch(gamesTourScreenModeProvider);
 
@@ -156,8 +210,12 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
             } else {
               useNormalMode = effectiveMode == GamesTourScreenMode.normal;
             }
+            // A search shows its hits, whatever filter waits under it.
+            final afterWatch = data.isSearchMode
+                ? null
+                : _startAfterWatch(ref.watch(whatToWatchFilterProvider));
 
-            return RefreshIndicator(
+            final list = RefreshIndicator(
               onRefresh: _handleRefresh,
               color: context.colors.textPrimaryMuted,
               backgroundColor: context.colors.surfaceRecessed,
@@ -167,7 +225,7 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
                   ? GamesTourContentBody(
                       gamesScreenModel: data,
                       gamesListViewMode: gamesListViewMode,
-                      startAt: startAt,
+                      startAt: startAt ?? afterWatch,
                     )
                   : GroupEventGamesTourContentBody(
                       gamesScreenModel: data,
@@ -175,6 +233,13 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
                       onReturnFromChessboard: (index) {},
                       startAt: startAt,
                     ),
+            );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const WhatToWatchBar(),
+                Expanded(child: list),
+              ],
             );
           },
           error: (e, _) {

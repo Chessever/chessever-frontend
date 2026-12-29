@@ -11,6 +11,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expans
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_round_start_times_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 class GamesTourListPresentation {
@@ -81,9 +82,27 @@ final gamesTourListPresentationProvider =
           ? watchEventServerLiveIds(ref.watch, grouped.liveScopes) ??
                 const <String>{}
           : const <String>{};
+      // What to watch leaves only its matching boards of one round. The rest
+      // stays in [GamesTourListPresentation.gamesByRound], which the live
+      // channels are grouped by: a filter opens none of its own.
+      final watched = ref.watch(whatToWatchFilterProvider);
       final layout = buildGamesTourFlattenedLayout(
-        rounds: displayRounds,
-        gamesByRound: grouped.gamesByRound,
+        rounds: watched == null
+            ? displayRounds
+            : [
+                for (final round in displayRounds)
+                  if (round.id == watched.roundId) round,
+              ],
+        gamesByRound: watched == null
+            ? grouped.gamesByRound
+            : {
+                watched.roundId: [
+                  for (final game
+                      in grouped.gamesByRound[watched.roundId] ??
+                          const <GamesTourModel>[])
+                    if (watched.gameIds.contains(game.gameId)) game,
+                ],
+              },
         mode: viewMode,
         matchExpansionState:
             isSearchMode
