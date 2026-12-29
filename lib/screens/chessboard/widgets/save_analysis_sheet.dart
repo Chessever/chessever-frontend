@@ -1085,9 +1085,6 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       return;
     }
 
-    // Capture before the awaits — the host messenger outlives this sheet's
-    // context and must not be looked up across the async gap.
-    final messenger = ScaffoldMessenger.of(widget.config.hostContext);
     HapticFeedback.mediumImpact();
     setState(() => _isSaving = true);
     try {
@@ -1173,7 +1170,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         _isSaving = false;
       });
 
-      showAppSnackOn(messenger, 'Removed from ${folder.displayName}');
+      showAppSnack(context, 'Removed from ${folder.displayName}');
     } catch (e) {
       if (!mounted) return;
       setState(() {

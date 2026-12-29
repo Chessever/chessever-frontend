@@ -719,21 +719,39 @@ void main() {
     });
   }
 
-  testWidgets('without a connection the save button says so', (tester) async {
+  testWidgets('without a connection both save buttons say so', (tester) async {
+    final repository = _FlakyLibrary()..offline = true;
     await _openPageThatSaves(
       tester,
-      repository: _FlakyLibrary()..offline = true,
+      repository: repository,
       paid: false,
       save: (context) =>
           showAddToFolderSheet(context: context, game: board.first),
     );
+    // In sight, not under the sheet.
+    final message = find.byType(AppSnackCapsule).hitTestable();
     await tester.tap(find.text('Save'));
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
-
-    expect(find.byType(AppSnackCapsule), findsOneWidget);
+    expect(message, findsOneWidget, reason: 'on the page');
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle(const Duration(seconds: 1));
+
+    // Again, with the line lost once the sheet is open.
+    repository.offline = false;
+    await tester.tap(find.text('Save'));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_database.name).last);
+    await tester.pumpAndSettle();
+    repository.offline = true;
+    await tester.tap(find.text('Add (1)'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(message, findsOneWidget, reason: 'over the sheet');
+    expect(tester.takeException(), isNull);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(message, findsNothing, reason: 'it leaves by itself');
   });
 
   testWidgets('a save cut off halfway goes on where it stopped', (

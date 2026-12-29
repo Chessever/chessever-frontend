@@ -427,12 +427,12 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
           : 'No new games were added';
       if (_failedGames > 0) {
         // The sheet stays up: adding again skips the games already there.
-        showAppSnackOn(
-          messenger,
-          '$added. ${countLabel(_failedGames, 'game')} could not be loaded. '
-          'Please try again.',
-          tone: AppSnackTone.danger,
-        );
+        final message =
+            '$added. ${countLabel(_failedGames, 'game')} could not be loaded. '
+            'Please try again.';
+        mounted
+            ? showAppSnack(context, message, tone: AppSnackTone.danger)
+            : showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
         return;
       }
       if (mounted) popOwnRoute(context);
@@ -440,14 +440,13 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
       HapticFeedbackService.success();
     } catch (e, st) {
       talker.handle(e, st);
-      showAppSnackOn(
-        messenger,
-        userFacingError(
-          e,
-          fallback: 'Could not add these games. Please try again.',
-          ),
-        tone: AppSnackTone.danger,
+      final message = userFacingError(
+        e,
+        fallback: 'Could not add these games. Please try again.',
       );
+      mounted
+          ? showAppSnack(context, message, tone: AppSnackTone.danger)
+          : showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

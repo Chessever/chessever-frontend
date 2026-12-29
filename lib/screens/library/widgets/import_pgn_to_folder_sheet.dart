@@ -328,11 +328,13 @@ class _ImportPgnToFolderPageState
     } catch (e, st) {
       logImport('failed');
       talker.handle(e, st);
-      showAppSnackOn(
-        messenger,
-        userFacingError(e, fallback: 'Could not import this PGN. Please try again.'),
-        tone: AppSnackTone.danger,
+      final message = userFacingError(
+        e,
+        fallback: 'Could not import this PGN. Please try again.',
       );
+      mounted
+          ? showAppSnack(context, message, tone: AppSnackTone.danger)
+          : showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

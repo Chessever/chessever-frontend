@@ -143,15 +143,16 @@ class _AuthUpgradePage extends HookConsumerWidget {
         // tapped while Google or Apple was asking is opened from here.
         DeepLinkService.instance.drainPendingDestination();
       } catch (error) {
-        showAppSnackOn(
-          messenger,
-          userFacingError(
-            error,
-            fallback: 'Could not sign in. Please try again.',
-          ),
-          tone: AppSnackTone.danger,
+        final message = userFacingError(
+          error,
+          fallback: 'Could not sign in. Please try again.',
         );
-        if (context.mounted) isSigningIn.value = false;
+        if (!context.mounted) {
+          showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
+          return;
+        }
+        showAppSnack(context, message, tone: AppSnackTone.danger);
+        isSigningIn.value = false;
       }
     }
 
