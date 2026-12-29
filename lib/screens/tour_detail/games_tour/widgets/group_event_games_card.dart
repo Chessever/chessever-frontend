@@ -91,6 +91,12 @@ class _GroupEventGameCardTile extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamEnabled,
     );
+    final liveRoundRow = watchLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: effectiveLiveBatchKey,
+      streamEnabled: streamEnabled,
+    );
     final liveMatch = MatchWithComparison(
       game: liveGame,
       comparison: match.comparison,
@@ -107,6 +113,7 @@ class _GroupEventGameCardTile extends ConsumerWidget {
     return GameCard(
       // Use actual comparison to maintain team positions.
       matchComparison: liveMatch,
+      liveRoundRow: liveRoundRow,
       onPinToggle: (game) async {
         await ref
             .read(gamesTourScreenProvider.notifier)

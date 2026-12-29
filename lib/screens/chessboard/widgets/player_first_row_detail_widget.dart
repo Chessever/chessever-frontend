@@ -7,6 +7,7 @@ import 'package:chessever2/repository/supabase/chess_player/chess_player_reposit
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever2/screens/group_event/providers/countryman_games_tour_screen_provider.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/score_card_screen.dart';
@@ -102,6 +103,11 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
   /// rules.
   final bool ignoreNoSpoilers;
 
+  /// Newer than the feed's game where the feed runs late (`LiveRoundRows`).
+  /// Laid over the result of the clock watch, never given to it: what goes in
+  /// there becomes the shared base game. Cards only, never an open board.
+  final LiveRoundRow? liveRoundRow;
+
   /// Base font size for the title, name, rating, clock and result, in place
   /// of the compact size [playerView] would otherwise pick. Null (every
   /// caller but the Feed) keeps the view's own size. The Feed's rows span
@@ -131,6 +137,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
     this.replayMoveIndex = -1,
     this.ignoreNoSpoilers = false,
     this.fontSizeOverride,
+    this.liveRoundRow,
   });
 
   bool get isReplay => replayMoveTimes != null;
@@ -145,7 +152,12 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
         showClock && !isReplay && baseGameModel.gameStatus.isOngoing
         ? watchLiveGameClock(ref, baseGameModel, batchKey: liveBatchKey)
         : null;
-    final effectiveGameModel = scopedClockGame ?? baseGameModel;
+    // What a tap hands on; the row is only drawn.
+    final feedGameModel = scopedClockGame ?? baseGameModel;
+    final effectiveGameModel = withLiveRoundRow(
+      feedGameModel,
+      chessBoardState == null && !isReplay ? liveRoundRow : null,
+    );
     // "No spoilers" is keyed by broadcast tour id. Archive sources (gamebase,
     // TWIC, saved) put an event *name* in tourId, so the lookup never applies —
     // waiting on it only delays result/eval-bar padding and causes layout shift
@@ -863,7 +875,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                 .toList();
             gamesContext = eventGames.isNotEmpty
                 ? eventGames
-                : [effectiveGameModel];
+                : [feedGameModel];
             hasEventContext = true;
           } else {
             // No tourId - can't determine event context
@@ -880,7 +892,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
       if (hasEventContext &&
           (gamesContext == null || gamesContext.isEmpty) &&
           effectiveGameModel.tourId.isNotEmpty) {
-        gamesContext = [effectiveGameModel];
+        gamesContext = [feedGameModel];
         hasEventContext = true;
       }
 

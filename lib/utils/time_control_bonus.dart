@@ -545,11 +545,16 @@ int completedMovesForSide(int totalPlies, int side) {
 /// snapshots that drive every card and countdown. The PGN is only used to work
 /// out whether the source already credited the bonus — the returned values stay
 /// anchored to the raw snapshots.
+///
+/// [ply] is the snapshot's own ply when it does not come with [pgn] and can be
+/// ahead of it: the reading then stands at its own move, so a bonus the source
+/// credited after the notation ends is not added again.
 ({int? white, int? black}) applySecondaryBonusToLiveClocks({
   required String? pgn,
   required int? whiteSeconds,
   required int? blackSeconds,
   required TimeControlSecondaryPeriod? period,
+  int? ply,
 }) {
   if (period == null) return (white: whiteSeconds, black: blackSeconds);
 
@@ -567,10 +572,20 @@ int completedMovesForSide(int totalPlies, int side) {
     final series = <int?>[
       for (var ply = side; ply < plySeconds.length; ply += 2) plySeconds[ply],
     ];
+    final completed = completedMovesForSide(ply ?? plyClocks.length, side);
     final offset = secondaryBonusOffsetSeconds(
       period: period,
-      playerClocks: series,
-      completedMoves: completedMovesForSide(plyClocks.length, side),
+      playerClocks: ply == null
+          ? series
+          : [
+              for (var i = 0; i < completed; i++)
+                i == completed - 1
+                    ? seconds
+                    : i < series.length
+                    ? series[i]
+                    : null,
+            ],
+      completedMoves: completed,
     );
     return seconds + offset;
   }

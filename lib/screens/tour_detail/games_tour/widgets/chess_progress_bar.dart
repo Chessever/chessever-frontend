@@ -45,6 +45,7 @@ class ChessProgressBar extends ConsumerStatefulWidget {
 
 class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
   double oldEval = 0.5; // start at neutral midpoint
+  String? _ratedFen;
 
   @override
   Widget build(BuildContext context) {
@@ -58,9 +59,14 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
     // reports). A card whose PGN is still on its way waits for it before
     // starting the engine.
     final recorded = recordedEvalAt(pgn: game.pgn, fen: fen);
+    // Under another page (the open board), a card without its score leaves
+    // the engine alone and asks again once it is back on screen.
+    final covered = !TickerMode.valuesOf(context).enabled;
     final evalAsync = recorded != null
         ? AsyncValue.data(recorded)
-        : widget.allowStockfishFallback && !waitsForCardPgn(game)
+        : covered && _ratedFen != fen
+        ? const AsyncValue<CloudEval>.loading()
+        : widget.allowStockfishFallback && !waitsForCardPgn(ref, game)
         ? ref.watch(gameCardEvalWithStockfishFallbackProvider(fen))
         : ref.watch(gameCardEvalCacheOnlyProvider(fen));
 
@@ -69,6 +75,7 @@ class _ChessProgressBarState extends ConsumerState<ChessProgressBar> {
       error: (error, stack) => oldEval,
       data: (cloud) {
         final pv = cloud.pvs.firstOrNull;
+        if (pv != null) _ratedFen = fen;
         final normalized = normalizePvToProgressValue(pv);
         oldEval = normalized; // save for next frame
         return normalized;

@@ -682,6 +682,13 @@ class StockfishSingleton {
       _hasQueuedBoardWork ||
       (_isRunningBoardWork && _boardReachedDepth < boardHandoffDepth);
 
+  /// Whether game cards leave the engine to the board for now. A board search
+  /// with a time limit runs to its end; one without a limit lets the cards in
+  /// at [boardHandoffDepth], or they would never be rated beside it.
+  bool get boardHoldsCardsBack =>
+      hasBlockingBoardWork ||
+      (_isRunningBoardWork && _currentJob?.searchDuration != null);
+
   /// Await until the board (high-priority) engine work stops blocking, so the
   /// whole-game report only ever borrows the engine once the on-screen position
   /// has real lines. Polled + bounded so it can never wedge if a board search is
@@ -2057,21 +2064,27 @@ class StockfishSingleton {
 
   /// Stand in for a board search that is running and has reached [reachedDepth],
   /// so the [boardHandoffDepth] gate can be exercised without a native engine.
+  /// With [isCurrentPosition] false it stands in for a running card search.
   @visibleForTesting
   void debugSetRunningBoardSearchForTest({
     required String fen,
     required int reachedDepth,
     int multiPV = 3,
+    bool isCurrentPosition = true,
+    Duration? searchDuration,
+    Completer<EnhancedCloudEval>? completer,
   }) {
+    _isProcessing = true;
     _currentJob = _EvalJob(
       fen,
       20,
       'test_running_$fen',
       'test_running_$fen',
-      Completer<EnhancedCloudEval>(),
+      completer ?? Completer<EnhancedCloudEval>(),
       engineFen: stockfishEngineFen(fen)!,
       multiPV: multiPV,
-      isCurrentPosition: true,
+      isCurrentPosition: isCurrentPosition,
+      searchDuration: searchDuration,
     );
     _boardReachedDepth = reachedDepth;
   }

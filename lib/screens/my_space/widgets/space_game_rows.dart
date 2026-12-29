@@ -1,5 +1,6 @@
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever2/screens/chessboard/widgets/player_first_row_detail_widget.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -33,6 +34,7 @@ class SpaceGamePlayerRow extends StatelessWidget {
     required this.view,
     this.showClock,
     this.liveBatchKey,
+    this.liveRoundRow,
   });
 
   final GamesTourModel game;
@@ -45,17 +47,22 @@ class SpaceGamePlayerRow extends StatelessWidget {
   /// The realtime batch this game streams in; null uses [spaceLiveBatchKey].
   final LiveGamesBatchKey? liveBatchKey;
 
+  /// Newer than [game] where the feed runs late; only drawn.
+  final LiveRoundRow? liveRoundRow;
+
   @override
   Widget build(BuildContext context) {
     final side = white ? Side.white : Side.black;
+    final shown = withLiveRoundRow(game, liveRoundRow);
     return IgnorePointer(
       child: ExcludeSemantics(
         child: PlayerFirstRowDetailWidget(
           gamesTourModel: game,
+          liveRoundRow: liveRoundRow,
           isWhitePlayer: white,
-          isCurrentPlayer: game.activePlayer == side,
+          isCurrentPlayer: shown.activePlayer == side,
           playerView: view,
-          showClock: showClock ?? game.hasStarted,
+          showClock: showClock ?? shown.hasStarted,
           liveBatchKey: liveBatchKey ?? spaceLiveBatchKey(game),
           playerProfileDataSource: game.source == GameSource.supabase
               ? PlayerProfileDataSource.supabase

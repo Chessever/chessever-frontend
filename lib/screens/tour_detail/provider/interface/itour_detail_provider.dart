@@ -30,7 +30,6 @@ abstract class ITourProcessor {
 abstract class ITourSelector {
   Future<Tour> determineSelectedTour(
     List<TourModel> tourModels,
-    TourDetailViewModel? currentState,
     List<String> liveTourIds,
   );
   TourModel findBestTour(List<TourModel> tourModels, List<String> liveTourIds);

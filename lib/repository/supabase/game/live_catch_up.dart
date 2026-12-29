@@ -55,6 +55,7 @@ class LiveCatchUp {
     required this.readMarks,
     required this.readRows,
     this.onFinalRow,
+    this.isCovered,
     bool Function()? isForeground,
     DateTime Function()? now,
     Random? random,
@@ -68,6 +69,10 @@ class LiveCatchUp {
   /// A finished game's corrected row, and the status it corrects. Cards leave
   /// the stream with the result, so they get it this way.
   final void Function(LiveGameUpdate row, String? status)? onFinalRow;
+
+  /// Whether the cards read this game from the database anyway
+  /// (`LiveRoundRows`). Only streams that feed nothing but cards ask it.
+  final bool Function(String gameId)? isCovered;
 
   final bool Function() _isForeground;
   final DateTime Function() _phoneTime;
@@ -129,10 +134,14 @@ class LiveCatchUp {
   /// [open]'s rows, with what the feed lost, and opened again when it closes.
   /// The library rejoins by itself after an error, but after one failed read
   /// it closes the stream for good.
+  ///
+  /// [onlyCards] leaves games out that [isCovered]. An open board needs the
+  /// moves too, so its stream is always looked after.
   Stream<T> follow<T>({
     required Stream<T> Function() open,
     required LiveRows Function(T value) toRows,
     required T Function(LiveRows rows) fromRows,
+    bool onlyCards = false,
   }) {
     late final StreamController<T> controller;
     late final _Feed feed;
@@ -177,7 +186,11 @@ class LiveCatchUp {
 
     controller = StreamController<T>(
       onListen: () {
-        feed = _Feed(this, (rows) => controller.add(fromRows(rows)));
+        feed = _Feed(
+          this,
+          (rows) => controller.add(fromRows(rows)),
+          onlyCards: onlyCards,
+        );
         _feeds.add(feed);
         connect();
       },
@@ -250,7 +263,9 @@ class LiveCatchUp {
     final soon = _elapsed + const Duration(seconds: 3);
     final feeds = [
       for (final feed in _feeds)
-        if (feed.dueAt case final at? when at <= soon) feed,
+        if (feed.dueAt case final at?
+            when at <= soon && feed.openIds.isNotEmpty)
+          feed,
     ];
     final finals = [
       for (final look in _finals.values)
@@ -261,9 +276,10 @@ class LiveCatchUp {
       for (final look in finals) look.row.gameId,
     }.toList(growable: false);
     if (ids.isEmpty) {
-      // A game can stop counting as running between the plan and now. Never
-      // without a pause: this must not be able to turn in circles.
-      _timer = Timer(_betweenLooks, _plan);
+      // A game can stop counting as running between the plan and now, or the
+      // cards read it themselves; that can end at any time, for all readers
+      // at once. Never without a pause: this must not turn in circles.
+      _timer = Timer(_wait(_betweenLooks, _betweenLooks * 2), _plan);
       return;
     }
 
@@ -313,7 +329,7 @@ class LiveCatchUp {
     } finally {
       _looking = false;
       for (final feed in feeds) {
-        feed.looked(repaired, answered ? before[feed] : null);
+        feed.looked(repaired, answered ? before[feed] : null, ids);
       }
       _plan();
     }
@@ -344,10 +360,11 @@ class _ZeroLook {
 }
 
 class _Feed {
-  _Feed(this._owner, this._emit);
+  _Feed(this._owner, this._emit, {required this.onlyCards});
 
   final LiveCatchUp _owner;
   final void Function(LiveRows rows) _emit;
+  final bool onlyCards;
 
   /// What the stream itself holds. It sends its whole list with every change.
   LiveRows _source = const {};
@@ -389,7 +406,7 @@ class _Feed {
         if (_isRunning(row) || (!_isFinished(row) && row.lastMoveTime == null))
           row.gameId,
     ..._doubted,
-  };
+  }.where((id) => !onlyCards || !(_owner.isCovered?.call(id) ?? false));
 
   Duration? get dueAt {
     final running = _hasRunning;
@@ -545,10 +562,16 @@ class _Feed {
   }
 
   /// After a look that this stream was due for.
-  void looked(Set<String> repaired, Map<String, int>? answered) {
+  void looked(
+    Set<String> repaired,
+    Map<String, int>? answered,
+    List<String> asked,
+  ) {
     final now = _owner._elapsed;
     _soonAt = null;
-    _doubted.removeWhere((id) => answered?[id] == revisions[id]);
+    _doubted.removeWhere(
+      (id) => asked.contains(id) && answered?[id] == revisions[id],
+    );
     _sweepAt = now + _owner._wait(LiveCatchUp._sweep);
     // One find proves the feed broken for every game of this look.
     final found = repaired.isNotEmpty;

@@ -69,6 +69,12 @@ class BoardGameCardWrapperWidget extends ConsumerWidget {
       batchKey: effectiveLiveBatchKey,
       streamEnabled: streamEnabled,
     );
+    final liveRoundRow = watchLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: effectiveLiveBatchKey,
+      streamEnabled: streamEnabled,
+    );
     final effectiveAllowStockfishFallback =
         streamEnabled &&
         allowStockfishFallback &&
@@ -87,6 +93,7 @@ class BoardGameCardWrapperWidget extends ConsumerWidget {
     return ChessBoardFromFENNew(
       key: ValueKey('board_game_${liveGame.gameId}'),
       gamesTourModel: liveGame,
+      liveRoundRow: liveRoundRow,
       onChanged: () => onChangedWithLiveGames(getUpdatedGamesList()),
       pinnedIds: pinnedIds,
       onPinToggle: onPinToggle,

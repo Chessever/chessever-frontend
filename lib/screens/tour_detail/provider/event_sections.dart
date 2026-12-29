@@ -9,11 +9,13 @@ final RegExp _women = RegExp(
   caseSensitive: false,
 );
 
+bool isWomenSection(Tour tour) => _women.hasMatch(tour.name);
+
 /// The stronger section first, Open before Women.
 int _byStrength(Tour a, Tour b) {
   final byElo = (b.avgElo ?? 0).compareTo(a.avgElo ?? 0);
   if (byElo != 0) return byElo;
-  int women(Tour tour) => _women.hasMatch(tour.name) ? 1 : 0;
+  int women(Tour tour) => isWomenSection(tour) ? 1 : 0;
   return women(a).compareTo(women(b));
 }
 
