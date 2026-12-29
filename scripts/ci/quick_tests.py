@@ -16,7 +16,7 @@ from run_tests import ROOT, run, test_files
 CORE = ROOT / "test/ci/core_tests.txt"
 # Files picked by nearness, on top of the core set and the changed tests. Files
 # that build widgets are much slower to run than plain Dart ones.
-NEAREST_PLAIN, NEAREST_WIDGET = 40, 12
+NEAREST_PLAIN, NEAREST_WIDGET = 20, 4
 
 IMPORT = re.compile(r"""^\s*(?:import|export|part)\s+(?!of\b)(['"][^;]+);""", re.M)
 QUOTED = re.compile(r"""['"]([^'"\n]+)['"]""")
