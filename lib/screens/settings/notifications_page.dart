@@ -471,7 +471,10 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage>
           if (PlayerAlerts.ownOf(p.metadata) case final own?)
             notifier.updateMetadata(p.id, {
               kFavoriteAlertsKey: alerts
-                  .ownAfterUseForAll(own, everyGame: everyGame)
+                  .ownAfterUseForAll(
+                    own,
+                    everyGame: everyGame || !_offersEveryGame(p),
+                  )
                   ?.toJson(),
             }),
       ]);

@@ -128,6 +128,15 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
   }
 
   Future<List<FavoritePlayer>> _fetchFromSupabase(String userId) async {
+    final players = await _readFromSupabase(userId);
+    // Cache locally in background (Supabase stays primary path)
+    if (_supabase.auth.currentUser?.id == userId) {
+      unawaited(_cachePlayers(players));
+    }
+    return players;
+  }
+
+  Future<List<FavoritePlayer>> _readFromSupabase(String userId) async {
     final response = await _supabase
         .from('user_favorite_players')
         .select()
@@ -137,9 +146,6 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     final players = (response as List)
         .map((json) => FavoritePlayer.fromSupabase(json))
         .toList();
-
-    // Cache locally in background (Supabase stays primary path)
-    unawaited(_cachePlayers(players));
     debugPrint(
       '[FavoritePlayers] Fetched ${players.length} players from Supabase',
     );
@@ -552,9 +558,10 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) return;
       final untouched = _metadataWrites.untouched();
-      final fresh = await _fetchFromSupabase(userId);
+      final fresh = await _readFromSupabase(userId);
       if (!_alive || !untouched()) return;
       if (_supabase.auth.currentUser?.id != userId) return;
+      unawaited(_cachePlayers(fresh));
       if (_hasDifferentPlayers(state.valueOrNull ?? const [], fresh)) {
         state = AsyncValue.data(fresh);
       }
