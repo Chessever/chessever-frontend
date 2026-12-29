@@ -6,6 +6,8 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_player_marks.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/player_form_marks.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -471,6 +473,15 @@ class _TopSection extends ConsumerWidget {
     final whiteWon = decisive && !_hidesSpoilers(ref, matchComparison.game)
         ? status == GameStatus.whiteWins
         : null;
+    PlayerForm? formOf(PlayerCard player, {required bool isWhite}) =>
+        EventPlayerMarks.formOf(
+          context,
+          gameId: matchComparison.game.gameId,
+          fideId: player.fideId,
+          name: player.name,
+          lost:
+              status == (isWhite ? GameStatus.blackWins : GameStatus.whiteWins),
+        );
     return GameCardFrame.playerStrip(
       context,
       child: Row(
@@ -480,6 +491,7 @@ class _TopSection extends ConsumerWidget {
             child: _GamesRound(
               player: player1,
               won: whiteWon == null ? null : whiteWon == player1IsWhite,
+              form: formOf(player1, isWhite: player1IsWhite),
               tourId: matchComparison.game.tourId,
               pieceColor:
                   showPieceColorMarks
@@ -500,6 +512,7 @@ class _TopSection extends ConsumerWidget {
               player: player2,
               won: whiteWon == null ? null : whiteWon != player1IsWhite,
               atEnd: true,
+              form: formOf(player2, isWhite: !player1IsWhite),
               tourId: matchComparison.game.tourId,
               pieceColor:
                   showPieceColorMarks
@@ -932,7 +945,11 @@ class _GamesRound extends ConsumerWidget {
     this.pieceColor,
     this.won,
     this.atEnd = false,
+    this.form,
   });
+
+  /// Why the player wears a flame or a shield after the rating, if they do.
+  final PlayerForm? form;
 
   /// The right-hand player, set against the card's right edge.
   final bool atEnd;
@@ -988,6 +1005,17 @@ class _GamesRound extends ConsumerWidget {
         fontWeight: won == true ? FontWeight.w700 : null,
       ),
     );
+    final rating = Text(
+      [
+        if (player.title.trim().isNotEmpty) player.title.trim(),
+        if (player.rating > 0) '${player.rating}',
+      ].join(' '),
+      style: AppTypography.textXsMedium.copyWith(color: ratingColor),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.fade,
+    );
+    final form = this.form;
     final color = pieceColor;
     return Column(
       crossAxisAlignment: atEnd
@@ -1018,16 +1046,17 @@ class _GamesRound extends ConsumerWidget {
             ),
             SizedBox(width: 4.w),
             Flexible(
-              child: Text(
-                [
-                  if (player.title.trim().isNotEmpty) player.title.trim(),
-                  if (player.rating > 0) '${player.rating}',
-                ].join(' '),
-                style: AppTypography.textXsMedium.copyWith(color: ratingColor),
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.fade,
-              ),
+              child: switch (form) {
+                null => rating,
+                // The rating takes the tap too: the marks alone are small.
+                final form => PlayerFormMarks(
+                  form: form,
+                  size: 13.ic,
+                  // This strip is light in both themes.
+                  onLight: true,
+                  leading: rating,
+                ),
+              },
             ),
           ],
         ),

@@ -218,6 +218,9 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
   /// The event's rounds as the last full load had them.
   Map<String, DateTime?> _roundStarts = const <String, DateTime?>{};
+
+  /// When each of the event's rounds starts, by round id.
+  Map<String, DateTime?> get roundStarts => _roundStarts;
   final Map<String, DateTime> _followRoundUntil = <String, DateTime>{};
   int _checksUntilWholeEvent = 0;
   DateTime? _wholeEventReadAt;
