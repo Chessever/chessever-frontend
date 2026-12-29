@@ -81,6 +81,7 @@ import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:chessever2/widgets/games_section_header.dart';
+import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -1408,6 +1409,12 @@ class _AppBar extends ConsumerWidget {
                       request: savedRequest,
                     ),
                   ),
+                  if (savedFavorite != null)
+                    starNotificationsMenuAction(
+                      context: menuContext,
+                      favorite: savedFavorite,
+                      surface: 'smart_event',
+                    ),
                   LibraryMenuAction(
                     icon: Icons.notifications_outlined,
                     label: 'Starred Smart Events',

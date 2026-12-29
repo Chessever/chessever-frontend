@@ -1,6 +1,8 @@
 import 'package:chessever2/providers/favorite_events_provider.dart';
+import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart';
+import 'package:chessever2/screens/settings/widgets/notification_rows.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -241,6 +243,41 @@ class _CollectionAuthorSubscribeButtonState
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The bell beside Subscribed: whether this author's new books and videos
+/// ring. Not there before the author is starred.
+class CollectionAuthorBell extends ConsumerWidget {
+  const CollectionAuthorBell({super.key, required this.author});
+
+  final CollectionAuthor author;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final star = collectionAuthorFavorite(
+      ref.watch(favoriteEventsProvider).valueOrNull ?? const [],
+      author,
+    );
+    if (star == null) return const SizedBox.shrink();
+    final on = starRings(
+      star,
+      ref.watch(notificationPreferencesProvider).valueOrNull,
+    );
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: 4.sp),
+      child: NotifBell(
+        name: author.name,
+        on: on,
+        onTap: () => setStarNotifications(
+          container: ProviderScope.containerOf(context, listen: false),
+          messenger: ScaffoldMessenger.maybeOf(context),
+          favorite: star,
+          enabled: !on,
+          surface: 'author_about',
         ),
       ),
     );

@@ -4,6 +4,7 @@ import 'package:chessever2/providers/event_mute_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/notification_permission_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
+import 'package:chessever2/providers/starred_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
@@ -12,7 +13,6 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/event_time_control.dart';
-import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -21,7 +21,6 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/event_card/event_context_menu.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
-import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -59,8 +58,12 @@ Set<TimeControlBucket> starAlertKinds(
 /// When the alerts of an event come, in a few words.
 @visibleForTesting
 String starAlertsNote(EventAlerts alerts) {
-  if (alerts.start) return 'When each round starts';
   final reminder = '${alerts.reminder} min before each round';
+  if (alerts.start) {
+    return alerts.reminder > 0
+        ? '$reminder, and when it starts'
+        : 'When each round starts';
+  }
   if (!alerts.result) return reminder;
   return alerts.reminder > 0
       ? '$reminder, and its result'
@@ -77,7 +80,7 @@ String starAlertsNote(EventAlerts alerts) {
 }) {
   final silent = {
     // An event with its own alerts stands above the account's time controls.
-    if (preferences != null && EventAlerts.ownOf(star.metadata) == null)
+    if (preferences != null && ownEventAlerts(star) == null)
       for (final kind in kinds)
         if (!switch (kind) {
           TimeControlBucket.classical => preferences.seClassical,
@@ -91,7 +94,7 @@ String starAlertsNote(EventAlerts alerts) {
     // Unknown (null) is not a refusal: say nothing until the phone answers.
     hold = StarAlertsHold.phone;
   } else if (!starNotificationsEnabled(star) ||
-      EventAlerts.ownOf(star.metadata)?.isQuiet == true ||
+      eventAlertsOf(star, preferences).isQuiet ||
       muted ||
       preferences?.favoriteEventAlerts == false) {
     hold = StarAlertsHold.choice;
@@ -183,16 +186,10 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
     final stars = ref.watch(favoriteEventsProvider);
     // Not drawn as unstarred while the stars are still being read.
     if (!stars.hasValue && stars.isLoading) return SizedBox(height: 52.h);
-    final alias = calendarEventFavoriteIdFromName(widget.broadcast.name);
-    final star = stars.valueOrNull?.firstWhereOrNull(
-      (star) => [id, alias].any(
-        (candidate) => favoriteEventMatchesId(
-          storedEventId: star.eventId,
-          candidateId: candidate,
-          eventName: star.eventName,
-          metadata: star.metadata,
-        ),
-      ),
+    final star = eventStarFor(
+      stars.valueOrNull ?? const [],
+      id: id,
+      name: widget.broadcast.name,
     );
 
     if (star == null) {
@@ -216,11 +213,12 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
       );
     }
 
+    final preferences = ref.watch(notificationPreferencesProvider).valueOrNull;
     final (:hold, :silent) = resolveStarAlerts(
       star: star,
       muted: ref.watch(eventMuteProvider(id)).valueOrNull ?? false,
       permission: ref.watch(notificationPermissionProvider).valueOrNull,
-      preferences: ref.watch(notificationPreferencesProvider).valueOrNull,
+      preferences: preferences,
       kinds: widget.kinds,
     );
     final kindNames = [
@@ -231,9 +229,7 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
     final (title, note) = switch (hold) {
       StarAlertsHold.none => (
         'Starred. Alerts on',
-        starAlertsNote(
-          EventAlerts.ownOf(star.metadata) ?? const EventAlerts(),
-        ),
+        starAlertsNote(eventAlertsOf(star, preferences)),
       ),
       StarAlertsHold.phone => (
         'Starred. No alerts yet',

@@ -7,8 +7,10 @@ import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/providers/starred_events_provider.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/favorites/favorite_metadata.dart';
+import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
+import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -56,7 +58,11 @@ void main() {
         expect(request.url.path, '/rest/v1/user_notification_preferences');
         if (request.method == 'GET') {
           if (failRead) {
-            return http.Response('{"message":"offline"}', 400, request: request);
+            return http.Response(
+              '{"message":"offline"}',
+              400,
+              request: request,
+            );
           }
           final owner = request.url.queryParameters['user_id']!.substring(3);
           return http.Response(
@@ -254,23 +260,33 @@ void main() {
       expect(writes, isEmpty);
     },
   );
-  test('an unrelated game preference save cannot restore stale News state from another device', () async {
-    final c = device(); addTearDown(c.dispose);
-    await c.read(notificationPreferencesProvider.future);
-    accounts['account-a']!['favorite_player_news_alerts'] = false;
-    await c.read(notificationPreferencesProvider.notifier).setHeadsUpAlerts(true);
-    expect(writes.single.containsKey('favorite_player_news_alerts'), false);
-    expect(accounts['account-a']!['favorite_player_news_alerts'], false);
-  });
-  test('disable all includes News even when this device has a stale disabled value', () async {
-    accounts['account-a']!['favorite_player_news_alerts'] = false;
-    final c = device(); addTearDown(c.dispose);
-    await c.read(notificationPreferencesProvider.future);
-    accounts['account-a']!['favorite_player_news_alerts'] = true;
-    await c.read(notificationPreferencesProvider.notifier).disableAll();
-    expect(writes.single['favorite_player_news_alerts'], false);
-    expect(accounts['account-a']!['favorite_player_news_alerts'], false);
-  });
+  test(
+    'an unrelated game preference save cannot restore stale News state from another device',
+    () async {
+      final c = device();
+      addTearDown(c.dispose);
+      await c.read(notificationPreferencesProvider.future);
+      accounts['account-a']!['favorite_player_news_alerts'] = false;
+      await c
+          .read(notificationPreferencesProvider.notifier)
+          .setHeadsUpAlerts(true);
+      expect(writes.single.containsKey('favorite_player_news_alerts'), false);
+      expect(accounts['account-a']!['favorite_player_news_alerts'], false);
+    },
+  );
+  test(
+    'disable all includes News even when this device has a stale disabled value',
+    () async {
+      accounts['account-a']!['favorite_player_news_alerts'] = false;
+      final c = device();
+      addTearDown(c.dispose);
+      await c.read(notificationPreferencesProvider.future);
+      accounts['account-a']!['favorite_player_news_alerts'] = true;
+      await c.read(notificationPreferencesProvider.notifier).disableAll();
+      expect(writes.single['favorite_player_news_alerts'], false);
+      expect(accounts['account-a']!['favorite_player_news_alerts'], false);
+    },
+  );
 
   group('after the choices failed to load and this phone has no copy', () {
     late Map<String, dynamic> saved;
@@ -623,21 +639,24 @@ void main() {
       expect(filed, [('made', true)]);
     });
 
-    test('stays with a guest who becomes the account, with the same id', () async {
-      for (final yes in [true, false]) {
-        filed.clear();
-        known = null;
-        account = guest();
-        await answers.finish(yes);
-        expect(filed, isEmpty);
-        answers.guestUpgrades('guest');
-        // Days later: not a new user to the server, but the same person.
-        account = real('guest', isNew: false);
-        await answers.retry();
-        await answers.retry();
-        expect(filed, [('guest', yes)]);
-      }
-    });
+    test(
+      'stays with a guest who becomes the account, with the same id',
+      () async {
+        for (final yes in [true, false]) {
+          filed.clear();
+          known = null;
+          account = guest();
+          await answers.finish(yes);
+          expect(filed, isEmpty);
+          answers.guestUpgrades('guest');
+          // Days later: not a new user to the server, but the same person.
+          account = real('guest', isNew: false);
+          await answers.retry();
+          await answers.retry();
+          expect(filed, [('guest', yes)]);
+        }
+      },
+    );
 
     test('a no follows them to an account they had, a yes does not', () async {
       await upgrade(false, isNew: false);
@@ -723,30 +742,102 @@ void main() {
     expect(all.ownAfterUseForAll(all, everyGame: false), isNull);
   });
 
-  test('a star from the calendar stays listed until its event is over', () {
-    final now = DateTime.utc(2026, 12, 29);
-    expect(
-      upcomingStars(
-        {
-          'cal_event_tata_steel_2027': 'Jan 15 - 31, 2027',
-          'cal_event_match_2026': 'Nov 22 - 12 Dec, 2026',
-          'cal_event_no_dates': null,
-          'broadcast': 'Dec 1 - 3, 2026',
-          'over': 'Jan 15 - 31, 2027',
-        },
-        {
-          'broadcast': (start: now, end: now),
-          'over': (
-            start: DateTime.utc(2026, 12),
-            end: DateTime.utc(2026, 12, 9),
-          ),
-        },
-        now,
-      ),
-      ['broadcast', 'cal_event_tata_steel_2027', 'cal_event_no_dates'],
-    );
-    final across = starredEventDays('Dec 28 - 5 Jan, 2027')!;
-    expect(across.start, DateTime.utc(2026, 12, 28));
-    expect(starredEventDays('Dec 28, 2026 - Jan 5, 2027'), across);
+  group('what every starred event sends', () {
+    FavoriteEvent star(Map<String, dynamic> metadata, [String id = 'ev']) =>
+        FavoriteEvent(
+          id: id,
+          userId: 'account-a',
+          eventId: id,
+          eventName: 'Event',
+          metadata: metadata,
+          createdAt: DateTime.utc(2026),
+          updatedAt: DateTime.utc(2026),
+        );
+
+    test('a database without the columns still gives every choice', () async {
+      client = SupabaseClient(
+        'https://fixture.invalid',
+        'synthetic-public-key',
+        httpClient: MockClient((request) async {
+          final old = !request.url.queryParameters['select']!.contains(
+            'se_start',
+          );
+          return http.Response(
+            old
+                ? '{"favorite_event_alerts":false,"se_blitz":false}'
+                : '{"code":"42703","message":"column does not exist"}',
+            old ? 200 : 400,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          );
+        }),
+      );
+      final phone = device(_MemoryCache());
+      addTearDown(phone.dispose);
+      final prefs = await phone.read(notificationPreferencesProvider.future);
+      expect(prefs.favoriteEventAlerts, isFalse);
+      expect(prefs.seBlitz, isFalse);
+      expect(prefs.eventChoices, isFalse);
+      expect(prefs.asksEventChoices, isFalse);
+    });
+
+    test('quick taps save the last one, and only its columns', () async {
+      final phone = device(_MemoryCache());
+      addTearDown(phone.dispose);
+      final prefs = await phone.read(notificationPreferencesProvider.future);
+      expect(prefs.asksEventChoices, isTrue);
+      final notifier = phone.read(notificationPreferencesProvider.notifier);
+      const last = EventAlerts(start: false, result: false, reminder: 5);
+      await Future.wait([
+        notifier.setEventAlerts(const EventAlerts(start: false)),
+        notifier.setEventAlerts(last),
+      ]);
+      expect(writes.last, {
+        'user_id': 'account-a',
+        'se_start': false,
+        'se_result': false,
+        'se_reminder_minutes': 5,
+      });
+      final now = phone.read(notificationPreferencesProvider).requireValue;
+      expect(now.eventAlerts, last);
+      expect(now.asksEventChoices, isFalse);
+
+      failWrite = true;
+      await expectLater(
+        notifier.setEventAlerts(const EventAlerts()),
+        throwsA(anything),
+      );
+      expect(
+        phone.read(notificationPreferencesProvider).requireValue.eventAlerts,
+        last,
+      );
+    });
+
+    test('a yes to one event rings whatever the account chose', () {
+      const base = NotificationPreferences.defaults;
+      final off = base.copyWith(
+        seStart: false,
+        seResult: false,
+        seReminderMinutes: 0,
+      );
+      EventAlerts? yes(NotificationPreferences prefs, [String? speed]) =>
+          eventAlertsForYes(prefs, eventId: 'ev', timeControl: speed);
+      expect(yes(base), isNull);
+      expect(yes(off), const EventAlerts());
+      expect(yes(base.copyWith(seBlitz: false), 'blitz'), const EventAlerts());
+
+      expect(starRings(star(const {}), base), isTrue);
+      expect(starRings(star(const {}), off), isFalse);
+      expect(starRings(star(const {'starAlertsOptIn': false}), base), isFalse);
+      expect(
+        starRings(star({kFavoriteAlertsKey: yes(off)!.toJson()}), off),
+        isTrue,
+      );
+      // One start and one result a day: only its bell counts.
+      final world = kBellOnlyEvents.first;
+      expect(starRings(star(const {}, world), off), isTrue);
+      // All starred events off leaves authors alone.
+      expect(starRings(star(const {}, 'collection_author:7'), off), isTrue);
+    });
   });
 }

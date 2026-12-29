@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
@@ -276,33 +277,7 @@ class NotifBellRow extends StatelessWidget {
                 ),
               ),
             ),
-            Semantics(
-              enabled: true,
-              toggled: on,
-              label: 'Notifications for $name',
-              excludeSemantics: true,
-              onTap: onBell,
-              child: InkResponse(
-                radius: 26.sp,
-                onTap: () {
-                  HapticFeedbackService.selection();
-                  onBell();
-                },
-                child: SizedBox(
-                  width: 56.sp,
-                  height: 56.sp,
-                  child: Icon(
-                    !on
-                        ? Icons.notifications_off_outlined
-                        : loud
-                        ? Icons.notifications_active_rounded
-                        : Icons.notifications_rounded,
-                    size: 26.ic,
-                    color: on ? colors.accentText : colors.textTertiary,
-                  ),
-                ),
-              ),
-            ),
+            NotifBell(name: name, on: on, loud: loud, onTap: onBell),
           ],
         ),
         AnimatedSize(
@@ -320,27 +295,130 @@ class NotifBellRow extends StatelessWidget {
   }
 }
 
+/// The bell itself, alone on a page or at the end of a [NotifBellRow].
+class NotifBell extends StatelessWidget {
+  const NotifBell({
+    super.key,
+    required this.name,
+    required this.on,
+    required this.onTap,
+    this.loud = false,
+  });
+
+  final String name;
+  final bool on;
+  final bool loud;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    enabled: true,
+    toggled: on,
+    label: 'Notifications for $name',
+    excludeSemantics: true,
+    onTap: onTap,
+    child: InkResponse(
+      radius: 26.sp,
+      onTap: () {
+        HapticFeedbackService.selection();
+        onTap();
+      },
+      child: SizedBox(
+        width: 56.sp,
+        height: 56.sp,
+        child: Icon(
+          !on
+              ? Icons.notifications_off_outlined
+              : loud
+              ? Icons.notifications_active_rounded
+              : Icons.notifications_rounded,
+          size: 26.ic,
+          color: on ? context.colors.accentText : context.colors.textTertiary,
+        ),
+      ),
+    ),
+  );
+}
+
+/// What starred events send, as buttons: Start, Result and Reminder, and how
+/// long before while the reminder is on.
+List<({String? title, List<List<NotifChoice>> rows})> eventAlertGroups(
+  EventAlerts alerts, {
+  String? title,
+  required ValueChanged<EventAlerts> onChoose,
+}) {
+  NotifChoice choice(String label, bool on, EventAlerts next) =>
+      (label: label, on: on, onTap: () => onChoose(next));
+  return [
+    (
+      title: title,
+      rows: [
+        [
+          choice('Start', alerts.start, alerts.copyWith(start: !alerts.start)),
+          choice(
+            'Result',
+            alerts.result,
+            alerts.copyWith(result: !alerts.result),
+          ),
+          choice(
+            'Reminder',
+            alerts.reminder > 0,
+            alerts.copyWith(
+              reminder: alerts.reminder > 0 ? 0 : kDefaultReminderMinutes,
+            ),
+          ),
+        ],
+      ],
+    ),
+    if (alerts.reminder > 0)
+      (
+        title: 'Remind me before it starts',
+        rows: [
+          [
+            for (final minutes in kReminderMinutes)
+              choice(
+                '$minutes min',
+                alerts.reminder == minutes,
+                alerts.copyWith(reminder: minutes),
+              ),
+          ],
+        ],
+      ),
+  ];
+}
+
 typedef NotifChoice = ({String label, bool on, VoidCallback onTap});
 
 /// The choices of one open row: a line of text, then equal buttons.
 class NotifChoices extends StatelessWidget {
-  const NotifChoices({super.key, required this.groups, this.footer});
+  const NotifChoices({
+    super.key,
+    required this.groups,
+    this.footer,
+    this.inset = true,
+  });
 
-  final List<({String title, List<List<NotifChoice>> rows})> groups;
+  final List<({String? title, List<List<NotifChoice>> rows})> groups;
   final Widget? footer;
+
+  /// Whether it keeps the room of a card's rows around itself.
+  final bool inset;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(14.sp, 2.sp, 14.sp, 16.sp),
+    padding: inset
+        ? EdgeInsets.fromLTRB(14.sp, 2.sp, 14.sp, 16.sp)
+        : EdgeInsets.zero,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (index, group) in groups.indexed) ...[
           if (index > 0) SizedBox(height: 14.sp),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 2.sp),
-            child: Text(group.title, style: _note(context)),
-          ),
+          if (group.title case final title?)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2.sp),
+              child: Text(title, style: _note(context)),
+            ),
           for (final row in group.rows) ...[
             SizedBox(height: 8.sp),
             Row(

@@ -6,8 +6,10 @@ import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/notification_permission_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
+import 'package:chessever2/providers/starred_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
+import 'package:chessever2/screens/settings/widgets/notification_rows.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
@@ -64,6 +66,63 @@ Future<bool> askStarNotifications(
   return choice == true;
 }
 
+/// Asked once per account, after its first "Notify me" for an event: what
+/// starred events send from now on. Dismissing keeps [current].
+Future<EventAlerts> askStarredEventAlerts(
+  BuildContext context,
+  EventAlerts current,
+) async {
+  var alerts = current;
+  final done = await showAlertModal<bool>(
+    context: context,
+    child: StatefulBuilder(
+      builder: (popup, setState) => SmoothConfirmCard(
+        title: 'What should starred events send you?',
+        content: AnimatedSize(
+          duration: MediaQuery.disableAnimationsOf(popup)
+              ? Duration.zero
+              : const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: NotifChoices(
+            inset: false,
+            groups: eventAlertGroups(
+              alerts,
+              // They just said yes: one of them stays on.
+              onChoose: (next) {
+                if (!next.isQuiet) setState(() => alerts = next);
+              },
+            ),
+          ),
+        ),
+        confirmText: 'Done',
+        cancelText: null,
+        onConfirm: () => Navigator.pop(popup, true),
+        onCancel: () => Navigator.pop(popup),
+      ),
+    ),
+  );
+  return done == true ? alerts : current;
+}
+
+/// Makes [alerts] what every starred event sends. The account first: an
+/// event's own choice is only cleared for one that was saved.
+Future<void> setStarredEventAlerts(
+  ProviderContainer container,
+  EventAlerts alerts,
+) async {
+  await container
+      .read(notificationPreferencesProvider.notifier)
+      .setEventAlerts(alerts);
+  final stars = await container.read(favoriteEventsProvider.future);
+  final notifier = container.read(favoriteEventsProvider.notifier);
+  await Future.wait([
+    for (final star in stars)
+      if (isEventStar(star) && star.metadata[kFavoriteAlertsKey] != null)
+        notifier.updateMetadata(star.eventId, {kFavoriteAlertsKey: null}),
+  ]);
+}
+
 /// [notify] answers the alerts question for a control that already asked it
 /// ("Star and remind me"): no dialog, and no snack when the phone blocks
 /// notifications, because that control shows it in place.
@@ -98,15 +157,65 @@ Future<bool> toggleEventStarWithNotifications({
             context,
             subject: StarNotificationSubject.event,
           ));
+  final prefs = wantsAlerts
+      ? await container
+            .read(notificationPreferencesProvider.future)
+            .then<NotificationPreferences?>((p) => p, onError: (_, _) => null)
+      : null;
+  final bellOnly = kBellOnlyEvents.contains(eventId);
+  // Not after "Star and remind me", which must not be followed by a question.
+  final chosen =
+      notify == null &&
+          !bellOnly &&
+          prefs != null &&
+          prefs.asksEventChoices &&
+          context.mounted
+      ? await askStarredEventAlerts(context, prefs.eventAlerts)
+      : null;
+  if (chosen != null) {
+    try {
+      // Before the star, which may need a choice of its own beside it.
+      await setStarredEventAlerts(container, chosen);
+    } catch (_) {
+      // Not saved: the next "Notify me" asks again.
+      if (messenger != null && messenger.mounted) {
+        showAppSnackOn(
+          messenger,
+          'Could not save your choice. Try again.',
+          tone: AppSnackTone.danger,
+        );
+      }
+    }
+  }
+  final own = prefs == null
+      ? null
+      : eventAlertsForYes(
+          container.read(notificationPreferencesProvider).valueOrNull ?? prefs,
+          eventId: eventId,
+          timeControl: timeControl,
+        );
   await notifier.addFavorite(
     eventId: eventId,
     eventName: eventName,
     timeControl: timeControl,
     maxAvgElo: maxAvgElo,
     dates: dates,
-    extraMetadata: {kFavoriteAlertChoiceKey: wantsAlerts},
+    extraMetadata: {
+      kFavoriteAlertChoiceKey: wantsAlerts,
+      kFavoriteAlertsKey: ?own?.toJson(),
+    },
   );
   if (wantsAlerts) {
+    // An event muted before it was starred again would stay silent.
+    final star = eventStarFor(
+      container.read(favoriteEventsProvider).valueOrNull ?? const [],
+      id: eventId,
+      name: eventName,
+    );
+    await unmuteEvent(
+      container,
+      star?.eventId ?? eventId,
+    ).catchError((Object _) {});
     await activateEventStarNotifications(
       container: container,
       messenger: notify == null ? messenger : null,
@@ -124,19 +233,26 @@ Future<void> turnOnEventStarAlerts({
   required FavoriteEvent star,
   required String groupBroadcastId,
 }) async {
-  // Its own choice with nothing left in it holds them back as well.
-  final quiet = EventAlerts.ownOf(star.metadata)?.isQuiet == true;
-  if (quiet || !starNotificationsEnabled(star)) {
-    await container.read(favoriteEventsProvider.notifier).updateMetadata(
-      star.eventId,
-      {
-        kFavoriteAlertChoiceKey: true,
-        if (quiet) kFavoriteAlertsKey: const EventAlerts().toJson(),
-      },
-    );
+  final prefs = await container.read(notificationPreferencesProvider.future);
+  // Its own choice with nothing left in it holds them back as well, and so do
+  // the account's when they send nothing for this event.
+  final own = ownEventAlerts(star);
+  final needs = own == null || own.isQuiet
+      ? eventAlertsForYes(
+          prefs,
+          eventId: star.eventId,
+          timeControl: star.metadata['timeControl'] as String?,
+        )
+      : own;
+  if (needs != own || !starNotificationsEnabled(star)) {
+    await container
+        .read(favoriteEventsProvider.notifier)
+        .updateMetadata(star.eventId, {
+          kFavoriteAlertChoiceKey: true,
+          if (needs != own) kFavoriteAlertsKey: needs?.toJson(),
+        });
   }
   await unmuteEvent(container, groupBroadcastId);
-  final prefs = await container.read(notificationPreferencesProvider.future);
   if (!prefs.favoriteEventAlerts) {
     await container
         .read(notificationPreferencesProvider.notifier)
@@ -149,7 +265,29 @@ Future<void> turnOnEventStarAlerts({
   }
 }
 
-/// Sets whether the starred row [eventId] notifies, and when turning it on
+/// Whether [star] rings as things stand, for the switch in a menu and the
+/// bell on a page. A collection's goes by its own answer alone.
+bool starRings(
+  FavoriteEvent star,
+  NotificationPreferences? prefs, {
+  bool muted = false,
+}) {
+  if (!starNotificationsEnabled(star) || muted) return false;
+  if (_isCollectionStar(star)) return true;
+  if (prefs?.favoriteEventAlerts == false) return false;
+  return !isEventStar(star) ||
+      !eventAlertsOf(star, prefs).isQuiet &&
+          (ownEventAlerts(star) != null ||
+              kBellOnlyEvents.contains(star.eventId) ||
+              (prefs?.eventSpeedOn(star.metadata['timeControl'] as String?) ??
+                  true));
+}
+
+bool _isCollectionStar(FavoriteEvent star) =>
+    star.eventId.startsWith('collection:') ||
+    star.metadata['kind'] == 'collection';
+
+/// Sets whether the starred row [favorite] notifies, and when turning it on
 /// makes sure this account and this device can actually be reached.
 ///
 /// Takes the container and the messenger rather than a `ref` and a
@@ -159,7 +297,7 @@ Future<void> turnOnEventStarAlerts({
 Future<void> setStarNotifications({
   required ProviderContainer container,
   required ScaffoldMessengerState? messenger,
-  required String eventId,
+  required FavoriteEvent favorite,
   required bool enabled,
   required String surface,
   bool confirm = false,
@@ -169,11 +307,24 @@ Future<void> setStarNotifications({
     showAppSnackOn(messenger, message, tone: tone);
   }
 
+  final event = isEventStar(favorite);
   try {
-    await container.read(favoriteEventsProvider.notifier).updateMetadata(
-      eventId,
-      {kStarNotificationsKey: enabled},
-    );
+    if (event && enabled) {
+      await turnOnEventStarAlerts(
+        container: container,
+        star: favorite,
+        groupBroadcastId: favorite.eventId,
+      );
+    } else {
+      await container
+          .read(favoriteEventsProvider.notifier)
+          .updateMetadata(favorite.eventId, {
+            _isCollectionStar(favorite)
+                    ? kStarNotificationsKey
+                    : kFavoriteAlertChoiceKey:
+                enabled,
+          });
+    }
   } catch (error) {
     snack(
       userFacingError(
@@ -192,7 +343,8 @@ Future<void> setStarNotifications({
     if (confirm) snack('Notifications turned off');
     return;
   }
-  final reachable = await _makeReachable(container, messenger);
+  // An event's has already asked the phone.
+  final reachable = event || await _makeReachable(container, messenger);
   if (reachable && confirm) snack('Notifications turned on');
 }
 
@@ -297,8 +449,15 @@ LibraryMenuAction starNotificationsMenuAction({
   required FavoriteEvent? favorite,
   required String surface,
 }) {
-  final enabled = favorite != null && starNotificationsEnabled(favorite);
   final container = ProviderScope.containerOf(context, listen: false);
+  final enabled =
+      favorite != null &&
+      (_isCollectionStar(favorite)
+          ? starNotificationsEnabled(favorite)
+          : starRings(
+              favorite,
+              container.read(notificationPreferencesProvider).valueOrNull,
+            ));
   final messenger = ScaffoldMessenger.maybeOf(context);
   return LibraryMenuAction(
     icon: enabled
@@ -312,7 +471,7 @@ LibraryMenuAction starNotificationsMenuAction({
       await setStarNotifications(
         container: container,
         messenger: messenger,
-        eventId: favorite.eventId,
+        favorite: favorite,
         enabled: !enabled,
         surface: surface,
         confirm: true,

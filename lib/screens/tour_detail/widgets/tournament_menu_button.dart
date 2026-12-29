@@ -3,6 +3,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/event_mute_provider.dart';
+import 'package:chessever2/providers/favorite_events_provider.dart';
+import 'package:chessever2/providers/notification_preferences_provider.dart';
+import 'package:chessever2/providers/starred_events_provider.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/group_event/widget/appbar_icons_widget.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
@@ -33,6 +36,7 @@ import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/event_card/event_context_menu.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
+import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
@@ -93,6 +97,7 @@ class TournamentMenuButton extends ConsumerWidget {
     final groupBroadcastId = tourData.aboutTourModel.groupBroadcastId;
     if (groupBroadcastId != null && groupBroadcastId.isNotEmpty) {
       ref.watch(eventMuteProvider(groupBroadcastId));
+      ref.watch(notificationPreferencesProvider);
     }
     final isGamesTab =
         ref.watch(selectedTourModeProvider) == TournamentDetailScreenMode.games;
@@ -272,25 +277,75 @@ class TournamentMenuButton extends ConsumerWidget {
     // Notifications
     final groupBroadcastId = tourData.aboutTourModel.groupBroadcastId;
     if (groupBroadcastId != null && groupBroadcastId.isNotEmpty) {
+      final event = ref.read(selectedBroadcastModelProvider);
+      final star = eventStarFor(
+        ref.read(favoriteEventsProvider).valueOrNull ?? const [],
+        id: groupBroadcastId,
+        name: event?.id == groupBroadcastId ? event?.name : null,
+      );
+      // Off silences the whole event, favorite players in it too. A starred
+      // event also goes by its star, so both change together.
+      final off = star == null
+          ? isMuted
+          : !starRings(
+              star,
+              ref.read(notificationPreferencesProvider).valueOrNull,
+              muted: isMuted,
+            );
       actions.add(
         LibraryMenuAction(
-          icon: isMuted
+          icon: off
               ? Icons.notifications_none
               : Icons.notifications_off_outlined,
-          label: isMuted ? "Enable notifications" : "Disable notifications",
-          onSelected: () {
+          label: off ? "Enable notifications" : "Disable notifications",
+          onSelected: () async {
             if (!context.mounted) return;
             final isAuthenticated = ref.read(isAuthenticatedProvider);
             if (!isAuthenticated) {
               showAppSnack(context, 'Please sign in to manage notifications');
               return;
             }
-            ref.read(eventMuteProvider(groupBroadcastId).notifier).toggleMute();
-
+            final container = ProviderScope.containerOf(context, listen: false);
+            try {
+              if (star == null) {
+                unawaited(
+                  ref
+                      .read(eventMuteProvider(groupBroadcastId).notifier)
+                      .toggleMute(),
+                );
+              } else if (off) {
+                await turnOnEventStarAlerts(
+                  container: container,
+                  star: star,
+                  groupBroadcastId: groupBroadcastId,
+                );
+              } else {
+                unawaited(
+                  ref
+                      .read(eventMuteProvider(groupBroadcastId).notifier)
+                      .toggleMute(),
+                );
+                await container
+                    .read(favoriteEventsProvider.notifier)
+                    .updateMetadata(star.eventId, {
+                      kFavoriteAlertChoiceKey: false,
+                    });
+              }
+            } catch (_) {
+              if (context.mounted) {
+                showAppSnack(
+                  context,
+                  'Could not change notifications. Try again.',
+                  tone: AppSnackTone.danger,
+                );
+              }
+              return;
+            }
+            if (!context.mounted) return;
             ScaffoldMessenger.of(context).hideCurrentSnackBar();
             showAppSnack(
               context,
-              isMuted
+              off
                   ? 'Notifications enabled for this event'
                   : 'Notifications disabled for this event',
             );

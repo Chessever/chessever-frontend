@@ -224,7 +224,8 @@ Future<bool?> showSmoothConfirmDialog({
 }
 
 /// The card [showSmoothConfirmDialog] shows: the title, the optional
-/// message, and Cancel beside the confirm button, on [PopupGlass].
+/// message or [content], and Cancel beside the confirm button, on
+/// [PopupGlass]. Without a [cancelText] the confirm button stands alone.
 ///
 /// [pressed] holds a button down with no finger, for the Learn page's live
 /// demos: [SmoothConfirmCard.confirmButton] or [SmoothConfirmCard.cancelButton]
@@ -235,6 +236,7 @@ class SmoothConfirmCard extends StatelessWidget {
     super.key,
     required this.title,
     this.message,
+    this.content,
     this.confirmText = 'Confirm',
     this.cancelText = 'Cancel',
     this.confirmColor,
@@ -254,8 +256,9 @@ class SmoothConfirmCard extends StatelessWidget {
 
   final String title;
   final String? message;
+  final Widget? content;
   final String confirmText;
-  final String cancelText;
+  final String? cancelText;
   final Color? confirmColor;
   final bool isDangerous;
   final VoidCallback onConfirm;
@@ -267,6 +270,7 @@ class SmoothConfirmCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final message = this.message;
+    final cancelText = this.cancelText;
     return PopupGlass(
       width: double.infinity,
       padding: EdgeInsets.all(24.sp),
@@ -293,20 +297,27 @@ class SmoothConfirmCard extends StatelessWidget {
               ),
               textAlign: TextAlign.center,
             ),
-          SizedBox(height: 24.h),
+          if (content case final content?) ...[
+            SizedBox(height: 12.h),
+            content,
+            SizedBox(height: 20.h),
+          ] else
+            SizedBox(height: 24.h),
           Row(
             children: [
-              Expanded(
-                child: _DialogButton(
-                  key: cancelKey,
-                  text: cancelText,
-                  onTap: onCancel,
-                  isOutlined: true,
-                  pressed: pressed,
-                  pressedId: cancelButton,
+              if (cancelText != null) ...[
+                Expanded(
+                  child: _DialogButton(
+                    key: cancelKey,
+                    text: cancelText,
+                    onTap: onCancel,
+                    isOutlined: true,
+                    pressed: pressed,
+                    pressedId: cancelButton,
+                  ),
                 ),
-              ),
-              SizedBox(width: 12.w),
+                SizedBox(width: 12.w),
+              ],
               Expanded(
                 child: _DialogButton(
                   key: confirmKey,

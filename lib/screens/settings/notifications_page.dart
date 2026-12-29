@@ -2,16 +2,12 @@ import 'dart:async';
 
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/email_choice_provider.dart';
-import 'package:chessever2/providers/event_mute_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/notification_permission_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/providers/pip_mode_provider.dart';
-import 'package:chessever2/providers/starred_events_provider.dart';
-import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
-import 'package:chessever2/screens/calendar/calendar_screen.dart';
 import 'package:chessever2/screens/favorites/favorites_tab_screen.dart';
 import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
@@ -35,8 +31,8 @@ import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Who and what may notify the reader: a bell for each favorite player and
-/// each starred event, the emails, and the rest under More.
+/// Who and what may notify the reader: a bell for each favorite player, one
+/// set of choices for all starred events, the emails, and the rest under More.
 class NotificationsPage extends ConsumerStatefulWidget {
   const NotificationsPage({super.key});
 
@@ -48,10 +44,9 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage>
     with WidgetsBindingObserver {
   static const _shown = 5;
 
-  /// The row whose choices are open: a favorite's or a star's id.
+  /// The row whose choices are open: a favorite's id.
   String? _open;
   bool _allPlayers = false;
-  bool _allEvents = false;
 
   @override
   void initState() {
@@ -512,14 +507,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage>
 
   List<Widget> _events() {
     final prefs = ref.watch(notificationPreferencesProvider).valueOrNull;
-    final order = ref.watch(starredEventOrderProvider).valueOrNull;
-    final stars = {
-      for (final star
-          in ref.watch(favoriteEventsProvider).valueOrNull ??
-              const <FavoriteEvent>[])
-        star.eventId: star,
-    };
-    Widget heading(String? note) => NotifHeading(
+    final heading = NotifHeading(
       mark: SvgWidget(
         SvgAsset.starFilledIcon,
         height: 20.sp,
@@ -527,170 +515,78 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage>
         preserveOriginalColors: true,
       ),
       title: 'Starred events',
-      note: note,
     );
-    if (order == null || prefs == null) return [heading(null)];
-    final upcoming = [for (final id in order.ids) ?stars[id]];
-    final events = [...upcoming, ...stars.values.where(isBellOnlyStar)];
-    if (events.isEmpty) {
-      return [
-        heading('You have no starred events coming up.'),
-        NotifCard(
-          children: [
-            NotifLinkRow(
-              add: true,
-              title: 'Star an event',
-              note: 'We tell you the start and result',
-              onTap: () => _go(const CalendarScreen()),
-            ),
-          ],
-        ),
-      ];
-    }
-    if (!prefs.favoriteEventAlerts) {
-      return [
-        heading('Alerts are off for all your events.'),
-        NotifCard(
-          children: [
-            NotifTextButton(
-              label: 'Turn on',
-              onTap: () => _save(
-                'favorite_event_alerts',
-                true,
-                ref
-                    .read(notificationPreferencesProvider.notifier)
-                    .setFavoriteEventAlerts(true),
-              ),
-            ),
-          ],
-        ),
-      ];
-    }
-    final folds = events.length > _shown + 1;
+    if (prefs == null) return [heading];
+    final alerts = prefs.eventAlerts;
+    final on = prefs.favoriteEventAlerts && !alerts.isQuiet;
     return [
-      heading(upcoming.isEmpty ? null : 'Tap an event to customize.'),
+      heading,
       NotifCard(
         children: [
-          for (final event
-              in folds && !_allEvents ? events.take(_shown) : events)
-            _eventRow(event, prefs, muted: order.muted.contains(event.eventId)),
-          if (folds)
-            NotifTextButton(
-              label: _allEvents ? 'Show fewer' : 'Show all ${events.length}',
-              onTap: () => setState(() => _allEvents = !_allEvents),
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              NotifSwitchRow(
+                title: 'Notify me',
+                note: prefs.eventChoices
+                    ? 'For every event you star'
+                    : 'Start and result of every event you star',
+                value: on,
+                onChanged: (on) =>
+                    _save('favorite_event_alerts', on, _eventsOnOff(on, prefs)),
+              ),
+              AnimatedSize(
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: on && prefs.eventChoices
+                    ? NotifChoices(
+                        groups: eventAlertGroups(
+                          alerts,
+                          title: 'Send me',
+                          onChoose: (next) => _save(
+                            'event_alerts',
+                            null,
+                            setStarredEventAlerts(_container, next),
+                          ),
+                        ),
+                      )
+                    : const SizedBox(width: double.infinity),
+              ),
+            ],
+          ),
         ],
       ),
     ];
   }
 
-  Widget _eventRow(
-    FavoriteEvent event,
-    NotificationPreferences prefs, {
-    required bool muted,
-  }) {
-    final noChoices = isBellOnlyStar(event);
-    final bellOnly = noChoices || kBellOnlyEvents.contains(event.eventId);
-    final own = bellOnly ? null : EventAlerts.ownOf(event.metadata);
-    final alerts = own ?? (bellOnly ? const EventAlerts() : prefs.eventAlerts);
-    final rings =
-        starNotificationsEnabled(event) &&
-        !muted &&
-        (own != null ||
-            bellOnly ||
-            prefs.eventSpeedOn(event.metadata['timeControl'] as String?));
-    final on = rings && !alerts.isQuiet;
+  /// The page may be gone before the last of the changes is saved.
+  ProviderContainer get _container =>
+      ProviderScope.containerOf(context, listen: false);
 
-    // The page may be gone before the first of the two is saved.
-    final container = ProviderScope.containerOf(context, listen: false);
-    Future<void> write(Map<String, dynamic> patch) async {
-      await container
-          .read(favoriteEventsProvider.notifier)
-          .updateMetadata(event.eventId, patch);
-      if (muted && patch[kFavoriteAlertChoiceKey] == true) {
-        await unmuteEvent(container, event.eventId);
-        container.invalidate(starredEventOrderProvider);
-      }
+  /// Off is kept with the choices, because the account's older switch also
+  /// silences collections, authors and Smart Events. Until the account can
+  /// keep choices that switch is all there is.
+  Future<void> _eventsOnOff(bool on, NotificationPreferences prefs) async {
+    final container = _container;
+    if (prefs.eventChoices) {
+      final alerts = prefs.eventAlerts;
+      await setStarredEventAlerts(
+        container,
+        !on
+            ? const EventAlerts(start: false, result: false)
+            : alerts.isQuiet
+            ? const EventAlerts()
+            : alerts,
+      );
     }
-
-    void choose(EventAlerts next) => _save(
-      'event_alerts',
-      null,
-      write({
-        if (!bellOnly) kFavoriteAlertsKey: next.toJson(),
-        kFavoriteAlertChoiceKey: true,
-      }),
-    );
-    NotifChoice choice(String label, bool on, EventAlerts next) =>
-        (label: label, on: on, onTap: () => choose(next));
-
-    return NotifBellRow(
-      key: ValueKey(event.id),
-      face: _EventFace(event.eventId),
-      name: event.eventName,
-      summary: on ? alerts.summary : 'Off',
-      on: on,
-      loud: false,
-      open: _open == event.id,
-      onOpen: () => _toggle(event.id),
-      onBell: () => on
-          ? _save('event_bell', false, write({kFavoriteAlertChoiceKey: false}))
-          : choose(alerts.isQuiet ? const EventAlerts() : alerts),
-      choices: noChoices
-          ? null
-          : NotifChoices(
-              groups: [
-                if (bellOnly)
-                  (
-                    title:
-                        'One start and one result a day. '
-                        'The bell turns them on or off.',
-                    rows: const [],
-                  )
-                else
-                  (
-                    title: 'Send me',
-                    rows: [
-                      [
-                        choice(
-                          'Start',
-                          alerts.start,
-                          alerts.copyWith(start: !alerts.start),
-                        ),
-                        choice(
-                          'Result',
-                          alerts.result,
-                          alerts.copyWith(result: !alerts.result),
-                        ),
-                        choice(
-                          'Reminder',
-                          alerts.reminder > 0,
-                          alerts.copyWith(
-                            reminder: alerts.reminder > 0
-                                ? 0
-                                : kDefaultReminderMinutes,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                if (!bellOnly && alerts.reminder > 0)
-                  (
-                    title: 'Remind me before it starts',
-                    rows: [
-                      [
-                        for (final minutes in kReminderMinutes)
-                          choice(
-                            '$minutes min',
-                            alerts.reminder == minutes,
-                            alerts.copyWith(reminder: minutes),
-                          ),
-                      ],
-                    ],
-                  ),
-              ],
-            ),
-    );
+    if (!prefs.eventChoices || on && !prefs.favoriteEventAlerts) {
+      await container
+          .read(notificationPreferencesProvider.notifier)
+          .setFavoriteEventAlerts(on);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -876,26 +772,6 @@ class _PlayerFace extends ConsumerWidget {
         size: 40.sp,
         borderRadius: 20.sp,
       ),
-    ),
-  );
-}
-
-class _EventFace extends StatelessWidget {
-  const _EventFace(this.eventId);
-
-  final String eventId;
-
-  @override
-  Widget build(BuildContext context) => CircleAvatar(
-    backgroundColor: context.isLightTheme
-        ? context.colors.surfaceElevated
-        : context.colors.surfaceRecessed,
-    child: Icon(
-      eventId.startsWith('collection_author:')
-          ? Icons.person_outline_rounded
-          : Icons.emoji_events_outlined,
-      size: 21.ic,
-      color: context.colors.textPrimary,
     ),
   );
 }

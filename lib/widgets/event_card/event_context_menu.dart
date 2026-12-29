@@ -25,6 +25,7 @@ import 'package:chessever2/utils/pgn_export_utils.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/paywall/pgn_copy_access.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -158,9 +159,15 @@ SpaceShortcut eventSpaceDraft(GroupEventCardModel model) {
 bool eventIsFavorited(
   Iterable<FavoriteEvent> favorites,
   GroupEventCardModel model,
+) => eventCardStar(favorites, model) != null;
+
+/// The star behind [eventIsFavorited].
+FavoriteEvent? eventCardStar(
+  Iterable<FavoriteEvent> favorites,
+  GroupEventCardModel model,
 ) {
   final title = model.title.trim().toLowerCase();
-  return favorites.any(
+  return favorites.firstWhereOrNull(
     (e) =>
         favoriteEventMatchesId(
           storedEventId: e.eventId,
@@ -273,8 +280,9 @@ const Duration _kNoSpoilersResolveCap = Duration(seconds: 5);
 
 /// The rows of an event's focus menu, in one order everywhere an event card
 /// can be long-pressed: Open, Open combined (events with several
-/// categories), No Spoilers, Share, Copy PGN, My Space. The
-/// card's own star is where an event is favorited.
+/// categories), No Spoilers, Share, Copy PGN, notifications (only while the
+/// event is starred), My Space. The card's own star is where an event is
+/// favorited.
 ///
 /// [tourIds] comes from [loadEventMenuTourIds]. Once they are known the No
 /// Spoilers row reads the live per-tour state, so it is never stale after a
@@ -300,6 +308,11 @@ List<LibraryMenuAction> eventMenuActions({
   ];
   final noSpoilersEnabled =
       spoilerStates.isNotEmpty && spoilerStates.every((state) => state.enabled);
+
+  final star = eventCardStar(
+    ref.read(favoriteEventsProvider).valueOrNull ?? const [],
+    model,
+  );
 
   return [
     if (onOpen != null)
@@ -357,6 +370,12 @@ List<LibraryMenuAction> eventMenuActions({
             _copyEventPgn(context: context, ref: ref, model: model),
       ),
     ],
+    if (star != null)
+      starNotificationsMenuAction(
+        context: context,
+        favorite: star,
+        surface: 'event_card',
+      ),
     spaceMenuAction(
       context: context,
       ref: ref,

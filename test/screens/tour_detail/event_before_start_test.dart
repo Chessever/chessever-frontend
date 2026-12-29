@@ -173,7 +173,11 @@ void main() {
 
   test('a star whose own alerts are all off does not claim to notify', () {
     StarAlertsHold hold(EventAlerts alerts) => resolveStarAlerts(
-      star: _star().copyWith(metadata: {kFavoriteAlertsKey: alerts.toJson()}),
+      // The World Rapid & Blitz follows its bell alone.
+      star: _star().copyWith(
+        eventId: 'ordinary',
+        metadata: {kFavoriteAlertsKey: alerts.toJson()},
+      ),
       muted: false,
       permission: true,
       preferences: null,
@@ -190,7 +194,9 @@ void main() {
       'When each round ends',
     );
     expect(
-      starAlertsNote(const EventAlerts(start: false, result: false, reminder: 5)),
+      starAlertsNote(
+        const EventAlerts(start: false, result: false, reminder: 5),
+      ),
       '5 min before each round',
     );
   });
