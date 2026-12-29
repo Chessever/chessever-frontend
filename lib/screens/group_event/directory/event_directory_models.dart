@@ -366,8 +366,8 @@ List<EventCardData> shownDirectoryCards(
 }
 
 /// Current in the app's order: what the reader starred, then events with a
-/// player they follow, then admin pins, all three in `Pinned`; then the live
-/// events, then the others by their next round. The server clock is UTC:
+/// player they follow, then admin pins, each under its own title; then the
+/// live events, then the others by their next round. The server clock is UTC:
 /// regrouped after combining pages, using the device's calendar boundaries
 /// (including 23- and 25-hour days).
 ///
@@ -458,9 +458,10 @@ Map<String, List<EventCardData>> currentEventGroups(
   for (final section in [today, nextDay, between]) {
     section.sort(byNextRound);
   }
-  final top = [...starred, ...hearted, ...pinned];
   return {
-    if (top.isNotEmpty) 'Pinned': top,
+    if (starred.isNotEmpty) 'Starred': starred,
+    if (hearted.isNotEmpty) 'With your favorites': hearted,
+    if (pinned.isNotEmpty) 'Pinned': pinned,
     if (live.isNotEmpty) 'Live now': live,
     if (today.isNotEmpty) 'Playing later today': today,
     if (nextDay.isNotEmpty) 'Playing tomorrow': nextDay,
@@ -518,8 +519,8 @@ Map<String, List<EventCardData>> monthSections(
   final months = dated.keys.toList()..sort();
   final label = DateFormat.yMMMM('en_US');
   return {
-    if (starred.isNotEmpty || pinned.isNotEmpty)
-      'Pinned': [...starred, ...pinned],
+    if (starred.isNotEmpty) 'Starred': starred,
+    if (pinned.isNotEmpty) 'Pinned': pinned,
     for (final month in past ? months.reversed : months)
       label.format(month): orderEventDirectoryCardsByDate(
         dated[month]!,

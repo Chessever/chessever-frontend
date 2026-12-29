@@ -161,19 +161,14 @@ void main() {
           now,
           starredAt: (card) => stars[card.slug],
         );
-        expect(groups.keys, ['Pinned', 'Live now']);
-        expect(_slugs(groups['Pinned']!), [
+        expect(groups.keys, ['Starred', 'Pinned', 'Live now']);
+        expect(_slugs(groups['Starred']!), [
           'star_live',
           'star_new',
           'star_both',
           'star_old',
-          'admin_new',
-          'admin_old',
         ]);
-        expect(
-          groups['Pinned']!.where((card) => card.slug == 'star_both').length,
-          1,
-        );
+        expect(_slugs(groups['Pinned']!), ['admin_new', 'admin_old']);
         expect(_slugs(groups['Live now']!), ['live_plain']);
       },
     );
@@ -200,14 +195,19 @@ void main() {
         starredAt: (card) => card.slug == 'star' ? DateTime(2026, 12) : null,
         hearts: (card) => hearts[card.slug] ?? 0,
       );
-      expect(groups.keys, ['Pinned', 'Live now']);
-      expect(_slugs(groups['Pinned']!), [
-        'star',
+      expect(groups.keys, [
+        'Starred',
+        'With your favorites',
+        'Pinned',
+        'Live now',
+      ]);
+      expect(_slugs(groups['Starred']!), ['star']);
+      expect(_slugs(groups['With your favorites']!), [
         'heart_live',
         'heart3',
         'heart1',
-        'admin',
       ]);
+      expect(_slugs(groups['Pinned']!), ['admin']);
       expect(_slugs(groups['Live now']!), ['high', 'low', 'engine']);
     });
 
@@ -274,14 +274,14 @@ void main() {
         _card(slug: 'jan_b', title: 'Beta', start: '2027-01-05'),
         _card(slug: 'feb_a', start: '2027-02-02'),
       ], starredAt: (card) => stars[card.slug]);
-      expect(sections.keys, ['Pinned', 'January 2027', 'February 2027']);
-      expect(_slugs(sections['Pinned']!), [
-        's_jan',
-        's_feb',
-        's_mar',
-        'pin_new',
-        'pin_old',
+      expect(sections.keys, [
+        'Starred',
+        'Pinned',
+        'January 2027',
+        'February 2027',
       ]);
+      expect(_slugs(sections['Starred']!), ['s_jan', 's_feb', 's_mar']);
+      expect(_slugs(sections['Pinned']!), ['pin_new', 'pin_old']);
       expect(_slugs(sections['January 2027']!), ['jan_b', 'jan_a']);
       expect(_slugs(sections['February 2027']!), ['feb_a']);
     });
