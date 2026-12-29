@@ -623,6 +623,22 @@ void main() {
       expect(filed, [('made', true)]);
     });
 
+    test('stays with a guest who becomes the account, with the same id', () async {
+      for (final yes in [true, false]) {
+        filed.clear();
+        known = null;
+        account = guest();
+        await answers.finish(yes);
+        expect(filed, isEmpty);
+        answers.guestUpgrades('guest');
+        // Days later: not a new user to the server, but the same person.
+        account = real('guest', isNew: false);
+        await answers.retry();
+        await answers.retry();
+        expect(filed, [('guest', yes)]);
+      }
+    });
+
     test('a no follows them to an account they had, a yes does not', () async {
       await upgrade(false, isNew: false);
       expect(filed, [('made', false)]);

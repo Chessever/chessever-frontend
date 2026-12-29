@@ -16,6 +16,14 @@ final favoriteStandingsPlayerService = Provider<FavoriteStandingsPlayerService>(
   },
 );
 
+/// The same person: by FIDE ID when both sides have one, because the name can
+/// come with or without the title ("Carlsen, Magnus", "GM Carlsen, Magnus").
+/// "0" is no FIDE ID: many players share it.
+bool sameFavoritePlayer(PlayerStandingModel a, PlayerStandingModel b) =>
+    (a.fideId ?? 0) > 0 && (b.fideId ?? 0) > 0
+        ? a.fideId == b.fideId
+        : a.name == b.name;
+
 class FavoriteStandingsPlayerService {
   static const String _cacheKey = 'cached_favorite_players';
   final Ref ref;
@@ -116,15 +124,20 @@ class FavoriteStandingsPlayerService {
       }
 
       final favorites = await getFavoritePlayers();
-      final existingIndex = favorites.indexWhere((p) => p.name == player.name);
+      final existingIndex = favorites.indexWhere(
+        (p) => sameFavoritePlayer(p, player),
+      );
 
       if (existingIndex != -1) {
         // Removing — always allowed
-        await _supabase
+        final stored = favorites[existingIndex];
+        final rows = _supabase
             .from('user_favorite_players')
             .delete()
-            .eq('user_id', userId)
-            .eq('player_name', player.name);
+            .eq('user_id', userId);
+        await ((stored.fideId ?? 0) > 0
+            ? rows.eq('fide_id', '${stored.fideId}')
+            : rows.eq('player_name', stored.name));
 
         debugPrint(
           '[FavoriteStandings] Removed player ${player.name} from Supabase',
@@ -165,7 +178,7 @@ class FavoriteStandingsPlayerService {
       // Update cache
       final updatedFavorites =
           existingIndex != -1
-              ? (favorites..removeAt(existingIndex))
+              ? (favorites..removeWhere((p) => sameFavoritePlayer(p, player)))
               : (favorites..add(player));
       await _cachePlayers(updatedFavorites, userId);
     } catch (e, stack) {

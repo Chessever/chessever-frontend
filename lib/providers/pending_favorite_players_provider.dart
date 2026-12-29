@@ -89,8 +89,8 @@ class PendingFavoriteSelectionsNotifier
       // Use fide_id for conflict resolution since it's the unique player identifier
       // This prevents duplicates when re-onboarding with the same account
       for (final item in payload) {
-        final fideId = item['fide_id'];
-        if (fideId != null && fideId.toString().isNotEmpty) {
+        final fideId = usableFideId(item['fide_id']?.toString());
+        if (fideId != null) {
           // Check if already exists by fide_id
           final existing =
               await _supabase
@@ -98,6 +98,7 @@ class PendingFavoriteSelectionsNotifier
                   .select('id')
                   .eq('user_id', user.id)
                   .eq('fide_id', fideId)
+                  .limit(1)
                   .maybeSingle();
 
           if (existing != null) {

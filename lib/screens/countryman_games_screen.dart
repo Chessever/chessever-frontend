@@ -259,6 +259,12 @@ class _CountrymanGamesListState extends ConsumerState<CountrymanGamesList>
                     batchKey: liveBatchKey,
                     streamEnabled: streamEnabled,
                   );
+                  final liveRoundRow = watchLiveRoundRow(
+                    ref,
+                    game,
+                    batchKey: liveBatchKey,
+                    streamEnabled: streamEnabled,
+                  );
                   final allowStockfishFallback =
                       streamEnabled && !ref.watch(liveGameCardsPausedProvider);
                   final updatedGames = List<GamesTourModel>.from(
@@ -278,6 +284,7 @@ class _CountrymanGamesListState extends ConsumerState<CountrymanGamesList>
                         },
                         onChanged: () => _openChessBoard(updatedGames, index),
                         gamesTourModel: game,
+                        liveRoundRow: liveRoundRow,
                         allowStockfishFallback: allowStockfishFallback,
                         scoreCardViewSource: ChessboardView.countryman,
                         scoreCardGamesContext: updatedGames,
@@ -289,6 +296,7 @@ class _CountrymanGamesListState extends ConsumerState<CountrymanGamesList>
                           game: game,
                           comparison: MatchComparison.sameOrder,
                         ),
+                        liveRoundRow: liveRoundRow,
                         allowStockfishFallback: allowStockfishFallback,
                         // Countrymen spans every event, so there is no tour to
                         // pin into — the menu drops the item.

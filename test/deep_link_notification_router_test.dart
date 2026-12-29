@@ -14,6 +14,7 @@ import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.d
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_section_visits.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
@@ -509,7 +510,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tours.requested, ['mKgqPByN']);
       expect(groups.requested, 'gb_mKgqPByN');
-      expect(selection.tourId, 'mKgqPByN');
+      expect(selection.tourId, isNull, reason: 'a link is not a pick');
       expect(pushedRoutes, ['/tournament_detail_screen']);
       expect(
         ProviderScope.containerOf(
@@ -517,6 +518,13 @@ void main() {
         ).read(selectedBroadcastModelProvider)?.id,
         'gb_mKgqPByN',
       );
+      final visits = ProviderScope.containerOf(
+        navigatorKey.currentContext!,
+      ).read(eventSectionVisitsProvider);
+      expect(visits.linkedSection('gb_mKgqPByN'), 'mKgqPByN');
+      navigatorKey.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(visits.linkedSection('gb_mKgqPByN'), isNull);
     });
   }
 

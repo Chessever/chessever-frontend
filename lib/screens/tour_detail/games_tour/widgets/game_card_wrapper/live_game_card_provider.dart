@@ -3,6 +3,7 @@ import 'package:chessever2/providers/event_video_provider.dart';
 
 import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -531,6 +532,127 @@ GamesTourModel watchLiveGame(
   );
   return ref.watch(scopedLiveGameCardProvider(params)) ?? game;
 }
+
+/// What the database has for the card of [live] by now, for display only.
+///
+/// [live] stays what a tap opens, what is shared, and all that ever reaches
+/// [baseGameProvider]: the row has no moves. The card's widgets take the row
+/// beside the game and draw [withLiveRoundRow].
+LiveRoundRow? watchLiveRoundRow(
+  WidgetRef ref,
+  GamesTourModel live, {
+  required LiveGamesBatchKey? batchKey,
+  bool streamEnabled = true,
+}) {
+  if (!streamEnabled ||
+      live.source != GameSource.supabase ||
+      live.gameId.isEmpty ||
+      !_roundIdPattern.hasMatch(live.roundId) ||
+      !TickerMode.valuesOf(ref.context).enabled ||
+      !ref.watch(shouldStreamProvider)) {
+    return null;
+  }
+  final game = (roundId: live.roundId, gameId: live.gameId);
+  if (shouldSubscribeToLiveGame(live)) {
+    if (!(batchKey?.contains(live.gameId) ?? false)) return null;
+    return ref.watch(liveRoundRowProvider(game));
+  }
+  // A result can reach the card before its last moves. The card then keeps
+  // the row it had; a round nobody watched live is never asked for.
+  if (!ref.exists(liveRoundRowsProvider)) return null;
+  final rows = ref.read(liveRoundRowsProvider);
+  if (rows.rowOf(game.roundId, game.gameId) == null) return null;
+  final row = ref.watch(liveRoundRowProvider(game));
+  if (row == null || rows.covers(game.gameId)) return row;
+  // Nobody asks about a round that is over: a result corrected since stands.
+  final isAhead = (plyFromFen(row.row.fen) ?? 0) > (_knownPly(live) ?? 0);
+  return isAhead ? row : null;
+}
+
+final RegExp _roundIdPattern = RegExp(r'^[\w-]{1,64}$');
+
+/// [live] as its card draws it. See [watchLiveRoundRow].
+GamesTourModel withLiveRoundRow(GamesTourModel live, LiveRoundRow? row) =>
+    row == null ? live : mergeLiveRoundRow(live, row);
+
+/// The newer of the two: more moves, a later move, or the result. Only a
+/// position the database had and withdrew gives way to an earlier one.
+@visibleForTesting
+GamesTourModel mergeLiveRoundRow(GamesTourModel live, LiveRoundRow roundRow) {
+  final row = roundRow.row;
+  final fen = row.fen;
+  if (!isValidGameFen(fen)) return live;
+  final parsed = GameStatus.fromString(row.status);
+  final status = parsed == GameStatus.unknown ? live.gameStatus : parsed;
+  final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
+  final shownFen = resolveFreshestGameFen(
+    fen: live.fen,
+    pgn: live.pgn,
+    lastMove: live.lastMove,
+  );
+  final shownPly = _knownPly(live) ?? 0;
+  final ply = plyFromFen(fen) ?? 0;
+  final samePosition =
+      shownFen != null && _fenPositionKey(shownFen) == _fenPositionKey(fen!);
+
+  final withdrawn =
+      shownFen != null &&
+      liveRoundPositionKeys(
+        shownFen,
+        live.gameStatus,
+      ).any(roundRow.takenBack.contains);
+  if (!withdrawn) {
+    if (ply < shownPly) return live;
+    final shownAt = live.lastMoveTime;
+    if (ply == shownPly &&
+        movedAt != null &&
+        shownAt != null &&
+        movedAt.isBefore(shownAt)) {
+      return live;
+    }
+    if (samePosition && live.gameStatus.isFinished && !status.isFinished) {
+      return live;
+    }
+  }
+
+  // Raw relay readings, corrected like the feed's (Trello #1005).
+  final clocks = applySecondaryBonusToLiveClocks(
+    pgn: live.pgn,
+    whiteSeconds: GamesTourModel.normalizeClockSeconds(
+      clockSeconds: row.lastClockWhite?.round(),
+      clockCentiseconds: live.whiteClockCentiseconds,
+    ),
+    blackSeconds: GamesTourModel.normalizeClockSeconds(
+      clockSeconds: row.lastClockBlack?.round(),
+      clockCentiseconds: live.blackClockCentiseconds,
+    ),
+    period: live.secondaryTimePeriod,
+    ply: ply,
+  );
+  // Notation that goes on after the position, or ends with the same move
+  // elsewhere, would be drawn instead of it.
+  final notation = resolveFinalPositionFromPgn(live.pgn);
+  final keepsPgn =
+      samePosition ||
+      notation == null ||
+      (notation.moveCount < ply &&
+          notation.lastMoveUci != row.lastMove?.trim().toLowerCase());
+  return live.copyWith(
+    fen: fen,
+    clearPgn: !keepsPgn,
+    isPgnDeferred: keepsPgn ? null : false,
+    lastMove: row.lastMove,
+    clearLastMove: row.lastMove == null && !samePosition,
+    lastMoveTime: movedAt,
+    clearLastMoveTime: movedAt == null && !samePosition,
+    whiteClockSeconds: clocks.white,
+    blackClockSeconds: clocks.black,
+    gameStatus: status,
+  );
+}
+
+String _fenPositionKey(String fen) =>
+    fen.trim().split(RegExp(r'\s+')).take(4).join(' ');
 
 GamesTourModel watchLiveGamePosition(
   WidgetRef ref,

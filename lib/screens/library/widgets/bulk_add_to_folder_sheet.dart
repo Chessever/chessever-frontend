@@ -6,6 +6,7 @@ import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
@@ -118,6 +119,10 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
   int _savedEntries = 0;
   int _skippedEntries = 0;
   int _failedGames = 0;
+
+  /// Goes on when the save is tried again: a new one would list the rest of
+  /// the selection above its beginning.
+  SavedGameFileOrder? _order;
 
   Future<({ChessGame chessGame, String? sourceTournamentId})> _resolveChessGame(
     ProviderContainer container,
@@ -321,6 +326,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
             );
       }
 
+      final order = _order ??= await repository.startFileOrder();
       const gameConcurrency = 4;
       const insertChunkSize = 250;
       var insertBuffer = <SavedAnalysis>[];
@@ -392,7 +398,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
                 tags: const [],
                 notes: null,
                 isFavorite: false,
-                createdAt: now,
+                createdAt: order.next(),
                 updatedAt: now,
               ),
             );

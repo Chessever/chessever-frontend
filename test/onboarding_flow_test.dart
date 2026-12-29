@@ -14,6 +14,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
+import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -137,6 +138,32 @@ void main() {
         (_) async => throw StateError('unexpected network'),
       ),
     );
+  });
+
+  test('several taps on Not now create one guest', () async {
+    final entry = SingleRun();
+    var guests = 0;
+    Future<void> enter() async {
+      await Future<void>.delayed(Duration.zero);
+      guests++;
+    }
+
+    await Future.wait([for (var i = 0; i < 4; i++) entry.run(enter)]);
+    expect(guests, 1);
+
+    await expectLater(
+      entry.run(() async => throw StateError('offline')),
+      throwsStateError,
+    );
+    await entry.run(enter);
+    expect(guests, 2, reason: 'A failed try can be repeated.');
+  });
+
+  test('oddly spelled names in the player picker have initials', () {
+    expect(getPlayerInitials('Carlsen, Magnus'), 'MC');
+    for (final name in ['Doig, , Alexander', 'LI  ZHI', ', John', ',', 'X', '']) {
+      expect(getPlayerInitials(name), isNotEmpty, reason: name);
+    }
   });
 
   testWidgets('failed guest sign-in routes to auth without a false success', (

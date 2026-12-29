@@ -1,5 +1,6 @@
 // auth_screen_state.dart
 import 'package:chessever2/repository/authentication/auth_repository.dart';
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/exceptions.dart';
 import 'package:flutter/foundation.dart';
@@ -57,6 +58,10 @@ class AuthScreenNotifier extends StateNotifier<AuthScreenState> {
       debugPrint('⚠️ [AUTH] User cancelled sign-in');
       state = state.copyWith(isLoading: false);
       return null;
+    } on GuestServerBusy {
+      // The page says so: it shows no other error.
+      if (mounted) state = state.copyWith(isLoading: false);
+      rethrow;
     } catch (e) {
       debugPrint('❌ [AUTH] OAuth sign-in FAILED!');
       debugPrint('   Error: $e');

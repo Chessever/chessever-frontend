@@ -34,7 +34,11 @@ class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
 
   @override
   Future<EmailTopics?> build() async {
-    final user = ref.watch(currentUserProvider.select((user) => user?.id));
+    // A guest who makes an account keeps their id, so that alone would not
+    // read it again.
+    final (user, _) = ref.watch(
+      currentUserProvider.select((user) => (user?.id, user?.isAnonymous)),
+    );
     final writes = _writes = _TopicWrites(user);
     ref.onDispose(() => writes.shown = false);
     if (user == null) return null;

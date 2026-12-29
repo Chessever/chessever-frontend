@@ -31,6 +31,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart'
     show PremiumArt, PremiumInk;
+import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/screens/onboarding/widgets/scene_step.dart'
@@ -128,6 +129,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
     // still in view under Home: it must not turn into another step then.
     final leaving =
         useRef<({List<NotificationStepPlayer> players, int count})?>(null);
+    final guestEntry = useMemoized(SingleRun.new);
     // The answer to "Can we email you?" lives and ends with this sign-up.
     final emailAnswer = useRef<bool?>(null);
     final isAuthenticated =
@@ -352,7 +354,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                         onGoogle: () =>
                             signIn((auth) => auth.signInWithGoogle()),
                         onApple: () => signIn((auth) => auth.signInWithApple()),
-                        onNotNow: () async {
+                        onNotNow: () => guestEntry.run(() async {
                           journey.choose(
                             OnboardingPath.guest,
                             selected: selectedCount(),
@@ -363,7 +365,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                             journey: journey,
                             emailAnswer: emailAnswer.value,
                           );
-                        },
+                        }),
                       ),
                   ],
                 ),
@@ -480,7 +482,16 @@ Future<bool> signInFromOnboarding(
   return true;
 }
 
-/// Enters the app without signing in.
+/// Runs one thing at a time: a call while one is under way joins it.
+class SingleRun {
+  Future<void>? _running;
+
+  Future<void> run(Future<void> Function() body) =>
+      _running ??= body().whenComplete(() => _running = null);
+}
+
+/// Enters the app without signing in. Call it through a [SingleRun]: each
+/// call that starts before the first has its session creates another guest.
 ///
 /// Creates a guest (anonymous) session so everything that needs a user id —
 /// favorites, settings, saved analyses, the paywall — keeps working exactly as
@@ -501,7 +512,9 @@ Future<void> continueAsGuest(
   try {
     final user = await container
         .read(authStateProvider.notifier)
-        .signInAnonymously();
+        .signInAnonymously()
+        // Later taps on "Not now" wait for this one, so it must end.
+        .timeout(const Duration(seconds: 20));
     isGuest = user.isAnonymous;
   } catch (e) {
     journey.failed(OnboardingFailure.guestSignIn);
@@ -583,14 +596,7 @@ class _AuthenticatedUserStep extends HookWidget {
     return null;
   }
 
-  String get _initials {
-    final name = _displayName;
-    final parts = name.split(' ');
-    if (parts.length >= 2) {
-      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
-    }
-    return name.substring(0, name.length >= 2 ? 2 : 1).toUpperCase();
-  }
+  String get _initials => getPlayerInitials(_displayName);
 
   @override
   Widget build(BuildContext context) {

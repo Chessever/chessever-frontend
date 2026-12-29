@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
@@ -29,8 +30,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 const kRepertoireSyncEvery = Duration(minutes: 3);
 
 /// Scopes that saved entries signed out or as a guest (`""` for signed
-/// out, else the anonymous user's id). The first account signed in on the
-/// device adopts them.
+/// out, else the anonymous user's id). The account that guest became adopts
+/// them; the first one signed in on the device, when nobody noted which.
 const repertoireGuestScopesKey = 'my_repertoire_guest_scopes_v1';
 
 String repertoireOpeningsKey(String? scope) =>
@@ -480,6 +481,7 @@ class RepertoireSync {
 
   Future<void> _syncOnce() async {
     if (!ledger.adopted && !await _adopt()) return;
+    await _adoptLaterGuests();
 
     final dirty = ledger.dirtyEntries;
     if (dirty.isNotEmpty) {
@@ -549,19 +551,49 @@ class RepertoireSync {
     return true;
   }
 
-  List<String> _guestScopes() {
-    final raw = _prefs?.getString(repertoireGuestScopesKey);
-    if (raw == null) return const [];
-    try {
-      final list = jsonDecode(raw);
-      return [
-        if (list is List)
-          for (final scope in list.whereType<String>())
-            if (scope != account) scope,
-      ];
-    } on FormatException {
-      return const [];
-    }
+  /// The entries of a guest who signed in to this account after it was synced
+  /// here before.
+  Future<void> _adoptLaterGuests() async {
+    final guests = _guestScopes(noted: true);
+    if (guests.isEmpty) return;
+    _setLedger(
+      adoptRepertoire(
+        remoteEntries: ledger.entries.values.toList(),
+        remoteSettings: ledger.settings,
+        localOpenings: [
+          for (final scope in guests)
+            for (final opening
+                in _ref.read(myRepertoireProvider(scope)).openings)
+              repertoireOpeningDraft(opening),
+        ],
+        localPositions: [
+          for (final scope in guests)
+            for (final position in _ref.read(
+              repertoirePositionsProvider(scope),
+            ))
+              repertoirePositionDraft(position),
+        ],
+        localSettings: repertoireSettingsDraft(
+          _ref.read(myRepertoireProvider(account)),
+        ),
+        now: _now(),
+      ),
+    );
+    await _saving;
+    await _apply();
+    await _forgetGuests(guests);
+  }
+
+  /// The guests whose entries are this account's: never those of a guest who
+  /// became someone else. With [noted], only guests known to have become it.
+  List<String> _guestScopes({bool noted = false}) {
+    final owners = _ref.read(guestOwnersProvider);
+    bool ours(String scope) =>
+        owners.isForAccount(scope, account) ?? !noted;
+    return [
+      for (final scope in _notedScopes(_prefs))
+        if (scope != account && ours(scope)) scope,
+    ];
   }
 
   /// The guest entries are the account's now: take them off the device's
@@ -576,7 +608,15 @@ class RepertoireSync {
       _ref.invalidate(myRepertoireProvider(arg));
       _ref.invalidate(repertoirePositionsProvider(arg));
     }
-    await prefs.remove(repertoireGuestScopesKey);
+    final left = [
+      for (final scope in _notedScopes(prefs))
+        if (scope != account && !scopes.contains(scope)) scope,
+    ];
+    if (left.isEmpty) {
+      await prefs.remove(repertoireGuestScopesKey);
+    } else {
+      await prefs.setString(repertoireGuestScopesKey, jsonEncode(left));
+    }
   }
 
   /// Shows the ledger's live rows.
@@ -592,20 +632,22 @@ class RepertoireSync {
   }
 }
 
+List<String> _notedScopes(SharedPreferences? prefs) {
+  try {
+    final list = jsonDecode(prefs?.getString(repertoireGuestScopesKey) ?? '[]');
+    return list is List ? list.whereType<String>().toList() : const [];
+  } on FormatException {
+    return const [];
+  }
+}
+
 /// Notes that [scope] saved entries without a synced account, so the
 /// first account signed in on the device adopts them.
 Future<void> rememberRepertoireGuestScope(String? scope) async {
   final prefs = SharedPreferencesService.instance.prefsOrNull;
   if (prefs == null) return;
   final name = scope ?? '';
-  final raw = prefs.getString(repertoireGuestScopesKey);
-  final scopes = <String>[];
-  try {
-    final list = raw == null ? null : jsonDecode(raw);
-    if (list is List) scopes.addAll(list.whereType<String>());
-  } on FormatException {
-    // Rewritten below.
-  }
+  final scopes = _notedScopes(prefs);
   if (scopes.contains(name)) return;
   await prefs.setString(
     repertoireGuestScopesKey,

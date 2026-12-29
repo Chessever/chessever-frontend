@@ -135,6 +135,14 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     #expect(join.contains("id=in.(a,b)"))
 }
 
+/// The live service crashes on this message under any other label (500, 27 December 2026).
+@Test func theFirstLiveMessageIsLabelledAsJson() async throws {
+    let server = Server([("GET", json(["status": 410, "token": "t", "messages": []])), ("POST", json(["status": 200])), ("GET", json(["status": 410]))])
+    do { for try await _ in HeldRequests(feed: feed(server)).changes(gameIds: ["a"]) {} } catch {}
+    let first = try #require(await server.requests.first { $0.httpMethod == "POST" })
+    #expect(first.value(forHTTPHeaderField: "Content-Type") == "application/json")
+}
+
 @MainActor @Test func aLateReadNeverTakesAMoveBack() async {
     let rounds = json([["live_round_ids": ["r1"]]])
     let server = Server([
@@ -179,6 +187,65 @@ private func row(_ g: [String: Any]) -> GameRow { try! JSONDecoder().decode(Game
     let live = LiveGames(feed: feed(server), source: Broken(), pause: { try await waits.add($0) })
     await live.run(followed: [1])
     #expect(await waits.all == [2, 4, 8, 10, 10, 10])
+}
+
+/// A feed that is open and swallows a move, then the result.
+@MainActor @Test func findsWhatTheFeedSwallowed() async {
+    struct Silent: ChangeSource {
+        func changes(gameIds: [String]) -> AsyncThrowingStream<FeedChange, Error> { AsyncThrowingStream { _ in } }
+    }
+    @MainActor final class World {
+        var time = timestamp("2026-12-25T14:40:00Z")!, naps = [Double]()
+        var table = game("a", at: "40:00", move: "one")
+        func nap(_ seconds: Double) {
+            naps.append(seconds)
+            time += seconds
+            if naps.count == 1 { table = game("a", at: "40:05", move: "two") }
+            if naps.count == 3 { table = game("a", at: "41:00", move: "three", status: "1-0") }
+        }
+        func read() -> Data { json([table]) }
+    }
+    let world = World()
+    let live = LiveGames(feed: Feed(base: URL(string: "https://test.invalid")!, key: "public") { _ in await world.read() },
+                         source: Silent(), nap: { await world.nap($0) }, now: { world.time })
+    let running = Task { await live.run(followed: []) { try await $0.games(["a"]) } }
+    for _ in 0..<10_000 where live.games.first?.isFinished != true { await Task.yield() }
+    #expect(live.games.map(\.lastMove) == ["three"] && live.games.map(\.status) == ["1-0"])
+    // 25 to 50 s, the same again after the find, then 50 to 60; nothing once the game is over.
+    #expect(world.naps.count == 3 && (25...50).contains(world.naps[0]) && (25...50).contains(world.naps[1]) && (50...60).contains(world.naps[2]))
+    running.cancel()
+}
+
+/// The feed comes back with one busy game; what the other missed must not wait for a pause.
+@MainActor @Test func looksSoonAfterASilenceThoughMovesKeepComing() async {
+    @MainActor final class World {
+        var time = timestamp("2026-12-25T14:40:00Z")!, naps = [Double]()
+        let (moves, feed) = AsyncThrowingStream<FeedChange, Error>.makeStream()
+        var sent = 0
+        func nap(_ seconds: Double) async throws {
+            naps.append(seconds)
+            // A move every second, from the 26th on: each ends the waiting early.
+            time += naps.count == 1 ? 26 : min(seconds, 1)
+            if naps.count == 1 || seconds > 1 {
+                sent += 1
+                feed.yield(.game(row(game("a", at: "40:\(26 + sent)", move: "m\(sent)"))))
+                try await Task.sleep(for: .seconds(60))
+            }
+        }
+        func read() -> Data { json([game("a", at: "40:59", move: "end"), game("b", at: "40:24", move: "two")]) }
+    }
+    struct Source: ChangeSource {
+        let stream: AsyncThrowingStream<FeedChange, Error>
+        func changes(gameIds: [String]) -> AsyncThrowingStream<FeedChange, Error> { stream }
+    }
+    let world = World()
+    let live = LiveGames(feed: Feed(base: URL(string: "https://test.invalid")!, key: "public") { _ in await world.read() },
+                         source: Source(stream: world.moves), nap: { try await world.nap($0) }, now: { world.time })
+    let start = [row(game("a", at: "40:00", move: "one")), row(game("b", at: "40:00", move: "one"))]
+    let running = Task { await live.run(followed: []) { _ in start } }
+    for _ in 0..<10_000 where live.games.last?.lastMove != "two" { await Task.yield() }
+    #expect(live.games.last?.lastMove == "two" && world.sent < 8)
+    running.cancel()
 }
 
 @Test func tapsOnlyForWhatConcernsTheReader() {

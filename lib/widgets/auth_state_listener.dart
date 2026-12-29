@@ -1,6 +1,15 @@
 import 'dart:async';
 
 import 'package:chessever2/repository/authentication/auth_repository.dart';
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
+import 'package:chessever2/repository/authentication/guest_join.dart';
+import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
+import 'package:chessever2/screens/library/providers/library_folders_provider.dart';
+import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/providers/event_mute_provider.dart';
+import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/screens/authentication/auth_screen_provider.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
@@ -26,6 +35,7 @@ import 'package:chessever2/widgets/phone_update_route_observer.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show Supabase;
 
 @visibleForTesting
 bool mayRedirectAfterSignOut(PhoneUpdateRouteObserver routes) {
@@ -63,8 +73,35 @@ class AuthStateListener extends ConsumerWidget {
   // This prevents duplicate runs when auth state fires multiple times
   static String? _lastSyncedUserId;
 
+  /// The account [userId] in use, unless it is a guest's.
+  static GuestReader? _signedInReader(String userId) {
+    try {
+      final user = Supabase.instance.client.auth.currentUser;
+      if (user == null || user.isAnonymous || user.id != userId) return null;
+      return guestReaderOf(user);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // What a guest had has just been written to the account: read it again.
+    ref.listen(guestThingsJoinedProvider, (_, _) {
+      ref
+        ..invalidate(likedGamesFolderProvider)
+        ..invalidate(libraryFoldersStreamProvider)
+        ..invalidate(spaceShortcutsProvider)
+        ..invalidate(eventMuteProvider)
+        ..invalidate(boardSettingsProviderNew)
+        ..invalidate(engineSettingsProviderNew)
+        ..invalidate(notificationPreferencesProvider)
+        ..invalidate(favoritePlayersNotifierProvider);
+      unawaited(ref.read(favoriteEventsProvider.notifier).syncFromSupabase());
+      unawaited(
+        ref.read(favoritePlayersProviderNew.notifier).syncFromSupabase(),
+      );
+    });
     ref.listen<AsyncValue<AppAuthState>>(authStateProvider, (previous, next) {
       next.whenData((authState) async {
         final previousState = previous?.valueOrNull;
@@ -207,11 +244,17 @@ class AuthStateListener extends ConsumerWidget {
                   // Step 1: Migrate old SharedPreferences favorites (runs only once per user)
                   await FavoritesMigration.migrateIfNeeded();
 
-                  // Step 1.5: Merge anonymous favorites into the new account
-                  // (must run before flush/sync so the merged data is visible)
-                  await ref
-                      .read(authStateProvider.notifier)
-                      .mergeAnonymousFavorites(currentUserId);
+                  // Step 1.5: Join what the guest had into the account
+                  // (must run before flush/sync so it is visible)
+                  final reader = _signedInReader(currentUserId);
+                  if (reader != null) {
+                    // It goes on by itself when it takes longer, and the lists
+                    // are read again then.
+                    await ref
+                        .read(guestCarrierProvider)
+                        .deliver(reader)
+                        .timeout(const Duration(seconds: 10), onTimeout: () {});
+                  }
 
                   // Steps 1a+1b and step 2 are independent (different Supabase tables)
                   // so run them in parallel to shave ~200-400ms off the sync chain.

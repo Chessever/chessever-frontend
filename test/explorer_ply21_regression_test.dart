@@ -138,7 +138,7 @@ void main() {
         line20,
         startingFen: Chess.initial.fen,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 350));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
       expect(cap.calls.last, line20);
       expect(container.read(gamebaseExplorerProvider).moveAggregates, isNotEmpty);
 
@@ -149,7 +149,7 @@ void main() {
         line21,
         startingFen: Chess.initial.fen,
       );
-      await Future<void>.delayed(const Duration(milliseconds: 350));
+      await Future<void>.delayed(const Duration(milliseconds: 600));
       expect(
         cap.calls.last,
         line21,

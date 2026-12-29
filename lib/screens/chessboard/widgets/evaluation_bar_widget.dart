@@ -474,8 +474,14 @@ class _EvaluationBarWidgetForGamesState
     // Uses depth-aware cache/server reuse first, then low-priority Stockfish.
     // Auto-disposes when card scrolls out of view.
     final recorded = widget.recordedEval;
+    // Under another page (the open board), a card without its score leaves
+    // the engine alone and asks again once it is back on screen.
+    final unrated = _lastDisplay == null || _awaitingNewPosition;
+    final covered = !TickerMode.valuesOf(context).enabled;
     final evalAsync = recorded != null
         ? AsyncValue.data(recorded)
+        : covered && unrated
+        ? const AsyncValue<CloudEval>.loading()
         : widget.allowStockfishFallback
         ? ref.watch(gameCardEvalWithStockfishFallbackProvider(widget.fen))
         : ref.watch(gameCardEvalCacheOnlyProvider(widget.fen));

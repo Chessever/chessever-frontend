@@ -472,6 +472,10 @@ class GamebaseRepository {
         isOnline: isOnline,
       );
 
+      // Deep in a game the next moves' game lists cost the server too much to
+      // prepare ahead.
+      if (moves.length > 20) body['prewarmGames'] = false;
+
       if (kDebugMode &&
           moves.isNotEmpty &&
           (body['moves'] as List).length != moves.length) {
@@ -1505,6 +1509,8 @@ class GamebaseRepository {
     }
   }
 
+  /// The stored evaluation of [fen], or null when the server has none. Any
+  /// other failure is thrown: a lost connection is not "nothing there".
   Future<CloudEval?> getEvalByFen(String fen) async {
     try {
       final normalizedFen = _normalizeEvalFenForLookup(fen);
@@ -1522,15 +1528,7 @@ class GamebaseRepository {
       return null;
     } on DioException catch (e) {
       if (e.response?.statusCode == 404) return null;
-      if (kDebugMode) {
-        debugPrint('[GamebaseRepository] getEvalByFen error: $e');
-      }
-      return null;
-    } catch (e) {
-      if (kDebugMode) {
-        debugPrint('[GamebaseRepository] getEvalByFen error: $e');
-      }
-      return null;
+      rethrow;
     }
   }
 

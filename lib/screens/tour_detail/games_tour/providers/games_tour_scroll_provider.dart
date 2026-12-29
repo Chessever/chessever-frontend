@@ -7,6 +7,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:flutter/rendering.dart';
@@ -327,8 +328,13 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
     _isProgrammaticScroll = true;
     if (targetRoundId != null) {
       _lastVisibleRoundId = targetRoundId;
+      showsRound(targetRoundId);
     }
   }
+
+  /// The list now stands at [roundId]: scrolled there, or picked.
+  void showsRound(String roundId) =>
+      _ref.read(gamesTourRoundOnScreenProvider.notifier).state = roundId;
 
   /// Reset flag after programmatic scroll completes to re-enable scroll sync
   void endProgrammaticScroll() {
@@ -359,6 +365,7 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
       }
 
       final visibleRoundId = _getRoundIdFromItemIndex(topItem.index);
+      if (visibleRoundId != null) showsRound(visibleRoundId);
       if (visibleRoundId != null && visibleRoundId != _lastVisibleRoundId) {
         _lastVisibleRoundId = visibleRoundId;
         _notifyRoundChange(visibleRoundId);

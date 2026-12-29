@@ -813,6 +813,28 @@ void main() {
 
       expect(KnockoutMatchDetector.isMatchPlayGameLive(shell), isFalse);
       expect(KnockoutMatchDetector.isMatchPlayGameLive(live), isTrue);
+      MatchHeaderModel match(GamesTourModel game) => MatchHeaderModel(
+        matchKey: 'm',
+        player1: 'A',
+        player2: 'B',
+        player1Score: 0,
+        player2Score: 0,
+        games: [game],
+        roundName: 'r16',
+        isComplete: false,
+        isMatchPlay: true,
+      );
+      final now = _game(
+        id: 'now',
+        white: erdogmus,
+        black: nakamura,
+        slug: 'r16',
+        status: GameStatus.ongoing,
+        lastMove: 'e2e4',
+        lastMoveTime: DateTime.now(),
+      );
+      expect(match(now).hasLiveGame, isTrue);
+      expect(match(live).hasLiveGame, isFalse, reason: 'left open for weeks');
       expect(KnockoutMatchDetector.matchPlayRecency([shell]), isNull);
       expect(
         KnockoutMatchDetector.matchPlayRecency([shell, live]),

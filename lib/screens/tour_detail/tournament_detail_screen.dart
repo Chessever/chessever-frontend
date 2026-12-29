@@ -35,6 +35,7 @@ import 'package:chessever2/screens/for_you/for_you_screen.dart'
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/event_page_state.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_section_visits.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/utils/share_standings.dart';
@@ -281,7 +282,45 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     EventPageState.reclaimed(this);
     markGamesTourScrollScopeActive(_scrollScopeId);
     _setRouteActive(true);
+    _returnToOwnSection();
     super.didPopNext();
+  }
+
+  /// The event may still be loaded from an earlier visit, on the section it
+  /// showed then. Too long ago, or another one asked for: it is read again.
+  /// Not while this page is being built, because a page or sheet it covers can
+  /// be listening too; the route has not moved into view by then.
+  void _openOnRightSection() {
+    final eventId = ref.read(selectedBroadcastModelProvider)?.id;
+    ref.read(eventSectionVisitsProvider).opened(this, eventId);
+    if (eventId == null || !ref.exists(tourDetailScreenProvider)) return;
+    Future.microtask(() {
+      if (!mounted) return;
+      final visits = ref.read(eventSectionVisitsProvider);
+      final loaded = ref
+          .read(tourDetailScreenProvider)
+          .valueOrNull
+          ?.aboutTourModel
+          .id;
+      if (loaded == null || loaded.isEmpty) return;
+      if (visits.mayKeep(eventId, loaded)) {
+        visits.shown(eventId, loaded);
+      } else {
+        ref.invalidate(tourDetailScreenProvider);
+      }
+    });
+  }
+
+  /// A game link opened above this page may have loaded its own section.
+  void _returnToOwnSection() {
+    Future.microtask(() {
+      if (!mounted) return;
+      final own = ref.read(eventSectionVisitsProvider).sectionOf(this);
+      if (own == null || !ref.exists(tourDetailScreenProvider)) return;
+      ref
+          .read(tourDetailScreenProvider.notifier)
+          .showSection(own.eventId, own.tourId);
+    });
   }
 
   @override
@@ -391,6 +430,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
   void initState() {
     super.initState();
     EventPageState.opened(this);
+    _openOnRightSection();
     WidgetsBinding.instance.addObserver(this);
     final initialMode = ref.read(selectedTourModeProvider);
     _renderedModes = tournamentDetailModesFor(
@@ -407,6 +447,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
 
   @override
   void deactivate() {
+    ref.read(eventSectionVisitsProvider).left(this);
     if (EventPageState.ownedBy(this)) resetEventPageState(ref);
     super.deactivate();
   }

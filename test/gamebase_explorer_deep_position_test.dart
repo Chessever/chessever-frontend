@@ -7,15 +7,19 @@
 //
 //   1. A position change must enter the loading state immediately, so the
 //      table is never both settled and empty while a fetch is pending.
-//   2. Prefetch must not fan out into the expensive replay path, which
-//      starves the request the user is waiting on.
+//   2. One count at a time, for the position the board rests on: one reader
+//      stepping through a game once took every connection of the server.
+import 'dart:async';
+
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/repository/gamebase/move_count_queue.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/gamebase/providers/gamebase_providers.dart';
 import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_move_sort.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -121,6 +125,61 @@ String _fenAfter(int plies) {
 }
 
 void main() {
+  test('twenty steps in four seconds ask once, for the last position', () {
+    fakeAsync((async) {
+      const second = Duration(seconds: 1);
+      final repo = _FakeRepo(delay: const Duration(seconds: 25));
+      final h = _harness(repo);
+      final explorer = h.container.read(gamebaseExplorerProvider.notifier);
+      void goTo(int ply) => explorer.setPositionWithMoves(
+        _fenAfter(ply),
+        _line.take(ply).toList(),
+      );
+
+      goTo(9);
+      async.elapse(second);
+      expect(repo.calls.single, hasLength(9), reason: 'the first asks at once');
+      async.elapse(second * 30);
+      for (var ply = 10; ply < 30; ply++) {
+        goTo(ply);
+        async.elapse(const Duration(milliseconds: 200));
+      }
+      expect(repo.calls, hasLength(1));
+      async.elapse(second * 60);
+      expect(repo.calls.map((moves) => moves.length), [9, 29]);
+
+      // A report's lookup waits for the reader, a second Explorer on top of
+      // the board goes first, and none of them is forgotten.
+      final counts = h.container.read(moveCountQueueProvider);
+      final order = <String>[];
+      Future<GamebaseResponse> held(String who) async {
+        order.add(who);
+        await Future<void>.delayed(const Duration(seconds: 2));
+        return const GamebaseResponse(
+          status: 'success',
+          data: GamebaseData(moves: []),
+        );
+      }
+
+      void ask(String who, [Object? explorer]) => unawaited(
+        counts
+            .ask(explorer: explorer, fen: who, send: () => held(who))
+            .then((_) {}, onError: (_) {}),
+      );
+      ask('on its way');
+      ask('report');
+      ask('board, stepped over', 'board');
+      ask('board', 'board');
+      ask('screen on top', 'screen');
+      async.elapse(second);
+      expect(order, ['on its way']);
+      async.elapse(second * 10);
+      expect(order, ['on its way', 'screen on top', 'board', 'report']);
+      h.container.dispose();
+      async.elapse(second);
+    });
+  });
+
   test('Board Editor preserves the original Explorer access depth', () {
     final harness = _harness(_FakeRepo());
     final notifier = harness.container.read(gamebaseExplorerProvider.notifier);
@@ -387,24 +446,6 @@ void main() {
           'deep positions must not spawn prefetch into the replay-backed path',
     );
     expect(h.repo.calls.single.length, 24);
-  });
-
-  test('shallow positions still prefetch the likely next positions', () async {
-    final h = _harness(_FakeRepo());
-    final notifier = h.container.read(gamebaseExplorerProvider.notifier);
-
-    notifier.setPositionWithMoves(
-      _fenAfter(4),
-      _line.take(4).toList(),
-      startingFen: Chess.initial.fen,
-    );
-    await Future<void>.delayed(const Duration(seconds: 1));
-
-    expect(
-      h.repo.calls.length,
-      greaterThan(1),
-      reason: 'inside the fast indexed window prefetch is still worthwhile',
-    );
   });
 
   test('the full move line is sent so the backend can replay deep', () async {

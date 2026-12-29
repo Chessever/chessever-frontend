@@ -17,6 +17,9 @@ final class RoundBoards: Hashable {
     private(set) var hasLoaded = false
     private(set) var hasFailed = false
     private var read = [String: GameRow]()
+    /// The boards in play near the one on screen: only these are followed live.
+    private(set) var listening = [String]()
+    @ObservationIgnored private var center: String?
     @ObservationIgnored private var wanted = Set<String>()
     @ObservationIgnored private var asking = false
     @ObservationIgnored private var loaded = Date.distantPast
@@ -26,7 +29,22 @@ final class RoundBoards: Hashable {
     init(tournament: Feed.Tournament?, only: String? = nil, feed: Feed) {
         self.tournament = tournament; self.only = only; self.feed = feed
         live = LiveGames(feed: feed)
-        live.onSignal = { $0.play() }
+        listening = only.map { [$0] } ?? []
+    }
+
+    /// The board on screen. The live ones around it change only when it comes close
+    /// to the edge of what is followed, not with every board that scrolls by.
+    func look(at id: String?) {
+        guard only == nil, let id, ids.contains(id) else { return }
+        center = id
+        listen()
+    }
+
+    private func listen() {
+        let ids = ids, at = center.flatMap(ids.firstIndex(of:)) ?? 0
+        func playing(within reach: Int) -> [String] { ids[max(0, at - reach)..<min(ids.count, at + reach + 1)].filter { game($0)?.isPlaying == true } }
+        guard !ids.isEmpty, listening.isEmpty || !Set(playing(within: 2)).isSubset(of: listening) else { return }
+        listening = playing(within: 6)
     }
 
     /// Every board in the order of the list, for swiping from one to the next.
@@ -46,8 +64,9 @@ final class RoundBoards: Hashable {
         live.games.first { $0.id == id } ?? read[id] ?? rounds.lazy.flatMap(\.games).first { $0.id == id }
     }
 
-    /// Runs while the screen is up.
-    func run(followed: [Int]) async {
+    /// Runs while the page is up, and starts again when `listening` changes. The taps
+    /// for followed players come from the app's own stream, or each would come twice.
+    func run() async {
         if let tournament, Date.now.timeIntervalSince(loaded) > 60 {
             do {
                 let found = try await feed.rounds(of: tournament)
@@ -63,8 +82,14 @@ final class RoundBoards: Hashable {
             } catch { hasFailed = !Task.isCancelled }
             hasLoaded = true
         }
-        let playing = only.map { [$0] } ?? Array(rounds.lazy.flatMap(\.games).filter(\.isPlaying).map(\.id).prefix(60))
-        if !playing.isEmpty { await live.run(followed: followed) { try await $0.games(playing) } }
+        let before = listening
+        listen()
+        guard listening == before else { return }
+        // What was followed so far stays on its board when the list moves on.
+        for row in live.games { read[row.id] = row }
+        if !live.games.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+        let near = listening
+        if !near.isEmpty, !Task.isCancelled { await live.run(followed: []) { try await $0.games(near) } }
     }
 
     /// Boards that come on screen together are asked for together.

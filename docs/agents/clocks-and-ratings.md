@@ -26,6 +26,30 @@ finds them for every card and board: all live rows pass through its `follow`.
   `t3/watch-live-moves`, chessever_frontend_desktop one of its own. None of the
   watches has it on `stable` yet.
 
+## Cards read their round from `/api/live-round/<round id>`
+
+Realtime can also run a minute and more late while the rows themselves are
+current. `LiveRoundRows` (`lib/screens/chessboard/provider/live_round_rows.dart`)
+asks chessever.com for the rounds on screen every 3 s while a game is played:
+position, clocks and result of each game, no moves. The Worker
+(`web_worker/live_round.js` in chessever_frontend_desktop) shares one database
+read between all readers of a place.
+
+- **Drawn, never stored.** A card widget gets the feed's game and, beside it,
+  the row (`watchLiveRoundRow`), and draws `withLiveRoundRow`. Never pass the
+  drawn game on: `watchLiveGameClock` in the player rows, taps, Share and the
+  scorecard would put a game without its moves into `baseGameProvider` or a
+  board. A new card surface takes `liveRoundRow` the same way.
+- The newer position wins. An earlier one shows only after two reads in a row
+  say that the move was taken back.
+- `LiveCatchUp` skips games that an answer of the last 15 s covers, on card
+  streams only (`onlyCards`). An open board needs the moves and keeps its look.
+- Nothing is asked in the background, under an open board, while the list
+  scrolls, or once the round is over.
+- `{"off": true}` (the Worker's `LIVE_ROUND=off`) stops it for 5 minutes at a
+  time; the feed and `LiveCatchUp` then work as before. How to switch it:
+  `docs/agents/web.md` in chessever_frontend_desktop.
+
 ## Clocks: the event's time control is only a guess for a game
 
 `lib/utils/time_control_bonus.dart` adds a classical event's second period

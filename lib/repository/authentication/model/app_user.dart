@@ -96,9 +96,13 @@ class AppUser {
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    return other is AppUser && other.id == id;
+    // A guest who signs up keeps the id, and is not the same reader to the
+    // screens that ask for an account.
+    return other is AppUser &&
+        other.id == id &&
+        other.isAnonymous == isAnonymous;
   }
 
   @override
-  int get hashCode => id.hashCode;
+  int get hashCode => Object.hash(id, isAnonymous);
 }

@@ -21,7 +21,9 @@ final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
 
 /// The request Toby reads for the position [state] shows, or null when Toby
 /// cannot read it: threats mode (a null-move position, not a game state), a
-/// non-standard variant, or a move line that does not replay to the board.
+/// variant with other rules, a freestyle game in which somebody can still
+/// castle ([tobyReadableLine]), or a move line that does not replay to the
+/// board.
 ///
 /// [targetFen] is the position to read; it defaults to the board's current
 /// position (the analysis position in analysis mode).
@@ -135,9 +137,13 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
       (state.isAnalysisMode ? analysis.position.fen : state.position?.fen);
   if (boardFen == null) return null;
 
-  final line = _lineToPosition(state, boardFen);
+  final line = _lineToPosition(
+    state,
+    boardFen,
+    startIsKnown: !tobyIsFreestyle(header('Variant')) || header('FEN') != null,
+  );
   if (line == null) return null;
-  final clocks = _clocksAtPosition(state, boardFen, line.moves.length);
+  final clocks = _clocksAtPosition(state, boardFen, line.ply);
 
   return TobyRequest(
     startFen: line.startFen,
@@ -242,11 +248,14 @@ int? _rating(int? gameRating, String? pgnElo) =>
 
 /// The start position and UCI moves that reach [boardFen]: the analysis
 /// line first (variations included), then the played mainline up to the
-/// current move. Null when neither replays to the board.
-({String startFen, List<String> moves})? _lineToPosition(
+/// current move. Null when neither replays to the board, or while castling
+/// keeps Toby out ([tobyReadableLine], which also moves the start of a
+/// freestyle game forward). `ply` counts from the game's own start.
+({String? startFen, List<String> moves, int ply})? _lineToPosition(
   ChessBoardStateNew state,
-  String boardFen,
-) {
+  String boardFen, {
+  required bool startIsKnown,
+}) {
   final analysis = state.analysisState;
   final candidates = <({String startFen, List<String> moves})>[];
 
@@ -276,8 +285,20 @@ int? _rating(int? gameRating, String? pgnElo) =>
   }
 
   for (final candidate in candidates) {
-    final moves = replayTobyLine(candidate.startFen, candidate.moves, boardFen);
-    if (moves != null) return (startFen: candidate.startFen, moves: moves);
+    // Before the moves are respelled: `d1g1` is no castling to anyone.
+    final line = tobyReadableLine(
+      startFen: candidate.startFen,
+      moves: candidate.moves,
+      startIsKnown: startIsKnown,
+    );
+    if (line == null) continue;
+    final moves = replayTobyLine(
+      line.startFen ?? kInitialFEN,
+      line.moves,
+      boardFen,
+    );
+    if (moves == null) continue;
+    return (startFen: line.startFen, moves: moves, ply: candidate.moves.length);
   }
   return null;
 }

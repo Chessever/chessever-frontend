@@ -1,3 +1,5 @@
+import 'package:chessever2/repository/authentication/guest_carrier.dart';
+import 'package:chessever2/repository/authentication/guest_join.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/providers/my_repertoire_provider.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
@@ -551,6 +553,35 @@ void main() {
       expect(prefs.getString(repertoireOpeningsKey(null)), isNull);
       expect(prefs.getString(repertoireGuestScopesKey), isNull);
       expect(writes, isEmpty);
+    });
+
+    test('a guest\'s entries go to the account the guest became, and to no '
+        'one else', () async {
+      final server = FakeRepertoireServer();
+      final phone = Device(server, TestClock());
+      addTearDown(phone.dispose);
+      // Synced here before, so there is no first sync left to adopt them.
+      await phone.sync();
+      Future<void> guest(String id, String eco, String became) async {
+        await prefs.setString(
+          repertoireOpeningsKey(id),
+          RepertoireState(openings: [RepertoireOpening(opening(eco))]).encode(),
+        );
+        await rememberRepertoireGuestScope(id);
+        await const GuestOwners().note(
+          id,
+          GuestSignIn(provider: 'google', subject: id, account: became),
+        );
+      }
+
+      await guest('guest-a', 'B90', account);
+      await guest('guest-b', 'C42', 'someone-else');
+      await phone.sync();
+
+      expect(phone.openingCodes, ['B90']);
+      expect(prefs.getString(repertoireOpeningsKey('guest-a')), isNull);
+      expect(prefs.getString(repertoireOpeningsKey('guest-b')), isNotNull);
+      expect(prefs.getString(repertoireGuestScopesKey), '["guest-b"]');
     });
 
     test('edits, removals and the star travel between devices', () async {

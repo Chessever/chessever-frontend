@@ -5,6 +5,7 @@ import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/repository/library/models/shared_book_preview.dart';
+import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/foundation.dart' show protected;
@@ -568,20 +569,29 @@ class LibraryRepository extends BaseRepository {
   });
 
   /// Create a new saved analysis
-  Future<SavedAnalysis> createSavedAnalysis(SavedAnalysis analysis) =>
-      handleApiCall(() async {
-        final userId = supabase.auth.currentUser?.id;
-        if (userId == null) throw Exception('User not authenticated');
+  ///
+  /// [savedAt] puts a removed game back in its old place; without it the
+  /// server's clock files the game as the newest.
+  Future<SavedAnalysis> createSavedAnalysis(
+    SavedAnalysis analysis, {
+    DateTime? savedAt,
+  }) => handleApiCall(() async {
+    final userId = supabase.auth.currentUser?.id;
+    if (userId == null) throw Exception('User not authenticated');
 
-        final response =
-            await supabase
-                .from('user_saved_analyses')
-                .insert(analysis.toSupabaseInsert())
-                .select()
-                .single();
+    final response =
+        await supabase
+            .from('user_saved_analyses')
+            .insert({
+              ...analysis.toSupabaseInsert(),
+              if (savedAt != null)
+                'created_at': savedAt.toUtc().toIso8601String(),
+            })
+            .select()
+            .single();
 
-        return SavedAnalysis.fromSupabase(response);
-      });
+    return SavedAnalysis.fromSupabase(response);
+  });
 
   /// Creates a like or returns the existing saved analysis for this source.
   Future<SavedAnalysis> createGameLike(SavedAnalysis analysis) =>
@@ -641,7 +651,41 @@ class LibraryRepository extends BaseRepository {
         }
       });
 
+  /// Starts the order of games filed together; see [SavedGameFileOrder].
+  Future<SavedGameFileOrder> startFileOrder() => handleApiCall(() async {
+    final userId = supabase.auth.currentUser?.id;
+    if (userId == null) throw Exception('User not authenticated');
+
+    final newest =
+        await supabase
+            .from('user_saved_analyses')
+            .select('created_at')
+            .eq('user_id', userId)
+            .order('created_at', ascending: false)
+            .limit(1)
+            .maybeSingle();
+    final session = supabase.auth.currentSession;
+    final expiresAt = session?.expiresAt;
+    final lifetime = session?.expiresIn;
+    DateTime at(int seconds) =>
+        DateTime.fromMillisecondsSinceEpoch(seconds * 1000, isUtc: true);
+    return SavedGameFileOrder(
+      savedGameFileStart(
+        deviceNow: DateTime.now(),
+        sessionIssuedAt:
+            expiresAt == null || lifetime == null
+                ? null
+                : at(expiresAt - lifetime),
+        sessionExpiresAt: expiresAt == null ? null : at(expiresAt),
+        newestSaved: DateTime.tryParse(newest?['created_at'] as String? ?? ''),
+      ),
+    );
+  });
+
   /// Insert many saved analyses in a single request for better performance.
+  ///
+  /// Each keeps its own `createdAt` from [startFileOrder]. It is sent as the
+  /// change time too, because installed desktop versions list by that one.
   Future<void> createSavedAnalysesBulk(List<SavedAnalysis> analyses) =>
       handleApiCall(() async {
         if (analyses.isEmpty) return;
@@ -649,7 +693,14 @@ class LibraryRepository extends BaseRepository {
         if (userId == null) throw Exception('User not authenticated');
 
         // Supabase handles a list payload as a single bulk insert.
-        final rows = analyses.map((a) => a.toSupabaseInsert()).toList();
+        final rows = [
+          for (final analysis in analyses)
+            {
+              ...analysis.toSupabaseInsert(),
+              'created_at': analysis.createdAt.toUtc().toIso8601String(),
+              'updated_at': analysis.createdAt.toUtc().toIso8601String(),
+            },
+        ];
         await supabase.from('user_saved_analyses').insert(rows);
       });
 
@@ -1133,6 +1184,9 @@ class LibraryRepository extends BaseRepository {
       );
     }
     // Stable tie-break (and the default order when no sort is chosen).
+    // No `id` after it: a file's games never tie (SavedGameFileOrder), and the
+    // index ends at created_at, so the database would sort a whole folder for
+    // every page.
     return ordered.order('created_at', ascending: false);
   }
 

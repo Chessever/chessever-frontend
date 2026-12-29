@@ -8,8 +8,11 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 
 import 'package:chessever2/repository/supabase/evals/persist_cloud_eval.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart' show FutureProvider, Ref;
+import 'package:hooks_riverpod/hooks_riverpod.dart'
+    show FutureProvider, Provider, Ref, WidgetRef;
+import 'card_eval_queue.dart';
 import 'stockfish_lifecycle_provider.dart';
 import 'stockfish_singleton.dart';
 
@@ -40,7 +43,6 @@ class CascadeEvalParams {
 
 const int _minPersistDepth = 20;
 const int _minPersistFullMoves = 8;
-const int _gameCardFallbackDepth = 12;
 const int boardEvalSufficientDepth = 20;
 const Duration _localEvalLookupTimeout = Duration(milliseconds: 120);
 const Duration _gameCardEvalKeepAliveDuration = Duration(seconds: 4);
@@ -59,7 +61,7 @@ bool _shouldPersistCloudEval(CloudEval eval) {
 }
 
 bool _shouldPersistGameCardEval(CloudEval eval) {
-  return eval.depth >= _gameCardFallbackDepth && eval.pvs.isNotEmpty;
+  return eval.depth >= cardEvalDepth && eval.pvs.isNotEmpty;
 }
 
 Future<CloudEval?> _readLocalEvalFast({
@@ -119,8 +121,58 @@ bool cloudEvalSkipsBoardStockfish(CloudEval eval, {int requestedMultiPv = 1}) {
   return eval.depth >= boardEvalSufficientDepth;
 }
 
+/// The server lookups of cards and explorer rows, which show many positions
+/// and come back to them while a reader scrolls: one request per position at
+/// a time, and "nothing there" stands for [missMemory]. The open board never
+/// asks through this, because its live ladder waits for a row to appear.
+class ServerEvalLookups {
+  static const Duration missMemory = Duration(minutes: 1);
+  static const int _maxMisses = 2000;
+
+  final Map<String, Future<CloudEval?>> _pending = {};
+  final Map<String, DateTime> _missedAt = {};
+
+  Future<CloudEval?> ask(
+    String fen,
+    Future<CloudEval?> Function(String fen) fetch,
+  ) {
+    // The server keys a position by the first four FEN fields.
+    final key = fen.trim().split(RegExp(r'\s+')).take(4).join(' ');
+    final missedAt = _missedAt[key];
+    if (missedAt != null &&
+        DateTime.now().difference(missedAt) < missMemory) {
+      return Future.value();
+    }
+    return _pending[key] ??= _fetch(key, fen, fetch);
+  }
+
+  Future<CloudEval?> _fetch(
+    String key,
+    String fen,
+    Future<CloudEval?> Function(String fen) fetch,
+  ) async {
+    try {
+      final eval = await fetch(fen);
+      _missedAt.remove(key);
+      if (eval == null) {
+        if (_missedAt.length >= _maxMisses) _missedAt.clear();
+        _missedAt[key] = DateTime.now();
+      }
+      return eval;
+    } finally {
+      _pending.remove(key);
+    }
+  }
+}
+
+final serverEvalLookupsProvider = Provider<ServerEvalLookups>(
+  (ref) => ServerEvalLookups(),
+);
+
+/// [lookups] is null for the open board's own position, which always asks.
 Future<CloudEval?> _readGamebaseEvalFast({
   required GamebaseRepository gamebase,
+  required ServerEvalLookups? lookups,
   required LocalEvalCache local,
   required PersistCloudEval persist,
   required String fen,
@@ -128,9 +180,12 @@ Future<CloudEval?> _readGamebaseEvalFast({
   CloudEval? incumbent,
 }) async {
   try {
-    final gamebaseEval = await gamebase
-        .getEvalByFen(fen)
-        .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
+    final request =
+        lookups?.ask(fen, gamebase.getEvalByFen) ?? gamebase.getEvalByFen(fen);
+    final gamebaseEval = await request.timeout(
+      const Duration(milliseconds: 600),
+      onTimeout: () => null,
+    );
 
     if (gamebaseEval != null && _isValidEvaluation(gamebaseEval)) {
       final fenParts = fen.split(' ');
@@ -205,6 +260,9 @@ final cascadeEvalProvider = FutureProvider.family.autoDispose<CloudEval, Cascade
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups: params.isCurrentPosition
+        ? null
+        : ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,
@@ -377,6 +435,9 @@ final cascadeEvalProviderForBoard = FutureProvider.family
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups: params.isCurrentPosition
+        ? null
+        : ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,
@@ -404,7 +465,9 @@ final cascadeEvalProviderForBoard = FutureProvider.family
 /// is accepted for the remote/cache sources on these non-board surfaces.
 ///
 /// Cards ask the game's own PGN first ([recordedEvalAt]), so the engine is
-/// left for the few positions nothing has scored ([waitsForCardPgn]).
+/// left for the few positions nothing has scored ([waitsForCardPgn]). A search
+/// the engine drops stays in the [CardEvalQueue], and this stays loading, until
+/// there is an answer: a dropped search is never kept as an empty eval.
 final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family
     .autoDispose<
   CloudEval,
@@ -415,6 +478,10 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family
   final persist = ref.watch(persistCloudEvalProvider);
   final gamebase = ref.read(gamebaseRepositoryProvider);
   ref.watch(stockfishForegroundGenerationProvider);
+  final ticket = ref.read(cardEvalQueueProvider).ticket();
+  ref.onCancel(ticket.pause);
+  ref.onResume(ticket.resume);
+  ref.onDispose(ticket.cancel);
 
   if (fen.isEmpty) {
     return _emptyCloudEval(fen, multiPV: 1);
@@ -439,6 +506,7 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family
   }
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups: ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,
@@ -451,13 +519,7 @@ final gameCardEvalWithStockfishFallbackProvider = FutureProvider.family
   }
 
   try {
-    final sfEval = await StockfishSingleton().evaluatePosition(
-      fen,
-      depth: _gameCardFallbackDepth,
-      multiPV: multiPV,
-      isCurrentPosition: false,
-      allowCache: true,
-    );
+    final sfEval = await ticket.search(fen);
 
     if (sfEval.pvs.isEmpty || sfEval.pvs.first.moves.isEmpty) {
           debugPrint(
@@ -529,10 +591,19 @@ final gameCardEvalCacheOnlyProvider = FutureProvider.family
 
 /// Whether [game]'s card should wait for its PGN before starting the engine:
 /// a tour list loads a finished game's PGN only once its card is on screen
-/// (`tourGameSnapshotProvider`), and that PGN almost always records the
+/// ([tourGameSnapshotProvider]), and that PGN almost always records the
 /// score ([recordedEvalAt]). Live rows always carry their PGN.
-bool waitsForCardPgn(GamesTourModel game) =>
-    game.isPgnDeferred && (game.pgn?.isEmpty ?? true);
+///
+/// The wait ends with the load, whatever it brought: a card whose PGN failed
+/// to load or came back empty goes to the engine.
+bool waitsForCardPgn(WidgetRef ref, GamesTourModel game) =>
+    game.isPgnDeferred &&
+    (game.pgn?.isEmpty ?? true) &&
+    ref.watch(cardPgnLoadingProvider(game.gameId));
+
+final cardPgnLoadingProvider = Provider.autoDispose.family<bool, String>(
+  (ref, gameId) => ref.watch(tourGameSnapshotProvider(gameId)).isLoading,
+);
 
 /// What [pgn] records for [fen]: the `[%eval]` after its last mainline move,
 /// as a one-line result the card eval widgets read like any other. Null
@@ -590,6 +661,7 @@ Future<CloudEval?> _readGameCardCacheOrRemoteEval({
 
   final gamebaseEval = await _readGamebaseEvalFast(
     gamebase: gamebase,
+    lookups: ref.read(serverEvalLookupsProvider),
     local: local,
     persist: persist,
     fen: fen,

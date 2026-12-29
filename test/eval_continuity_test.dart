@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
+import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/eval_continuity.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -233,6 +234,28 @@ void main() {
       );
       expect(normalizePvToProgressValue(whiteMates), 1.0);
     });
+  });
+
+  test('cards ask once for an unknown position, again after a lost connection',
+      () async {
+    final lookups = ServerEvalLookups();
+    var asked = 0;
+    Future<CloudEval?> unknown(String _) async {
+      asked++;
+      return null;
+    }
+
+    await Future.wait([
+      lookups.ask(_beforeFen, unknown),
+      lookups.ask(_beforeFen, unknown),
+    ]);
+    await lookups.ask(_beforeFen, unknown);
+    expect(asked, 1);
+
+    Future<CloudEval?> offline(String _) async => throw StateError('offline');
+    await expectLater(lookups.ask(_afterFen, offline), throwsStateError);
+    await lookups.ask(_afterFen, unknown);
+    expect(asked, 2, reason: 'a failure is not remembered as an answer');
   });
 
   group('pvInWhitePerspective', () {

@@ -7,6 +7,7 @@ import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
+import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -69,6 +70,10 @@ class _LibraryRepository extends LibraryRepository {
     folderReads++;
     return fetchFolders == null ? [_database] : await fetchFolders!();
   }
+
+  @override
+  Future<SavedGameFileOrder> startFileOrder() async =>
+      SavedGameFileOrder(DateTime.utc(2026));
 
   @override
   Future<void> createSavedAnalysesBulk(List<SavedAnalysis> analyses) async {
@@ -144,7 +149,10 @@ class _FlakyLibrary extends _LibraryRepository {
   }) async => [];
 
   @override
-  Future<SavedAnalysis> createSavedAnalysis(SavedAnalysis analysis) async {
+  Future<SavedAnalysis> createSavedAnalysis(
+    SavedAnalysis analysis, {
+    DateTime? savedAt,
+  }) async {
     await Future<void>.delayed(const Duration(milliseconds: 300));
     _write();
     final row = analysis.copyWith(id: 'row-${saved.length}');
@@ -811,6 +819,15 @@ void main() {
     await tester.tap(find.text('Import (1)'));
     await tester.pumpAndSettle();
     expect(repository.saved.map((row) => row.chessGame), orderedEquals(games));
+    // The database lists the newest first.
+    final listed = [...repository.saved]
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    expect(
+      listed.map((row) => row.chessGame),
+      orderedEquals(games),
+      reason: 'in the order of the file',
+    );
+    expect({for (final row in listed) row.createdAt}, hasLength(games.length));
   });
 
   testWidgets('a move can be undone, and says so when that fails', (

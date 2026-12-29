@@ -1,3 +1,4 @@
+import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -338,6 +339,47 @@ void main() {
       expect(game.blackClockSeconds, isNull);
     },
   );
+
+  test('a broadcast game without a result never shows a guessed one', () {
+    // Wells - Udovenko, London 2026: no clocks, Black a piece up on the way,
+    // White won. Counting pieces showed 0-1 and then a draw.
+    // Only the board may decide before that: here Black has given mate.
+    for (final (fen, unentered) in [
+      (
+        '5r2/1R4b1/p5kp/1p6/2p1P3/6P1/PP3P1P/4R1K1 w - - 1 34',
+        GameStatus.ongoing,
+      ),
+      (
+        'rnb1kbnr/pppp1ppp/8/4p3/6Pq/5P2/PPPPP2P/RNBQKBNR w KQkq - 1 3',
+        GameStatus.blackWins,
+      ),
+    ]) {
+      for (final clock in [null, 0, 377]) {
+        GameStatus shown(String status) => GamesTourModel.fromGame(
+          Games.fromJson({
+            'id': 'GEJd2ytM',
+            'round_id': 'round',
+            'round_slug': 'round-1',
+            'tour_id': 'tour',
+            'tour_slug': 'london-chess-classic-2026-swiss',
+            'fen': fen,
+            'last_move': 'h7g6',
+            'last_clock_white': clock,
+            'last_clock_black': 0,
+            'status': status,
+            'players': [
+              {'name': 'Wells, Peter K', 'title': '', 'rating': 2400,
+               'fideId': 1, 'fed': 'ENG', 'clock': 0},
+              {'name': 'Udovenko, Daniel', 'title': '', 'rating': 2300,
+               'fideId': 2, 'fed': 'ENG', 'clock': 0},
+            ],
+          }),
+        ).effectiveGameStatus;
+        expect(shown('*'), unentered);
+        expect(shown('1-0'), GameStatus.whiteWins);
+      }
+    }
+  });
 
   test('a club name never becomes a federation flag', () {
     final game = collectionGameModel(

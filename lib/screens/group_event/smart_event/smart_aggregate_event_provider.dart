@@ -1016,8 +1016,7 @@ class SmartAggregateEvent {
   /// every game of its ECO code. Always false for other feeds.
   final bool repertoireEcoOnly;
 
-  int get liveGameCount =>
-      games.where((g) => g.effectiveGameStatus.isOngoing).length;
+  int get liveGameCount => games.where(GameFilterHelper.isInPlay).length;
 
   static const empty = SmartAggregateEvent(
     games: <GamesTourModel>[],

@@ -74,9 +74,9 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_ba
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/event_page_state.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_section_visits.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
-import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart'
     show playerTourScreenProvider;
@@ -2096,6 +2096,8 @@ class DeepLinkService {
     final generation = ++_destinationGeneration;
     _lastGameGeneration = generation;
     bool superseded() => generation != _destinationGeneration;
+    // The board keeps the section this link names, for its tournament button.
+    void Function()? releaseSection;
 
     try {
       // Keep only auth restore and splash completion on the critical path.
@@ -2244,16 +2246,13 @@ class DeepLinkService {
         if (tour.isNotEmpty) {
           if (broadcast != null) {
             // Pre-select tour and round so the tournament button in board screen works
-            await _preselectTourAndRound(
+            releaseSection = _preselectTourAndRound(
               ref,
-              superseded: superseded,
               replacesPages: !preserveCurrentRoute,
               groupBroadcastId: broadcast.id,
               tourId: tour.first.id,
               roundId: round.id,
             );
-
-            if (superseded()) return true;
             ref.read(selectedBroadcastModelProvider.notifier).state = broadcast;
             ref.read(chessboardViewFromProviderNew.notifier).state =
                 ChessboardView.tour;
@@ -2341,11 +2340,12 @@ class DeepLinkService {
                 },
               ),
         );
-        if (preserveCurrentRoute) {
-          navigator.push(route);
-        } else {
-          navigator.pushAndRemoveUntil(route, (route) => route.isFirst);
-        }
+        final board = preserveCurrentRoute
+            ? navigator.push(route)
+            : navigator.pushAndRemoveUntil(route, (route) => route.isFirst);
+        final release = releaseSection;
+        releaseSection = null;
+        if (release != null) unawaited(board.whenComplete(release));
       }
       return navigator != null;
     } catch (e, stackTrace) {
@@ -2377,6 +2377,8 @@ class DeepLinkService {
         );
       }
       return false;
+    } finally {
+      releaseSection?.call();
     }
   }
 
@@ -3656,16 +3658,13 @@ class DeepLinkService {
         if (superseded()) return true;
       }
 
-      await _preselectTourAndRound(
+      final releaseSection = _preselectTourAndRound(
         ref,
-        superseded: superseded,
         replacesPages: !preserveCurrentRoute,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
       );
-      if (superseded()) return true;
-
       ref.read(selectedBroadcastModelProvider.notifier).state = broadcast;
       ref.read(selectedTourModeProvider.notifier).state =
           tournamentDetailModeFromTabQuery(tab) ??
@@ -3675,15 +3674,13 @@ class DeepLinkService {
         'DeepLinkService: Event loaded, navigating to tournament detail',
       );
 
-      if (preserveCurrentRoute) {
-        navigatorKey.currentState?.pushNamed('/tournament_detail_screen');
-      } else {
-        navigatorKey.currentState?.pushNamedAndRemoveUntil(
-          '/tournament_detail_screen',
-          (route) => route.isFirst,
-        );
+      final eventRoute = _pushEventRoute(navigatorKey, preserveCurrentRoute);
+      if (eventRoute == null) {
+        releaseSection();
+        return false;
       }
-      return navigatorKey.currentState != null;
+      unawaited(eventRoute.whenComplete(releaseSection));
+      return true;
     } catch (e, stackTrace) {
       debugPrint('DeepLinkService: Failed to load event: $e');
       // A slow/offline network makes the 10s fetch timeout (or socket failure)
@@ -3834,16 +3831,13 @@ class DeepLinkService {
       }
       if (superseded()) return true;
 
-      await _preselectTourAndRound(
+      final releaseSection = _preselectTourAndRound(
         ref,
-        superseded: superseded,
         replacesPages: !preserveCurrentRoute,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
       );
-      if (superseded()) return true;
-
       ref.read(selectedBroadcastModelProvider.notifier).state = broadcast;
       ref.read(selectedTourModeProvider.notifier).state =
           TournamentDetailScreenMode.standings;
@@ -3851,7 +3845,11 @@ class DeepLinkService {
       // Land on the event first so the scorecard has a back-stack and the
       // standings providers are scoped to this broadcast.
       final eventRoute = _pushEventRoute(navigatorKey, preserveCurrentRoute);
-      if (eventRoute == null) return false;
+      if (eventRoute == null) {
+        releaseSection();
+        return false;
+      }
+      unawaited(eventRoute.whenComplete(releaseSection));
       landedOnEvent = true;
       var eventClosed = false;
       unawaited(eventRoute.whenComplete(() => eventClosed = true));
@@ -3985,22 +3983,23 @@ class DeepLinkService {
       }
       if (superseded()) return true;
 
-      await _preselectTourAndRound(
+      final releaseSection = _preselectTourAndRound(
         ref,
-        superseded: superseded,
         replacesPages: !preserveCurrentRoute,
         groupBroadcastId: broadcast.id,
         tourId: routeContext.tourId,
         roundId: routeContext.roundId,
       );
-      if (superseded()) return true;
-
       ref.read(selectedBroadcastModelProvider.notifier).state = broadcast;
       ref.read(selectedTourModeProvider.notifier).state =
           TournamentDetailScreenMode.standings;
 
       final eventRoute = _pushEventRoute(navigatorKey, preserveCurrentRoute);
-      if (eventRoute == null) return false;
+      if (eventRoute == null) {
+        releaseSection();
+        return false;
+      }
+      unawaited(eventRoute.whenComplete(releaseSection));
       landedOnEvent = true;
       var eventClosed = false;
       unawaited(eventRoute.whenComplete(() => eventClosed = true));
@@ -4059,8 +4058,8 @@ class DeepLinkService {
     }
   }
 
-  /// Pushes the tournament detail screen for a scorecard link: above the
-  /// current route for in-app references, over the root for shared links.
+  /// Pushes the tournament detail screen for a link: above the current route
+  /// for in-app references, over the root for shared links.
   /// Returns the route's pop future, or null when there is no navigator.
   Future<Object?>? _pushEventRoute(
     GlobalKey<NavigatorState> navigatorKey,
@@ -4306,38 +4305,28 @@ class DeepLinkService {
     }
   }
 
-  /// [superseded] is the caller's own check, so a caller already stale when
-  /// it gets here cannot pass for the newer destination. [replacesPages]
-  /// when the pages over Home are about to go ([EventPageState]).
-  Future<void> _preselectTourAndRound(
+  /// Opens the event on a link's section and round. The section is not a pick
+  /// of the reader's ([EventSectionVisits.openFromLink]): the caller calls the
+  /// result once the page it opened is closed, or could not be opened.
+  /// Selects at once, so a caller checks right before that it is not
+  /// superseded. [replacesPages] when the pages over Home are about to go
+  /// ([EventPageState]).
+  void Function() _preselectTourAndRound(
     WidgetRef ref, {
-    required bool Function() superseded,
     required bool replacesPages,
     required String groupBroadcastId,
     String? tourId,
     String? roundId,
-  }) async {
-    if (superseded()) return;
+  }) {
     final cleanTourId = _asNonEmptyString(tourId);
     final cleanRoundId = _asNonEmptyString(roundId);
+    final release = ref
+        .read(eventSectionVisitsProvider)
+        .openFromLink(groupBroadcastId, cleanTourId);
 
-    if (cleanTourId != null) {
-      try {
-        await ref
-            .read(tourDetailRepoProvider)
-            .saveSelectedTourId(
-              groupEventId: groupBroadcastId,
-              tourId: cleanTourId,
-            );
-      } catch (e) {
-        debugPrint('DeepLinkService: Failed to persist selected tour: $e');
-      }
-    }
-
-    if (superseded()) return;
     final cleared = replacesPages && EventPageState.handOverToLink(ref);
     // The loaded event keeps its category for as long as the event stays the
-    // same: another one has to be read from the choice just saved.
+    // same: another one has to be read from the link just taken.
     if (!cleared &&
         cleanTourId != null &&
         ref.read(selectedBroadcastModelProvider)?.id == groupBroadcastId &&
@@ -4353,6 +4342,7 @@ class DeepLinkService {
       );
       ref.read(pendingRoundNavigationProvider.notifier).state = cleanRoundId;
     }
+    return release;
   }
 
   /// [fetch], asked once more when the network failed it. For a lookup nothing

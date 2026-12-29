@@ -76,7 +76,9 @@ public struct HeldRequests: ChangeSource {
         if let body {
             request.httpMethod = "POST"
             request.httpBody = body
-            request.setValue("application/x-ndjson", forHTTPHeaderField: "Content-Type")
+            // As `application/x-ndjson` the server would read a message that starts with
+            // `{` as base64, and answer 500.
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
         return try JSONDecoder().decode(Answer.self, from: await feed.send(request))
     }
@@ -91,6 +93,8 @@ public struct HeldRequests: ChangeSource {
                     "postgres_changes": [[
                         "event": "*", "schema": "public", "table": "games",
                         "filter": "id=in.(\(ids.joined(separator: ",")))",
+                        // Without this every move carries the whole game text.
+                        "select": Feed.columns.split(separator: ",").map(String.init),
                     ]],
                 ],
             ],

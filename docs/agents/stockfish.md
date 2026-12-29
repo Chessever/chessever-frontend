@@ -32,3 +32,5 @@ Fast stepping through moves must not queue searches for positions already left: 
 ## Card evals: the PGN first, the engine last
 
 A card's eval reads, in order, the PGN `[%eval]` written by the analysis Worker (`chessever_cloudflare/apps/analysis`), the local cache, Gamebase, then local Stockfish. Keep the engine as the last resort; to cut engine work, extend the Worker's coverage. Desktop and chessever.com follow the same order.
+
+Cards reach the engine only through `CardEvalQueue` (`card_eval_queue.dart`), one search at a time and never while the open board needs it. The engine still drops card searches freely (`isCancelled`); the queue retries them while the card is on screen, so never store a cancelled result as a card's eval.

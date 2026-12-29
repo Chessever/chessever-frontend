@@ -3,6 +3,7 @@ import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
@@ -15,6 +16,8 @@ import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
+    show withLiveRoundRow;
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/own_route.dart';
@@ -43,9 +46,13 @@ class GamebaseSearchGameCard extends ConsumerWidget {
     this.viewSource = ChessboardView.tour,
     this.navigationListPolicy = BoardNavigationListPolicy.preserve,
     this.onTap,
+    this.liveRoundRow,
   });
 
   final GamesTourModel game;
+
+  /// Newer than [game] where the feed runs late; only drawn.
+  final LiveRoundRow? liveRoundRow;
   final List<GamesTourModel> allGames;
   final int gameIndex;
   final VoidCallback onAdd;
@@ -78,11 +85,12 @@ class GamebaseSearchGameCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final shown = withLiveRoundRow(game, liveRoundRow);
     Widget buildCard({VoidCallback? onLongPress}) => LibraryGameCard(
-      game: game,
+      game: shown,
       eventName: game.tourSlug ?? game.tourId,
       eco: game.eco, // Only ECO code, never round info
-      date: game.lastMoveTime,
+      date: shown.lastMoveTime,
       showRound: showRound,
       onTap:
           onTap ??

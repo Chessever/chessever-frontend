@@ -114,6 +114,12 @@ class GameCardWrapperWidget extends ConsumerWidget {
               batchKey: effectiveLiveBatchKey,
               streamEnabled: streamEnabled,
             );
+    final liveRoundRow = watchLiveRoundRow(
+      ref,
+      liveGame,
+      batchKey: effectiveLiveBatchKey,
+      streamEnabled: streamEnabled,
+    );
     // `streamEnabled: false` means "no realtime subscription" (archive feeds
     // such as Miniatures), not "no evaluation". Only live cards answer to the
     // global streaming switch; archive cards still need the engine to fill in
@@ -177,6 +183,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
               ? ChessBoardFromFENNew(
                 key: ValueKey(keyValue),
                 gamesTourModel: liveGame,
+                liveRoundRow: liveRoundRow,
                 onChanged: navigateToGame,
                 pinnedIds: gamesData.pinnedGamedIs,
                 onPinToggle: handlePinToggle,
@@ -198,6 +205,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
                   game: liveGame,
                   comparison: comparison,
                 ),
+                liveRoundRow: liveRoundRow,
                 pinnedIds: gamesData.pinnedGamedIs,
                 onPinToggle: handlePinToggle,
                 showPieceColorMarks: showPieceColorMarks,

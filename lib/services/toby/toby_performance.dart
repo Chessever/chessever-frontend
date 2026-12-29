@@ -818,7 +818,8 @@ int? _whole(Object? value) {
 
 /// The query for the completed [report] of [game] (the board's game, its
 /// PGN headers in [ChessGame.metadata]), or null when Toby has nothing to
-/// read: no moves, a report of another game, or a variant Toby does not read.
+/// read: no moves, a report of another game, or a game Toby does not read from
+/// its first move ([tobyReadsWholeGame]).
 ///
 /// The game facts are the board's Toby reading's: [whiteRating] and
 /// [blackRating] are the game's own ratings, falling back to `WhiteElo` /
@@ -840,7 +841,9 @@ TobyPerformanceQuery? tobyPerformanceQueryForReport(
     return text.isEmpty ? null : text;
   }
 
-  if (!tobyReadsVariant(header('Variant'))) return null;
+  if (!tobyReadsWholeGame(header('Variant'), startFen: game.startingFen)) {
+    return null;
+  }
   int? rating(int? own, String? elo) =>
       tobyRating(own) ?? tobyRating(int.tryParse(elo ?? ''));
   return TobyPerformanceQuery(

@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
 import 'package:chessever2/screens/library/providers/library_folders_provider.dart';
@@ -68,8 +69,17 @@ Future<bool> showImportPgnToFolderSheet({
   return result.saved;
 }
 
-/// Per list of games, how many of them each folder has got so far.
-final _unfinishedImports = Expando<Map<String, int>>();
+/// How far each list of games was imported.
+final _unfinishedImports = Expando<_UnfinishedImport>();
+
+class _UnfinishedImport {
+  /// How many of the games each folder has got.
+  final into = <String, int>{};
+
+  /// Goes on in the next try: a new one would list the rest of the file above
+  /// its beginning.
+  SavedGameFileOrder? order;
+}
 
 /// Mutable flag shared between the sheet and its caller to signal whether
 /// at least one game was successfully saved before the sheet was dismissed.
@@ -161,8 +171,9 @@ class _ImportPgnToFolderPageState
   /// How many of the games each folder already has. An import that was cut
   /// off keeps it for as long as its games are on screen, so the next try, in
   /// this sheet or a new one, imports the rest and nothing twice.
-  late final Map<String, int> _importedInto =
-      _unfinishedImports[widget.games] ??= <String, int>{};
+  late final _UnfinishedImport _unfinished =
+      _unfinishedImports[widget.games] ??= _UnfinishedImport();
+  Map<String, int> get _importedInto => _unfinished.into;
 
   @override
   void initState() {
@@ -279,6 +290,7 @@ class _ImportPgnToFolderPageState
       if (userId == null) throw Exception('User not authenticated');
 
       final now = DateTime.now();
+      final order = _unfinished.order ??= await repository.startFileOrder();
       const chunkSize = 250;
 
       for (final folder in selected) {
@@ -301,7 +313,7 @@ class _ImportPgnToFolderPageState
                 tags: const [],
                 notes: null,
                 isFavorite: false,
-                createdAt: now,
+                createdAt: order.next(),
                 updatedAt: now,
               ),
           ]);
@@ -312,6 +324,7 @@ class _ImportPgnToFolderPageState
       }
 
       _importedInto.clear();
+      _unfinished.order = null;
       container.invalidate(libraryFoldersStreamProvider);
 
       widget.result.saved = _savedEntries > 0;

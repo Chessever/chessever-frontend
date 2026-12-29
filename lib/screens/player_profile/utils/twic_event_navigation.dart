@@ -4,8 +4,8 @@ import 'package:chessever2/repository/supabase/group_broadcast/group_tour_reposi
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/player_profile/utils/twic_event_identity.dart';
+import 'package:chessever2/screens/tour_detail/provider/event_section_visits.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
-import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/own_route.dart';
@@ -54,11 +54,14 @@ Future<void> openProfileEvent({
           !context.mounted) {
         return true;
       }
-      _preselectSection(ref, broadcast.id, sectionTourId);
+      final releaseSection = _openOnSection(ref, broadcast.id, sectionTourId);
       ref.read(selectedBroadcastModelProvider.notifier).state = broadcast;
       ref.read(selectedTourModeProvider.notifier).state =
           TournamentDetailScreenMode.games;
-      Navigator.pushNamed(context, '/tournament_detail_screen');
+      final page = Navigator.pushNamed(context, '/tournament_detail_screen');
+      if (releaseSection != null) {
+        unawaited(page.whenComplete(releaseSection));
+      }
       return true;
     } catch (_) {
       return false;
@@ -138,21 +141,23 @@ Future<void> openProfileEvent({
   Navigator.pushNamed(context, '/tournament_detail_screen');
 }
 
-/// Records the section the event page opens on, as an event link does.
-void _preselectSection(WidgetRef ref, String broadcastId, String? tourId) {
+/// Opens the event on a section, as an event link does: a jump, not a pick of
+/// the reader's. Call the result once the page is closed.
+void Function()? _openOnSection(
+  WidgetRef ref,
+  String broadcastId,
+  String? tourId,
+) {
   final id = tourId?.trim();
-  if (id == null || id.isEmpty) return;
-  // Kept for this session before its disk write, so nothing waits for storage.
-  unawaited(
-    ref
-        .read(tourDetailRepoProvider)
-        .saveSelectedTourId(groupEventId: broadcastId, tourId: id)
-        .catchError((Object _) {}),
-  );
+  if (id == null || id.isEmpty) return null;
+  final release = ref
+      .read(eventSectionVisitsProvider)
+      .openFromLink(broadcastId, id);
   // An event that is still loaded keeps its section until it is read again.
   if (ref.read(selectedBroadcastModelProvider)?.id == broadcastId &&
       ref.exists(tourDetailScreenProvider) &&
       ref.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id != id) {
     ref.invalidate(tourDetailScreenProvider);
   }
+  return release;
 }

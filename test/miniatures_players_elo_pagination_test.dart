@@ -5,6 +5,8 @@ import 'package:chessever2/repository/gamebase/miniatures/miniatures_models.dart
 import 'package:chessever2/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever2/screens/library/providers/miniatures_provider.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
+import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -157,6 +159,25 @@ void main() {
       expect(standing.title, 'GM');
       expect(standing.matchScore, isNull);
       expect(standing.scoreChange, 0);
+    });
+
+    test('a player without a country gets the FIDE mark, never a white box', () {
+      for (final code in ['FID', 'FIDE', 'NON', 'none', ' non ']) {
+        final standing = chessPlayerToStandingModel(
+          ChessPlayer(fideid: 1, name: 'Gareyev, Timur', country: code),
+        );
+        expect(CountryUtils.isWithoutCountry(code), isTrue, reason: code);
+        expect(
+          FederationFlag.hasVisibleFlag(standing.countryCode),
+          isTrue,
+          reason: code,
+        );
+        expect(FederationFlag.iso2Of(code), isNull, reason: code);
+        expect(CountryUtils.toFlagEmoji(code), isEmpty, reason: code);
+      }
+      for (final code in ['NOR', 'NO', 'XX', '', '?', null]) {
+        expect(CountryUtils.isWithoutCountry(code), isFalse, reason: '$code');
+      }
     });
   });
 

@@ -1,6 +1,8 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart'
+    show GameFilterHelper;
 
 /// Utility class to detect and handle knockout tournament formats
 /// where players face each other multiple times in matches
@@ -760,8 +762,7 @@ class KnockoutMatchDetector {
     // order played games before any move time does (the feed's move times
     // are the minute it read the file).
     final tagNumbers = roundTagGameNumbers(games);
-    // effectiveGameStatus parses the FEN for clock-flagged boards; resolve it
-    // once per game instead of once per comparison.
+    // Resolved once per game instead of once per comparison.
     final sortKeyByGameId = <String, ({int tier, DateTime? playedAt})>{
       for (final game in games)
         game.gameId: (
@@ -1398,11 +1399,15 @@ class MatchHeaderModel {
   });
 
   /// Whether the match is being played now: a started, unfinished board.
-  /// A 0-move board published ahead of its day never lights a match.
-  bool get hasLiveGame =>
-      isMatchPlay
-          ? games.any(KnockoutMatchDetector.isMatchPlayGameLive)
-          : games.any(KnockoutMatchDetector.isKnockoutGameLive);
+  /// A 0-move board published ahead of its day never lights a match, nor
+  /// does an old board whose result was never entered.
+  bool get hasLiveGame => games.any(
+    (game) =>
+        (isMatchPlay
+            ? KnockoutMatchDetector.isMatchPlayGameLive(game)
+            : KnockoutMatchDetector.isKnockoutGameLive(game)) &&
+        GameFilterHelper.movedLately(game),
+  );
 
   String get matchTitle => '$player1 vs $player2';
 
