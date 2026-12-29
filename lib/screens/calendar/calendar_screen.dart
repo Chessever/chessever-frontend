@@ -33,6 +33,7 @@ import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show PageBackButton, SearchHeaderMetrics;
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart';
 import 'package:chessever2/widgets/layout_swap_scroll_keeper.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
@@ -956,7 +957,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           }
         }
 
-        if (!mounted) return;
+        if (!mounted || !isPageOnTop(context)) return;
 
         Navigator.of(context).push(
           MaterialPageRoute(
@@ -972,7 +973,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       final broadcast = await ref
           .read(groupBroadcastRepositoryProvider)
           .getGroupBroadcastById(event.id);
-      if (!mounted) return;
+      if (!mounted || !isPageOnTop(context)) return;
       if (!await ensurePastEventAccess(context, broadcast: broadcast) ||
           !mounted) {
         return;

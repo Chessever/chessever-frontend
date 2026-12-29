@@ -13,6 +13,7 @@ import '../../../widgets/event_card/event_context_menu.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 
 class EventFavoriteCard extends ConsumerWidget {
@@ -223,6 +224,7 @@ class EventFavoriteCard extends ConsumerWidget {
       }
 
       if (!context.mounted ||
+          !isPageOnTop(context) ||
           !await ensurePastEventAccess(context, broadcast: groupBroadcast) ||
           !context.mounted) {
         return;

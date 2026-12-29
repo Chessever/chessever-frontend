@@ -5,6 +5,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart'
@@ -109,10 +110,10 @@ Future<bool> ensurePastGameAccess(
   } catch (_) {
     if (game.source == GameSource.supabase) {
       // A failed metadata lookup cannot prove that a Current game is past.
-      return context.mounted;
+      return context.mounted && isPageOnTop(context);
     }
   }
-  if (!context.mounted) return false;
+  if (!context.mounted || !isPageOnTop(context)) return false;
   if (broadcast == null) {
     for (final slug in <String>{
       if (game.tourSlug?.isNotEmpty == true) game.tourSlug!,
@@ -124,7 +125,7 @@ Future<bool> ensurePastGameAccess(
       } catch (_) {
         // Database events may have no corresponding broadcast.
       }
-      if (!context.mounted) return false;
+      if (!context.mounted || !isPageOnTop(context)) return false;
       if (broadcast != null) break;
     }
   }

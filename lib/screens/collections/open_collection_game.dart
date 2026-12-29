@@ -9,6 +9,7 @@ import 'package:chessever2/screens/feed/models/feed_collection.dart';
 import 'package:chessever2/screens/feed/providers/board_feed_client.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
 import 'package:flutter/material.dart';
@@ -213,7 +214,12 @@ Future<CollectionCheckpoint?> _openCollection(
           _requestCollectionAccess(context, collection),
       stillCurrent: current,
     );
-    if (games == null || !context.mounted || !current()) return null;
+    if (games == null ||
+        !context.mounted ||
+        !isPageOnTop(context) ||
+        !current()) {
+      return null;
+    }
     if (games.isEmpty) {
       showAppSnack(
         context,

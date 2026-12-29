@@ -5,15 +5,12 @@ import 'package:chessever2/screens/library/miniatures/miniatures_access.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
-import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/loading_popup.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
-import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -78,15 +75,7 @@ Future<void> _launchMiniatureGame({
   // Board renders this as a tour-style game view.
   ref.read(chessboardViewFromProviderNew.notifier).state = ChessboardView.tour;
 
-  showAlertModal<void>(
-    context: context,
-    barrierDismissible: false,
-    child: PopupGlass(
-      padding: EdgeInsets.all(20.sp),
-      borderRadius: BorderRadius.circular(16.br),
-      child: CircularProgressIndicator(color: context.colors.textPrimary),
-    ),
-  );
+  final loading = LoadingPopup.show(context);
 
   final navigator = Navigator.of(context);
   final messenger = ScaffoldMessenger.of(context);
@@ -107,8 +96,7 @@ Future<void> _launchMiniatureGame({
       }
     }
 
-    if (!context.mounted) return;
-    navigator.pop(); // loading
+    if (!loading.close() || !context.mounted) return;
 
     final boardGames = pgn == null
         ? games
@@ -132,8 +120,7 @@ Future<void> _launchMiniatureGame({
     );
   } catch (e, st) {
     talker.handle(e, st);
-    if (!context.mounted) return;
-    navigator.pop(); // loading
+    if (!loading.close() || !context.mounted) return;
     showAppSnackOn(
       messenger,
       userFacingError(e, fallback: 'Could not open this game.'),

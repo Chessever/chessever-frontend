@@ -25,6 +25,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 
 export 'package:chessever2/screens/group_event/widget/filter_popup/event_filter_matching.dart'
@@ -174,7 +175,7 @@ class TournamentNavigationController {
         .read(groupBroadcastRepositoryProvider)
         .getGroupBroadcastById(id);
 
-    if (!context.mounted) return;
+    if (!context.mounted || !isPageOnTop(context)) return;
 
     // A Past card always asks; a search hit asks when its dates are past.
     // Current and Upcoming open as before.

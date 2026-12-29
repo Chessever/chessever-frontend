@@ -8,6 +8,7 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provide
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 import 'package:flutter/material.dart';
@@ -48,6 +49,7 @@ Future<void> openProfileEvent({
     try {
       final broadcast = await repo.getGroupBroadcastById(trimmed);
       if (!context.mounted ||
+          !isPageOnTop(context) ||
           !await ensurePastEventAccess(context, broadcast: broadcast) ||
           !context.mounted) {
         return true;
@@ -97,6 +99,7 @@ Future<void> openProfileEvent({
       final broadcast = await repo.getGroupBroadcastBySlug(candidate);
       if (broadcast != null) {
         if (!context.mounted ||
+          !isPageOnTop(context) ||
             !await ensurePastEventAccess(context, broadcast: broadcast) ||
             !context.mounted) {
           return;
@@ -115,7 +118,7 @@ Future<void> openProfileEvent({
   // No canonical cloud event — render a gamebase-only event through the same
   // TournamentDetailScreen shell as broadcast events, backed by virtual tours
   // and games synthesized from /api/event.
-  if (!context.mounted) return;
+  if (!context.mounted || !isPageOnTop(context)) return;
   final broadcast = virtualGroupBroadcastForEvent(
     eventName.trim(),
     site: site,

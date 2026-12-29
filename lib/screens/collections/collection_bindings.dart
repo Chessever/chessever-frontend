@@ -11,6 +11,7 @@ import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.da
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
@@ -387,6 +388,8 @@ Future<void> openCollectionEvent(
 
   Future<bool> pushTournament(GroupBroadcast broadcast) async {
     if (!context.mounted) return false;
+    // A second tap: the first already opened it.
+    if (!context.mounted || !isPageOnTop(context)) return true;
     if (!await ensurePastEventAccess(context, broadcast: broadcast)) {
       // Dismissing the offer still handled the tap; the event is available.
       return true;

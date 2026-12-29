@@ -22,9 +22,8 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
-import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/loading_popup.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
-import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
@@ -1127,15 +1126,7 @@ Future<void> openGamebaseGame(
   ref.read(chessboardViewFromProviderNew.notifier).state = ChessboardView.tour;
 
   if (!context.mounted) return;
-  showAlertModal<void>(
-    context: context,
-    barrierDismissible: false,
-    child: PopupGlass(
-      padding: EdgeInsets.all(20.sp),
-      borderRadius: BorderRadius.circular(16.br),
-      child: CircularProgressIndicator(color: context.colors.textPrimary),
-    ),
-  );
+  final loading = LoadingPopup.show(context);
 
   try {
     final repo = ref.read(gamebaseRepositoryProvider);
@@ -1164,8 +1155,7 @@ Future<void> openGamebaseGame(
       date: game.lastMoveTime,
     );
 
-    if (!context.mounted) return;
-    Navigator.of(context).pop(); // loading
+    if (!loading.close() || !context.mounted) return;
 
     final (boardGames, safeIndex) = resolveGamebaseBoardGames(
       games: games,
@@ -1194,8 +1184,7 @@ Future<void> openGamebaseGame(
       ),
     );
   } catch (_) {
-    if (!context.mounted) return;
-    Navigator.of(context).pop(); // loading
+    if (!loading.close() || !context.mounted) return;
     // Keep errors non-fatal; user can continue exploring.
     showAppSnack(context, 'Failed to open game', tone: AppSnackTone.danger);
   }

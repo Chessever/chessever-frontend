@@ -1,6 +1,12 @@
+import 'dart:async';
+
+import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
+import 'package:chessever2/screens/gamebase/models/models.dart';
+import 'package:chessever2/screens/gamebase/widgets/position_games_sheet.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart'
@@ -12,6 +18,7 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provi
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,6 +84,15 @@ TourDetailViewModel _matchingDetail({
     ),
   ],
 );
+
+/// The game database on a slow line.
+class _SlowGames extends GamebaseRepository {
+  _SlowGames(this.game) : super(Dio(), baseUrl: 'http://localhost', apiKey: '');
+  final Completer<GamebaseGameWithPgn?> game;
+
+  @override
+  Future<GamebaseGameWithPgn?> getGameWithPgn(String id) => game.future;
+}
 
 class _BroadcastRepository implements GroupBroadcastRepository {
   _BroadcastRepository({
@@ -588,5 +604,48 @@ void main() {
     expect(repository.slugReads, isEmpty);
     expect(repository.currentReads, isEmpty);
     expect(find.text('Sign in to get Premium'), findsNothing);
+  });
+
+  testWidgets('back closes the spinner of a loading game and nothing else', (
+    tester,
+  ) async {
+    final loading = Completer<GamebaseGameWithPgn?>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          premiumAccessProvider.overrideWithValue(true),
+          gamebaseRepositoryProvider.overrideWithValue(_SlowGames(loading)),
+        ],
+        child: MaterialApp(
+          initialRoute: '/games',
+          routes: {
+            '/': (_) => const Text('Home'),
+            '/games': (_) => Consumer(
+              builder: (context, ref, _) {
+                ResponsiveHelper.init(context);
+                final game = _game(source: GameSource.gamebase);
+                return TextButton(
+                  onPressed: () =>
+                      openGamebaseGame(context, ref, game, [game], 0, null),
+                  child: const Text('A game'),
+                );
+              },
+            ),
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('A game'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    loading.complete(null);
+    await tester.pumpAndSettle();
+
+    expect(find.text('A game'), findsOneWidget, reason: 'the list stays');
+    expect(find.byType(ChessBoardScreenNew), findsNothing);
   });
 }

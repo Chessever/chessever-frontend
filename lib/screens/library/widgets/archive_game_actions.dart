@@ -4,14 +4,11 @@ import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever2/screens/chessboard/widgets/share_game_screen.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/loading_popup.dart';
 import 'package:chessever2/widgets/paywall/pgn_copy_access.dart';
-import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -58,10 +55,7 @@ Future<void> _withPgn(
   Future<void> Function(String pgn) action, {
   required String failureMessage,
 }) async {
-  // Captured from inside the dialog so it is popped by its own route rather
-  // than by whatever happens to be on top when the fetch settles.
-  BuildContext? spinnerContext;
-  _showSpinner(context, (ctx) => spinnerContext = ctx);
+  final loading = LoadingPopup.show(context);
 
   String? pgn;
   try {
@@ -70,18 +64,7 @@ Future<void> _withPgn(
     talker.handle(e, st);
   }
 
-  // A cached PGN can resolve before the dialog route has built once, which
-  // would leave the spinner stranded with no context to pop it by.
-  if (spinnerContext == null) {
-    await WidgetsBinding.instance.endOfFrame;
-  }
-
-  final spinner = spinnerContext;
-  if (spinner != null && spinner.mounted) {
-    Navigator.of(spinner).pop();
-  }
-
-  if (!context.mounted) return;
+  if (!loading.close() || !context.mounted) return;
 
   if (pgn == null || pgn.trim().isEmpty) {
     showAppSnack(context, failureMessage, tone: AppSnackTone.danger);
@@ -89,25 +72,6 @@ Future<void> _withPgn(
   }
 
   await action(pgn);
-}
-
-/// Fire-and-forget spinner: the modal is popped by [_withPgn] once the fetch
-/// settles, so its own future is intentionally not awaited here.
-void _showSpinner(BuildContext context, ValueChanged<BuildContext> onContext) {
-  showAlertModal<void>(
-    context: context,
-    barrierDismissible: false,
-    child: Builder(
-      builder: (dialogContext) {
-        onContext(dialogContext);
-        return PopupGlass(
-          padding: EdgeInsets.all(20.sp),
-          borderRadius: BorderRadius.circular(16.br),
-          child: CircularProgressIndicator(color: context.colors.textPrimary),
-        );
-      },
-    ),
-  );
 }
 
 Future<void> copyArchiveGamePgn({
