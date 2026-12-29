@@ -155,6 +155,11 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
   Widget build(BuildContext context) {
     super.build(context);
     ref.listen<WatchedRound?>(whatToWatchRoundProvider, _onWatchRound);
+    // The tab holds the filters, not the list: a search without hits takes the
+    // list away, and the picked filter and the shields must outlast it.
+    if (ref.watch(whatToWatchTourIdProvider) case final tourId?) {
+      ref.listen(whatToWatchProvider(tourId), (_, _) {});
+    }
     final gamesListViewMode = ref.watch(gamesListViewModeProvider);
     final gamesTourMode = ref.watch(gamesTourScreenModeProvider);
 
