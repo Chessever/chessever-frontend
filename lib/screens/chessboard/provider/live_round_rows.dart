@@ -8,6 +8,8 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart'
     show liveGameCardsPausedProvider, shouldStreamProvider;
 import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
+import 'package:chessever2/services/live_stream/live_board_reducer.dart';
+import 'package:chessever2/services/live_stream/live_ws_client.dart';
 import 'package:chessever2/utils/pgn_link_rebrand.dart' show kChesseverHost;
 import 'package:clock/clock.dart';
 import 'package:flutter/widgets.dart';
@@ -51,14 +53,24 @@ List<String> liveRoundPositionKeys(String fen, GameStatus status) {
 /// have no moves, so a board would take its own next row for a step back.
 /// chessever_frontend_desktop has the same class; see
 /// docs/agents/clocks-and-ratings.md.
+///
+/// A round that `chessever-live` streams ([LiveWsClient]) brings its games
+/// here too, within a moment and for every card alike; the questions then go
+/// on slowly beside it, and at full pace again when the stream ends.
 class LiveRoundRows {
-  LiveRoundRows(this._fetch, {Random? random}) : _random = random ?? Random();
+  LiveRoundRows(this._fetch, {Random? random, LiveWsClient? stream})
+    : _random = random ?? Random(),
+      _stream = stream {
+    stream?.aliveListeners.add(_streamChanged);
+  }
 
   final FetchLiveRound _fetch;
+  final LiveWsClient? _stream;
   final Random _random;
 
   static const Duration pause = Duration(seconds: 3);
   static const Duration beforeStart = Duration(seconds: 10);
+  static const Duration besideStream = Duration(seconds: 10);
   static const Duration longestPause = Duration(seconds: 30);
   static const Duration offPause = Duration(minutes: 5);
 
@@ -79,6 +91,7 @@ class LiveRoundRows {
   Timer? _timer;
   bool _active = true;
   bool _onHold = false;
+  bool _foreground = true;
   bool _disposed = false;
 
   /// Switched off on the server: no round is asked for before this.
@@ -89,12 +102,40 @@ class LiveRoundRows {
   set active(bool value) {
     if (_active == value) return;
     _active = value;
-    if (value) {
-      final soon = _soon();
-      for (final round in _rounds.values) {
-        final at = round.nextAt;
-        if (at != null && at > soon) round.nextAt = soon;
-      }
+    if (value) _rounds.values.forEach(_askSoon);
+    _schedule();
+  }
+
+  /// Whether the app can be seen at all. An open board covers the cards and
+  /// still wants its own round ([watchReads]).
+  set foreground(bool value) {
+    if (_foreground == value) return;
+    _foreground = value;
+    if (value) _rounds.values.forEach(_askSoon);
+    _schedule();
+  }
+
+  void _askSoon(_Round round) {
+    final soon = _soon();
+    final at = round.nextAt;
+    if (at != null && at > soon) round.nextAt = soon;
+  }
+
+  bool _isWanted(_Round round) =>
+      _foreground &&
+      (round.readers.isNotEmpty ||
+          (_active && !_onHold && round.watchers.isNotEmpty));
+
+  void _streamChanged(String roundId, bool alive) {
+    final round = _rounds[roundId];
+    if (round == null) return;
+    round.streaming = alive;
+    if (!alive && round.nextAt != null) {
+      _askSoon(round);
+      // A stream ends for everybody in the same second.
+      round.nextAt =
+          round.nextAt! +
+          Duration(milliseconds: _random.nextInt(pause.inMilliseconds));
     }
     _schedule();
   }
@@ -125,27 +166,64 @@ class LiveRoundRows {
     String gameId,
     void Function(LiveRoundRow?) onRow,
   ) {
-    final now = _elapsed;
-    _rounds.removeWhere(
-      (id, round) =>
-          id != roundId &&
-          round.watchers.isEmpty &&
-          !round.asking &&
-          now - (round.answeredAt ?? now) > offPause,
-    );
-    final round = _rounds.putIfAbsent(roundId, _Round.new);
+    final round = _open(roundId);
     (round.watchers[gameId] ??= {}).add(onRow);
-    final answered = round.answeredAt;
-    if (answered == null || now - answered > lookAgain) {
-      round.nextAt ??= _soon();
+    final stream = _stream;
+    if (stream != null) {
+      round.stops[gameId] ??= stream.watch(
+        roundId,
+        gameId,
+        (incoming) => round.advance(gameId, incoming),
+      );
     }
     _schedule();
     return () {
       final watchers = round.watchers[gameId];
       watchers?.remove(onRow);
-      if (watchers?.isEmpty ?? false) round.watchers.remove(gameId);
+      if (watchers?.isEmpty ?? false) {
+        round.watchers.remove(gameId);
+        round.stops.remove(gameId)?.call();
+      }
       _schedule();
     };
+  }
+
+  /// Every answer about [gameId] as it came, for an open board. It has the
+  /// moves and decides for itself; cards take [watch].
+  void Function() watchReads(
+    String roundId,
+    String gameId,
+    void Function(LiveIncoming read) onRead,
+  ) {
+    final round = _open(roundId);
+    (round.readers[gameId] ??= {}).add(onRead);
+    _schedule();
+    return () {
+      final readers = round.readers[gameId];
+      readers?.remove(onRead);
+      if (readers?.isEmpty ?? false) round.readers.remove(gameId);
+      _schedule();
+    };
+  }
+
+  _Round _open(String roundId) {
+    final now = _elapsed;
+    _rounds.removeWhere(
+      (id, round) =>
+          id != roundId &&
+          round.isIdle &&
+          !round.asking &&
+          now - (round.answeredAt ?? now) > offPause,
+    );
+    final round = _rounds.putIfAbsent(
+      roundId,
+      () => _Round()..streaming = _stream?.isAlive(roundId) ?? false,
+    );
+    final answered = round.answeredAt;
+    if (answered == null || now - answered > lookAgain) {
+      round.nextAt ??= _soon();
+    }
+    return round;
   }
 
   Duration _soon() {
@@ -157,11 +235,11 @@ class LiveRoundRows {
   void _schedule() {
     _timer?.cancel();
     _timer = null;
-    if (_disposed || !_active || _onHold) return;
+    if (_disposed) return;
     Duration? next;
     for (final round in _rounds.values) {
       final at = round.nextAt;
-      if (at == null || round.asking || round.watchers.isEmpty) continue;
+      if (at == null || round.asking || !_isWanted(round)) continue;
       if (next == null || at < next) next = at;
     }
     if (next == null) return;
@@ -170,7 +248,7 @@ class LiveRoundRows {
       final now = _elapsed;
       for (final MapEntry(key: id, value: round) in _rounds.entries.toList()) {
         final at = round.nextAt;
-        if (at == null || round.asking || round.watchers.isEmpty) continue;
+        if (at == null || round.asking || !_isWanted(round)) continue;
         if (at <= now) unawaited(_ask(id, round));
       }
       _schedule();
@@ -188,7 +266,11 @@ class LiveRoundRows {
         _switchOff();
         wait = offPause;
       } else {
-        if (round.take(answer)) round.answeredAt = _elapsed;
+        if (round.take(answer)) {
+          round
+            ..answeredAt = _elapsed
+            ..tellReaders(answer);
+        }
         wait = _pauseAfter(round);
       }
     } catch (_) {
@@ -230,10 +312,12 @@ class LiveRoundRows {
         round.wasPlayed = true;
         // A list of many rounds asks for one of them a second.
         final watched = _rounds.values
-            .where((round) => round.watchers.isNotEmpty)
+            .where((round) => !round.isIdle)
             .length;
         final seconds = Duration(seconds: watched);
-        return seconds > pause ? seconds : pause;
+        // Beside the stream only a result it missed is looked for.
+        final least = round.streaming ? besideStream : pause;
+        return seconds > least ? seconds : least;
       }
     }
     if (waiting) return beforeStart;
@@ -247,6 +331,12 @@ class LiveRoundRows {
   void dispose() {
     _disposed = true;
     _timer?.cancel();
+    _stream?.aliveListeners.remove(_streamChanged);
+    for (final round in _rounds.values) {
+      for (final stop in round.stops.values) {
+        stop();
+      }
+    }
     _rounds.clear();
   }
 }
@@ -254,6 +344,18 @@ class LiveRoundRows {
 class _Round {
   final Map<String, Set<void Function(LiveRoundRow?)>> watchers = {};
   final Map<String, LiveRoundRow> rows = {};
+  final Map<String, Set<void Function(LiveIncoming)>> readers = {};
+
+  /// How to stop the stream of each watched game.
+  final Map<String, void Function()> stops = {};
+
+  /// Games whose row the stream brought. An answer that lags behind it is not
+  /// a move taken back, so they follow [reduceLiveBoard]; the others follow
+  /// [take] alone.
+  final Map<String, LiveBoardState> _streamed = {};
+  bool streaming = false;
+
+  bool get isIdle => watchers.isEmpty && readers.isEmpty;
 
   /// The last answer, with the games that have no position yet.
   Map<String, LiveGameUpdate> games = const {};
@@ -276,8 +378,11 @@ class _Round {
   }
 
   void clear() {
-    final ids = rows.keys.toList();
-    rows.clear();
+    final ids = [
+      for (final id in rows.keys)
+        if (!_streamed.containsKey(id)) id,
+    ];
+    ids.forEach(rows.remove);
     games = const {};
     _steppedBack.clear();
     readAt = null;
@@ -299,6 +404,10 @@ class _Round {
     games = answer.rows;
     for (final MapEntry(key: id, value: next) in answer.rows.entries) {
       if (!isValidGameFen(next.fen)) continue;
+      if (_streamed.containsKey(id)) {
+        advance(id, liveIncomingOfRow(next, at: at, streamAlive: streaming));
+        continue;
+      }
       final held = rows[id];
       if (held?.row == next) {
         _steppedBack.remove(id);
@@ -331,6 +440,91 @@ class _Round {
     return true;
   }
 
+  void tellReaders(LiveRoundAnswer answer) {
+    for (final id in readers.keys.toList()) {
+      final row = answer.rows[id];
+      if (row == null || !isValidGameFen(row.fen)) continue;
+      final read = liveIncomingOfRow(
+        row,
+        at: answer.at,
+        streamAlive: streaming,
+      );
+      for (final reader in [...?readers[id]]) {
+        reader(read);
+      }
+    }
+  }
+
+  /// Takes a frame of the stream, or an answer about a game that has one.
+  void advance(String id, LiveIncoming incoming) {
+    final held = rows[id];
+    var takenBack = held?.takenBack ?? const <String>{};
+    final fen = incoming.board.fen;
+    if (incoming.source != LiveSource.stream &&
+        incoming.streamAlive &&
+        isValidGameFen(fen) &&
+        takenBack.contains(
+          liveRoundPositionKeys(fen!, GameStatus.unknown).first,
+        )) {
+      // The database hears of a move taken back after the stream does.
+      return;
+    }
+    final before = _streamed[id] ?? _stateOf(held?.row);
+    final result = reduceLiveBoard(before, incoming);
+    final state = result.fetchExactPgn
+        ? adoptLivePosition(result.state, incoming)
+        : result.state;
+    if (state.lastSource == LiveSource.stream || streaming) {
+      _streamed[id] = state;
+    } else {
+      // The answers have caught up with a stream that ended.
+      _streamed.remove(id);
+    }
+    if (result.action == LiveAction.ignore || !isValidGameFen(state.fen)) {
+      return;
+    }
+    final row = _rowOf(id, state);
+    if (held?.row == row) return;
+    final now = liveRoundPositionKeys(
+      row.fen!,
+      GameStatus.fromString(row.status),
+    );
+    if (held != null) {
+      final was = liveRoundPositionKeys(
+        held.row.fen!,
+        GameStatus.fromString(held.row.status),
+      );
+      if (was.first != now.first && state.ply <= before.ply) {
+        takenBack = {...takenBack, was.first};
+      } else if (was.first == now.first &&
+          before.isFinished &&
+          state.status != before.status) {
+        takenBack = {...takenBack, was.last};
+      }
+    }
+    if (takenBack.isNotEmpty) takenBack = takenBack.difference(now.toSet());
+    _tell(id, rows[id] = LiveRoundRow(row, takenBack: takenBack));
+  }
+
+  LiveBoardState _stateOf(LiveGameUpdate? row) {
+    if (row == null) return const LiveBoardState();
+    return adoptLivePosition(
+      const LiveBoardState(),
+      liveIncomingOfRow(row, at: readAt, streamAlive: streaming),
+    );
+  }
+
+  static LiveGameUpdate _rowOf(String id, LiveBoardState state) =>
+      LiveGameUpdate(
+        gameId: id,
+        fen: state.fen,
+        lastMove: state.lastMove,
+        lastMoveTime: liveTimeText(state.lastMoveTime),
+        lastClockWhite: state.clockWhite,
+        lastClockBlack: state.clockBlack,
+        status: state.status,
+      );
+
   static String _position(LiveGameUpdate row) =>
       liveRoundPositionKeys(row.fen!, GameStatus.unknown).first;
 
@@ -350,6 +544,41 @@ class _Round {
         !GameStatus.fromString(next.status).isFinished;
   }
 }
+
+/// A row without its moves as the reducer takes it. Columns that are empty say
+/// nothing. [at] null is no moment of its own, so it never proves anything.
+LiveIncoming liveIncomingOfRow(
+  LiveGameUpdate row, {
+  required DateTime? at,
+  bool streamAlive = false,
+  LiveSource source = LiveSource.liveRound,
+}) {
+  final movedAt = DateTime.tryParse(row.lastMoveTime ?? '');
+  return LiveIncoming(
+    source: source,
+    at: at?.millisecondsSinceEpoch ?? 0,
+    streamAlive: streamAlive,
+    board: WireBoard({
+      'id': row.gameId,
+      'ply': plyFromFen(row.fen) ?? 0,
+      'st': ?row.status,
+      'fen': ?row.fen,
+      'lm': ?row.lastMove,
+      'mt': ?movedAt?.millisecondsSinceEpoch,
+      'cw': ?row.lastClockWhite,
+      'cb': ?row.lastClockBlack,
+    }),
+  );
+}
+
+/// Whether the live services take the id.
+bool isLiveRoundId(String roundId) => _roundIdPattern.hasMatch(roundId);
+
+final RegExp _roundIdPattern = RegExp(r'^[\w-]{1,64}$');
+
+String? liveTimeText(int? ms) => ms == null
+    ? null
+    : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true).toIso8601String();
 
 /// The body of /api/live-round; null when it says that it is switched off.
 @visibleForTesting
@@ -379,11 +608,15 @@ final liveRoundFetchProvider = Provider<FetchLiveRound>((ref) {
 });
 
 final liveRoundRowsProvider = Provider<LiveRoundRows>((ref) {
-  final rows = LiveRoundRows(ref.watch(liveRoundFetchProvider));
+  final rows = LiveRoundRows(
+    ref.watch(liveRoundFetchProvider),
+    stream: ref.watch(liveWsClientProvider),
+  );
   var foreground = isLiveRoundForeground(
     WidgetsBinding.instance.lifecycleState,
   );
   void apply() => rows
+    ..foreground = foreground
     ..active = foreground && ref.read(shouldStreamProvider)
     ..onHold = ref.read(liveGameCardsPausedProvider);
 

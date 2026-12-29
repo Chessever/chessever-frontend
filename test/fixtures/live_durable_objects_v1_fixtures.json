@@ -1,0 +1,714 @@
+{
+  "schemaVersion": 1,
+  "contract": "live-durable-objects-v1",
+  "description": "Shared conformance fixtures for live_board_reducer.dart across chessever_frontend_desktop and chessever-frontend.",
+  "fixtures": [
+    {
+      "id": "01_forward_one_ply_instant_append",
+      "description": "Legal +1 ply UCI move with matching FEN appends immediately with zero DB fetch.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 10,
+        "lastSource": "do",
+        "lastSourceAt": 1798560000000,
+        "pgn": "1. e4 e5 2. Nf3 *",
+        "ply": 3,
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "lastMove": "g1f3",
+        "lastMoveTime": 1798560000000,
+        "clockWhite": 176.5,
+        "clockBlack": 178.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 11,
+        "at": 1798560001200,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 4,
+          "st": "*",
+          "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+          "lm": "b8c6",
+          "mt": 1798560001100,
+          "cw": 176.5,
+          "cb": 175.9
+        }
+      },
+      "expected": {
+        "action": "appendMove",
+        "fetchExactPgn": false,
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "status": "*",
+        "clockWhite": 176.5,
+        "clockBlack": 175.9,
+        "lastMoveTime": 1798560001100
+      }
+    },
+    {
+      "id": "02_equal_ply_result_with_null_mt",
+      "description": "Terminal result arriving at equal ply with omitted/null mt upgrades status immediately.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 20,
+        "lastSource": "do",
+        "lastSourceAt": 1798560010000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 *",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560010000,
+        "clockWhite": 12.4,
+        "clockBlack": 0.1,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 21,
+        "at": 1798560011000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 4,
+          "st": "1-0",
+          "mt": null
+        }
+      },
+      "expected": {
+        "action": "updateMeta",
+        "fetchExactPgn": false,
+        "ply": 4,
+        "status": "1-0",
+        "clockWhite": 12.4,
+        "clockBlack": 0.1,
+        "lastMoveTime": 1798560010000
+      }
+    },
+    {
+      "id": "03_equal_ply_clock_update",
+      "description": "Newer clock tick at equal ply updates clocks without dropping FEN or lastMove.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 30,
+        "lastSource": "do",
+        "lastSourceAt": 1798560020000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 *",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560020000,
+        "clockWhite": 60.0,
+        "clockBlack": 55.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 31,
+        "at": 1798560022000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 4,
+          "st": "*",
+          "cw": 58.0,
+          "cb": 55.0
+        }
+      },
+      "expected": {
+        "action": "updateMeta",
+        "fetchExactPgn": false,
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "clockWhite": 58.0,
+        "clockBlack": 55.0,
+        "status": "*"
+      }
+    },
+    {
+      "id": "04_lower_ply_non_correction_ignored",
+      "description": "Lower ply from DO in the same epoch without cor=true is ignored.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 40,
+        "lastSource": "do",
+        "lastSourceAt": 1798560030000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 *",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560030000,
+        "clockWhite": 50.0,
+        "clockBlack": 49.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 41,
+        "at": 1798560031000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 3,
+          "st": "*",
+          "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+          "lm": "g1f3"
+        }
+      },
+      "expected": {
+        "action": "ignore",
+        "fetchExactPgn": false,
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "status": "*"
+      }
+    },
+    {
+      "id": "05_explicit_correction_rewind_fetches_pgn",
+      "description": "Explicit cor=true with lower ply triggers exact PGN repair without blanking board.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 50,
+        "lastSource": "do",
+        "lastSourceAt": 1798560040000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 *",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560040000,
+        "clockWhite": 50.0,
+        "clockBlack": 49.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 51,
+        "at": 1798560041000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 2,
+          "st": "*",
+          "cor": true,
+          "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+          "lm": "e7e5"
+        }
+      },
+      "expected": {
+        "action": "fetchExactPgn",
+        "fetchExactPgn": true,
+        "keepVisibleBoardUntilFetched": true
+      }
+    },
+    {
+      "id": "06_gap_plus_two_ply_fetches_pgn",
+      "description": "Forward gap of +2 plies cannot be appended locally and triggers one exact PGN fetch.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 60,
+        "lastSource": "do",
+        "lastSourceAt": 1798560050000,
+        "pgn": "1. e4 *",
+        "ply": 1,
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "lastMove": "e2e4",
+        "lastMoveTime": 1798560050000,
+        "clockWhite": 179.0,
+        "clockBlack": 180.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 61,
+        "at": 1798560051000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 3,
+          "st": "*",
+          "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+          "lm": "g1f3"
+        }
+      },
+      "expected": {
+        "action": "fetchExactPgn",
+        "fetchExactPgn": true,
+        "keepVisibleBoardUntilFetched": true
+      }
+    },
+    {
+      "id": "07_fen_mismatch_fetches_pgn",
+      "description": "+1 ply move whose resulting FEN disagrees with wire FEN must never fabricate history; triggers fetchExactPgn.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 70,
+        "lastSource": "do",
+        "lastSourceAt": 1798560060000,
+        "pgn": "1. e4 *",
+        "ply": 1,
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "lastMove": "e2e4",
+        "lastMoveTime": 1798560060000,
+        "clockWhite": 179.0,
+        "clockBlack": 180.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 71,
+        "at": 1798560061000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 2,
+          "st": "*",
+          "fen": "rnbqkbnr/pp1ppppp/8/2p5/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+          "lm": "e7e5"
+        }
+      },
+      "expected": {
+        "action": "fetchExactPgn",
+        "fetchExactPgn": true,
+        "ply": 1,
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"
+      }
+    },
+    {
+      "id": "08_sticky_finished_refuses_star_at_equal_ply",
+      "description": "Finished result 1-0 at equal ply is never downgraded to '*' without cor=true.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 80,
+        "lastSource": "do",
+        "lastSourceAt": 1798560070000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 1-0",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560070000,
+        "clockWhite": 12.0,
+        "clockBlack": 0.0,
+        "status": "1-0",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 81,
+        "at": 1798560071000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 4,
+          "st": "*"
+        }
+      },
+      "expected": {
+        "action": "ignore",
+        "fetchExactPgn": false,
+        "ply": 4,
+        "status": "1-0"
+      }
+    },
+    {
+      "id": "09_two_db_reads_finish_overrides_stale_star_stream",
+      "description": "While DO stream stays '*', two distinct DB reads >= 5000ms apart with terminal result accept 0-1.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 90,
+        "lastSource": "do",
+        "lastSourceAt": 1798560080000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 *",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560080000,
+        "clockWhite": 5.0,
+        "clockBlack": 4.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "sequence": [
+        {
+          "source": "db",
+          "at": 1798560085000,
+          "streamAlive": true,
+          "board": { "id": "g1", "bn": 1, "ply": 4, "st": "0-1" },
+          "expectAction": "ignore",
+          "expectStatus": "*"
+        },
+        {
+          "source": "db",
+          "at": 1798560088000,
+          "streamAlive": true,
+          "board": { "id": "g1", "bn": 1, "ply": 4, "st": "0-1" },
+          "expectAction": "ignore",
+          "expectStatus": "*"
+        },
+        {
+          "source": "db",
+          "at": 1798560090500,
+          "streamAlive": true,
+          "board": { "id": "g1", "bn": 1, "ply": 4, "st": "0-1" },
+          "expectAction": "updateMeta",
+          "expectStatus": "0-1"
+        }
+      ]
+    },
+    {
+      "id": "10_omitted_clocks_preserved_no_false_zero",
+      "description": "Omitted clock keys carry forward existing values and never blank lastMoveTime or paint 00:00.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 100,
+        "lastSource": "do",
+        "lastSourceAt": 1798560100000,
+        "pgn": "1. e4 *",
+        "ply": 1,
+        "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+        "lastMove": "e2e4",
+        "lastMoveTime": 1798560100000,
+        "clockWhite": 179.0,
+        "clockBlack": 180.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 101,
+        "at": 1798560101000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 2,
+          "st": "*",
+          "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2",
+          "lm": "e7e5"
+        }
+      },
+      "expected": {
+        "action": "appendMove",
+        "fetchExactPgn": false,
+        "ply": 2,
+        "clockWhite": 179.0,
+        "clockBlack": 180.0,
+        "lastMoveTime": 1798560100000,
+        "status": "*"
+      }
+    },
+    {
+      "id": "11_duplicate_cached_at_never_triggers_takeback",
+      "description": "Two identical cached snapshot reads with the same 'at' timestamp never satisfy the 2-read takeback rule.",
+      "initial": {
+        "lastSource": "liveRound",
+        "lastSourceAt": 1798560110000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 *",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560110000,
+        "clockWhite": 50.0,
+        "clockBlack": 49.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "sequence": [
+        {
+          "source": "liveRound",
+          "at": 1798560112000,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 3,
+            "st": "*",
+            "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            "lm": "g1f3"
+          },
+          "expectAction": "ignore",
+          "expectPly": 4
+        },
+        {
+          "source": "liveRound",
+          "at": 1798560112000,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 3,
+            "st": "*",
+            "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            "lm": "g1f3"
+          },
+          "expectAction": "ignore",
+          "expectPly": 4
+        },
+        {
+          "source": "liveRound",
+          "at": 1798560115000,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 3,
+            "st": "*",
+            "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            "lm": "g1f3"
+          },
+          "expectAction": "fetchExactPgn",
+          "expectFetchExactPgn": true
+        }
+      ]
+    },
+    {
+      "id": "12_source_switch_do_to_db_no_takeback",
+      "description": "Switching from DO to stale DB/liveRound fallback with lower ply never triggers takeback even across distinct timestamps.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 120,
+        "lastSource": "do",
+        "lastSourceAt": 1798560120000,
+        "pgn": "1. e4 e5 2. Nf3 Nc6 *",
+        "ply": 4,
+        "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+        "lastMove": "b8c6",
+        "lastMoveTime": 1798560120000,
+        "clockWhite": 50.0,
+        "clockBlack": 49.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "sequence": [
+        {
+          "source": "liveRound",
+          "at": 1798560122000,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 3,
+            "st": "*",
+            "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            "lm": "g1f3"
+          },
+          "expectAction": "ignore",
+          "expectPly": 4
+        },
+        {
+          "source": "liveRound",
+          "at": 1798560125000,
+          "board": {
+            "id": "g1",
+            "bn": 1,
+            "ply": 3,
+            "st": "*",
+            "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+            "lm": "g1f3"
+          },
+          "expectAction": "ignore",
+          "expectPly": 4
+        }
+      ]
+    },
+    {
+      "id": "13_new_epoch_accepts_forward_without_snapshot_reset",
+      "description": "Publisher restart with new epoch resets seq tracking and accepts forward +1 ply cleanly.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 999,
+        "lastSource": "do",
+        "lastSourceAt": 1798560130000,
+        "pgn": "1. e4 e5 2. Nf3 *",
+        "ply": 3,
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "lastMove": "g1f3",
+        "lastMoveTime": 1798560130000,
+        "clockWhite": 100.0,
+        "clockBlack": 100.0,
+        "status": "*",
+        "hasUserVariation": false
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e2",
+        "seq": 1,
+        "at": 1798560135000,
+        "full": true,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 4,
+          "st": "*",
+          "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+          "lm": "b8c6",
+          "mt": 1798560134900
+        }
+      },
+      "expected": {
+        "action": "appendMove",
+        "fetchExactPgn": false,
+        "epoch": "e2",
+        "seq": 1,
+        "ply": 4,
+        "status": "*"
+      }
+    },
+    {
+      "id": "14_tab_switch_derives_ply_from_last_broadcast_pgn",
+      "description": "Rehydrating state from restored lastBroadcastPgn always derives canonical ply from the PGN (never a stale counter).",
+      "rehydrateFromPgn": "1. e4 e5 2. Nf3 Nc6 *",
+      "staleCachedCounterPly": 1,
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 141,
+        "at": 1798560140000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 3,
+          "st": "*",
+          "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+          "lm": "g1f3"
+        }
+      },
+      "expected": {
+        "derivedInitialPly": 4,
+        "action": "ignore",
+        "fetchExactPgn": false,
+        "ply": 4
+      }
+    },
+    {
+      "id": "15_user_variation_preserved_on_broadcast_advance",
+      "description": "When user is exploring a local variation, broadcast +1 ply updates canonical state while preserving user cursor.",
+      "initial": {
+        "epoch": "e1",
+        "seq": 150,
+        "lastSource": "do",
+        "lastSourceAt": 1798560150000,
+        "pgn": "1. e4 e5 2. Nf3 *",
+        "ply": 3,
+        "fen": "rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2",
+        "lastMove": "g1f3",
+        "lastMoveTime": 1798560150000,
+        "clockWhite": 110.0,
+        "clockBlack": 105.0,
+        "status": "*",
+        "hasUserVariation": true
+      },
+      "incoming": {
+        "source": "do",
+        "epoch": "e1",
+        "seq": 151,
+        "at": 1798560152000,
+        "board": {
+          "id": "g1",
+          "bn": 1,
+          "ply": 4,
+          "st": "*",
+          "fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3",
+          "lm": "b8c6",
+          "mt": 1798560151900,
+          "cw": 110.0,
+          "cb": 103.0
+        }
+      },
+      "expected": {
+        "action": "appendMove",
+        "fetchExactPgn": false,
+        "preserveUserCursor": true,
+        "ply": 4,
+        "clockBlack": 103.0
+      }
+    },
+    {
+      "id": "16_promotion_and_chess960_castling_append",
+      "description": "Special moves verify cleanly: standard pawn promotion e7e8q and Chess960 king-to-rook castling d1h1.",
+      "subcases": [
+        {
+          "name": "promotion",
+          "initial": {
+            "epoch": "e1",
+            "seq": 160,
+            "lastSource": "do",
+            "lastSourceAt": 1798560160000,
+            "pgn": "[SetUp \"1\"]\n[FEN \"k7/4P3/8/8/8/8/8/4K3 w - - 0 40\"]\n\n*",
+            "ply": 78,
+            "fen": "k7/4P3/8/8/8/8/8/4K3 w - - 0 40",
+            "status": "*",
+            "hasUserVariation": false
+          },
+          "incoming": {
+            "source": "do",
+            "epoch": "e1",
+            "seq": 161,
+            "at": 1798560161000,
+            "board": {
+              "id": "g1",
+              "bn": 1,
+              "ply": 79,
+              "st": "*",
+              "fen": "k3Q3/8/8/8/8/8/8/4K3 b - - 0 40",
+              "lm": "e7e8q"
+            }
+          },
+          "expected": {
+            "action": "appendMove",
+            "fetchExactPgn": false,
+            "ply": 79,
+            "fen": "k3Q3/8/8/8/8/8/8/4K3 b - - 0 40"
+          }
+        },
+        {
+          "name": "chess960_castling",
+          "initial": {
+            "epoch": "e1",
+            "seq": 162,
+            "lastSource": "do",
+            "lastSourceAt": 1798560162000,
+            "pgn": "[Variant \"Chess960\"]\n[SetUp \"1\"]\n[FEN \"4k3/8/8/8/8/8/8/3K3R w H - 0 20\"]\n\n*",
+            "ply": 38,
+            "fen": "4k3/8/8/8/8/8/8/3K3R w H - 0 20",
+            "status": "*",
+            "hasUserVariation": false
+          },
+          "incoming": {
+            "source": "do",
+            "epoch": "e1",
+            "seq": 163,
+            "at": 1798560163000,
+            "board": {
+              "id": "g2",
+              "bn": 2,
+              "ply": 39,
+              "st": "*",
+              "fen": "4k3/8/8/8/8/8/8/5RK1 b - - 1 20",
+              "lm": "d1h1"
+            }
+          },
+          "expected": {
+            "action": "appendMove",
+            "fetchExactPgn": false,
+            "ply": 39,
+            "fen": "4k3/8/8/8/8/8/8/5RK1 b - - 1 20"
+          }
+        }
+      ]
+    }
+  ]
+}

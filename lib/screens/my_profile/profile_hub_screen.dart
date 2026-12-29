@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart';
 import 'package:chessever2/providers/app_version_provider.dart';
@@ -18,6 +20,7 @@ import 'package:chessever2/screens/settings/chess_username.dart';
 import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/streaks/widgets/wall_common.dart';
+import 'package:chessever2/services/live_stream/live_ws_client.dart';
 import 'package:chessever2/services/review_prompt_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
@@ -646,6 +649,31 @@ class _SignOutRow extends ConsumerWidget {
   }
 }
 
+/// With the debug console on: how fast the live rounds arrive, and the switch
+/// for this phone. For internal builds and support.
+Future<void> _showLiveSocket(BuildContext context, LiveWsClient client) =>
+    showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Live socket'),
+        content: Text(client.describe()),
+        actions: [
+          for (final force in LiveWsForce.values)
+            TextButton(
+              onPressed: () {
+                unawaited(setLiveWsForce(client, force));
+                Navigator.of(context).pop();
+              },
+              child: Text(switch (force) {
+                LiveWsForce.server => 'Server decides',
+                LiveWsForce.on => 'On',
+                LiveWsForce.off => 'Off',
+              }),
+            ),
+        ],
+      ),
+    );
+
 /// The version people run and, smaller, the store build and patch under it, at
 /// the foot of the page. Seven taps open the
 /// debug console (the sidebar's old trick, kept for support sessions).
@@ -669,6 +697,11 @@ class _VersionLine extends HookConsumerWidget {
         } else {
           logarte.attach(context: context, visible: true);
           showAppSnack(context, 'Logarte Debug Console Enabled');
+        }
+      },
+      onLongPress: () {
+        if (logarte.isOverlayAttached) {
+          unawaited(_showLiveSocket(context, ref.read(liveWsClientProvider)));
         }
       },
       child: Padding(

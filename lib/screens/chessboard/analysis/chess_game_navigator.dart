@@ -1288,16 +1288,26 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
 
   /// Merges the broadcast's [latestGame] into the tree. The broadcast owns the
   /// mainline; the reader's branches and position survive it.
-  void updateWithLatestGame(ChessGame latestGame, {bool goToTail = false}) {
+  ///
+  /// [takenBack] says that a shorter game is the exact one: moves were
+  /// withdrawn, not left out by a stale row.
+  void updateWithLatestGame(
+    ChessGame latestGame, {
+    bool goToTail = false,
+    bool takenBack = false,
+  }) {
     // Re-rooted or shortened mainlines are private working analyses.
     if (state.game.hasLocalNotationCut) return;
     // Realtime broadcast rows can briefly replay a header-only or otherwise
     // truncated PGN. A live mainline is monotonic: accepting a shorter replay
     // would leave the existing pointer out of range, making currentFen fall
     // back to the starting position and emptying the visible notation path.
-    if ((state.game.isLiveGame || latestGame.isLiveGame) &&
+    final isShorter =
+        latestGame.mainline.length < state.game.mainline.length;
+    if (!takenBack &&
+        (state.game.isLiveGame || latestGame.isLiveGame) &&
         state.game.mainline.isNotEmpty &&
-        latestGame.mainline.length < state.game.mainline.length) {
+        isShorter) {
       return;
     }
 
@@ -1309,14 +1319,22 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
     // Either way the old pointer indexes a different tree, so it is re-found
     // by the moves that reach it; reusing the indices pointed into nothing
     // and dropped the board to the starting position.
-    var diverged = false;
+    var diverged = takenBack && isShorter;
     final newMainline = _mergeLiveLine(
       state.game.mainline,
       latestGame.mainline,
       ply: 0,
       broadcast: previousBroadcast,
       onDiverged: () => diverged = true,
-      keepLocalRemainder: false,
+      // Withdrawn moves go; what the reader hung off them stays as a branch.
+      keepLocalRemainder:
+          takenBack &&
+          isShorter &&
+          _isLocalWork(
+            state.game.mainline.sublist(latestGame.mainline.length),
+            latestGame.mainline.length,
+            previousBroadcast,
+          ),
     );
     final newPointer = diverged
         ? _pointerAfterMerge(state, newMainline)

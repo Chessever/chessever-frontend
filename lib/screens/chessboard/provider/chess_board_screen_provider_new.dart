@@ -21,7 +21,12 @@ import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dar
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/eval_continuity.dart';
 import 'package:chessever2/screens/chessboard/provider/engine_trace.dart';
+import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/live_board_feed.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever2/services/live_stream/live_board_reducer.dart';
+import 'package:chessever2/services/live_stream/live_ws_client.dart';
 import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart'
     show savedAnalysisWrite;
 import 'package:chessever2/screens/chessboard/utils/server_verdict_game.dart';
@@ -380,6 +385,10 @@ class ChessBoardScreenNotifierNew
   bool _savedRowMovesOnly = false;
   int _parseGeneration = 0;
   ({Map<String, dynamic> data, String source})? _notationCutSourceUpdate;
+
+  /// The round's stream and `/api/live-round`, while the game is played.
+  LiveBoardFeed? _liveFeed;
+  final List<void Function()> _stopLiveFeed = [];
 
   // Deep equality is required because nag values are List<int>; MapEquality
   // alone would fall back to reference comparison on the list values.
@@ -973,6 +982,7 @@ class ChessBoardScreenNotifierNew
   void _handleGameStreamUpdate(
     Map<String, dynamic> gameData, {
     required String source,
+    bool takenBack = false,
   }) {
     _releaseLog(
       '📦 DATA[$source]: game ${game.gameId}, '
@@ -988,6 +998,10 @@ class ChessBoardScreenNotifierNew
       _notationCutSourceUpdate = (data: gameData, source: source);
       return;
     }
+    // A game taken back below what the reader sees, or one that replaces the
+    // sample shown for a game without moves.
+    final acceptShorter =
+        takenBack || currentState.pgnData == _getSamplePgnData();
 
     // Check if PGN has changed (new moves)
     final newPgn = gameData['pgn'] as String?;
@@ -1182,7 +1196,9 @@ class ChessBoardScreenNotifierNew
           '🆕 NEW MOVES[$source]: Reparsing PGN for game ${game.gameId}',
         );
         _hasParsedMoves = false;
-        unawaited(parseMoves(pgnOverride: pgnToParse));
+        unawaited(
+          parseMoves(pgnOverride: pgnToParse, acceptShorter: acceptShorter),
+        );
       }
     }
   }
@@ -1234,7 +1250,7 @@ class ChessBoardScreenNotifierNew
         _releaseLog('📡 STREAM EVENT for game ${game.gameId}');
         next.whenData((gameData) {
           if (gameData == null) return;
-          _handleGameStreamUpdate(gameData, source: 'stream');
+          _takeRealtimeRow(gameData, source: 'stream');
         });
       });
 
@@ -1249,10 +1265,108 @@ class ChessBoardScreenNotifierNew
         Future.microtask(() {
           if (!mounted) return;
           _releaseLog('🌱 STREAM SEED for game ${game.gameId}');
-          _handleGameStreamUpdate(seededGameData, source: 'seed');
+          _takeRealtimeRow(seededGameData, source: 'seed');
         });
       }
+      _setupLiveFeed();
     }
+  }
+
+  void _takeRealtimeRow(Map<String, dynamic> row, {required String source}) {
+    final feed = _liveFeed;
+    final admitted = feed == null ? row : feed.admit(row);
+    if (admitted != null) _handleGameStreamUpdate(admitted, source: source);
+  }
+
+  /// Moves within a moment where the round is streamed, and a look at the
+  /// round every few seconds where it is not. Realtime alone can run a minute
+  /// late and reports nothing when it loses a move.
+  void _setupLiveFeed() {
+    final roundId = game.roundId;
+    final gameId = game.gameId;
+    if (game.source != GameSource.supabase ||
+        gameId.isEmpty ||
+        !isLiveRoundId(roundId)) {
+      return;
+    }
+    final feed = _liveFeed = LiveBoardFeed(
+      shown: _shownBroadcast,
+      apply: (row, {required source, required takenBack}) {
+        if (!mounted) return;
+        _handleGameStreamUpdate(row, source: source, takenBack: takenBack);
+      },
+      readRow: () async {
+        final rows = await ref
+            .read(gameStreamRepositoryProvider)
+            .fetchLiveGameRows([gameId]);
+        return rows.firstOrNull;
+      },
+    );
+    _stopLiveFeed
+      ..add(ref.read(liveWsClientProvider).watch(roundId, gameId, feed.take))
+      ..add(
+        ref.read(liveRoundRowsProvider).watchReads(roundId, gameId, feed.take),
+      );
+  }
+
+  /// The broadcast's game as the board has it, whatever the reader looks at.
+  LiveBoardState? _shownBroadcast() {
+    final current = mounted ? state.valueOrNull : null;
+    if (current == null ||
+        current.isLoadingMoves ||
+        _analysisNavigator == null) {
+      return null;
+    }
+    final cut = _analysisNavigator?.state.game.hasLocalNotationCut == true
+        ? _notationCutSourceUpdate?.data['pgn'] as String?
+        : null;
+    var pgn = cut ?? current.pgnData;
+    if (pgn == null) return null;
+    if (pgn == _getSamplePgnData()) pgn = '*';
+
+    final status = switch (game.gameStatus) {
+      GameStatus.whiteWins => '1-0',
+      GameStatus.blackWins => '0-1',
+      GameStatus.draw => '1/2-1/2',
+      GameStatus.ongoing || GameStatus.unknown => '*',
+    };
+    LiveBoardState? stateOf(String pgn) => LiveBoardState.fromPgn(
+      pgn,
+      status: status,
+      lastMoveTime: game.lastMoveTime?.millisecondsSinceEpoch,
+      clockWhite: game.whiteClockSeconds?.toDouble(),
+      clockBlack: game.blackClockSeconds?.toDouble(),
+      hasUserVariation: !_isFollowingLive,
+    );
+    final shown = stateOf(pgn);
+    // A row can bring a move before its notation has it. The board then shows
+    // one more than the text.
+    final position = livePositionKey(current.position?.fen);
+    final last = current.lastMove?.uci;
+    if (cut != null ||
+        shown == null ||
+        last == null ||
+        position == null ||
+        position == livePositionKey(shown.fen)) {
+      return shown;
+    }
+    final played = reduceLiveBoard(
+      shown,
+      LiveIncoming(
+        source: LiveSource.realtime,
+        at: 0,
+        board: WireBoard({
+          'id': game.gameId,
+          'ply': shown.ply + 1,
+          'fen': current.position!.fen,
+          'lm': last,
+          'st': status,
+        }),
+      ),
+    );
+    return played.action == LiveAction.appendMove
+        ? stateOf(played.state.pgn!)
+        : shown;
   }
 
   static const String _defaultStartFen =
@@ -1302,7 +1416,10 @@ class ChessBoardScreenNotifierNew
     }
   }
 
-  Future<void> parseMoves({String? pgnOverride}) async {
+  Future<void> parseMoves({
+    String? pgnOverride,
+    bool acceptShorter = false,
+  }) async {
     if (_analysisNavigator?.state.game.hasLocalNotationCut == true) return;
     // Don't reparse if already parsing or already parsed
     if (_hasParsedMoves) return;
@@ -1633,8 +1750,11 @@ class ChessBoardScreenNotifierNew
       final previousMoveCount = acceptedState?.allMoves.length ?? 0;
       final isRegressiveStreamPgn =
           pgnOverride != null &&
+          !acceptShorter &&
           previousMoveCount > 0 &&
           allMoves.length < previousMoveCount;
+      final wasTakenBack =
+          acceptShorter && allMoves.length < previousMoveCount;
       if (isRegressiveStreamPgn) {
         final previousPgn = acceptedState?.pgnData;
         game = acceptedState?.game ?? game;
@@ -1721,8 +1841,9 @@ class ChessBoardScreenNotifierNew
       } else if (isFollowing) {
         newMoveIndex = lastMoveIndex;
       } else {
-        newMoveIndex =
+        final kept =
             currentState?.analysisState.currentMoveIndex ?? lastMoveIndex;
+        newMoveIndex = wasTakenBack ? math.min(kept, lastMoveIndex) : kept;
       }
 
       // Calculate position for the move index we're displaying
@@ -1805,7 +1926,11 @@ class ChessBoardScreenNotifierNew
       state = AsyncValue.data(newState);
 
       // Update last seen move count when we auto-sync to the latest move
-      if (shouldForceLatestPosition || (wasViewingLastMove && hasNewMoves)) {
+      // A taken-back game counts from its new end, or the next move would not
+      // be a new one.
+      if (shouldForceLatestPosition ||
+          wasTakenBack ||
+          (wasViewingLastMove && hasNewMoves)) {
         _updateLastSeenMoveCount(currentMoveCount);
       }
       if (_isInitialLoad) {
@@ -1826,7 +1951,8 @@ class ChessBoardScreenNotifierNew
           // briefly pushed the board back to the old pointer, which in turn
           // re-triggered evaluation and could leave the PV/eval UI in a
           // perpetual restart loop on live/latest positions.
-          goToTail: isFollowing && hasNewMoves,
+          goToTail: isFollowing && (hasNewMoves || wasTakenBack),
+          takenBack: wasTakenBack,
         );
 
         unawaited(_persistAnalysisState());
@@ -1838,12 +1964,13 @@ class ChessBoardScreenNotifierNew
       if (index == currentVisiblePage) {
         // Force immediate evaluation on live game new moves — bypasses the
         // 120ms debounce so the engine starts searching the new position ASAP.
-        _updateEvaluation(force: hasNewMoves);
+        _updateEvaluation(force: hasNewMoves || wasTakenBack);
       } else {
         _releaseLog(
           '🚫 PARSE: Skipping evaluation for non-visible game (page $index, visible: $currentVisiblePage)',
         );
       }
+      _liveFeed?.loaded();
     } catch (e, st) {
       if (mounted) {
         state = AsyncValue.error(e, st);
@@ -8831,6 +8958,10 @@ class ChessBoardScreenNotifierNew
 
   @override
   void dispose() {
+    for (final stop in _stopLiveFeed) {
+      stop();
+    }
+    _liveFeed?.dispose();
     _evaluationTimer?.cancel();
     _cancelLiveEvalRequeries();
     _moveHold.stop();

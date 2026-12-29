@@ -44,11 +44,34 @@ read between all readers of a place.
   say that the move was taken back.
 - `LiveCatchUp` skips games that an answer of the last 15 s covers, on card
   streams only (`onlyCards`). An open board needs the moves and keeps its look.
-- Nothing is asked in the background, under an open board, while the list
-  scrolls, or once the round is over.
+- Nothing is asked in the background, while the list scrolls, or once the
+  round is over. Under an open board only that board's round is asked for.
 - `{"off": true}` (the Worker's `LIVE_ROUND=off`) stops it for 5 minutes at a
   time; the feed and `LiveCatchUp` then work as before. How to switch it:
   `docs/agents/web.md` in chessever_frontend_desktop.
+
+## Streamed rounds: one WebSocket per round
+
+`LiveWsClient` (`lib/services/live_stream/live_ws_client.dart`) connects to
+`live.chessever.com` where the server's rollout allows it. The contract is
+`../_hubs/chessever/contracts/live-durable-objects-v1.md`; its section 5 is
+`live_board_reducer.dart`, the same in chessever_frontend_desktop and checked
+by the hub's 16 cases (a copy is in `test/fixtures`).
+
+- Cards, lists, the board switcher and board grids get the frames through
+  `LiveRoundRows`, so a surface that takes `liveRoundRow` needs nothing more.
+  `/api/live-round` goes on every 10 s beside a stream and every 3 s without.
+- An open board has `LiveBoardFeed`: the next move is played from the frame
+  alone; a gap, a correction or a move taken back reads the exact row once,
+  with retries, because the stream speaks before the database is written.
+  Without a stream the round's answers do the same job, under the board too.
+- The ply always comes from the notation. Do not add a counter.
+- A source that lags never takes a move back, and a result stays.
+- Internal check: seven taps on the version in the profile, then hold it. The
+  dialog shows p50/p95 from publish to paint and forces the socket on or off
+  for this phone. `--dart-define=LIVE_WS_FORCE=on` does the same at build time.
+  `enabled: false` and `denyRounds` win over both. The paint delay is measured
+  against the phone's own clock.
 
 ## Clocks: the event's time control is only a guess for a game
 

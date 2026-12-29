@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever2/services/live_stream/live_board_reducer.dart';
+import 'package:chessever2/services/live_stream/live_ws_client.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/provider/analysis_view_session.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
@@ -14,6 +17,7 @@ import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -79,6 +83,16 @@ class _FakeGameStreamRepository extends GameStreamRepository {
 
   final Stream<Map<String, dynamic>?> _updates;
 
+  /// The game's own row, read when a frame cannot be played from itself.
+  LiveGameUpdate? exact;
+  int exactReads = 0;
+
+  @override
+  Future<List<LiveGameUpdate>> fetchLiveGameRows(List<String> gameIds) async {
+    exactReads++;
+    return [?exact];
+  }
+
   @override
   Stream<Map<String, dynamic>?> subscribeToGameUpdates(String gameId) =>
       _updates;
@@ -137,6 +151,9 @@ ProviderContainer _createContainer({
   Stream<Map<String, dynamic>?>? updates,
   GameRepository? gameRepository,
   bool stubEvaluation = false,
+  GameStreamRepository? streamRepository,
+  LiveWsClient? live,
+  FetchLiveRound? liveRound,
 }) {
   return ProviderContainer(
     overrides: [
@@ -148,8 +165,11 @@ ProviderContainer _createContainer({
       ),
       gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
       gameStreamRepositoryProvider.overrideWithValue(
-        _FakeGameStreamRepository(updates),
+        streamRepository ?? _FakeGameStreamRepository(updates),
       ),
+      // Never the network.
+      liveWsClientProvider.overrideWithValue(live ?? _FakeLiveClient()),
+      liveRoundFetchProvider.overrideWithValue(liveRound ?? (_) async => null),
       chessBoardPersistenceEnabledProvider.overrideWithValue(false),
       if (stubEvaluation)
         cascadeEvalProviderForBoard.overrideWith(
@@ -158,6 +178,44 @@ ProviderContainer _createContainer({
         ),
     ],
   );
+}
+
+/// Frames straight to whoever watches the game.
+class _FakeLiveClient implements LiveWsClient {
+  final List<LiveFrameListener> listeners = [];
+  bool alive = false;
+  int seq = 0;
+
+  @override
+  final Set<void Function(String, bool)> aliveListeners = {};
+
+  @override
+  bool isAlive(String roundId) => alive;
+
+  @override
+  VoidCallback watch(String roundId, String gameId, LiveFrameListener onFrame) {
+    listeners.add(onFrame);
+    return () => listeners.remove(onFrame);
+  }
+
+  void say(Map<String, dynamic> board) {
+    seq++;
+    for (final listener in listeners.toList()) {
+      listener(
+        LiveIncoming(
+          source: LiveSource.stream,
+          epoch: 'e1',
+          seq: seq,
+          at: seq,
+          streamAlive: true,
+          board: WireBoard({'id': 'test-game-1', 'st': '*', ...board}),
+        ),
+      );
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 Future<void> _waitFor(
@@ -976,5 +1034,227 @@ void main() {
         expect(state.analysisState.position.fen, afterNf3);
       },
     );
+  });
+
+  group('a streamed round on the open board', () {
+    const e4e5 = '[Event "Live"]\n[Result "*"]\n\n1. e4 e5 *';
+    const fenE4e5 =
+        'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+    const fenNf3 =
+        'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+    const fenNc6 =
+        'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    const fenBb5 =
+        'r1bqkbnr/pppp1ppp/2n5/1B2p3/4P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 3 3';
+    const nf3 = {'ply': 3, 'fen': fenNf3, 'lm': 'g1f3', 'cw': 100, 'cb': 90};
+
+    String pgn(String moves) => '[Event "Live"]\n[Result "*"]\n\n$moves *';
+
+    Future<
+      (
+        ProviderContainer,
+        ChessBoardProviderParams,
+        _FakeLiveClient,
+        _FakeGameStreamRepository,
+        StreamController<Map<String, dynamic>?>,
+      )
+    >
+    open({FetchLiveRound? liveRound}) async {
+      final feed = StreamController<Map<String, dynamic>?>();
+      addTearDown(feed.close);
+      final live = _FakeLiveClient();
+      final repository = _FakeGameStreamRepository(feed.stream);
+      final container = _createContainer(
+        gameRepository: _StaticGameRepository(e4e5),
+        streamRepository: repository,
+        live: live,
+        liveRound: liveRound,
+        stubEvaluation: true,
+      );
+      container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+      final params = ChessBoardProviderParams(
+        game: _dummyGame(fen: fenE4e5, pgn: e4e5, lastMove: 'e7e5'),
+        index: 0,
+      );
+      final watch = container.listen(
+        chessBoardScreenProviderNew(params),
+        (_, __) {},
+      );
+      addTearDown(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        watch.close();
+        container.dispose();
+      });
+      await _waitFor(
+        container,
+        params,
+        () =>
+            container
+                .read(chessBoardScreenProviderNew(params))
+                .valueOrNull
+                ?.analysisState
+                .game !=
+            null,
+      );
+      return (container, params, live, repository, feed);
+    }
+
+    List<String> moves(ProviderContainer container, params) => [
+      for (final move
+          in container
+              .read(chessBoardScreenProviderNew(params))
+              .requireValue
+              .analysisState
+              .game!
+              .mainline)
+        move.san,
+    ];
+
+    Future<void> soon(bool Function() condition) async {
+      for (var i = 0; i < 150 && !condition(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(condition(), isTrue);
+    }
+
+    test('the next move is played at once and a late row undoes nothing', () async {
+      final (container, params, live, repository, feed) = await open();
+      live.say(nf3);
+      // In the same call, before anything is awaited.
+      expect(moves(container, params), ['e4', 'e5', 'Nf3']);
+      var board = container
+          .read(chessBoardScreenProviderNew(params))
+          .requireValue;
+      expect(board.analysisState.position.fen, fenNf3);
+      expect(board.game.whiteClockSeconds, 100);
+      expect(repository.exactReads, 0);
+
+      live.say({'ply': 3, 'st': '1-0'});
+      feed.add({
+        'pgn': e4e5,
+        'fen': fenE4e5,
+        'last_move': 'e7e5',
+        'last_clock_white': 170,
+        'status': '*',
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      board = container.read(chessBoardScreenProviderNew(params)).requireValue;
+      expect(moves(container, params), ['e4', 'e5', 'Nf3']);
+      expect(board.game.gameStatus, GameStatus.whiteWins);
+      expect(board.game.whiteClockSeconds, 100);
+    });
+
+    test('the reader stays on their own line while moves come in', () async {
+      final (container, params, live, _, _) = await open();
+      final notifier = container.read(
+        chessBoardScreenProviderNew(params).notifier,
+      );
+      notifier.goToMovePointer([0]);
+      notifier.onAnalysisMove(NormalMove.fromUci('c7c5'));
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      String shown() => container
+          .read(chessBoardScreenProviderNew(params))
+          .requireValue
+          .analysisState
+          .position
+          .fen;
+      expect(shown(), contains('pp1ppppp'));
+      live
+        ..say(nf3)
+        ..say({'ply': 4, 'fen': fenNc6, 'lm': 'b8c6'});
+      expect(moves(container, params), ['e4', 'e5', 'Nf3', 'Nc6']);
+      expect(shown(), contains('pp1ppppp'));
+    });
+
+    test('a gap reads the exact row once and plays on from it', () async {
+      final (container, params, live, repository, _) = await open();
+      // The database is one move behind the stream.
+      repository.exact = LiveGameUpdate(
+        gameId: 'test-game-1',
+        pgn: pgn('1. e4 e5 2. Nf3 Nc6'),
+        fen: fenNc6,
+        lastMove: 'b8c6',
+        status: '*',
+      );
+      final jump = {'ply': 5, 'fen': fenBb5, 'lm': 'f1b5'};
+      live
+        ..say(jump)
+        ..say({...jump, 'cw': 80});
+      expect(moves(container, params), ['e4', 'e5']);
+      await soon(() => moves(container, params).length == 5);
+      expect(moves(container, params).last, 'Bb5');
+      expect(repository.exactReads, 1);
+    });
+
+    test('a move taken back leaves the board, and its late row too', () async {
+      final (container, params, live, repository, feed) = await open();
+      live
+        ..say(nf3)
+        ..say({'ply': 4, 'fen': fenNc6, 'lm': 'b8c6'});
+      repository.exact = LiveGameUpdate(
+        gameId: 'test-game-1',
+        pgn: pgn('1. e4 e5 2. Nf3'),
+        fen: fenNf3,
+        lastMove: 'g1f3',
+        status: '*',
+      );
+      live.say({...nf3, 'cor': true});
+      expect(moves(container, params), hasLength(4));
+      await soon(() => moves(container, params).length == 3);
+      final board = container
+          .read(chessBoardScreenProviderNew(params))
+          .requireValue;
+      expect(board.analysisState.position.fen, fenNf3);
+      expect(board.analysisState.movePointer, [2]);
+
+      feed.add({
+        'pgn': pgn('1. e4 e5 2. Nf3 Nc6'),
+        'fen': fenNc6,
+        'last_move': 'b8c6',
+        'status': '*',
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(moves(container, params), hasLength(3));
+
+      const fenNf6 =
+          'rnbqkb1r/pppp1ppp/5n2/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+      live.say({'ply': 4, 'fen': fenNf6, 'lm': 'g8f6'});
+      expect(moves(container, params).last, 'Nf6');
+      expect(
+        container
+            .read(chessBoardScreenProviderNew(params))
+            .requireValue
+            .analysisState
+            .position
+            .fen,
+        fenNf6,
+        reason: 'still following',
+      );
+    });
+
+    test('without the stream the round itself brings the moves', () async {
+      final (container, params, _, repository, _) = await open(
+        liveRound: (_) async => (
+          at: DateTime.now(),
+          rows: {
+            'test-game-1': const LiveGameUpdate(
+              gameId: 'test-game-1',
+              fen: fenNc6,
+              lastMove: 'b8c6',
+              status: '*',
+            ),
+          },
+        ),
+      );
+      repository.exact = LiveGameUpdate(
+        gameId: 'test-game-1',
+        pgn: pgn('1. e4 e5 2. Nf3 Nc6'),
+        fen: fenNc6,
+        lastMove: 'b8c6',
+        status: '*',
+      );
+      await soon(() => moves(container, params).length == 4);
+      expect(repository.exactReads, 1);
+    });
   });
 }

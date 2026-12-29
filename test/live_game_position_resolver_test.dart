@@ -1,3 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
+import 'package:chessever2/services/live_stream/live_board_reducer.dart';
+import 'package:chessever2/services/live_stream/live_ws_client.dart';
+import 'package:clock/clock.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/foundation.dart';
+import 'package:web_socket_channel/web_socket_channel.dart';
 import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_position_resolver.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -123,6 +135,420 @@ void main() {
       );
       expect(recordedEvalAt(pgn: report('[%eval #0]'), fen: afterNc6), isNull);
       expect(recordedEvalAt(pgn: null, fen: afterNc6), isNull);
+    });
+  });
+
+  _liveStreamTests();
+}
+
+final Map<String, dynamic> _contract =
+    jsonDecode(
+          File(
+            'test/fixtures/live_durable_objects_v1_fixtures.json',
+          ).readAsStringSync(),
+        )
+        as Map<String, dynamic>;
+
+LiveSource _source(Object? wire) =>
+    LiveSource.values.firstWhere((source) => source.wire == wire);
+
+LiveBoardState _initial(Map<String, dynamic> json) => LiveBoardState(
+  epoch: json['epoch'] as String?,
+  seq: json['seq'] as int?,
+  lastSource: _source(json['lastSource']),
+  lastSourceAt: json['lastSourceAt'] as int?,
+  pgn: json['pgn'] as String?,
+  ply: json['ply'] as int,
+  fen: json['fen'] as String?,
+  lastMove: json['lastMove'] as String?,
+  lastMoveTime: json['lastMoveTime'] as int?,
+  clockWhite: (json['clockWhite'] as num?)?.toDouble(),
+  clockBlack: (json['clockBlack'] as num?)?.toDouble(),
+  status: json['status'] as String,
+  hasUserVariation: json['hasUserVariation'] == true,
+);
+
+LiveIncoming _reading(Map<String, dynamic> json) => LiveIncoming(
+  source: _source(json['source']),
+  epoch: json['epoch'] as String?,
+  seq: json['seq'] as int?,
+  at: json['at'] as int,
+  full: json['full'] == true,
+  streamAlive: json['streamAlive'] == true,
+  board: WireBoard(json['board'] as Map<String, dynamic>),
+);
+
+void _expectResult(
+  LiveBoardResult result,
+  LiveBoardState before,
+  Map<String, dynamic> expected,
+) {
+  final state = result.state;
+  final got = <String, Object?>{
+    'action': result.action.name,
+    'fetchExactPgn': result.fetchExactPgn,
+    'preserveUserCursor': result.preserveUserCursor,
+    'keepVisibleBoardUntilFetched':
+        state.fen == before.fen && state.pgn == before.pgn,
+    'derivedInitialPly': before.ply,
+    'epoch': state.epoch,
+    'seq': state.seq,
+    'ply': state.ply,
+    'fen': state.fen,
+    'lastMove': state.lastMove,
+    'status': state.status,
+    'clockWhite': state.clockWhite,
+    'clockBlack': state.clockBlack,
+    'lastMoveTime': state.lastMoveTime,
+  };
+  for (final MapEntry(:key, :value) in expected.entries) {
+    expect(got.containsKey(key), isTrue, reason: 'unknown expectation $key');
+    expect(got[key], value, reason: key);
+  }
+  // The ply is never a counter of its own.
+  expect(livePgnEnd(state.pgn!)!.ply, state.ply);
+}
+
+void _runFixture(Map<String, dynamic> fixture) {
+  final rehydrated = fixture['rehydrateFromPgn'] as String?;
+  var state = rehydrated != null
+      ? LiveBoardState.fromPgn(rehydrated)!
+      : _initial(fixture['initial'] as Map<String, dynamic>);
+  final sequence = fixture['sequence'] as List?;
+  if (sequence == null) {
+    _expectResult(
+      reduceLiveBoard(
+        state,
+        _reading(fixture['incoming'] as Map<String, dynamic>),
+      ),
+      state,
+      fixture['expected'] as Map<String, dynamic>,
+    );
+    return;
+  }
+  for (final step in sequence.cast<Map<String, dynamic>>()) {
+    final result = reduceLiveBoard(state, _reading(step));
+    _expectResult(result, state, {
+      'action': ?step['expectAction'],
+      'status': ?step['expectStatus'],
+      'ply': ?step['expectPly'],
+      'fetchExactPgn': ?step['expectFetchExactPgn'],
+    });
+    state = result.state;
+  }
+}
+
+const _afterNf3 =
+    'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+const _afterNc6 =
+    'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+
+/// `chessever-live` as far as a phone sees it.
+class _LiveServer {
+  final List<_FakeSocket> sockets = [];
+  LiveWsConfig? config = const LiveWsConfig(enabled: true, rolloutPct: 100);
+  LiveWsForce force = LiveWsForce.server;
+
+  late final client = LiveWsClient(
+    fetchConfig: () async => config ?? (throw Exception('no answer')),
+    open: (uri) {
+      final socket = _FakeSocket(uri);
+      sockets.add(socket);
+      return socket;
+    },
+    identity: () async => (bucket: 40, force: force),
+  );
+}
+
+class _FakeSocket implements WebSocketChannel {
+  _FakeSocket(this.uri);
+
+  final Uri uri;
+  final StreamController<dynamic> _incoming = StreamController();
+  final StreamController<dynamic> _outgoing = StreamController();
+  final List<String> sent = [];
+
+  void say(Map<String, Object?> frame) => _incoming.add(jsonEncode(frame));
+
+  void boards(int seq, List<Map<String, Object?>> boards, {bool snap = false}) =>
+      say({
+        't': snap ? 'snap' : 'd',
+        'epoch': 'e1',
+        'seq': seq,
+        'pubAt': clock.now().millisecondsSinceEpoch - 120,
+        'doAt': clock.now().millisecondsSinceEpoch - 80,
+        'boards': boards,
+      });
+
+  bool get isClosed => _outgoing.isClosed;
+  void drop() => unawaited(_incoming.close());
+
+  @override
+  Stream<dynamic> get stream => _incoming.stream;
+
+  @override
+  late final WebSocketSink sink = _FakeSink(this);
+
+  @override
+  Future<void> get ready => Future.value();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _FakeSink implements WebSocketSink {
+  _FakeSink(this.socket);
+  final _FakeSocket socket;
+
+  @override
+  void add(dynamic message) => socket.sent.add(message as String);
+
+  @override
+  Future<void> close([int? closeCode, String? closeReason]) async {
+    unawaited(socket._outgoing.close());
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+void _liveStreamTests() {
+  group('live-durable-objects-v1', () {
+    final fixtures = (_contract['fixtures'] as List)
+        .cast<Map<String, dynamic>>();
+
+    test('all 16 shared cases are here', () => expect(fixtures.length, 16));
+
+    for (final fixture in fixtures) {
+      final subcases = (fixture['subcases'] as List?)
+          ?.cast<Map<String, dynamic>>();
+      if (subcases == null) {
+        test(fixture['id'], () => _runFixture(fixture));
+      } else {
+        for (final subcase in subcases) {
+          test(
+            '${fixture['id']}: ${subcase['name']}',
+            () => _runFixture(subcase),
+          );
+        }
+      }
+    }
+
+    test('an appended move carries its clock and result in the notation', () {
+      final state = LiveBoardState.fromPgn(
+        '[Result "*"]\n\n1. e4 {[%clk 0:03:00]} e5 {[%clk 0:03:00]} *',
+      )!;
+      final result = reduceLiveBoard(
+        state,
+        const LiveIncoming(
+          source: LiveSource.stream,
+          at: 1,
+          board: WireBoard({
+            'id': 'g',
+            'ply': 3,
+            'st': '1-0',
+            'fen': _afterNf3,
+            'lm': 'g1f3',
+            'cw': 125.9,
+          }),
+        ),
+      );
+      expect(
+        result.state.pgn,
+        '[Result "1-0"]\n\n1. e4 {[%clk 0:03:00]} e5 {[%clk 0:03:00]} '
+        '2. Nf3 {[%clk 0:02:05]} 1-0',
+      );
+    });
+  });
+
+  group('the live socket', () {
+    test('who is let in', () {
+      bool allows(LiveWsConfig config, int bucket, LiveWsForce force) =>
+          config.allows('r', bucket: bucket, force: force);
+      const five = LiveWsConfig(enabled: true, rolloutPct: 5);
+      expect(allows(five, 4, LiveWsForce.server), isTrue);
+      expect(allows(five, 5, LiveWsForce.server), isFalse);
+      expect(allows(five, 99, LiveWsForce.on), isTrue);
+      expect(allows(five, 0, LiveWsForce.off), isFalse);
+      const listed = LiveWsConfig(enabled: true, allowRounds: {'r'});
+      expect(allows(listed, 99, LiveWsForce.server), isTrue);
+      const denied = LiveWsConfig(
+        enabled: true,
+        rolloutPct: 100,
+        denyRounds: {'r'},
+      );
+      expect(allows(denied, 0, LiveWsForce.on), isFalse);
+      const off = LiveWsConfig(enabled: false, rolloutPct: 100);
+      expect(allows(off, 0, LiveWsForce.on), isFalse);
+      expect(
+        LiveWsConfig.parse('{"enabled":true,"wsBase":"ws://other"}').wsBase,
+        LiveWsConfig.defaultWsBase,
+      );
+    });
+
+    test('one socket for a round, resumed after the background', () {
+      fakeAsync((async) {
+        final server = _LiveServer();
+        final client = server.client;
+        final seen = <String, List<int>>{};
+        VoidCallback watch(String id) => client.watch(
+          'r',
+          id,
+          (incoming) => (seen[id] ??= []).add(incoming.board.ply),
+        );
+        final stopA = watch('a');
+        final stopB = watch('b');
+        async.elapse(const Duration(seconds: 1));
+        final first = server.sockets.single;
+        expect(first.uri.path, '/v1/round/r/ws');
+        expect(first.uri.queryParameters, {'ids': 'a,b'});
+        first.boards(4, snap: true, [
+          {'id': 'a', 'bn': 1, 'ply': 3, 'st': '*', 'fen': _afterNf3},
+          {'id': 'b', 'bn': 2, 'ply': 3, 'st': '*', 'fen': _afterNf3},
+        ]);
+        first.boards(5, [
+          {'id': 'a', 'bn': 1, 'ply': 4, 'st': '*', 'fen': _afterNc6},
+        ]);
+        async.elapse(const Duration(seconds: 1));
+        expect(seen, {
+          'a': [3, 4],
+          'b': [3],
+        });
+        expect(client.isAlive('r'), isTrue);
+        expect((client.painted.count, client.relayed.count), (1, 1));
+        expect(client.painted.percentile(0.95), 120);
+        expect(client.relayed.percentile(0.95), 40);
+
+        // A second place that shows the game has it at once.
+        final stopBoard = watch('a');
+        async.flushMicrotasks();
+        expect(seen['a'], [3, 4, 4]);
+        stopB();
+        async.elapse(const Duration(seconds: 1));
+        expect(jsonDecode(first.sent.last), {
+          't': 'vp',
+          'ids': ['a'],
+        });
+        async.elapse(const Duration(seconds: 25));
+        expect(first.sent.last, 'ping');
+
+        client.foreground = false;
+        expect((first.isClosed, client.isAlive('r')), (true, false));
+        async.elapse(const Duration(minutes: 5));
+        expect(server.sockets, hasLength(1));
+        client.foreground = true;
+        expect(server.sockets.last.uri.queryParameters, {
+          'epoch': 'e1',
+          'since': '5',
+          'ids': 'a',
+        });
+
+        stopA();
+        stopBoard();
+        async.elapse(const Duration(seconds: 11));
+        expect(server.sockets.last.isClosed, isTrue);
+        expect(async.pendingTimers, isEmpty);
+        client.dispose();
+      });
+    });
+
+    test('a lost socket comes back in 1 to 8 s, a switched off one does not', () {
+      fakeAsync((async) {
+        final server = _LiveServer();
+        server.client.watch('r', 'a', (_) {});
+        async.elapse(const Duration(seconds: 1));
+        server.sockets.single.drop();
+        async.elapse(const Duration(milliseconds: 900));
+        expect(server.sockets, hasLength(1));
+        async.elapse(const Duration(seconds: 8));
+        expect(server.sockets, hasLength(2));
+        server.sockets.last.say({'t': 'empty', 'roundId': 'r', 'at': 1});
+        async.flushMicrotasks();
+        expect(server.client.isAlive('r'), isFalse);
+        expect(server.sockets.last.isClosed, isFalse);
+        // The switch does not answer: what runs goes on.
+        server.config = null;
+        async.elapse(const Duration(minutes: 2));
+        expect(server.sockets.last.isClosed, isFalse);
+        server.config = LiveWsConfig.off;
+        async.elapse(const Duration(minutes: 10));
+        expect(server.sockets.last.isClosed, isTrue);
+        final opened = server.sockets.length;
+        async.elapse(const Duration(minutes: 10));
+        expect(server.sockets, hasLength(opened));
+        server.client.dispose();
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+
+    test('cards follow the stream, and a late answer takes nothing back', () {
+      fakeAsync((async) {
+        final server = _LiveServer();
+        final start = clock.now();
+        var table = LiveGameUpdate(
+          gameId: 'a',
+          fen: _afterNf3,
+          lastMove: 'g1f3',
+          lastMoveTime: start.toUtc().toIso8601String(),
+          status: '*',
+          lastClockWhite: 90,
+          lastClockBlack: 80,
+        );
+        var asked = 0;
+        final rows = LiveRoundRows((_) async {
+          asked++;
+          return (at: clock.now(), rows: {'a': table});
+        }, stream: server.client);
+        LiveRoundRow? card;
+        rows.watch('r', 'a', (row) => card = row);
+        async.elapse(const Duration(seconds: 1));
+        expect(card!.row.fen, _afterNf3);
+        final socket = server.sockets.single
+          ..boards(1, snap: true, [
+            {'id': 'a', 'bn': 1, 'ply': 3, 'st': '*', 'fen': _afterNf3},
+          ])
+          ..boards(2, [
+            {
+              'id': 'a',
+              'bn': 1,
+              'ply': 4,
+              'st': '*',
+              'fen': _afterNc6,
+              'lm': 'b8c6',
+            },
+          ]);
+        async.flushMicrotasks();
+        expect(card!.row.fen, _afterNc6);
+        // Not said, so still known.
+        expect((card!.row.lastClockWhite, card!.row.lastClockBlack), (90, 80));
+
+        // The database is a move behind, for as long as it likes.
+        asked = 0;
+        async.elapse(const Duration(seconds: 60));
+        expect(asked, inInclusiveRange(4, 7), reason: 'slowly beside it');
+        expect(card!.row.fen, _afterNc6);
+        server.config = const LiveWsConfig(enabled: false);
+        socket.drop();
+        async.elapse(const Duration(seconds: 60));
+        expect(card!.row.fen, _afterNc6, reason: 'nothing is wiped');
+
+        // It catches up, and is believed again when it takes the move back.
+        LiveGameUpdate at(String fen, String move) => LiveGameUpdate(
+          gameId: 'a',
+          fen: fen,
+          lastMove: move,
+          lastMoveTime: start.toUtc().toIso8601String(),
+          status: '*',
+        );
+        table = at(_afterNc6, 'b8c6');
+        async.elapse(const Duration(seconds: 10));
+        table = at(_afterNf3, 'g1f3');
+        async.elapse(const Duration(seconds: 10));
+        expect(card!.row.fen, _afterNf3);
+        expect(card!.takenBack, isNotEmpty);
+        rows.dispose();
+        server.client.dispose();
+      });
     });
   });
 }

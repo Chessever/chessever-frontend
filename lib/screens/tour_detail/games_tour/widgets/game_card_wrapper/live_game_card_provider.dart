@@ -547,7 +547,7 @@ LiveRoundRow? watchLiveRoundRow(
   if (!streamEnabled ||
       live.source != GameSource.supabase ||
       live.gameId.isEmpty ||
-      !_roundIdPattern.hasMatch(live.roundId) ||
+      !isLiveRoundId(live.roundId) ||
       !TickerMode.valuesOf(ref.context).enabled ||
       !ref.watch(shouldStreamProvider)) {
     return null;
@@ -568,8 +568,6 @@ LiveRoundRow? watchLiveRoundRow(
   final isAhead = (plyFromFen(row.row.fen) ?? 0) > (_knownPly(live) ?? 0);
   return isAhead ? row : null;
 }
-
-final RegExp _roundIdPattern = RegExp(r'^[\w-]{1,64}$');
 
 /// [live] as its card draws it. See [watchLiveRoundRow].
 GamesTourModel withLiveRoundRow(GamesTourModel live, LiveRoundRow? row) =>
