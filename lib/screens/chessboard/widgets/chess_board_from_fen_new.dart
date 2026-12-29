@@ -1107,7 +1107,7 @@ class _ChessBoardWithEvaluation extends ConsumerWidget {
           // `[%eval]` on every move of the games it reports). A card whose
           // PGN is still on its way waits for it before starting the engine.
           allowStockfishFallback:
-              allowStockfishFallback && !waitsForCardPgn(gamesTourModel),
+              allowStockfishFallback && !waitsForCardPgn(ref, gamesTourModel),
           recordedEval: recordedEvalAt(
             pgn: gamesTourModel.pgn,
             fen: resolvedFen,

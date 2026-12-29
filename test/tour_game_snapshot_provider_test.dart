@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
@@ -73,6 +74,25 @@ void main() {
       url: 'https://placeholder.supabase.co',
       publishableKey: 'placeholder',
     );
+  });
+
+  test('a card stops waiting for a PGN that failed to load', () async {
+    final reply = Completer<List<Games>>();
+    final container = ProviderContainer(
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(
+          _Repository()..load = (_) => reply.future,
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(cardPgnLoadingProvider('g'), (_, __) {});
+    expect(container.read(cardPgnLoadingProvider('g')), isTrue);
+
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    reply.completeError(StateError('offline'));
+    await Future<void>.delayed(Duration.zero);
+    expect(container.read(cardPgnLoadingProvider('g')), isFalse);
   });
 
   testWidgets(
