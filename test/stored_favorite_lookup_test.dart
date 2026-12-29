@@ -1,9 +1,242 @@
+import 'dart:convert';
+
 import 'package:chessever2/providers/event_favorite_players_provider.dart';
+import 'package:chessever2/providers/favorite_events_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite/sqflite.dart' show SqflitePlugin;
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// The favorites tables on a slow line. A read answers with what the server
+/// held when the question arrived, and a list takes longest to come back.
+class _FavoritesServer {
+  final tables = <String, List<Map<String, dynamic>>>{
+    'user_favorite_players': [],
+    'user_favorite_events': [],
+  };
+
+  /// Names whose write hangs until the connection is given up.
+  final lost = <String>{};
+
+  static const _trip = Duration(milliseconds: 100);
+
+  void add(String table, String name) => tables[table]!.add({
+    'id': 'id-$name',
+    'user_id': 'reader',
+    if (table == 'user_favorite_players') ...{
+      'fide_id': name,
+      'player_name': name,
+    } else ...{
+      'event_id': name,
+      'event_name': name,
+    },
+    'metadata': <String, dynamic>{},
+    'created_at': '2026-01-01T00:00:00Z',
+    'updated_at': '2026-01-01T00:00:00Z',
+  });
+
+  Future<http.Response> answer(http.Request request) async {
+    http.Response reply(Object body, [Map<String, String> headers = const {}]) {
+      return http.Response(
+        jsonEncode(body),
+        200,
+        headers: {'content-type': 'application/json', ...headers},
+        request: request,
+      );
+    }
+
+    final table = request.url.pathSegments.last;
+    final rows = tables[table];
+    if (rows == null) return reply(<Object>[]);
+    await Future<void>.delayed(_trip);
+    if (request.method == 'HEAD') {
+      final count = rows.length;
+      await Future<void>.delayed(_trip);
+      return http.Response(
+        '',
+        200,
+        headers: {'content-range': '*/$count'},
+        request: request,
+      );
+    }
+    if (request.method == 'GET') {
+      final player = request.url.queryParameters['fide_id'];
+      final found = [
+        for (final row in rows)
+          if (player == null || player == 'eq.${row['fide_id']}') row,
+      ];
+      await Future<void>.delayed(player == null ? _trip * 3 : _trip);
+      return reply(found);
+    }
+    if (request.method == 'POST') {
+      final body = jsonDecode(request.body);
+      final row = (body is List ? body.single : body) as Map<String, dynamic>;
+      final name = (row['player_name'] ?? row['event_id']) as String;
+      if (lost.contains(name)) {
+        await Future<void>.delayed(const Duration(seconds: 5));
+        throw http.ClientException('Connection reset');
+      }
+      add(table, name);
+      await Future<void>.delayed(_trip);
+    }
+    return reply(<Object>[]);
+  }
+}
+
+/// The phone's own copy of the lists, always empty.
+Future<Object?> _emptyDatabase(MethodCall call) async => switch (call.method) {
+  'getDatabasesPath' => '/fixture-favorites',
+  'openDatabase' => <String, Object>{'id': 1},
+  'query' when '${(call.arguments as Map)['sql']}'.contains('user_version') =>
+    <Map<String, Object>>[
+      {'user_version': 1},
+    ],
+  'query' => <Map<String, Object>>[],
+  'insert' => 1,
+  _ => null,
+};
 
 void main() {
+  group('tapped in quick succession', () {
+    late _FavoritesServer server;
+    setUpAll(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('com.tekartik.sqflite'),
+            _emptyDatabase,
+          );
+      SqflitePlugin.registerWith();
+      await AppDatabase.instance.database;
+      SharedPreferences.setMockInitialValues({});
+      await Supabase.initialize(
+        url: 'https://fixture.invalid',
+        publishableKey: 'fixture-publishable-key',
+        authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) => server.answer(request)),
+      );
+      await Supabase.instance.client.auth.recoverSession(
+        jsonEncode(
+          Session(
+            accessToken: 'token',
+            tokenType: 'bearer',
+            expiresIn: 3600,
+            user: const User(
+              id: 'reader',
+              appMetadata: {},
+              userMetadata: {},
+              aud: 'authenticated',
+              createdAt: '2026-01-01T00:00:00Z',
+            ),
+          ).toJson(),
+        ),
+      );
+    });
+    tearDownAll(() => Supabase.instance.dispose());
+
+    /// Runs [taps] on a loaded [list] and waits for them all, from almost
+    /// together to half a second apart: which gap shows a bug depends on the
+    /// line.
+    void tap(
+      ProviderListenable<AsyncValue<Object?>> list,
+      List<Future<void> Function(ProviderContainer app)> taps,
+      void Function(ProviderContainer app, String gap) check, {
+      void Function()? before,
+    }) {
+      for (final gap in const [10, 50, 100, 150, 250, 350, 500]) {
+        server = _FavoritesServer();
+        SharedPreferences.setMockInitialValues({});
+        before?.call();
+        fakeAsync((time) {
+          final app = ProviderContainer()..listen(list, (_, _) {});
+          time.elapse(const Duration(seconds: 30));
+          for (final tap in taps) {
+            tap(app).ignore();
+            time.elapse(Duration(milliseconds: gap));
+          }
+          time.elapse(const Duration(minutes: 2));
+          check(app, '$gap ms apart');
+          app.dispose();
+          time.elapse(const Duration(minutes: 2));
+        });
+      }
+    }
+
+    Future<void> Function(ProviderContainer app) heart(String name) =>
+        (app) => app
+            .read(favoritePlayersProviderNew.notifier)
+            .addFavorite(fideId: name, playerName: name);
+    Future<void> Function(ProviderContainer app) star(String name) =>
+        (app) => app
+            .read(favoriteEventsProvider.notifier)
+            .addFavorite(eventId: name, eventName: name);
+    List<String> hearts(ProviderContainer app) => [
+      for (final player in app.read(favoritePlayersProviderNew).requireValue)
+        player.playerName,
+    ];
+    List<String> stars(ProviderContainer app) => [
+      for (final event in app.read(favoriteEventsProvider).requireValue)
+        event.eventId,
+    ];
+
+    test('two players both show as followed', () {
+      tap(
+        favoritePlayersProviderNew,
+        [heart('Carlsen'), heart('Caruana')],
+        (app, gap) => expect(
+          hearts(app),
+          unorderedEquals(['Carlsen', 'Caruana']),
+          reason: gap,
+        ),
+      );
+    });
+
+    test('hearts stop at the free limit', () {
+      tap(
+        favoritePlayersProviderNew,
+        [heart('Carlsen'), heart('Caruana')],
+        (app, gap) {
+          final stored = server.tables['user_favorite_players'];
+          expect(stored, hasLength(3), reason: gap);
+          expect(hearts(app), hasLength(3), reason: gap);
+        },
+        before: () => server
+          ..add('user_favorite_players', 'Anand')
+          ..add('user_favorite_players', 'Aronian'),
+      );
+    });
+
+    test('two events both show as starred', () {
+      tap(
+        favoriteEventsProvider,
+        [star('Tata Steel'), star('Norway Chess')],
+        (app, gap) => expect(
+          stars(app),
+          unorderedEquals(['Tata Steel', 'Norway Chess']),
+          reason: gap,
+        ),
+      );
+    });
+
+    test('a star that is lost takes no other star with it', () {
+      tap(
+        favoriteEventsProvider,
+        [star('Tata Steel'), star('Norway Chess')],
+        (app, gap) => expect(stars(app), ['Norway Chess'], reason: gap),
+        before: () => server.lost.add('Tata Steel'),
+      );
+    });
+  });
+
   FavoritePlayer favorite({
     String? fideId,
     required String playerName,

@@ -195,13 +195,17 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     final allowed = await requireFullAuthGuard(context);
     if (!allowed) return;
 
-    await ref
-        .read(favoritePlayersProviderNew.notifier)
-        .removeFavorite(
-          player.name,
-          fideId: player.fideId?.toString(),
-          memorialSourceIdentity: player.memorialSourceIdentity,
-        );
+    try {
+      await ref
+          .read(favoritePlayersProviderNew.notifier)
+          .removeFavorite(
+            player.name,
+            fideId: player.fideId?.toString(),
+            memorialSourceIdentity: player.memorialSourceIdentity,
+          );
+    } catch (error) {
+      if (mounted) showFavoriteFailed(context, error);
+    }
   }
 
   /// Adds a player surfaced by the global-search fallback.

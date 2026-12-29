@@ -816,6 +816,7 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
         }
       } catch (e) {
         debugPrint('Error toggling favorite: $e');
+        if (mounted) showFavoriteFailed(context, e);
       }
     });
   }
