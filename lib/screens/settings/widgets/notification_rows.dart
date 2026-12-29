@@ -1,17 +1,18 @@
 import 'dart:math' as math;
 
+import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
-/// The parts of the Notifications page: cards of rows, a bell or a switch at
-/// the end of each, and the choices under an open row.
+/// The parts of Settings > Notifications: cards of rows, a bell or a switch at
+/// the end of each, and the choices under an open row. Cards, text and
+/// switches are those of the other sections of Settings.
 
-TextStyle _title(BuildContext context, {double size = 16, Color? color}) =>
+TextStyle _title(BuildContext context, {double size = 14, Color? color}) =>
     AppTypography.textMdMedium.copyWith(
       fontSize: size.f,
       height: 1.3,
@@ -20,77 +21,12 @@ TextStyle _title(BuildContext context, {double size = 16, Color? color}) =>
       color: color ?? context.colors.textPrimary,
     );
 
-TextStyle _note(BuildContext context, {double size = 15}) =>
-    AppTypography.textSmRegular.copyWith(
-      fontSize: size.f,
-      height: 1.3,
-      letterSpacing: 0,
-      color: context.colors.textSecondary,
-    );
-
-class NotifSwitch extends StatelessWidget {
-  const NotifSwitch({
-    super.key,
-    required this.value,
-    required this.label,
-    required this.onChanged,
-  });
-
-  final bool value;
-  final String label;
-
-  /// Null keeps it still and dims it.
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final onChanged = this.onChanged;
-    return Semantics(
-      toggled: value,
-      enabled: onChanged != null,
-      label: label,
-      excludeSemantics: true,
-      onTap: onChanged == null ? null : () => onChanged(!value),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onChanged == null
-            ? null
-            : () {
-                HapticFeedbackService.selection();
-                onChanged(!value);
-              },
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 9.sp),
-          child: Opacity(
-            opacity: onChanged == null ? .4 : 1,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 50.sp,
-              height: 30.sp,
-              padding: EdgeInsets.all(3.sp),
-              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              decoration: BoxDecoration(
-                color: value
-                    ? colors.accentText
-                    : colors.textTertiary.withValues(alpha: .55),
-                borderRadius: BorderRadius.circular(15.sp),
-              ),
-              child: Container(
-                width: 24.sp,
-                height: 24.sp,
-                decoration: const BoxDecoration(
-                  color: kWhiteColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+TextStyle _note(BuildContext context) => AppTypography.textXsRegular.copyWith(
+  fontSize: 12.f,
+  height: 1.3,
+  letterSpacing: 0,
+  color: context.colors.textSecondary,
+);
 
 /// A section's heading with its mark, and an optional line under it.
 class NotifHeading extends StatelessWidget {
@@ -109,7 +45,7 @@ class NotifHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final note = this.note;
     return Padding(
-      padding: EdgeInsets.fromLTRB(4.sp, 20.sp, 4.sp, 10.sp),
+      padding: EdgeInsets.only(top: 18.h, bottom: 12.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -122,7 +58,7 @@ class NotifHeading extends StatelessWidget {
                   child: Center(child: mark),
                 ),
                 SizedBox(width: 9.sp),
-                Flexible(child: Text(title, style: _title(context, size: 17))),
+                Flexible(child: Text(title, style: _title(context))),
               ],
             ),
           ),
@@ -136,30 +72,122 @@ class NotifHeading extends StatelessWidget {
   }
 }
 
-/// Rows on one card, a hairline between them.
+/// Rows on one card, a hairline between them: [SettingCard] without its
+/// inset, so that a row can be tapped from edge to edge.
 class NotifCard extends StatelessWidget {
   const NotifCard({super.key, required this.children});
 
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: context.colors.surface,
-    borderRadius: BorderRadius.circular(18.br),
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (index, child) in children.indexed) ...[
-          if (index > 0)
-            Divider(
-              height: 1,
-              thickness: 1,
-              color: context.colors.divider.withValues(alpha: .6),
-            ),
-          child,
-        ],
+  Widget build(BuildContext context) => SettingCard(
+    padding: EdgeInsets.zero,
+    child: Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(17.br),
+      clipBehavior: Clip.antiAlias,
+      child: NotifRows(children: children),
+    ),
+  );
+}
+
+/// Rows with a hairline between them.
+class NotifRows extends StatelessWidget {
+  const NotifRows({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (index, child) in children.indexed) ...[
+        if (index > 0) const _Hairline(),
+        child,
       ],
+    ],
+  );
+}
+
+class _Hairline extends StatelessWidget {
+  const _Hairline();
+
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: 1,
+    thickness: 1,
+    color: context.colors.divider.withValues(alpha: .6),
+  );
+}
+
+/// A row that opens more rows under itself.
+class NotifFoldRow extends StatelessWidget {
+  const NotifFoldRow({
+    super.key,
+    required this.title,
+    required this.open,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String title;
+  final bool open;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(
+        button: true,
+        expanded: open,
+        child: InkWell(
+          onTap: () {
+            HapticFeedbackService.selection();
+            onTap();
+          },
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: 54.sp),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14.sp),
+              child: Row(
+                children: [
+                  Expanded(child: Text(title, style: _title(context))),
+                  _FoldMark(open: open),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: open
+            ? Column(children: [const _Hairline(), child])
+            : const SizedBox(width: double.infinity),
+      ),
+    ],
+  );
+}
+
+class _FoldMark extends StatelessWidget {
+  const _FoldMark({required this.open});
+
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => AnimatedRotation(
+    turns: open ? .5 : 0,
+    duration: const Duration(milliseconds: 180),
+    child: Icon(
+      Icons.expand_more_rounded,
+      size: 18.ic,
+      color: context.colors.textTertiary,
     ),
   );
 }
@@ -246,17 +274,7 @@ class NotifBellRow extends StatelessWidget {
                                     ),
                                     if (opens) ...[
                                       SizedBox(width: 3.sp),
-                                      AnimatedRotation(
-                                        turns: open ? .5 : 0,
-                                        duration: const Duration(
-                                          milliseconds: 180,
-                                        ),
-                                        child: Icon(
-                                          Icons.expand_more_rounded,
-                                          size: 18.ic,
-                                          color: colors.textTertiary,
-                                        ),
-                                      ),
+                                      _FoldMark(open: open),
                                     ],
                                   ],
                                 ),
@@ -488,7 +506,7 @@ class _ChoiceButton extends StatelessWidget {
                       ],
                       Text(
                         choice.label,
-                        style: _title(context, size: 15, color: ink),
+                        style: _title(context, size: 13, color: ink),
                       ),
                     ],
                   ),
@@ -502,7 +520,7 @@ class _ChoiceButton extends StatelessWidget {
   }
 }
 
-/// A title, a line under it, and a switch.
+/// A title, a line under it, and the switch of every section of Settings.
 class NotifSwitchRow extends StatelessWidget {
   const NotifSwitchRow({
     super.key,
@@ -515,31 +533,49 @@ class NotifSwitchRow extends StatelessWidget {
   final String title;
   final String note;
   final bool value;
+
+  /// Null keeps it still and dims it.
   final ValueChanged<bool>? onChanged;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(minHeight: 64.sp),
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(14.sp, 6.sp, 14.sp, 6.sp),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: _title(context)),
-                Text(note, style: _note(context)),
-              ],
-            ),
+  Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
+    return MergeSemantics(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: 60.sp),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(14.sp, 8.sp, 10.sp, 8.sp),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: _title(context)),
+                    SizedBox(height: 2.sp),
+                    Text(note, style: _note(context)),
+                  ],
+                ),
+              ),
+              SizedBox(width: 10.sp),
+              Switch.adaptive(
+                value: value,
+                thumbColor: settingsSwitchThumb(context),
+                trackColor: settingsSwitchTrack(context),
+                onChanged: onChanged == null
+                    ? null
+                    : (on) {
+                        HapticFeedbackService.selection();
+                        onChanged(on);
+                      },
+              ),
+            ],
           ),
-          SizedBox(width: 10.sp),
-          NotifSwitch(value: value, label: title, onChanged: onChanged),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A row that leads somewhere: a page, a sheet, or an empty section's way in.

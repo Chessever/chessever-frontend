@@ -1,6 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:chessever2/providers/email_choice_provider.dart';
+import 'package:chessever2/providers/favorite_events_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/chat/botvinnik_provider.dart';
 import 'package:chessever2/providers/auto_pin_preferences_provider.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
@@ -104,6 +109,37 @@ class _Botvinnik extends BotvinnikEnabledNotifier {
   }
 }
 
+class _Players extends FavoritePlayersNotifierNew {
+  @override
+  Future<List<FavoritePlayer>> build() async => [
+    for (final name in ['Nepomniachtchi, Ian', 'Keymer, Vincent'])
+      FavoritePlayer(
+        id: name,
+        userId: 'reader',
+        playerName: name,
+        metadata: const {},
+        createdAt: DateTime.utc(2026),
+        updatedAt: DateTime.utc(2026),
+      ),
+  ];
+
+  @override
+  Future<void> fetchChanges() async {}
+}
+
+class _Stars extends FavoriteEventsNotifier {
+  @override
+  Future<List<FavoriteEvent>> build() async => const [];
+
+  @override
+  Future<void> fetchChanges() async {}
+}
+
+class _Emails extends EmailTopicsNotifier {
+  @override
+  Future<EmailTopics?> build() async => (weekly: true, news: false);
+}
+
 Future<ProviderContainer> _pumpSettings(
   WidgetTester tester, {
   SettingsSection? initiallyExpanded,
@@ -124,6 +160,9 @@ Future<ProviderContainer> _pumpSettings(
       boardEngineLinesVisibleProvider.overrideWith(_BoardLinesVisibility.new),
       notificationPreferencesProvider.overrideWith(_Notifications.new),
       notificationPermissionProvider.overrideWith((_) => _Permission()),
+      favoritePlayersProviderNew.overrideWith(_Players.new),
+      favoriteEventsProvider.overrideWith(_Stars.new),
+      emailTopicsProvider.overrideWith(_Emails.new),
       subscriptionProvider.overrideWith((_) => _Subscription(subscribed)),
       autoPinPreferencesProvider.overrideWith(() => autoPin ?? _AutoPin()),
       botvinnikEnabledProvider.overrideWith(() => botvinnik ?? _Botvinnik()),

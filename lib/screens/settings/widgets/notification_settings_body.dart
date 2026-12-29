@@ -16,43 +16,52 @@ import 'package:chessever2/screens/onboarding/notification_permission_step.dart'
     show NotificationStepPlayer;
 import 'package:chessever2/screens/settings/widgets/notification_rows.dart';
 import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
-import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
-import 'package:chessever2/widgets/search_mode/search_mode.dart';
-import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Who and what may notify the reader: a bell for each favorite player, one
-/// set of choices for all starred events, the emails, and the rest under More.
-class NotificationsPage extends ConsumerStatefulWidget {
-  const NotificationsPage({super.key});
+/// Settings > Notifications: the phone's own switch, a bell for each favorite
+/// player, one set of choices for all starred events, the emails, and the
+/// rest under More.
+class NotificationSettingsBody extends ConsumerStatefulWidget {
+  const NotificationSettingsBody({super.key, required this.open});
+
+  /// Whether the section is open; closed, it reads nothing again.
+  final bool open;
 
   @override
-  ConsumerState<NotificationsPage> createState() => _NotificationsPageState();
+  ConsumerState<NotificationSettingsBody> createState() =>
+      _NotificationSettingsBodyState();
 }
 
-class _NotificationsPageState extends ConsumerState<NotificationsPage>
+class _NotificationSettingsBodyState
+    extends ConsumerState<NotificationSettingsBody>
     with WidgetsBindingObserver {
   static const _shown = 5;
 
   /// The row whose choices are open: a favorite's id.
   String? _open;
   bool _allPlayers = false;
+  bool _more = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _reload();
+  }
+
+  @override
+  void didUpdateWidget(NotificationSettingsBody oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open && !oldWidget.open) _reload();
   }
 
   @override
@@ -63,7 +72,7 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _reload();
+    if (state == AppLifecycleState.resumed && widget.open) _reload();
   }
 
   /// A choice is saved whole, so it must start from the account's newest.
@@ -96,99 +105,54 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage>
 
   @override
   Widget build(BuildContext context) {
-    inAppMessageRoutes.identify(context, 'settings');
-    final colors = context.colors;
     // The switch shows the phone's own permission; only the phone changes it.
     final phoneOn = ref.watch(notificationPermissionProvider).valueOrNull;
     final emails = ref.watch(emailTopicsProvider).valueOrNull;
-    final side = ResponsiveHelper.adaptive(phone: 16.sp, tablet: 32.sp);
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        leadingWidth:
-            SearchHeaderMetrics.leadingInset + SearchHeaderMetrics.backTarget,
-        leading: const Align(
-          alignment: AlignmentDirectional.centerEnd,
-          child: PageBackButton(),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        NotifCard(
+          children: [
+            NotifSwitchRow(
+              title: phoneOn == false
+                  ? 'Notifications are off on this phone'
+                  : 'All notifications',
+              note: phoneOn == false
+                  ? 'Turn them on to choose what you get'
+                  : 'On this phone',
+              value: phoneOn ?? false,
+              onChanged: phoneOn == null ? null : (_) => _phoneSwitch(),
+            ),
+          ],
         ),
-        title: Text(
-          'Notifications',
-          style: AppTypography.textLgMedium.copyWith(
-            color: colors.textPrimary,
-            fontSize: 20.f,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        backgroundColor: colors.background,
-        foregroundColor: colors.textPrimary,
-        centerTitle: false,
-        actions: [
-          // A tablet's switch is taller than the toolbar: smaller, not squashed.
-          Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: NotifSwitch(
-                value: phoneOn ?? false,
-                label: 'All notifications',
-                onChanged: phoneOn == null ? null : (_) => _phoneSwitch(),
+        // Out of reach while the phone lets nothing through.
+        IgnorePointer(
+          ignoring: phoneOn == false,
+          child: ExcludeSemantics(
+            excluding: phoneOn == false,
+            child: AnimatedOpacity(
+              opacity: phoneOn == false ? .35 : 1,
+              duration: const Duration(milliseconds: 200),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [..._players(), ..._events()],
               ),
             ),
           ),
-          SizedBox(width: side + 2.sp),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: ResponsiveHelper.contentMaxWidth,
-          ),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              side,
-              0,
-              side,
-              28.sp + MediaQuery.viewPaddingOf(context).bottom,
-            ),
-            children: [
-              if (phoneOn == false) ...[
-                SizedBox(height: 12.sp),
-                NotifCard(
-                  children: [
-                    NotifLinkRow(
-                      title: 'Notifications are off on this phone',
-                      note: 'Turn them on to choose what you get',
-                      onTap: _phoneSwitch,
-                    ),
-                  ],
-                ),
-              ],
-              // Out of reach while the phone lets nothing through.
-              IgnorePointer(
-                ignoring: phoneOn == false,
-                child: ExcludeSemantics(
-                  excluding: phoneOn == false,
-                  child: AnimatedOpacity(
-                    opacity: phoneOn == false ? .35 : 1,
-                    duration: const Duration(milliseconds: 200),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [..._players(), ..._events()],
-                    ),
-                  ),
-                ),
-              ),
-              if (emails != null) ..._emails(emails),
-              SizedBox(height: 16.sp),
-              NotifCard(
-                children: [
-                  NotifLinkRow(title: 'More', onTap: () => _showMore(context)),
-                ],
-              ),
-            ],
-          ),
         ),
-      ),
+        if (emails != null) ..._emails(emails),
+        SizedBox(height: 18.h),
+        NotifCard(
+          children: [
+            NotifFoldRow(
+              title: 'More',
+              open: _more,
+              onTap: () => setState(() => _more = !_more),
+              child: _MoreRows(save: _save),
+            ),
+          ],
+        ),
+      ],
     );
   }
 
@@ -626,24 +590,16 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage>
 
   void _go(Widget page) =>
       Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-
-  Future<void> _showMore(BuildContext context) =>
-      showGlassModalBottomSheet<void>(
-        context: context,
-        constraints: ResponsiveHelper.bottomSheetConstraints,
-        builder: (_) => _MoreSheet(save: _save),
-      );
 }
 
-class _MoreSheet extends ConsumerWidget {
-  const _MoreSheet({required this.save});
+class _MoreRows extends ConsumerWidget {
+  const _MoreRows({required this.save});
 
   final Future<void> Function(String key, Object? value, Future<void> write)
   save;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = context.colors;
     final prefs =
         ref.watch(notificationPreferencesProvider).valueOrNull ??
         NotificationPreferences.defaults;
@@ -665,92 +621,47 @@ class _MoreSheet extends ConsumerWidget {
           ? null
           : (on) => save(key, on, set(on)),
     );
-    return GlassSheet(
-      radius: 26,
-      tone: colors.background,
-      padding: EdgeInsets.fromLTRB(
-        16.sp,
-        18.sp,
-        16.sp,
-        20.sp + MediaQuery.viewPaddingOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              SizedBox(width: 4.sp),
-              Expanded(
-                child: Text(
-                  'More',
-                  style: AppTypography.textLgBold.copyWith(
-                    color: colors.textPrimary,
-                    fontSize: 21.f,
-                  ),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Close',
-                onPressed: () => Navigator.of(context).pop(),
-                icon: Icon(
-                  Icons.close_rounded,
-                  size: 22.ic,
-                  color: colors.textPrimary,
-                ),
-              ),
-            ],
+    return NotifRows(
+      children: [
+        alert(
+          'call_to_action_alerts',
+          'Chess World',
+          'Big events and highlights',
+          prefs.callToActionAlerts,
+          settings.setCallToActionAlerts,
+        ),
+        alert(
+          'book_update_alerts',
+          'Library',
+          'New games in your folders',
+          prefs.bookUpdateAlerts,
+          settings.setBookUpdateAlerts,
+        ),
+        alert(
+          'repertoire_alerts',
+          'Repertoire',
+          'New games in your openings',
+          prefs.repertoireAlerts,
+          settings.setRepertoireAlerts,
+          // Counts for every device of the account, so it can be
+          // changed where this phone lets nothing through.
+          always: true,
+        ),
+        if (board != null)
+          NotifSwitchRow(
+            title: 'Picture in picture',
+            note: 'A small live board over other apps',
+            value: board.pipMode == PipMode.live,
+            onChanged: (on) {
+              final mode = on ? PipMode.live : PipMode.off;
+              save(
+                'pip_mode',
+                mode,
+                ref.read(boardSettingsProviderNew.notifier).setPipMode(mode),
+              );
+            },
           ),
-          SizedBox(height: 10.sp),
-          Flexible(
-            child: SingleChildScrollView(
-              child: NotifCard(
-                children: [
-                  alert(
-                    'call_to_action_alerts',
-                    'Chess World',
-                    'Big events and highlights',
-                    prefs.callToActionAlerts,
-                    settings.setCallToActionAlerts,
-                  ),
-                  alert(
-                    'book_update_alerts',
-                    'Library',
-                    'New games in your folders',
-                    prefs.bookUpdateAlerts,
-                    settings.setBookUpdateAlerts,
-                  ),
-                  alert(
-                    'repertoire_alerts',
-                    'Repertoire',
-                    'New games in your openings',
-                    prefs.repertoireAlerts,
-                    settings.setRepertoireAlerts,
-                    // Counts for every device of the account, so it can be
-                    // changed where this phone lets nothing through.
-                    always: true,
-                  ),
-                  if (board != null)
-                    NotifSwitchRow(
-                      title: 'Picture in picture',
-                      note: 'A small live board over other apps',
-                      value: board.pipMode == PipMode.live,
-                      onChanged: (on) {
-                        final mode = on ? PipMode.live : PipMode.off;
-                        save(
-                          'pip_mode',
-                          mode,
-                          ref
-                              .read(boardSettingsProviderNew.notifier)
-                              .setPipMode(mode),
-                        );
-                      },
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
