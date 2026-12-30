@@ -292,6 +292,7 @@ class PerformanceGameRow extends StatelessWidget {
                     style: AppTypography.textSmMedium.copyWith(
                       fontSize: 15.f,
                       color: colors.textPrimary.withValues(alpha: .7),
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                   SizedBox(
@@ -309,6 +310,7 @@ class PerformanceGameRow extends StatelessWidget {
                               : performanceSigned(whole.toDouble()),
                           style: AppTypography.textXsMedium.copyWith(
                             fontSize: 13.f,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                             color: whole == 0
                                 ? colors.textSecondary
                                 : whole > 0

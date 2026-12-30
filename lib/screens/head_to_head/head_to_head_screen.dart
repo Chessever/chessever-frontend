@@ -1167,11 +1167,11 @@ class _Duo extends ConsumerWidget {
               ),
             ),
             Positioned(
-              left: width / 2 - 1.5,
-              width: 3,
+              left: width / 2 - 1,
+              width: 2,
               top: 0,
               height: free,
-              child: ColoredBox(color: context.colors.brand),
+              child: ColoredBox(color: context.colors.background),
             ),
             Positioned(left: 0, top: 0, child: PlayerHeart(player: a)),
             Positioned(right: 0, top: 0, child: PlayerHeart(player: b)),
@@ -1214,24 +1214,20 @@ class _Duo extends ConsumerWidget {
                     onTap: onBoard,
                     child: Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: const Color(0xFF0C0C0E),
-                          width: 3,
-                        ),
+                        borderRadius: BorderRadius.circular(8),
                         boxShadow: const [
                           BoxShadow(
-                            color: Color(0xAA000000),
-                            blurRadius: 22,
-                            offset: Offset(0, 8),
+                            color: Color(0x66000000),
+                            blurRadius: 10,
+                            offset: Offset(0, 4),
                           ),
                         ],
                       ),
                       child: ClipRRect(
-                        borderRadius: BorderRadius.circular(7),
+                        borderRadius: BorderRadius.circular(8),
                         child: _LiveMiniBoard(
                           game: round.game,
-                          size: size - 6,
+                          size: size.toDouble(),
                           batchKey: liveBatchKey,
                         ),
                       ),

@@ -231,10 +231,7 @@ class _AnswerButton extends StatelessWidget {
       minimumSize: Size.fromHeight(compact ? 48 : 54),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       shape: const StadiumBorder(),
-      backgroundColor: filled ? Colors.white : const Color(0x14FFFFFF),
-      side: filled
-          ? null
-          : const BorderSide(color: Color(0x66FFFFFF), width: 1.5),
+      backgroundColor: filled ? Colors.white : const Color(0x29FFFFFF),
     ),
     child: Text(
       label,

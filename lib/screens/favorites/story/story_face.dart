@@ -12,7 +12,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The ground of a player's card. The same player always has the same one;
-/// neighbours differ, so two dark photos never run into each other.
+/// neighbours differ a little, and the photos bring the color.
 Color storyTone(BuildContext context, int? fideId) {
   const tones = [
     Color(0xFF1C2A33),
@@ -26,7 +26,7 @@ Color storyTone(BuildContext context, int? fideId) {
   final tone = tones[(fideId ?? 0).abs() % tones.length];
   return context.isLightTheme
       ? Color.alphaBlend(tone.withValues(alpha: .13), context.colors.surface)
-      : tone;
+      : Color.lerp(tone, const Color(0xFF1A1A1C), .5)!;
 }
 
 /// The photo the app already found, whole and at its own size: the shared
@@ -273,8 +273,6 @@ class _NamePlate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The app's own board and title colors.
-    const plates = [Color(0xFF6B939F), Color(0xFFE9EDCC), Color(0xFFD1E9E9)];
     final resolved = player ?? StoryPlayer(name: name, fideId: fideId);
     final said = resolved.first.isEmpty ? resolved.last : resolved.first;
     final word = said
@@ -287,7 +285,11 @@ class _NamePlate extends StatelessWidget {
       child: ColoredBox(
         color: muted
             ? context.colors.textPrimary.withValues(alpha: .07)
-            : plates[(fideId ?? 0).abs() % plates.length],
+            // The card's own ground, a step apart from the words' half.
+            : Color.alphaBlend(
+                context.colors.textPrimary.withValues(alpha: .05),
+                storyTone(context, fideId),
+              ),
         child: LayoutBuilder(
           builder: (context, box) => Center(
             child: Padding(
@@ -305,7 +307,7 @@ class _NamePlate extends StatelessWidget {
                     letterSpacing: -.5,
                     color: muted
                         ? context.colors.textSecondary
-                        : const Color(0xFF0C0C0E),
+                        : context.colors.textPrimary.withValues(alpha: .7),
                   ),
                 ),
               ),

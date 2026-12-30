@@ -233,6 +233,7 @@ class _RaceGroundState extends State<RaceGround> {
       racer: racer,
       name: nameOf(racer),
       loved: lovedKeys.contains(racer.key),
+      leads: started && _leads(racer, step),
       place: !started
           ? ''
           : over && step == race.last
@@ -250,6 +251,16 @@ class _RaceGroundState extends State<RaceGround> {
       numbers: _numbers,
       onTap: () => onPlayer(racer),
     );
+  }
+
+  /// The one lane in front, or the two that share it, as [_layout] draws them
+  /// taller: only they wear their shirt.
+  bool _leads(EventRacer racer, int step) {
+    final order = lanes[step];
+    if (over && step == race.last) return order.first.key == racer.key;
+    final most = race.lead(step);
+    return race.pointsAt(racer, step) == most &&
+        order.where((r) => race.pointsAt(r, step) == most).length <= 2;
   }
 
   /// The round of the event that [step] stands for: a table that is not told
@@ -319,11 +330,17 @@ class _RaceGroundState extends State<RaceGround> {
   }
 }
 
+/// The ground of a lane that does not lead: dark and nearly without color, a
+/// step lighter than the track it runs on, so its length still reads.
+Color quietLane(Color shirt) =>
+    Color.lerp(shirt, const Color(0xFF34343A), .86)!;
+
 class _Lane extends ConsumerWidget {
   const _Lane({
     required this.racer,
     required this.name,
     required this.loved,
+    required this.leads,
     required this.place,
     required this.points,
     required this.bar,
@@ -337,6 +354,10 @@ class _Lane extends ConsumerWidget {
   final EventRacer racer;
   final String name;
   final bool loved;
+
+  /// In front: the lane in the color of the shirt, the others in one quiet
+  /// ground.
+  final bool leads;
   final String place;
   final String points;
   final double bar;
@@ -351,7 +372,8 @@ class _Lane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final ground = watchGround(ref, racer.card, whole: false);
+    final shirt = watchGround(ref, racer.card, whole: false);
+    final ground = leads ? shirt : quietLane(shirt);
     return Semantics(
       button: true,
       label: '$name, $points points',
@@ -411,13 +433,13 @@ class _Lane extends ConsumerWidget {
                           ),
                         ),
                         Positioned(
-                          left: big ? 14 : 0,
+                          left: place.isEmpty && big ? 14 : 0,
                           right: face * .7,
                           top: 0,
                           bottom: 0,
                           child: Row(
                             children: [
-                              if (!big)
+                              if (!big || place.isNotEmpty)
                                 SizedBox(
                                   width: 27,
                                   child: Text(
@@ -427,10 +449,14 @@ class _Lane extends ConsumerWidget {
                                     softWrap: false,
                                     style: AppTypography.textXsMedium.copyWith(
                                       color: Colors.white.withValues(alpha: .6),
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                     ),
                                   ),
                                 ),
-                              if (!big) const SizedBox(width: 8),
+                              if (!big || place.isNotEmpty)
+                                const SizedBox(width: 8),
                               Expanded(
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -513,6 +539,7 @@ class _Lane extends ConsumerWidget {
                                     : (height * .46).clamp(12.0, 16.0))
                                 .f,
                         color: colors.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),

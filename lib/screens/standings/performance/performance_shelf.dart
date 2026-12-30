@@ -15,8 +15,6 @@ import 'package:chessever2/utils/text_scale.dart';
 import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter/material.dart';
 
-enum _Kind { wide, side, half, third }
-
 /// The Games tab: the final positions, the game most worth opening on the big
 /// board, each with the reason to open it. A sliver, so an event of forty
 /// games draws only the boards on screen.
@@ -47,7 +45,7 @@ class _PerformanceShelfState extends State<PerformanceShelf> {
   late String? _shown = widget.initialShown;
   PerformanceStory? _cachedStory;
   int _cachedAt = -1;
-  List<List<(PerformanceGame, _Kind)>> _cachedRows = const [];
+  List<List<PerformanceGame>> _cachedRows = const [];
 
   @override
   void didUpdateWidget(PerformanceShelf oldWidget) {
@@ -58,7 +56,7 @@ class _PerformanceShelfState extends State<PerformanceShelf> {
     }
   }
 
-  List<List<(PerformanceGame, _Kind)>> _rowsFor(
+  List<List<PerformanceGame>> _rowsFor(
     List<PerformanceGame> shelf,
     int at,
   ) {
@@ -115,41 +113,12 @@ class _PerformanceShelfState extends State<PerformanceShelf> {
     );
   }
 
-  /// Rows always come out full: a medium board with two small ones beside it,
-  /// pairs when the count needs them, then threes.
-  static List<List<(PerformanceGame, _Kind)>> _rows(
-    List<PerformanceGame> games,
-  ) {
-    final rows = <List<(PerformanceGame, _Kind)>>[];
-    var at = 0;
-    var left = games.length;
-    if (left >= 3 && left != 4) {
-      rows.add([
-        (games[0], _Kind.wide),
-        (games[1], _Kind.side),
-        (games[2], _Kind.side),
-      ]);
-      at = 3;
-      left -= 3;
-    }
-    while (left % 3 != 0) {
-      if (left == 1) {
-        rows.add([(games[at], _Kind.half)]);
-        at++;
-        left--;
-        break;
-      }
-      rows.add([(games[at], _Kind.half), (games[at + 1], _Kind.half)]);
-      at += 2;
-      left -= 2;
-    }
-    for (; at < games.length; at += 3) {
-      rows.add([
-        for (final game in games.skip(at).take(3)) (game, _Kind.third),
-      ]);
-    }
-    return rows;
-  }
+  /// After the big board always two in a row: every one large enough to read
+  /// as a position.
+  static List<List<PerformanceGame>> _rows(List<PerformanceGame> games) => [
+    for (var at = 0; at < games.length; at += 2)
+      games.skip(at).take(2).toList(),
+  ];
 }
 
 Side _side(PerformanceGame game) => game.isWhite ? Side.white : Side.black;
@@ -432,49 +401,29 @@ class _Round extends StatelessWidget {
 class _Row extends StatelessWidget {
   const _Row({required this.games, required this.actions});
 
-  final List<(PerformanceGame, _Kind)> games;
+  final List<PerformanceGame> games;
   final PerformanceActions actions;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final gap = 10.sp;
-      final edge = 18.sp;
-      final room = math.min(box.maxWidth, performanceColumn) - edge * 2;
-      double span(int columns) =>
-          ((room - gap * 5) / 6 * columns + gap * (columns - 1))
-              .floorToDouble();
-      Widget card((PerformanceGame, _Kind) entry) {
-        final (game, kind) = entry;
-        final width = span(switch (kind) {
-          _Kind.wide => 4,
-          _Kind.half => 3,
-          _ => 2,
-        });
-        return SizedBox(
-          width: width,
-          child: _Small(game: game, kind: kind, width: width, actions: actions),
-        );
-      }
-
-      final wide = games.first.$2 == _Kind.wide;
+      final room = math.min(box.maxWidth, performanceColumn) - 36.sp;
+      final width = ((room - gap) / 2).floorToDouble();
       return Center(
         child: SizedBox(
           width: room,
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: wide
-                ? [
-                    card(games[0]),
-                    SizedBox(width: gap),
-                    Column(children: [card(games[1]), card(games[2])]),
-                  ]
-                : [
-                    for (final (index, entry) in games.indexed) ...[
-                      if (index > 0) SizedBox(width: gap),
-                      card(entry),
-                    ],
-                  ],
+            children: [
+              for (final (index, game) in games.indexed) ...[
+                if (index > 0) SizedBox(width: gap),
+                SizedBox(
+                  width: width,
+                  child: _Small(game: game, width: width, actions: actions),
+                ),
+              ],
+            ],
           ),
         ),
       );
@@ -485,27 +434,23 @@ class _Row extends StatelessWidget {
 class _Small extends StatelessWidget {
   const _Small({
     required this.game,
-    required this.kind,
     required this.width,
     required this.actions,
   });
 
   final PerformanceGame game;
-  final _Kind kind;
   final double width;
   final PerformanceActions actions;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final big = kind == _Kind.wide || kind == _Kind.half;
     final quiet = AppTypography.textXsMedium.copyWith(
       fontSize: 13.f,
       height: 1.3,
       color: colors.textSecondary,
     );
     void open() => actions.openGame(game);
-    final why = game.faint ? null : game.pick?.short;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -546,8 +491,8 @@ class _Small extends StatelessWidget {
                     game.surname,
                     minScale: .75,
                     style: AppTypography.textSmBold.copyWith(
-                      fontSize: big ? 16.f : 13.f,
-                      height: big ? 1.13 : 1.3,
+                      fontSize: 16.f,
+                      height: 1.13,
                       color: colors.textPrimary,
                     ),
                   ),
@@ -566,34 +511,19 @@ class _Small extends StatelessWidget {
               padding: EdgeInsets.only(top: 5.sp),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: big
-                    ? [
+                children: [
                         SnugText(
                           PerformanceStory.says(game),
                           maxLines: 3,
                           balance: true,
                           style: AppTypography.textMdBold.copyWith(
-                            fontSize: kind == _Kind.wide ? 18.f : 15.f,
+                            fontSize: 15.f,
                             height: 1.22,
                             color: colors.textPrimary,
                           ),
                         ),
                         SizedBox(height: 4.sp),
                         Text(PerformanceStory.facts(game), style: quiet),
-                      ]
-                    : [
-                        SnugText(
-                          PerformanceStory.inMoves(game),
-                          minScale: .8,
-                          style: quiet,
-                        ),
-                        if (why != null)
-                          SnugText(
-                            why,
-                            minScale: .8,
-                            maxLines: 2,
-                            style: quiet.copyWith(color: colors.textPrimary),
-                          ),
                       ],
               ),
             ),

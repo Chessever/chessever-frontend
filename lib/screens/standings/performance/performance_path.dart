@@ -204,7 +204,10 @@ class _Map extends StatelessWidget {
       color: context.colors.textPrimary,
     );
     final quiet = body.copyWith(color: context.colors.textSecondary);
-    final small = quiet.copyWith(fontSize: 14 * u);
+    final small = quiet.copyWith(
+      fontSize: 14 * u,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
 
     Widget at(double top, double height, List<Widget> children) => Positioned(
       left: 0,
@@ -635,20 +638,13 @@ class _End extends StatelessWidget {
   Widget build(BuildContext context) {
     final score = story.pathScore;
     if (score == null) return const SizedBox.shrink();
+    // The performance and the rating stand in the tabs right above.
     final note = story.pathNote;
-    final diff = story.ratingDiff;
     final quiet = AppTypography.textSmMedium.copyWith(
       fontSize: 15.f,
       height: 1.4,
-      color: context.colors.textSecondary,
+      color: context.colors.textPrimary,
     );
-    final points = diff == null
-        ? null
-        : diff == 0
-        ? 'Rating unchanged'
-        : '${diff > 0 ? 'Gained' : 'Lost'} '
-              '${story.estimate ? '≈' : ''}${diff.abs()} rating '
-              '${diff.abs() == 1 ? 'point' : 'points'}';
     return Padding(
       padding: EdgeInsets.fromLTRB(20.sp, 20.sp, 20.sp, 0),
       child: Column(
@@ -662,20 +658,10 @@ class _End extends StatelessWidget {
               color: context.colors.textPrimary,
             ),
           ),
-          SizedBox(height: 4.sp),
-          if (note != null)
-            Text(
-              note,
-              style: quiet.copyWith(color: context.colors.textPrimary),
-            ),
-          if (story.performance != null)
-            Text(
-              'Performance ${story.estimate ? '≈' : ''}${story.performance}'
-              '${story.tower.rating == null ? '' : ', rated ${story.tower.rating}'}',
-              style: quiet,
-            ),
-          if (points != null)
-            Text('$points${story.live ? ' so far' : ''}', style: quiet),
+          if (note != null) ...[
+            SizedBox(height: 4.sp),
+            Text(note, style: quiet),
+          ],
         ],
       ),
     );

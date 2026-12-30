@@ -1,5 +1,4 @@
 import 'package:chessever2/providers/country_dropdown_provider.dart';
-import 'package:chessever2/screens/tour_detail/what_to_watch/player_form_marks.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -153,31 +152,29 @@ class _WatchGlyph extends ConsumerWidget {
 
   final WatchFilter filter;
 
-  /// On the accent fill every glyph is ink; only a flag keeps its colours.
+  /// On the accent fill every glyph is ink, else they share one quiet one;
+  /// only a flag keeps its colours.
   final bool selected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final light = context.isLightTheme;
+    final ink = selected ? kBlackColor : context.colors.textSecondary;
     // Beside a number that grows with the reader's text size.
     final grown = MediaQuery.textScalerOf(context).scale(12) / 12;
     final size = 16.ic * grown;
-    Widget icon(IconData data, Color color, [double scale = 1]) =>
+    Widget icon(IconData data, [double scale = 1]) =>
         SizedBox.square(
           dimension: size,
           child: Center(
             child: Icon(
               data,
               size: size * scale,
-              color: selected ? kBlackColor : color,
+              color: ink,
             ),
           ),
         );
     return switch (filter) {
-      WatchFilter.favorites => icon(
-        Icons.favorite_rounded,
-        context.colors.danger,
-      ),
+      WatchFilter.favorites => icon(Icons.favorite_rounded),
       WatchFilter.countrymen => FederationFlag(
         federation:
             ref.watch(countryDropdownProvider).valueOrNull?.countryCode ?? '',
@@ -187,18 +184,12 @@ class _WatchGlyph extends ConsumerWidget {
       ),
       WatchFilter.onFire => icon(
         Icons.local_fire_department_rounded,
-        WatchMarkColors.fire(onLight: light),
         1.08,
       ),
-      WatchFilter.unbeaten => icon(
-        Icons.shield_rounded,
-        WatchMarkColors.shield(onLight: light),
-      ),
+      WatchFilter.unbeaten => icon(Icons.shield_rounded),
       WatchFilter.upsets => CustomPaint(
         size: Size.square(size),
-        painter: BrokenCrownPainter(
-          color: selected ? kBlackColor : WatchMarkColors.crown(onLight: light),
-        ),
+        painter: BrokenCrownPainter(color: ink),
       ),
     };
   }

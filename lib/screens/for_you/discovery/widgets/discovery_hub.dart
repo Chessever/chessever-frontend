@@ -226,6 +226,8 @@ class _Section extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Closer to its own picture than to the one above it.
+          if (position > 0) SizedBox(height: 12.sp),
           if (share == null)
             name
           else
@@ -891,16 +893,10 @@ class _HeadToHeadTile extends ConsumerWidget {
                                 children: [
                                   TextSpan(
                                     text: versusPoints(matchup.aPoints),
-                                    style: TextStyle(
-                                      color: context.colors.accentText,
-                                    ),
                                   ),
                                   const TextSpan(text: ' – '),
                                   TextSpan(
                                     text: versusPoints(matchup.bPoints),
-                                    style: TextStyle(
-                                      color: context.colors.danger,
-                                    ),
                                   ),
                                 ],
                               ),

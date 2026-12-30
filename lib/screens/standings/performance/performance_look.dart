@@ -94,6 +94,15 @@ extension PerformanceToneColors on PerformanceTone {
       : Color.alphaBlend(ink(context).withValues(alpha: amount), base);
 }
 
+/// The ring and the open tab: no color, and a clear step up from the tabs'
+/// own ground, which already carries a breath of the result's.
+Color performanceQuiet(BuildContext context) => context.isLightTheme
+    ? context.colors.surfaceRecessed
+    : Color.alphaBlend(
+        context.colors.textPrimary.withValues(alpha: .17),
+        context.colors.surface,
+      );
+
 /// The chip of a place on the path: 1st, 2nd and 3rd have their own colors.
 (Color, Color)? performancePlaceColors(BuildContext context, int place) =>
     switch (place) {
