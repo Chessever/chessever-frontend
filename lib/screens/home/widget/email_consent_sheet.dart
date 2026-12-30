@@ -158,6 +158,7 @@ class EmailConsentScreen extends StatelessWidget {
               child: EmailChoiceStep(
                 topPadding: padding.top,
                 bottomPadding: padding.bottom,
+                showStepBar: false,
                 onAnswer: (yes) async => close(yes),
               ),
             ),

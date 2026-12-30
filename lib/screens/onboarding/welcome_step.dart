@@ -20,27 +20,47 @@ class OnboardingWelcomeStep extends StatelessWidget {
   final double bottomPadding;
 
   @override
-  Widget build(BuildContext context) => OnboardingSceneStep(
-    art: PremiumArt.dawn,
-    topPadding: topPadding,
-    bottomPadding: bottomPadding + 12,
-    picture: (context, room) => WelcomeGame(room: room),
-    children: [
-      const PremiumHeadline('Follow chess', 'better.', size: 58),
-      const SizedBox(height: 12),
-      const SceneSentence(
-        'Live games, your favorite players and every event in one place.',
-      ),
-      const SizedBox(height: 20),
-      // Its place is kept with or without an answer, so the words never jump.
-      ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 56),
-        child: const StoreRatingsPill(),
-      ),
-      const SizedBox(height: 24),
-      OnboardingPrimaryButton(label: 'Get started', onTap: onNext),
-      const SizedBox(height: 4),
-      PremiumTextLink('I already have an account', size: 15, onTap: onSignIn),
-    ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final viewport = box.biggest;
+      final compact =
+          OnboardingSceneStep.isSideBySide(viewport) ||
+          OnboardingSceneStep.isCompactHeight(viewport);
+      return OnboardingSceneStep(
+        art: PremiumArt.dawn,
+        topPadding: topPadding,
+        bottomPadding: bottomPadding + (compact ? 8 : 12),
+        minPictureHeight: 150,
+        picture: (context, room) => WelcomeGame(room: room),
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: PremiumHeadline(
+              'Follow chess',
+              'better.',
+              size: compact ? 42 : 58,
+            ),
+          ),
+          SizedBox(height: compact ? 8 : 12),
+          const SceneSentence(
+            'Live games, your favorite players and every event in one place.',
+          ),
+          SizedBox(height: compact ? 14 : 20),
+          // Its place is kept with or without an answer, so the words never jump.
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: const StoreRatingsPill(),
+          ),
+          SizedBox(height: compact ? 16 : 24),
+          OnboardingPrimaryButton(label: 'Get started', onTap: onNext),
+          const SizedBox(height: 4),
+          PremiumTextLink(
+            'I already have an account',
+            size: 15,
+            onTap: onSignIn,
+          ),
+        ],
+      );
+    },
   );
 }

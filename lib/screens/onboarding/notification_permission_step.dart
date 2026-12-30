@@ -123,30 +123,115 @@ class _NotificationPermissionStepState
   @override
   Widget build(BuildContext context) {
     final players = widget.players;
-    // A short window keeps its room for the words and the button.
-    final alerts = MediaQuery.sizeOf(context).height >= 640;
-    return OnboardingSceneStep(
-      art: PremiumArt.night,
-      topPadding: widget.topPadding,
-      bottomPadding: widget.bottomPadding + 12,
-      picture: (context, room) =>
-          alerts ? _BoardBehind(room: room) : const SizedBox.shrink(),
-      children: [
-        if (alerts) ...[
-          ExcludeSemantics(child: _alerts(context, players)),
-          const SizedBox(height: 40),
-        ],
-        const PremiumHeadline('Never miss', 'their games.', size: 54),
-        const SizedBox(height: 12),
-        SceneSentence(_subtitle()),
-        const SizedBox(height: 26),
-        OnboardingPrimaryButton(
-          label: 'Continue',
-          onTap: _isContinuing ? null : _continue,
-          isLoading: _isContinuing,
+    return LayoutBuilder(
+      builder: (context, box) {
+        final viewport = box.biggest;
+        final sideBySide = OnboardingSceneStep.isSideBySide(viewport);
+        final compact =
+            sideBySide || OnboardingSceneStep.isCompactHeight(viewport);
+        // A very short portrait window keeps its room for the words and button.
+        final alerts = !sideBySide && viewport.height >= 500;
+        return OnboardingSceneStep(
+          art: PremiumArt.night,
+          topPadding: widget.topPadding,
+          bottomPadding: widget.bottomPadding + (compact ? 8 : 12),
+          minPictureHeight: sideBySide ? 0 : 96,
+          picture: (context, room) => sideBySide
+              ? _SideBySideBoardAndAlerts(room: room, players: players)
+              : (alerts ? _BoardBehind(room: room) : const SizedBox.shrink()),
+          children: [
+            if (alerts) ...[
+              ExcludeSemantics(child: _alerts(context, players)),
+              SizedBox(height: compact ? 22 : 40),
+            ],
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: PremiumHeadline(
+                'Never miss',
+                'their games.',
+                size: compact ? 42 : 54,
+              ),
+            ),
+            SizedBox(height: compact ? 8 : 12),
+            SceneSentence(_subtitle()),
+            SizedBox(height: compact ? 16 : 26),
+            OnboardingPrimaryButton(
+              label: 'Continue',
+              onTap: _isContinuing ? null : _continue,
+              isLoading: _isContinuing,
+            ),
+            SizedBox(height: compact ? 6 : 10),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// Side-by-side landscape composition placing the peeking board behind the
+/// sample notification cards inside the left pane.
+class _SideBySideBoardAndAlerts extends StatelessWidget {
+  const _SideBySideBoardAndAlerts({required this.room, required this.players});
+
+  final Size room;
+  final List<NotificationStepPlayer> players;
+
+  @override
+  Widget build(BuildContext context) {
+    if (room.width < 120 || room.height < 100) {
+      return const SizedBox.shrink();
+    }
+    const width = 354.0;
+    const boardWidth = 250.0;
+    const boardEdge = 10.0;
+    const boardSeen = 128.0;
+    return ExcludeSemantics(
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: MediaQuery.withNoTextScaling(
+            child: SizedBox(
+              width: width,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SceneCard(
+                    padding: const EdgeInsets.fromLTRB(
+                      boardEdge,
+                      boardEdge,
+                      boardEdge,
+                      0,
+                    ),
+                    child: ClipRRect(
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(5),
+                      ),
+                      child: SizedBox(
+                        width: boardWidth,
+                        height: boardSeen,
+                        child: OverflowBox(
+                          alignment: Alignment.topCenter,
+                          maxHeight: boardWidth,
+                          child: PictureBoard(
+                            size: boardWidth,
+                            fen:
+                                '2R5/4bppk/1p1p3Q/5R1P/4P3/5P2/r4q1P/7K b - - 6 50',
+                            move: NormalMove.fromUci('f4h6'),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: const Offset(0, -14),
+                    child: _SampleAlerts(players: players),
+                  ),
+                ],
+              ),
+            ),
+          ),
         ),
-        const SizedBox(height: 10),
-      ],
+      ),
     );
   }
 }
@@ -170,7 +255,7 @@ class _BoardBehind extends StatelessWidget {
     final width = math.min(room.width * .58, 380.0);
     final square = width / 8;
     final ranks = math.min(5, (room.height - _edge) ~/ square);
-    if (ranks < 3) return const SizedBox.shrink();
+    if (ranks < 2) return const SizedBox.shrink();
     final seen = square * ranks;
     return ExcludeSemantics(
       child: Stack(

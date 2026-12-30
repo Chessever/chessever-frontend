@@ -14,11 +14,16 @@ class EmailChoiceStep extends StatefulWidget {
     required this.onAnswer,
     required this.topPadding,
     required this.bottomPadding,
+    this.showStepBar = true,
   });
 
   final Future<void> Function(bool yes) onAnswer;
   final double topPadding;
   final double bottomPadding;
+
+  /// False when opened standalone from Home (`EmailConsentScreen`) where a
+  /// close button replaces the onboarding progress bar.
+  final bool showStepBar;
 
   @override
   State<EmailChoiceStep> createState() => _EmailChoiceStepState();
@@ -39,121 +44,171 @@ class _EmailChoiceStepState extends State<EmailChoiceStep> {
   }
 
   @override
-  Widget build(BuildContext context) => OnboardingSceneStep(
-    art: PremiumArt.dusk,
-    topPadding: widget.topPadding,
-    bottomPadding: widget.bottomPadding + 16,
-    // The email stands in the room the words leave; a short window has none.
-    picture: (context, room) => room.height < 200
-        ? const SizedBox.shrink()
-        : Align(
-            alignment: Alignment.bottomCenter,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final viewport = box.biggest;
+      final sideBySide = OnboardingSceneStep.isSideBySide(viewport);
+      final compact =
+          sideBySide || OnboardingSceneStep.isCompactHeight(viewport);
+
+      return OnboardingSceneStep(
+        art: PremiumArt.dusk,
+        topPadding: widget.topPadding,
+        topReserve: widget.showStepBar ? 34 : (sideBySide ? 44 : 40),
+        pictureTopReserve: widget.showStepBar ? 34 : (sideBySide ? 12 : 40),
+        bottomPadding: widget.bottomPadding + (compact ? 10 : 16),
+        minPictureHeight: 144,
+        picture: (context, room) {
+          if (room.height < 80 || room.width < 120) {
+            return const SizedBox.shrink();
+          }
+          final compactCard = room.height < 195;
+          return Align(
+            alignment: sideBySide ? Alignment.center : Alignment.bottomCenter,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(28, 16, 28, 14),
+              padding: sideBySide
+                  ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
+                  : EdgeInsets.fromLTRB(
+                      24,
+                      compact ? 4 : 12,
+                      24,
+                      compact ? 8 : 14,
+                    ),
               child: FittedBox(
+                fit: BoxFit.contain,
                 child: ExcludeSemantics(
                   child: MediaQuery.withNoTextScaling(
                     child: Transform.rotate(
                       angle: -.028,
-                      child: const _SampleEmail(),
+                      child: _SampleEmail(compact: compactCard),
                     ),
                   ),
                 ),
               ),
             ),
+          );
+        },
+        children: [
+          // Two lines at any text size: a third pushes the answers off screen.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: PremiumHeadline(
+              'Their week,',
+              'in your inbox.',
+              size: compact ? 38 : 48,
+            ),
           ),
-    children: [
-      // Two lines at any text size: a third pushes the answers off screen.
-      const FittedBox(
-        fit: BoxFit.scaleDown,
-        child: PremiumHeadline('Their week,', 'in your inbox.', size: 48),
-      ),
-      const SizedBox(height: 10),
-      EvenLines(
-        TextSpan(
-          text: 'We keep our emails quiet and worth opening:',
-          style: PremiumInk.text(
-            16,
-            height: 1.4,
-            color: const Color(0xFFE3EEF4),
+          SizedBox(height: compact ? 6 : 10),
+          EvenLines(
+            TextSpan(
+              text: 'We keep our emails quiet and worth opening:',
+              style: PremiumInk.text(
+                compact ? 14.5 : 16,
+                height: compact ? 1.32 : 1.4,
+                color: const Color(0xFFE3EEF4),
+              ),
+            ),
+            align: TextAlign.center,
           ),
-        ),
-        align: TextAlign.center,
-      ),
-      const SizedBox(height: 14),
-      const _Promise('Sunday recap:', 'how your favorite players did'),
-      const _Promise(
-        'Big events:',
-        'a heads-up before major tournaments start',
-      ),
-      const _Promise('ChessEver updates:', 'new features and Premium perks'),
-      const SizedBox(height: 13),
-      _AnswerButton(
-        label: 'Yes, send them',
-        filled: true,
-        onTap: () => _answer(true),
-      ),
-      const SizedBox(height: 10),
-      _AnswerButton(label: 'No thanks', onTap: () => _answer(false)),
-      const SizedBox(height: 12),
-      EvenLines(
-        TextSpan(
-          text: 'Change or stop anytime in Settings, or from any email.',
-          style: PremiumInk.text(13, height: 1.4, color: PremiumInk.muted),
-        ),
-        align: TextAlign.center,
-      ),
-    ],
+          SizedBox(height: compact ? 10 : 14),
+          _Promise(
+            'Sunday recap:',
+            'how your favorite players did',
+            compact: compact,
+          ),
+          _Promise(
+            'Big events:',
+            'a heads-up before major tournaments start',
+            compact: compact,
+          ),
+          _Promise(
+            'ChessEver updates:',
+            'new features and Premium perks',
+            compact: compact,
+          ),
+          SizedBox(height: compact ? 10 : 13),
+          _AnswerButton(
+            label: 'Yes, send them',
+            filled: true,
+            compact: compact,
+            onTap: () => _answer(true),
+          ),
+          SizedBox(height: compact ? 8 : 10),
+          _AnswerButton(
+            label: 'No thanks',
+            compact: compact,
+            onTap: () => _answer(false),
+          ),
+          SizedBox(height: compact ? 8 : 12),
+          EvenLines(
+            TextSpan(
+              text: 'Change or stop anytime in Settings, or from any email.',
+              style: PremiumInk.text(
+                compact ? 12 : 13,
+                height: compact ? 1.32 : 1.4,
+                color: PremiumInk.muted,
+              ),
+            ),
+            align: TextAlign.center,
+          ),
+        ],
+      );
+    },
   );
 }
 
 class _Promise extends StatelessWidget {
-  const _Promise(this.what, this.rest);
+  const _Promise(this.what, this.rest, {this.compact = false});
 
   final String what;
   final String rest;
+  final bool compact;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 7),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        // As tall as a line of the words, so it stands on the first one.
-        Icon(
-          Icons.check_rounded,
-          size: MediaQuery.textScalerOf(context).scale(15) * 1.38,
-          color: PremiumInk.accent,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: EvenLines(
-              TextSpan(
-                style: PremiumInk.text(
-                  15,
-                  height: 1.38,
-                  color: const Color(0xFFE3EEF4),
-                ),
-                children: [
-                  TextSpan(
-                    text: '$what ',
-                    style: PremiumInk.text(
-                      15,
-                      height: 1.38,
-                      weight: FontWeight.w600,
-                    ),
+  Widget build(BuildContext context) {
+    final fontSize = compact ? 14.0 : 15.0;
+    final lineHeight = compact ? 1.32 : 1.38;
+    return Padding(
+      padding: EdgeInsets.only(bottom: compact ? 5 : 7),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // As tall as a line of the words, so it stands on the first one.
+          Icon(
+            Icons.check_rounded,
+            size: MediaQuery.textScalerOf(context).scale(fontSize) * lineHeight,
+            color: PremiumInk.accent,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: EvenLines(
+                TextSpan(
+                  style: PremiumInk.text(
+                    fontSize,
+                    height: lineHeight,
+                    color: const Color(0xFFE3EEF4),
                   ),
-                  TextSpan(text: rest),
-                ],
+                  children: [
+                    TextSpan(
+                      text: '$what ',
+                      style: PremiumInk.text(
+                        fontSize,
+                        height: lineHeight,
+                        weight: FontWeight.w600,
+                      ),
+                    ),
+                    TextSpan(text: rest),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
 
 class _AnswerButton extends StatelessWidget {
@@ -161,17 +216,19 @@ class _AnswerButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.filled = false,
+    this.compact = false,
   });
 
   final String label;
   final VoidCallback onTap;
   final bool filled;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => FilledButton(
     onPressed: onTap,
     style: FilledButton.styleFrom(
-      minimumSize: const Size.fromHeight(54),
+      minimumSize: Size.fromHeight(compact ? 48 : 54),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       shape: const StadiumBorder(),
       backgroundColor: filled ? Colors.white : const Color(0x14FFFFFF),
@@ -182,7 +239,7 @@ class _AnswerButton extends StatelessWidget {
     child: Text(
       label,
       style: PremiumInk.text(
-        17,
+        compact ? 16 : 17,
         weight: FontWeight.w700,
         color: filled ? const Color(0xFF0B1A24) : Colors.white,
       ),
@@ -193,7 +250,9 @@ class _AnswerButton extends StatelessWidget {
 /// A drawing of the Sunday email, with the results of a real week: the Speed
 /// Chess Championship and Freestyle Friday of December 2026.
 class _SampleEmail extends StatelessWidget {
-  const _SampleEmail();
+  const _SampleEmail({this.compact = false});
+
+  final bool compact;
 
   static const _ink = Color(0xFF0E1A1C);
   static const _quiet = Color(0xFF4C5E65);
@@ -242,13 +301,19 @@ class _SampleEmail extends StatelessWidget {
         ),
         const SizedBox(height: 5),
         _line('Sindarov, Javokhir', '14205483', 'Beat Firouzja 14-8'),
-        _line('Carlsen, Magnus', '1503014', 'Beat Abdusattorov 12½-10½'),
         _line(
-          'Nakamura, Hikaru',
-          '2016192',
-          '9½/11 in 3+0 Thursday, second',
-          last: true,
+          'Carlsen, Magnus',
+          '1503014',
+          'Beat Abdusattorov 12½-10½',
+          last: compact,
         ),
+        if (!compact)
+          _line(
+            'Nakamura, Hikaru',
+            '2016192',
+            '9½/11 in 3+0 Thursday, second',
+            last: true,
+          ),
       ],
     ),
   );

@@ -35,7 +35,7 @@ class OnboardingLineup extends StatelessWidget {
       final fewer => [for (final player in fewer) _card(player, 126)],
     };
     // The scene alone says more than cards too small to read.
-    if (cards.isEmpty || room.height < 120) return const SizedBox.shrink();
+    if (cards.isEmpty || room.height < 90) return const SizedBox.shrink();
     return Center(
       child: SizedBox(
         width: math.min(room.width - 36, 460),

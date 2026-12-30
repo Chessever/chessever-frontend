@@ -192,15 +192,17 @@ class SceneGame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final widthShare =
+        room.width / math.max(1.0, room.height) < 1.35 ? 0.82 : 0.58;
     final widest = math.min(
-      math.min(room.width * .58, 400.0),
+      math.min(room.width * widthShare, 400.0),
       room.width - margin * 2 - _bar - _sides * 2,
     );
     // A small phone shows the board without its players, or the scene alone.
     var size = math.min(widest, room.height - _row * 2 - 18);
-    final players = above != null && below != null && size >= 190;
+    final players = above != null && below != null && size >= 165;
     if (!players) size = math.min(widest, room.height - _sides * 2 - 12);
-    if (size < 110) return const SizedBox.shrink();
+    if (size < 88) return const SizedBox.shrink();
     return ExcludeSemantics(
       child: Center(
         child: MediaQuery.withNoTextScaling(

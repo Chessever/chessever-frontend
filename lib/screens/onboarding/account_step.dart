@@ -66,39 +66,51 @@ class _OnboardingAccountStepState extends State<OnboardingAccountStep> {
   @override
   Widget build(BuildContext context) {
     final picked = widget.selectedCount > 0;
-    return OnboardingSceneStep(
-      art: PremiumArt.dusk,
-      topPadding: widget.topPadding,
-      bottomPadding: widget.bottomPadding + 4,
-      sides: 20,
-      picture: (context, room) =>
-          OnboardingLineup(players: widget.players, room: room),
-      children: [
-        PremiumHeadline(
-          picked ? 'Your lineup' : 'Your chess',
-          picked ? 'is ready.' : 'on every device.',
-          size: picked ? 56 : 50,
-        ),
-        const SizedBox(height: 10),
-        SceneSentence(
-          picked
-              ? 'Sign up free to keep your players and get notified when they '
-                    'play.'
-              : 'Sign up free to follow players and get notified when they '
-                    'play.',
-        ),
-        const SizedBox(height: 20),
-        _kept(picked),
-        const SizedBox(height: 20),
-        AbsorbPointer(
-          absorbing: _signingIn,
-          child: AnimatedOpacity(
-            opacity: _signingIn ? .55 : 1,
-            duration: const Duration(milliseconds: 150),
-            child: _actions(),
-          ),
-        ),
-      ],
+    return LayoutBuilder(
+      builder: (context, box) {
+        final viewport = box.biggest;
+        final compact =
+            OnboardingSceneStep.isSideBySide(viewport) ||
+            OnboardingSceneStep.isCompactHeight(viewport);
+        return OnboardingSceneStep(
+          art: PremiumArt.dusk,
+          topPadding: widget.topPadding,
+          bottomPadding: widget.bottomPadding + 4,
+          sides: 20,
+          minPictureHeight: widget.players.isEmpty ? 0 : 120,
+          picture: (context, room) =>
+              OnboardingLineup(players: widget.players, room: room),
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: PremiumHeadline(
+                picked ? 'Your lineup' : 'Your chess',
+                picked ? 'is ready.' : 'on every device.',
+                size: compact ? (picked ? 40 : 38) : (picked ? 56 : 50),
+              ),
+            ),
+            SizedBox(height: compact ? 8 : 10),
+            SceneSentence(
+              picked
+                  ? 'Sign up free to keep your players and get notified when '
+                        'they play.'
+                  : 'Sign up free to follow players and get notified when they '
+                        'play.',
+            ),
+            SizedBox(height: compact ? 12 : 20),
+            _kept(picked),
+            SizedBox(height: compact ? 12 : 20),
+            AbsorbPointer(
+              absorbing: _signingIn,
+              child: AnimatedOpacity(
+                opacity: _signingIn ? .55 : 1,
+                duration: const Duration(milliseconds: 150),
+                child: _actions(),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 

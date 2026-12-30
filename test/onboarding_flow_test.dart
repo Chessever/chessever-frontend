@@ -6,6 +6,7 @@ import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/repository/authentication/model/exceptions.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/screens/home/widget/email_consent_sheet.dart';
 import 'package:chessever2/screens/onboarding/onboarding_flow_screen.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
 import 'package:chessever2/screens/players/providers/player_providers.dart';
@@ -558,4 +559,105 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'EmailConsentScreen keeps the sample email and actions on every device and orientation',
+    (tester) async {
+      addTearDown(tester.view.reset);
+      tester.view.devicePixelRatio = 1;
+
+      final cases = <(String, Size, EdgeInsets)>[
+        ('duo_folded', const Size(466, 678), const EdgeInsets.only(right: 80)),
+        ('se_portrait', const Size(375, 667), const EdgeInsets.only(top: 20)),
+        (
+          'budget_android',
+          const Size(360, 640),
+          const EdgeInsets.only(top: 24),
+        ),
+        (
+          'phone_portrait',
+          const Size(393, 852),
+          const EdgeInsets.only(top: 59, bottom: 34),
+        ),
+        (
+          'phone_landscape',
+          const Size(852, 393),
+          const EdgeInsets.only(left: 59, right: 59, bottom: 21),
+        ),
+        ('se_landscape', const Size(667, 375), EdgeInsets.zero),
+        (
+          'duo_unfolded_landscape',
+          const Size(951, 669),
+          const EdgeInsets.only(right: 80),
+        ),
+        (
+          'ipad_landscape',
+          const Size(1180, 820),
+          const EdgeInsets.only(top: 24, bottom: 20),
+        ),
+      ];
+
+      for (final (name, size, inset) in cases) {
+        tester.view
+          ..physicalSize = size
+          ..viewPadding = FakeViewPadding(
+            left: inset.left,
+            top: inset.top,
+            right: inset.right,
+            bottom: inset.bottom,
+          )
+          ..padding = FakeViewPadding(
+            left: inset.left,
+            top: inset.top,
+            right: inset.right,
+            bottom: inset.bottom,
+          );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: AppTheme.darkTheme,
+              builder: (_, child) => AdaptiveWindowScope(child: child!),
+              home: const EmailConsentScreen(),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 400));
+
+        expect(tester.takeException(), isNull, reason: name);
+
+        final sample = find.text(
+          'Sindarov knocks out Firouzja, Carlsen edges Abdusattorov',
+        );
+        expect(sample, findsOneWidget, reason: '$name sample email missing');
+        final sampleSize = tester.getSize(sample);
+        expect(sampleSize.width, greaterThan(0), reason: '$name sample width');
+        expect(
+          sampleSize.height,
+          greaterThan(0),
+          reason: '$name sample height',
+        );
+
+        for (final label in ['Yes, send them', 'No thanks']) {
+          final button = find.text(label);
+          expect(button, findsOneWidget, reason: '$name button $label');
+          final element = tester.element(button);
+          final vertical = Scrollable.maybeOf(element, axis: Axis.vertical);
+          if (vertical != null) {
+            await vertical.position.ensureVisible(
+              element.findRenderObject()!,
+              alignment: 0.5,
+            );
+            await tester.pump(const Duration(milliseconds: 200));
+          }
+          expect(
+            button.hitTestable(),
+            findsOneWidget,
+            reason: '$name button $label hit-testable',
+          );
+        }
+        expect(tester.takeException(), isNull, reason: '$name post-scroll');
+      }
+    },
+  );
 }
