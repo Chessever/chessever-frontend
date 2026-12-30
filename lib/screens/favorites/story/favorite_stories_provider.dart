@@ -348,6 +348,7 @@ class FavoriteStoriesNotifier
                     (best, p) => (p.score ?? 0) > best ? p.score! : best,
                   ),
                   nextRound: next[tour.id],
+                  decidedLater: tour.decidedLater,
                 ),
         );
       }
