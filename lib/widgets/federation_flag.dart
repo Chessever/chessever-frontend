@@ -213,7 +213,10 @@ class FederationFlag extends StatelessWidget {
     final country = _ukSubdivisions[fideCode];
     if (country == null) return _noFlag();
     if (_contained) {
-      return _vectorFlag('gb-${fideCode.toLowerCase()}');
+      // The asset is named by ISO 3166-2, which calls Scotland SCT.
+      return _vectorFlag(
+        fideCode == 'SCO' ? 'gb-sct' : 'gb-${fideCode.toLowerCase()}',
+      );
     }
 
     final radius = borderRadius ?? BorderRadius.circular(3);

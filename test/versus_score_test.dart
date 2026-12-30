@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -100,22 +101,6 @@ void main() {
     expect(score.counted, {'ok'});
   });
 
-  test('countries: a board between countrymen is not scored', () {
-    final norway = _player(1, 'NOR');
-    final usa = _player(2, 'USA');
-    final otherNorway = _player(3, 'NOR');
-    final countries = VersusPair(
-      VersusSide.country('nor'),
-      VersusSide.country('USA'),
-    );
-    final score = VersusScore.of(countries, [
-      _game('1', white: usa, black: norway, status: GameStatus.blackWins),
-      _game('2', white: norway, black: otherNorway, status: GameStatus.draw),
-    ]);
-    expect(score.total.aWins, 1);
-    expect(score.total.games, 1);
-  });
-
   test('half points are written as chess writes them', () {
     expect(versusPoints(0), '0');
     expect(versusPoints(0.5), '0.5');
@@ -159,6 +144,32 @@ void archiveFixture() {
       expect(narrowed.total.games, 61);
     });
 
+    test('Chess960 is left out until it is added', () {
+      VersusScore of(GameFilter filter) => versusScoreOfArchive(
+        games.where(VersusNarrowing(filter: filter).archive),
+      );
+      final regular = of(GameFilter());
+      expect(regular.total.games, 220);
+      expect(regular.byPool.containsKey('freestyle'), isFalse);
+      expect(of(GameFilter(addChess960: true)).total.games, 245);
+      expect(score.chess960.games, 25);
+    });
+
+    test('Online and Over the board share the games between them', () {
+      int count(GameFilter filter) =>
+          games.where(VersusNarrowing(filter: filter).archive).length;
+      final online = GameFilter(online: GameOnlineFilter.online);
+      final board = GameFilter(online: GameOnlineFilter.otb);
+      // 26 of them came through a broadcast, which the archive took for
+      // games over the board.
+      expect(count(online.copyWith(addChess960: true)), 91);
+      expect(count(board.copyWith(addChess960: true)), 154);
+      expect(
+        count(online.copyWith(timeControl: GameTimeControlFilter.classical)),
+        0,
+      );
+    });
+
     test('a search narrows to the events it names', () {
       final wch = versusScoreOfArchive(
         games.where(
@@ -171,6 +182,32 @@ void archiveFixture() {
 }
 
 void formatRules() {
+  test('a game relayed by Lichess is online only when its event is', () {
+    bool online(String event, {String? location}) =>
+        GamesTourModel.fromGameIndex(
+          Games.fromJson({
+            'id': 'g',
+            'round_id': 'r',
+            'round_slug': 'round-1',
+            'tour_id': 't',
+            'tour_slug': 'event',
+            'lichess_id': 'abcdefgh',
+            'status': '1-0',
+            'players': [
+              {'name': 'Carlsen, Magnus', 'fideId': 1503014},
+              {'name': 'Caruana, Fabiano', 'fideId': 2020009},
+            ],
+            'tours': {'section_name': event, 'location': location},
+          }),
+        ).isOnline;
+    expect(online('FIDE World Championship 2026', location: 'Geneva'), isFalse);
+    expect(online('Norway Chess 2023'), isFalse);
+    expect(online('Titled Tuesday March 10 2026'), isTrue);
+    expect(online('Chessable Masters | Division 1'), isTrue);
+    expect(online('Champions Chess Tour Finals 2023'), isFalse);
+    expect(online("Setmana Catalana de l'Esport"), isFalse);
+  });
+
   test('archive formats from production event names', () {
     String f(String tc, String event, {bool online = false}) =>
         versusArchiveFormat(timeControl: tc, isOnline: online, event: event);
@@ -185,6 +222,29 @@ void formatRules() {
       f('RAPID', 'FIDE Freestyle Chess World Championship KO'),
       'freestyle',
     );
+    expect(f('RAPID', 'Clutch Chess The Legends'), 'freestyle');
+    expect(f('RAPID', 'Portugal CN Xadrez960'), 'freestyle');
+    expect(
+      f('BLITZ', 'Offerspill FRC World Championship Qualifier'),
+      'freestyle',
+    );
+    expect(f('RAPID', 'Champions Showdown Chess9LX'), 'freestyle');
+    expect(f('CLASSICAL', 'Leipzig ol (Men) 1960'), 'standard');
+    expect(f('RAPID', 'Bobby Fischer Memorial 2026'), 'rapid');
+    // An opening code, or the archive's own answer, outranks the name.
+    const mixed = 'European Rapid & Blitz Chess & Fischer Random Ch | Blitz';
+    String g({String? eco, String? variant, String event = mixed}) =>
+        versusArchiveFormat(
+          timeControl: 'BLITZ',
+          isOnline: false,
+          event: event,
+          eco: eco,
+          variant: variant,
+        );
+    expect(g(), 'freestyle');
+    expect(g(eco: 'B90'), 'blitz');
+    expect(g(variant: 'standard'), 'blitz');
+    expect(g(event: 'Match', variant: 'chess960'), 'freestyle');
     // Rapid events the archive called classical.
     expect(f('CLASSICAL', 'CCT Final KO 2023'), 'rapid');
     expect(f('CLASSICAL', 'Clutch Chess: Champions'), 'rapid');

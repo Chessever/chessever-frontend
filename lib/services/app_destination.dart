@@ -301,6 +301,7 @@ AppDestination? _parseAppDestination(String raw) {
         return target(AppDestinationKind.events, section: period);
       }
     case 'versus':
+      // Head to Head once had a Countries tab; its links open the players.
       if (path.length == 2 &&
           query.isEmpty &&
           const {'players', 'countries'}.contains(path[1])) {

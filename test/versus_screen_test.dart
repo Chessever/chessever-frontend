@@ -21,11 +21,11 @@ void main() {
     overrides: [
       versusPickerPlayersProvider.overrideWith((ref) async => const []),
       playerPhotoProvider.overrideWith((ref, fideId) async => null),
-      versusSideProvider((VersusKind.players, 0)).overrideWith(
+      versusSideProvider(0).overrideWith(
         (ref) =>
             const VersusSide.player(fideId: 1503014, name: 'Carlsen, Magnus'),
       ),
-      versusSideProvider((VersusKind.players, 1)).overrideWith(
+      versusSideProvider(1).overrideWith(
         (ref) =>
             const VersusSide.player(fideId: 2020009, name: 'Caruana, Fabiano'),
       ),

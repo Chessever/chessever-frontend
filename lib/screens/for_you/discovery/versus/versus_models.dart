@@ -1,49 +1,32 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/screens/player_profile/utils/gamebase_player_game_preview.dart';
 import 'package:chessever2/screens/standings/utils/fide_rating_change.dart'
     show isUnplayedGame, ratingPoolForGame;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/utils/online_play.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 
-/// What Versus compares: two players, or two federations.
-enum VersusKind { players, countries }
-
-/// One side of a Versus matchup: a FIDE-rated player (by FIDE id) or a
-/// federation (by its FIDE code, `NOR`).
+/// One side of a Versus matchup: a FIDE-rated player, by FIDE id.
 class VersusSide {
-  static const historicalFederations = {'URS': 'Soviet Union (USSR)'};
-
   const VersusSide.player({
     required int fideId,
     required this.name,
     this.title,
     this.rating,
     this.federation,
-  }) : kind = VersusKind.players,
-       id = '$fideId';
+  }) : id = '$fideId';
 
-  VersusSide.country(String fideCode)
-    : kind = VersusKind.countries,
-      id = fideCode.trim().toUpperCase(),
-      name =
-          historicalFederations[fideCode.trim().toUpperCase()] ??
-          CountryUtils.getCountryName(fideCode.trim().toUpperCase()),
-      title = null,
-      rating = null,
-      federation = fideCode.trim().toUpperCase();
-
-  final VersusKind kind;
-
-  /// The FIDE id of a player, the FIDE code of a country.
+  /// The FIDE id.
   final String id;
   final String name;
   final String? title;
   final int? rating;
 
-  /// The flag beside the side: a player's federation, a country's own code.
+  /// The flag beside the name.
   final String? federation;
 
-  int? get fideId => kind == VersusKind.players ? int.tryParse(id) : null;
+  int? get fideId => int.tryParse(id);
 
   /// The name with the title before it, "GM Carlsen, Magnus".
   String get label {
@@ -51,34 +34,25 @@ class VersusSide {
     return t == null || t.isEmpty ? name : '$t $name';
   }
 
-  /// Whether [player] plays for this side.
-  bool holds(PlayerCard player) => switch (kind) {
-    VersusKind.players => player.fideId != null && '${player.fideId}' == id,
-    VersusKind.countries =>
-      (player.federation.trim().isEmpty
-                  ? player.countryCode
-                  : player.federation)
-              .trim()
-              .toUpperCase() ==
-          id,
-  };
+  /// Whether [player] is this side.
+  bool holds(PlayerCard player) =>
+      player.fideId != null && '${player.fideId}' == id;
 
   @override
-  bool operator ==(Object other) =>
-      other is VersusSide && other.kind == kind && other.id == id;
+  bool operator ==(Object other) => other is VersusSide && other.id == id;
 
   @override
-  int get hashCode => Object.hash(kind, id);
+  int get hashCode => id.hashCode;
 }
 
-/// A Versus matchup: two different sides of one kind.
+/// A Versus matchup: two different players.
 class VersusPair {
   const VersusPair(this.a, this.b);
 
   final VersusSide a;
   final VersusSide b;
 
-  bool get isValid => a.kind == b.kind && a != b;
+  bool get isValid => a != b;
 
   @override
   bool operator ==(Object other) =>
@@ -100,14 +74,23 @@ class VersusTally {
   double get aPoints => aWins + draws / 2;
   double get bPoints => bWins + draws / 2;
 
-  VersusTally _add(_Outcome outcome, [int count = 1]) => switch (outcome) {
-    _Outcome.a => VersusTally(aWins: aWins + count, draws: draws, bWins: bWins),
-    _Outcome.draw => VersusTally(
-      aWins: aWins,
-      draws: draws + count,
-      bWins: bWins,
-    ),
-    _Outcome.b => VersusTally(aWins: aWins, draws: draws, bWins: bWins + count),
+  VersusTally operator +(VersusTally other) => VersusTally(
+    aWins: aWins + other.aWins,
+    draws: draws + other.draws,
+    bWins: bWins + other.bWins,
+  );
+
+  /// This tally with [part] of it taken out, never below nothing.
+  VersusTally without(VersusTally part) => VersusTally(
+    aWins: math.max(0, aWins - part.aWins),
+    draws: math.max(0, draws - part.draws),
+    bWins: math.max(0, bWins - part.bWins),
+  );
+
+  VersusTally _add(_Outcome outcome) => switch (outcome) {
+    _Outcome.a => VersusTally(aWins: aWins + 1, draws: draws, bWins: bWins),
+    _Outcome.draw => VersusTally(aWins: aWins, draws: draws + 1, bWins: bWins),
+    _Outcome.b => VersusTally(aWins: aWins, draws: draws, bWins: bWins + 1),
   };
 }
 
@@ -118,8 +101,15 @@ enum _Outcome { a, draw, b }
 /// never counts as classical.
 const versusPools = ['standard', 'rapid', 'blitz', 'freestyle'];
 
+// Every name of Chess960 in the broadcasts whose games start from a shuffled
+// back rank (15,700 games, December 2026), glued ones included: "Szachy960",
+// "Chess9LX", "FreeXstyle", and FRC for Fischer Random Chess. Clutch Chess:
+// The Legends (Kasparov's matches) is Chess960 and says so nowhere; the other
+// Clutch events are standard chess.
 final _chess960Event = RegExp(
-  r'freestyle|fischer\s*random|fischerandom|chess\s*960|\b960\b|\b9lx\b',
+  r'free[\s-]?x?style|fis[cs]?h?er[\s-]*r?andom|fischer(?:schach|sjakk)'
+  r'|(?<!\d)960\b|9lx\b|\bfrc\b|\brandom chess\b'
+  r'|clutch chess:? the legends',
   caseSensitive: false,
 );
 
@@ -128,6 +118,15 @@ final _chess960Event = RegExp(
 /// archive (36 of 245, December 2026) carries one of these in its event.
 bool versusIsChess960Event(String? name) =>
     name != null && _chess960Event.hasMatch(name);
+
+/// Whether a game is Chess960: its event or round says so ([names]) and it
+/// has no opening code. An ECO code is of standard chess, so it is what keeps
+/// the blitz of "Rapid & Blitz Chess & Fischer Random Championships" in: of
+/// the broadcast games that start from a shuffled back rank, one in thousands
+/// carries a code (December 2026).
+bool versusIsChess960({required Iterable<String?> names, String? eco}) =>
+    const {'', '?'}.contains(eco?.trim() ?? '') &&
+    names.any(versusIsChess960Event);
 
 // Rapid series whose archive (TWIC) event names carry no "Rapid": the
 // Champions Chess Tour finals ("CCT Final KO 2023") and Clutch Chess, both
@@ -153,8 +152,13 @@ String versusArchiveFormat({
   required bool isOnline,
   String? event,
   String? canonicalEvent,
+  String? eco,
+  String? variant,
 }) {
-  if (versusIsChess960Event(event) || versusIsChess960Event(canonicalEvent)) {
+  // The archive's own answer, read from the start position, comes first.
+  if (variant == 'chess960' ||
+      variant == null &&
+          versusIsChess960(names: [event, canonicalEvent], eco: eco)) {
     return 'freestyle';
   }
   switch (timeControl?.trim().toUpperCase()) {
@@ -175,7 +179,12 @@ String versusArchiveFormat({
 /// An Armageddon decider (Norway Chess files them as "Round 5 Armageddon")
 /// is blitz whatever its event's control.
 String versusBroadcastFormat(GamesTourModel game) {
-  if (versusIsChess960Event(game.sectionName)) return 'freestyle';
+  if (versusIsChess960(
+    names: [game.sectionName, game.roundSlug],
+    eco: game.eco,
+  )) {
+    return 'freestyle';
+  }
   if (_blitzEvent.hasMatch(game.roundSlug ?? '')) return 'blitz';
   return ratingPoolForGame(game);
 }
@@ -196,11 +205,14 @@ class VersusScore {
   /// [total] split by format ([versusPools]).
   final Map<String, VersusTally> byPool;
 
+  /// Chess960 on its own: Head to Head leaves it out until it is asked for.
+  VersusTally get chess960 => byPool['freestyle'] ?? const VersusTally();
+
   /// [total] split by the colour side A had.
   final VersusTally aAsWhite;
   final VersusTally aAsBlack;
 
-  /// Individually scored game IDs. Server aggregates have no client-side ID list.
+  /// The IDs of the scored games.
   final Set<String> counted;
 
   static const empty = VersusScore(
@@ -276,14 +288,29 @@ class VersusArchiveGame {
     if (twicRowText(row, 'id') == null) return null;
     final outcome = row['outcome'];
     if (!const {'win', 'draw', 'loss'}.contains(outcome)) return null;
-    final card = gamebasePlayerGamePreview(row, source: GameSource.gamebase);
+    final preview = gamebasePlayerGamePreview(row, source: GameSource.gamebase);
+    final event = row['event']?.toString();
+    final site = row['site']?.toString();
+    final slug = eventSlugOfSite(site);
+    // The archive's own mark reads only TWIC's "chess.com INT", so an online
+    // event that came through a broadcast stands there as over the board.
+    final card = preview.copyWith(
+      isOnline:
+          preview.isOnline ||
+          isPlayedOnline(
+            location: slug == null ? site : null,
+            names: [event, preview.tourSlug, slug],
+          ),
+    );
     return VersusArchiveGame(
       card: card,
       format: versusArchiveFormat(
         timeControl: card.timeControl,
         isOnline: card.isOnline,
-        event: row['event']?.toString(),
+        event: event,
         canonicalEvent: card.tourSlug,
+        eco: row['eco']?.toString(),
+        variant: row['variant']?.toString(),
       ),
       aWon: outcome == 'win',
       drawn: outcome == 'draw',
@@ -292,7 +319,7 @@ class VersusArchiveGame {
         'black' => false,
         _ => null,
       },
-      site: row['site']?.toString(),
+      site: site,
     );
   }
 
@@ -306,43 +333,6 @@ class VersusArchiveGame {
   final String? site;
 
   bool get bWon => !aWon && !drawn;
-}
-
-/// Add the exact archive aggregates, including games beyond the loaded pages.
-VersusScore addCountryArchiveScore(
-  VersusScore broadcasts,
-  String sideA,
-  List<dynamic> groups,
-) {
-  var total = broadcasts.total;
-  var white = broadcasts.aAsWhite;
-  var black = broadcasts.aAsBlack;
-  final pools = {...broadcasts.byPool};
-  for (final group in groups.cast<Map<String, dynamic>>()) {
-    final aWhite = group['whiteFed'] == sideA;
-    final n = group['count'] as int;
-    final pool = group['pool'] as String;
-    final outcome = switch (group['result']) {
-      'W' => aWhite ? _Outcome.a : _Outcome.b,
-      'B' => aWhite ? _Outcome.b : _Outcome.a,
-      'D' => _Outcome.draw,
-      _ => throw const FormatException('Invalid archive result'),
-    };
-    total = total._add(outcome, n);
-    if (aWhite) {
-      white = white._add(outcome, n);
-    } else {
-      black = black._add(outcome, n);
-    }
-    pools[pool] = (pools[pool] ?? const VersusTally())._add(outcome, n);
-  }
-  return VersusScore(
-    total: total,
-    byPool: pools,
-    aAsWhite: white,
-    aAsBlack: black,
-    counted: broadcasts.counted,
-  );
 }
 
 /// The finished games of archive [rows], one per id.
@@ -401,7 +391,14 @@ class VersusNarrowing {
   final GameFilter filter;
   final String query;
 
-  bool get isNone => !filter.hasActiveFilters && query.trim().isEmpty;
+  /// Whether the reader narrowed nothing. Chess960 is left out even then.
+  bool get isNone =>
+      !filter.copyWith(addChess960: false).hasActiveFilters &&
+      query.trim().isEmpty;
+
+  /// Whether Chess960 counts: asked for, or named by the Opening filter's
+  /// "Chess960 & unclassified".
+  bool get chess960 => filter.addChess960 || filter.eco.isUnknownEco;
 
   List<String> get _words => query
       .toLowerCase()
@@ -410,7 +407,7 @@ class VersusNarrowing {
       .toList(growable: false);
 
   bool _format(String format) => switch (filter.timeControl) {
-    GameTimeControlFilter.all => true,
+    GameTimeControlFilter.all => chess960 || format != 'freestyle',
     GameTimeControlFilter.classical => format == 'standard',
     GameTimeControlFilter.rapid => format == 'rapid',
     GameTimeControlFilter.blitz => format == 'blitz',
@@ -497,6 +494,11 @@ class VersusNarrowing {
         ]);
   }
 }
+
+/// The day a game was played, by the order the games of a matchup are listed
+/// in; null when nobody knows.
+DateTime? versusPlayedOn(GamesTourModel game) =>
+    game.dateStart ?? game.gameDay ?? game.lastMoveTime;
 
 /// Whether a game goes into a Versus score: finished, with a move played,
 /// and not a forfeit.

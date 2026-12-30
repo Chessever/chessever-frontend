@@ -270,6 +270,43 @@ const String _gameListPreviewSelectColumns = '''
           )
         ''';
 
+/// [_gameListPreviewSelectColumns] with what says whether the event is played
+/// online ([Games.playedOnline]).
+const String _headToHeadSelectColumns = '''
+          id,
+          round_id,
+          round_slug,
+          tour_id,
+          tour_slug,
+          name,
+          fen,
+          players,
+          last_move,
+          think_time,
+          status,
+          lichess_id,
+          player_white,
+          player_black,
+          date_start,
+          time_start,
+          board_nr,
+          last_move_time,
+          game_day,
+          last_clock_white,
+          last_clock_black,
+          eco,
+          opening_name,
+          tours!games_tour_id_fkey(
+            avg_elo,
+            tc:info->>tc,
+            fide_tc:info->>fideTC,
+            fide_tc_legacy:info->>fideTc,
+            section_name:name,
+            location:info->>location,
+            group_broadcasts!tours_group_broadcast_id_fkey(time_control)
+          )
+        ''';
+
 /// Same projection as [_gameListPreviewSelectColumns], but with inner joins for
 /// time-control filters.
 const String _gameListPreviewSelectColumnsInnerTc = '''
@@ -2074,31 +2111,22 @@ class GameRepository extends BaseRepository {
     return result.games;
   }
 
-  /// One page of broadcast games between two sides, newest first, for
-  /// Versus. Exactly one of [fideIds] (two players, both in the game:
-  /// `player_fide_ids @> {a,b}`) and [federations] (two FIDE federation
-  /// codes, one on each side: `player_feds @> {A,B}`) is given. Lean rows:
+  /// One page of broadcast games between two players ([fideIds], both in the
+  /// game: `player_fide_ids @> {a,b}`), newest first, for Versus. Lean rows:
   /// no PGN, which the board fetches when a game is opened.
   ///
   /// [rawFetched] is the number of rows read before duplicates were merged:
   /// a page is the last when it is under [limit].
   Future<({List<Games> games, int rawFetched})> getHeadToHeadGamesPage({
-    List<int>? fideIds,
-    List<String>? federations,
+    required List<int> fideIds,
     required int limit,
     required int offset,
   }) async {
-    assert((fideIds == null) != (federations == null));
     return handleApiCall(() async {
-      var query = supabase.from('games').select(_gameListPreviewSelectColumns);
-      if (fideIds != null) {
-        query = query.contains('player_fide_ids', fideIds);
-      } else {
-        query = query.contains('player_feds', [
-          for (final code in federations!) _normalizeCountryCode(code),
-        ]);
-      }
-      final response = await query
+      final response = await supabase
+          .from('games')
+          .select(_headToHeadSelectColumns)
+          .contains('player_fide_ids', fideIds)
           .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
           .order('last_move_time', ascending: false, nullsFirst: false)

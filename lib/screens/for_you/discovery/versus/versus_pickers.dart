@@ -4,7 +4,6 @@ import 'package:chessever2/repository/supabase/chess_player/chess_player_reposit
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_limits.dart';
@@ -55,12 +54,11 @@ const _starterPlayers = [
   ),
 ];
 
-/// Asks for one side of a [kind] matchup: a player found by name, or a
-/// federation from the FIDE list. Null when the reader closes the sheet.
-/// [exclude] is the other side, which cannot be picked again.
+/// Asks for one side of a matchup: a player found by name. Null when the
+/// reader closes the sheet. [exclude] is the other side, which cannot be
+/// picked again.
 Future<VersusSide?> pickVersusSide(
   BuildContext context, {
-  required VersusKind kind,
   VersusSide? exclude,
 }) {
   HapticFeedbackService.selection();
@@ -72,15 +70,14 @@ Future<VersusSide?> pickVersusSide(
       radius: 24,
       height: MediaQuery.sizeOf(sheetContext).height * 0.82,
       inkSurface: true,
-      child: _VersusPickerSheet(kind: kind, exclude: exclude),
+      child: _VersusPickerSheet(exclude: exclude),
     ),
   );
 }
 
 class _VersusPickerSheet extends ConsumerStatefulWidget {
-  const _VersusPickerSheet({required this.kind, this.exclude});
+  const _VersusPickerSheet({this.exclude});
 
-  final VersusKind kind;
   final VersusSide? exclude;
 
   @override
@@ -97,8 +94,6 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
   List<ChessPlayer>? _players;
   bool _failed = false;
 
-  bool get _isPlayers => widget.kind == VersusKind.players;
-
   @override
   void dispose() {
     _debounce?.cancel();
@@ -108,10 +103,6 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
 
   void _onChanged(String value) {
     final query = value.trim();
-    if (!_isPlayers) {
-      setState(() => _query = query);
-      return;
-    }
     if (query == _query) return;
     _debounce?.cancel();
     final id = ++_searchId;
@@ -174,7 +165,7 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
             children: [
               Expanded(
                 child: Text(
-                  _isPlayers ? 'Choose a player' : 'Choose a country',
+                  'Choose a player',
                   style: AppTypography.textLgMedium.copyWith(
                     color: colors.textPrimary,
                   ),
@@ -187,7 +178,7 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
           padding: EdgeInsets.symmetric(horizontal: 16.w),
           child: TextField(
             inputFormatters: shortTextOnly,
-            key: ValueKey('versus_picker_search_${widget.kind.name}'),
+            key: const ValueKey('versus_picker_search_players'),
             controller: _field,
             autofocus: true,
             onChanged: _onChanged,
@@ -196,7 +187,7 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
               color: colors.textPrimary,
             ),
             decoration: InputDecoration(
-              hintText: _isPlayers ? 'Search players' : 'Search countries',
+              hintText: 'Search players',
               hintStyle: AppTypography.textMdRegular.copyWith(
                 color: colors.textTertiary,
               ),
@@ -216,7 +207,7 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
           ),
         ),
         SizedBox(height: 8.h),
-        Expanded(child: _isPlayers ? _playerList() : _countryList()),
+        Expanded(child: _playerList()),
       ],
     );
   }
@@ -260,34 +251,6 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
     );
   }
 
-  Widget _countryList() {
-    final query = _query.toLowerCase();
-    final countries = versusCountries()
-        .where(
-          (c) =>
-              c.id != widget.exclude?.id &&
-              (query.isEmpty ||
-                  c.name.toLowerCase().contains(query) ||
-                  c.id.toLowerCase() == query),
-        )
-        .toList();
-    if (countries.isEmpty) return _empty('No country found for "$_query"');
-    return ListView.builder(
-      padding: EdgeInsets.only(bottom: 24.h),
-      itemCount: countries.length,
-      itemBuilder: (context, index) {
-        final c = countries[index];
-        return _Row(
-          key: ValueKey('versus_pick_country_${c.id}'),
-          federation: c.id,
-          title: c.name,
-          trailing: c.id,
-          onTap: () => _pick(c),
-        );
-      },
-    );
-  }
-
   Widget _empty(String text) => Padding(
     padding: EdgeInsets.all(24.w),
     child: Text(
@@ -298,18 +261,6 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
       ),
     ),
   );
-}
-
-/// Every FIDE federation, by name.
-List<VersusSide> versusCountries() {
-  final list = [
-    for (final code in {
-      ...CountryUtils.fideCodeToCountryName.keys,
-      ...VersusSide.historicalFederations.keys,
-    })
-      VersusSide.country(code),
-  ]..sort((a, b) => a.name.compareTo(b.name));
-  return list;
 }
 
 class _Row extends StatelessWidget {

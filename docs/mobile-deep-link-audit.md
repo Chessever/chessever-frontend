@@ -76,7 +76,7 @@ The following paths are relative to `/app/`. Named phone destinations are an exp
 | players/{fide}/openings | Handoff | Player tree with color, line and FEN | Same native | Premium required. T |
 | rankings, favorites/players | Rankings | Player rankings | Same native | Guest. Not a country-specific website ranking. T |
 | countrymen[/games,events,rankings] | Countrymen | Requested tab and valid country code | Same native | Guest. Separate from public country SEO pages. T |
-| versus[/players,countries] | Handoff | Head to Head tab | Same native | Guest. T S |
+| versus[/players,countries] | Handoff | Head to Head | Same native | Guest. T S |
 | favorites[/games,list,events] | Personal favorites | Games or saved list, Events maps to list | Same native | Web account, mobile session, protected content separately gated. T |
 | feed, news, news/{id}[/{slug}], news/partners/{source}/{id}[/{slug}] | Feed handoff or News workspace | Feed dock, News catalog or exact published article | Same native | Public, guest. T |
 | collections[/{slug}], collection-authors/{id} | Catalog, detail or author | Requested catalog, collection or author tab | Same native | Guest, game-specific rights. T |

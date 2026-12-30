@@ -459,7 +459,8 @@ class GamesTourModel {
         fideTimeControl: game.fideTimeControl,
         sectionName: game.sectionName,
         avgElo: game.avgElo,
-        isOnline: game.lichessId?.isNotEmpty == true,
+        // Without the event's own word this only says "relayed by Lichess".
+        isOnline: game.playedOnline ?? game.lichessId?.isNotEmpty == true,
       );
     } catch (e) {
       throw ArgumentError(

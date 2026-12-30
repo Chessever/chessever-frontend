@@ -106,7 +106,7 @@ segments; a FIDE ID is a positive integer of at most 12 digits.
 | `/app/botvinnik` | Botvinnik dock tab when available and enabled | None |
 | `/app/search`, `/app/search/openings`, `/app/search/smart-events` | Search or its full section | None |
 | `/app/board`, `/app/rankings`, `/app/learn` | Board (sign-in guard), Rankings, How to | None |
-| `/app/versus`, `/app/versus/players`, `/app/versus/countries` | Head to Head | None |
+| `/app/versus`, `/app/versus/players`, `/app/versus/countries` | Head to Head (players only; the old Countries link opens it too) | None |
 | `/app/countrymen[/<events, games or rankings>]` | Countrymen on the selected tab | `country`, a recognized country code |
 | `/app/smart-events/<preset>` | Smart Event | `tab=about\|games\|events` |
 | `/app/collection-authors/<author-id>` | Published collection author | `tab=about\|collections` |

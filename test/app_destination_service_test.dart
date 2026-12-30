@@ -4,7 +4,6 @@ import 'package:chessever2/screens/collections/collection_author_screen.dart';
 import 'package:chessever2/screens/collections/collections_tab_provider.dart';
 import 'package:chessever2/screens/countrymen/countrymen_tab_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
-import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
 import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
@@ -412,7 +411,7 @@ void main() {
     expect(await open('/app/my-prep?tab=games'), isTrue);
     expect((opened.last as MyPrepHomeScreen).isMyGames, isTrue);
     expect(await open('/app/versus/countries'), isTrue);
-    expect((opened.last as VersusScreen).initialKind, VersusKind.countries);
+    expect(opened.last, isA<VersusScreen>());
     expect(await open('/app/likes/about'), isTrue);
     expect(
       ((opened.last as ProviderScope).child as LikesScreen).showAbout,

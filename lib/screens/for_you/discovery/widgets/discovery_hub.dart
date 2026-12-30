@@ -835,7 +835,6 @@ class _HeadToHeadTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final read = ref.watch(discoveryMatchupProvider);
     final matchup = read.valueOrNull;
-    final inks = versusScoreInks(context);
     void open() =>
         unawaited(VersusScreen.open(context, featured: matchup?.pair));
 
@@ -884,12 +883,16 @@ class _HeadToHeadTile extends ConsumerWidget {
                                 children: [
                                   TextSpan(
                                     text: versusPoints(matchup.aPoints),
-                                    style: TextStyle(color: inks.a),
+                                    style: TextStyle(
+                                      color: context.colors.accentText,
+                                    ),
                                   ),
                                   const TextSpan(text: ' – '),
                                   TextSpan(
                                     text: versusPoints(matchup.bPoints),
-                                    style: TextStyle(color: inks.b),
+                                    style: TextStyle(
+                                      color: context.colors.danger,
+                                    ),
                                   ),
                                 ],
                               ),

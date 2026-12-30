@@ -601,6 +601,7 @@ Future<void> toggleSearchPlayerFavorite(
   WidgetRef ref,
   PlayerStandingModel player, {
   required bool isFavorite,
+  String analyticsSource = 'search',
 }) async {
   final allowed = await requireFullAuthGuard(context);
   if (!allowed || !context.mounted) return;
@@ -620,7 +621,7 @@ Future<void> toggleSearchPlayerFavorite(
     } else {
       await favorites.setFavorite(
         isFavorited: true,
-        analyticsSource: 'search',
+        analyticsSource: analyticsSource,
         starFlow: playerStarNotificationFlow(context),
         fideId: player.fideId?.toString(),
         playerName: player.name,

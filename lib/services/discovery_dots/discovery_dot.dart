@@ -216,8 +216,13 @@ const _movedDiscoveryAnchors = {
 
 /// Anchors no surface of this build carries, with nowhere to go.
 /// `drawer.desktop`: the side menu's Desktop row left with the side menu
-/// (38.18).
-const _retiredDiscoveryAnchors = {'drawer.desktop', 'versus.tab.about'};
+/// (38.18). `versus.tab.*`: Head to Head is one page without tabs.
+const _retiredDiscoveryAnchors = {
+  'drawer.desktop',
+  'versus.tab.about',
+  'versus.tab.players',
+  'versus.tab.countries',
+};
 
 /// The dock's Events slot. Events was a Profile row from 38.18 to 39.2.12,
 /// so published trails may lead to it through Profile (`home.menu`).

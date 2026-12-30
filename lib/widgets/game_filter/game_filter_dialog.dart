@@ -31,6 +31,7 @@ Future<GameFilter?> showGameFilterDialog({
   bool showOpeningFilter = false,
   bool showFinishFilter = false,
   bool showRatingRange = false,
+  bool showChess960Filter = false,
   bool allowMultiSort = false,
   List<RatingTier>? levelTiers,
 }) {
@@ -51,6 +52,7 @@ Future<GameFilter?> showGameFilterDialog({
       showOpeningFilter: showOpeningFilter,
       showFinishFilter: showFinishFilter,
       showRatingRange: showRatingRange,
+      showChess960Filter: showChess960Filter,
       allowMultiSort: allowMultiSort,
       levelTiers: levelTiers,
     ),
@@ -73,6 +75,7 @@ class GameFilterDialog extends StatefulWidget {
     this.showOpeningFilter = false,
     this.showFinishFilter = false,
     this.showRatingRange = false,
+    this.showChess960Filter = false,
     this.allowMultiSort = false,
     this.levelTiers,
   });
@@ -96,6 +99,9 @@ class GameFilterDialog extends StatefulWidget {
   final bool showOpeningFilter;
   final bool showFinishFilter;
   final bool showRatingRange;
+
+  /// For a screen that leaves Chess960 out until the reader adds it.
+  final bool showChess960Filter;
   final bool allowMultiSort;
 
   /// The Level chips offered, strongest first; the app-wide
@@ -114,6 +120,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
   late RangeValues _ratingRange;
   late GameColorFilter _color;
   late GameTimeControlFilter _timeControl;
+  late bool _addChess960;
   late GameOnlineFilter _online;
   late GameLiveFilter _live;
   late RangeValues _yearRange;
@@ -126,6 +133,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
   void initState() {
     super.initState();
     _result = widget.initialFilter.result;
+    _addChess960 = widget.initialFilter.addChess960;
     _eco = widget.initialFilter.eco;
     _finish = widget.initialFilter.finish;
     _ratingRange = RangeValues(
@@ -228,6 +236,31 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
                           setState(() => _timeControl = v);
                         },
                       ),
+                      SizedBox(height: 20.h),
+                    ],
+
+                    if (widget.showChess960Filter) ...[
+                      _sectionLabel('Chess960 (Freestyle)'),
+                      SizedBox(height: 8.h),
+                      _chipGrid<bool>(
+                        values: const [false, true],
+                        selected: _addChess960,
+                        label: (add) => add ? 'Include' : 'Leave out',
+                        onTap: (add) {
+                          HapticFeedbackService.selection();
+                          setState(() => _addChess960 = add);
+                        },
+                      ),
+                      if (_addChess960 &&
+                          _timeControl != GameTimeControlFilter.all) ...[
+                        SizedBox(height: 8.h),
+                        Text(
+                          'Chess960 games show when Time Control is All.',
+                          style: AppTypography.textXsMedium.copyWith(
+                            color: context.colors.textSecondary,
+                          ),
+                        ),
+                      ],
                       SizedBox(height: 20.h),
                     ],
 
@@ -477,6 +510,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
       timeControl: widget.showTimeControlFilter
           ? _timeControl
           : GameTimeControlFilter.all,
+      addChess960: widget.showChess960Filter && _addChess960,
       online: _online,
       live: _live,
       minYear: widget.showYearFilter

@@ -10,7 +10,6 @@ import 'package:chessever2/screens/collections/collection_share.dart'
 import 'package:chessever2/screens/collections/collections_tab_provider.dart';
 import 'package:chessever2/screens/countrymen/countrymen_tab_screen.dart';
 import 'package:chessever2/screens/countrymen/provider/countrymen_mode_provider.dart';
-import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart';
@@ -192,13 +191,7 @@ Future<bool> openAppDestination(
             push(const SearchTabScreen(), routeName: searchRouteName);
         }
       case AppDestinationKind.versus:
-        push(
-          VersusScreen(
-            initialKind: destination.section == 'countries'
-                ? VersusKind.countries
-                : VersusKind.players,
-          ),
-        );
+        push(const VersusScreen());
       case AppDestinationKind.countrymen:
         final country = destination.query['country'];
         if (country != null && !CountrymenTabScreen.preselect(ref, country)) {

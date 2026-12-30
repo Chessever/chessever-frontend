@@ -525,9 +525,9 @@ final discoveryMatchupProvider = FutureProvider.autoDispose<DiscoveryMatchup?>((
   Object? failure;
   for (final pair in [...recent.take(3), _rivalries[day % _rivalries.length]]) {
     try {
-      final total = (await ref.watch(
-        versusResultProvider(pair).future,
-      )).score.total;
+      final score = (await ref.watch(versusResultProvider(pair).future)).score;
+      // The score its page opens with: Chess960 is left out there.
+      final total = score.total.without(score.chess960);
       if (total.games < kDiscoveryMatchupMinGames) continue;
       final matchup = DiscoveryMatchup(
         pair: pair,

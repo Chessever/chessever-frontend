@@ -347,6 +347,7 @@ class GameFilter {
     int? maxYear,
     this.minRating = defaultMinRating,
     this.maxRating = absoluteMaxRating,
+    this.addChess960 = false,
     List<GameSortCriterion>? sorts,
   }) : result = live == GameLiveFilter.live ? GameResultFilter.all : result,
        live = live,
@@ -370,6 +371,10 @@ class GameFilter {
   final int maxYear;
   final int minRating;
   final int maxRating;
+
+  /// Asks for Chess960 (Freestyle) games on a screen that leaves them out by
+  /// default: Head to Head. No other screen offers it or reads it.
+  final bool addChess960;
 
   /// Ordered multi-key presentation sort, surfaced when the caller's dialog
   /// enables the Sort section (database/My-Likes contexts). Empty means the
@@ -397,7 +402,8 @@ class GameFilter {
       minYear != defaultMinYear ||
       maxYear != DateTime.now().year ||
       minRating != defaultMinRating ||
-      maxRating != absoluteMaxRating;
+      maxRating != absoluteMaxRating ||
+      addChess960;
 
   /// Count of active filters
   int get activeFilterCount {
@@ -414,6 +420,7 @@ class GameFilter {
         maxRating != GameFilter.absoluteMaxRating) {
       count++;
     }
+    if (addChess960) count++;
     return count;
   }
 
@@ -432,6 +439,7 @@ class GameFilter {
     if (eco != base.eco) count++;
     if (minYear != base.minYear || maxYear != base.maxYear) count++;
     if (minRating != base.minRating || maxRating != base.maxRating) count++;
+    if (addChess960 != base.addChess960) count++;
     return count;
   }
 
@@ -447,6 +455,7 @@ class GameFilter {
     int? maxYear,
     int? minRating,
     int? maxRating,
+    bool? addChess960,
     List<GameSortCriterion>? sorts,
   }) {
     return GameFilter(
@@ -461,6 +470,7 @@ class GameFilter {
       maxYear: maxYear ?? this.maxYear,
       minRating: minRating ?? this.minRating,
       maxRating: maxRating ?? this.maxRating,
+      addChess960: addChess960 ?? this.addChess960,
       sorts: sorts ?? this.sorts,
     );
   }
@@ -482,6 +492,7 @@ class GameFilter {
         other.maxYear == maxYear &&
         other.minRating == minRating &&
         other.maxRating == maxRating &&
+        other.addChess960 == addChess960 &&
         listEquals(other.sorts, sorts);
   }
 
@@ -498,6 +509,7 @@ class GameFilter {
     maxYear,
     minRating,
     maxRating,
+    addChess960,
     Object.hashAll(sorts),
   );
 }

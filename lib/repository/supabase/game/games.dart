@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:chessever2/utils/online_play.dart';
+
 class Games {
   final String id;
   final String roundId;
@@ -40,6 +42,10 @@ class Games {
   /// clock from the section's own. Kept apart from [tourName], which only
   /// some lists load and show.
   final String? sectionName;
+
+  /// Whether the event is played online, where the query asked for what says
+  /// so (the location in `tours.info`); null where it did not.
+  final bool? playedOnline;
   final int? avgElo; // From tours: average ELO of the tournament
   final String? tourName;
   final String? eventName;
@@ -76,6 +82,7 @@ class Games {
     this.timeControlText,
     this.fideTimeControl,
     this.sectionName,
+    this.playedOnline,
     this.avgElo,
     this.tourName,
     this.eventName,
@@ -113,6 +120,7 @@ class Games {
     String? timeControlText,
     String? fideTimeControl,
     String? sectionName,
+    bool? playedOnline,
     int? avgElo,
     String? tourName,
     String? eventName,
@@ -149,6 +157,7 @@ class Games {
       timeControlText: timeControlText ?? this.timeControlText,
       fideTimeControl: fideTimeControl ?? this.fideTimeControl,
       sectionName: sectionName ?? this.sectionName,
+      playedOnline: playedOnline ?? this.playedOnline,
       avgElo: avgElo ?? this.avgElo,
       tourName: tourName ?? this.tourName,
       eventName: eventName ?? this.eventName,
@@ -172,6 +181,7 @@ class Games {
       String? timeControlText;
       String? fideTimeControl;
       String? sectionName;
+      bool? playedOnline = json['played_online'] as bool?;
       int? avgElo;
       String? tourName;
       String? eventName;
@@ -189,6 +199,12 @@ class Games {
         fideTimeControl =
             _text(tours['fide_tc']) ?? _text(tours['fide_tc_legacy']);
         sectionName = _text(tours['section_name']);
+        if (tours.containsKey('location')) {
+          playedOnline = isPlayedOnline(
+            location: tours['location'] as String?,
+            names: [sectionName, json['tour_slug'] as String?],
+          );
+        }
         final groupBroadcasts = tours['group_broadcasts'];
         if (groupBroadcasts is Map<String, dynamic>) {
           groupBroadcastId = groupBroadcasts['id'] as String?;
@@ -277,6 +293,7 @@ class Games {
         timeControlText: timeControlText,
         fideTimeControl: fideTimeControl,
         sectionName: sectionName,
+        playedOnline: playedOnline,
         avgElo: avgElo,
         tourName: tourName,
         eventName: eventName,
@@ -322,6 +339,7 @@ class Games {
       if (timeControlText != null) 'time_control_text': timeControlText,
       if (fideTimeControl != null) 'fide_tc': fideTimeControl,
       if (sectionName != null) 'section_name': sectionName,
+      if (playedOnline != null) 'played_online': playedOnline,
       if (tourName != null) 'tour_name': tourName,
       if (eventName != null) 'event_name': eventName,
       if (groupBroadcastId != null) 'group_broadcast_id': groupBroadcastId,
