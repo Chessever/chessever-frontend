@@ -20,8 +20,10 @@ import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
 import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
@@ -205,6 +207,15 @@ class _Library extends Fake implements LibraryRepository {
   Future<void> ensureDefaultFolders() async {}
 }
 
+/// A phone with no unsaved edits. The real database answers through a plugin,
+/// which the test's clock never waits for.
+class _EmptyDisk extends Fake implements AppDatabase {
+  @override
+  Future<String?> getString(String key) async => null;
+  @override
+  Future<void> remove(String key) async {}
+}
+
 class _NoSpoilers extends EventNoSpoilersController {
   _NoSpoilers({required super.ref, required super.tourId});
   @override
@@ -361,6 +372,9 @@ Future<ProviderContainer> _pump(
         repo ?? _Collections(paid: paid),
       ),
       libraryRepositoryProvider.overrideWithValue(_Library()),
+      savedGameEditsProvider.overrideWithValue(
+        SavedGameEdits(_EmptyDisk.new),
+      ),
       boardSettingsProviderNew.overrideWith(_Settings.new),
       engineSettingsProviderNew.overrideWith(_Engine.new),
       gamesListViewModeProvider.overrideWithValue(mode),
