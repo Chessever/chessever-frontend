@@ -207,3 +207,25 @@ never writes the field.
 - Known gaps: surfaces for a tour this app has not parsed yet, and player pins
   (`spaceSurname`, `SearchRecentTile`), still show only the last word of the
   side string.
+
+## The performance card (phone only so far)
+
+A player's card in one event (`lib/screens/standings/performance/`), opened
+from the standings, a board or an opponent's name. `ScoreCardScreen` works out
+the games and numbers as before; without an event it keeps its old layout.
+
+- `performanceEventProvider` reads the event once for all of its players.
+  `PerformanceEvent.withPlaces` works out everybody's place after each round:
+  points, Buchholz cut 1, Buchholz, seed. The last place is the published one.
+- **Places by round need the whole event.** Many opens relay their top boards
+  only, and places worked out from those would be wrong. Below 72% of the
+  points, or with fewer than 80% of the players adding up, the card has no
+  Place tab and no place in its captions.
+- A knockout has Stage instead of Place, a team event neither.
+- A filter by time control changes Rating, Games and Performance. The
+  headline, Stage and Place stay the whole event's.
+- The rating change is always shown, for online events too.
+- Decided by Vasif: one line per round and no dates, plain black and white
+  circles for the pieces with the score inside, scores as 9.5 and a half only
+  in a circle, titles before opponents, calm share pictures that look like the
+  card (1080 by 1350, always dark).

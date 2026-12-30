@@ -1,0 +1,413 @@
+import 'dart:io' show File;
+
+import 'package:chessever2/screens/standings/performance/performance_look.dart';
+import 'package:chessever2/screens/standings/performance/performance_story.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/consultation_pairs.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/widgets/consultation_pair_label.dart';
+import 'package:flutter/material.dart';
+
+/// The color of the result behind the top of the card. It scrolls away with
+/// the page.
+class PerformanceGlow extends StatelessWidget {
+  const PerformanceGlow({
+    super.key,
+    required this.tone,
+    required this.controller,
+  });
+
+  final PerformanceTone tone;
+  final ScrollController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    if (tone == PerformanceTone.none) return const SizedBox.shrink();
+    final height = 380.sp;
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: controller,
+        builder: (context, glow) {
+          final offset =
+              controller.hasClients && controller.positions.length == 1
+              ? controller.offset
+              : 0.0;
+          if (offset > height) return const SizedBox.shrink();
+          return Transform.translate(
+            offset: Offset(0, offset < 0 ? 0 : -offset),
+            child: glow,
+          );
+        },
+        child: SizedBox(
+          height: height,
+          width: double.infinity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  tone.ink(context).withValues(alpha: .26),
+                  tone.ink(context).withValues(alpha: 0),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The face in its ring, and the two lines beside it.
+class PerformanceHero extends StatelessWidget {
+  const PerformanceHero({
+    super.key,
+    required this.story,
+    required this.initials,
+    required this.loading,
+    this.headline,
+    this.pair,
+    this.photoFile,
+    this.onTap,
+  });
+
+  final PerformanceStory story;
+
+  /// Said instead of the story's own headline.
+  final PerformanceHeadline? headline;
+  final String initials;
+  final ConsultationPair? pair;
+  final File? photoFile;
+
+  /// The event is still being read: no headline yet, and none invented.
+  final bool loading;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tone = story.tone;
+    final size = 70.sp;
+    // The ring keeps its room when there is none, so that nothing jumps on
+    // the way to the next player.
+    final ring = 3.sp;
+    final headline = this.headline ?? story.headline;
+    final face = pair != null
+        ? ConsultationPairAvatar(
+            pair: pair!,
+            size: size,
+            borderRadius: size / 2,
+            ringColor: context.colors.background,
+          )
+        : PerformanceFace(
+            fideId: story.fideId,
+            initials: initials,
+            size: size,
+            photoFile: photoFile,
+          );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        16.sp + ring,
+        7.sp + ring,
+        16.sp,
+        14.sp + ring,
+      ),
+      child: Row(
+        children: [
+          Semantics(
+            button: onTap != null,
+            label: onTap == null ? null : 'Full profile of ${story.fullName}',
+            child: GestureDetector(
+              onTap: onTap,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    if (tone != PerformanceTone.none)
+                      BoxShadow(color: tone.ink(context), spreadRadius: ring),
+                  ],
+                ),
+                child: face,
+              ),
+            ),
+          ),
+          SizedBox(width: 15.sp),
+          Expanded(
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              layoutBuilder: (current, previous) => Stack(
+                alignment: Alignment.centerLeft,
+                children: [...previous, ?current],
+              ),
+              child: loading || headline == null
+                  ? SizedBox(
+                      key: ValueKey(loading),
+                      width: double.infinity,
+                      child: loading
+                          ? null
+                          // Nothing is known about the event: the name is
+                          // still worth saying large.
+                          : PerformanceHeadlineText(
+                              headline: PerformanceHeadline(
+                                [story.fullName],
+                                [
+                                  story.rating > 0
+                                      ? 'rated ${story.rating}'
+                                      : 'no result yet',
+                                ],
+                              ),
+                              tone: context.colors.textPrimary,
+                            ),
+                    )
+                  : PerformanceHeadlineText(
+                      key: ValueKey(
+                        '${headline.first.first}${headline.second.first}',
+                      ),
+                      headline: headline,
+                      tone: tone.ink(context),
+                    ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The name over its event, on two lines that never wrap.
+class PerformanceBarTitle extends StatelessWidget {
+  const PerformanceBarTitle({
+    super.key,
+    required this.federation,
+    required this.title,
+    required this.name,
+    required this.event,
+    this.pair,
+  });
+
+  final String federation;
+  final String? title;
+  final String name;
+  final String event;
+
+  /// Instead of the name, when two play as one side.
+  final Widget? pair;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      if (pair == null) ...[
+        PerformanceFlag(federation, height: 15.sp),
+        SizedBox(width: 9.sp),
+      ],
+      Expanded(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            pair ??
+                PerformanceName(
+                  title: title,
+                  name: name,
+                  minScale: .75,
+                  style: AppTypography.textMdBold.copyWith(
+                    fontSize: 16.f,
+                    height: 1.25,
+                    color: context.colors.textPrimary,
+                  ),
+                ),
+            if (event.isNotEmpty)
+              PerformanceEventLine(
+                event,
+                style: AppTypography.textXsMedium.copyWith(
+                  fontSize: 13.f,
+                  height: 1.25,
+                  color: context.colors.textSecondary,
+                ),
+              ),
+          ],
+        ),
+      ),
+    ],
+  );
+}
+
+/// The tabs, each with its own number. They stay under the bar while the
+/// page scrolls.
+class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
+  const PerformanceTabsHeader({
+    required this.tabs,
+    required this.tone,
+    required this.of,
+    required this.tab,
+    required this.onSelect,
+    required this.extent,
+    required this.under,
+    this.estimate = false,
+  });
+
+  final List<PerformanceTab> tabs;
+  final PerformanceTone tone;
+
+  /// Whose number a tab shows.
+  final PerformanceStory Function(PerformanceTab tab) of;
+  final PerformanceTab tab;
+  final ValueChanged<PerformanceTab> onSelect;
+  final double extent;
+
+  /// Several time controls added up: the numbers are only about right.
+  final bool estimate;
+
+  /// The ground once the page has scrolled under the tabs, the same as the
+  /// bar's.
+  final Color under;
+
+  static double extentFor(BuildContext context) =>
+      55.sp * (context.textGrowth.clamp(1.0, 1.15)) + 8.sp;
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  static String label(PerformanceTab tab) => switch (tab) {
+    PerformanceTab.rating => 'Rating',
+    PerformanceTab.place => 'Place',
+    PerformanceTab.stage => 'Stage',
+    PerformanceTab.games => 'Games',
+    PerformanceTab.performance => 'Performance',
+  };
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) {
+    final colors = context.colors;
+    final at = tabs.indexOf(tab);
+    final still = MediaQuery.disableAnimationsOf(context);
+    return CappedTextScale(
+      maxScale: 1.15,
+      child: ColoredBox(
+        color: overlaps ? under : under.withValues(alpha: 0),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: performanceColumn),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
+              child: Container(
+                padding: EdgeInsets.all(3.sp),
+                decoration: BoxDecoration(
+                  color: tone.tint(context, colors.surface, .08),
+                  borderRadius: BorderRadius.circular(14.br),
+                ),
+                child: Stack(
+                  children: [
+                    if (tabs.length > 1)
+                      AnimatedAlign(
+                        duration: still
+                            ? Duration.zero
+                            : const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment(at / (tabs.length - 1) * 2 - 1, 0),
+                        child: FractionallySizedBox(
+                          widthFactor: 1 / tabs.length,
+                          heightFactor: 1,
+                          child: _pill(context, tone),
+                        ),
+                      )
+                    else
+                      Positioned.fill(child: _pill(context, tone)),
+                    Row(
+                      children: [
+                        for (final item in tabs)
+                          Expanded(child: _tab(context, item, tone)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pill(BuildContext context, PerformanceTone tone) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: tone.ink(context),
+      borderRadius: BorderRadius.circular(11.br),
+    ),
+  );
+
+  Widget _tab(BuildContext context, PerformanceTab item, PerformanceTone tone) {
+    final colors = context.colors;
+    final on = item == tab;
+    final story = of(item);
+    final diff = story.ratingDiff ?? 0;
+    final value = story.tabValue(
+      item,
+      estimate:
+          estimate &&
+          (item == PerformanceTab.rating || item == PerformanceTab.performance),
+    );
+    final ink = on
+        ? tone.onInk(context)
+        : item == PerformanceTab.rating && diff != 0
+        ? (diff > 0 ? colors.success : colors.danger)
+        : colors.textPrimary.withValues(alpha: .82);
+    return Semantics(
+      button: true,
+      selected: on,
+      label: '${label(item)}, $value',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          if (on) return;
+          HapticFeedbackService.selection();
+          onSelect(item);
+        },
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 3.sp),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  style: AppTypography.textMdBold.copyWith(
+                    fontSize: 17.f,
+                    height: 1.25,
+                    color: ink,
+                  ),
+                ),
+              ),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label(item),
+                  maxLines: 1,
+                  style: AppTypography.textXsMedium.copyWith(
+                    fontSize: 13.f,
+                    height: 1.3,
+                    color: on ? ink : colors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  bool shouldRebuild(PerformanceTabsHeader old) => true;
+}

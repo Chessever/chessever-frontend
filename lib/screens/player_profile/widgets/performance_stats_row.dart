@@ -1,11 +1,6 @@
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
-import 'package:chessever2/widgets/main_button.dart';
-import 'package:chessever2/widgets/time_control_glyph.dart';
-import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 
 /// Row displaying performance statistics: Performance rating, Score, and Rating diff.
@@ -16,14 +11,12 @@ class PerformanceStatsRow extends StatelessWidget {
     this.score,
     this.totalGames,
     this.ratingDiff,
-    this.showCombinedEstimates = false,
   });
 
   final int? performanceRating;
   final double? score;
   final int? totalGames;
   final int? ratingDiff;
-  final bool showCombinedEstimates;
 
   @override
   Widget build(BuildContext context) {
@@ -40,7 +33,6 @@ class PerformanceStatsRow extends StatelessWidget {
             context,
             label: 'Performance',
             value: _formatRatingValue(performanceRating),
-            showInfo: showCombinedEstimates,
           ),
 
           // Score - always show, "-" when no data
@@ -61,7 +53,6 @@ class PerformanceStatsRow extends StatelessWidget {
                 : ratingDiff! >= 0
                 ? context.colors.successStrong
                 : context.colors.danger,
-            showInfo: showCombinedEstimates,
           ),
         ],
       ),
@@ -72,33 +63,17 @@ class PerformanceStatsRow extends StatelessWidget {
     BuildContext context, {
     required String label,
     required String value,
-    bool showInfo = false,
     Color? valueColor,
   }) {
-    final labelText = Text(
-      label,
-      style: AppTypography.textXsMedium.copyWith(
-        color: context.colors.textPrimaryMuted,
-      ),
-    );
-    final item = Column(
+    return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        if (showInfo)
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              labelText,
-              SizedBox(width: 4.sp),
-              Icon(
-                Icons.info_outline,
-                size: 12.sp,
-                color: context.colors.textPrimaryMuted,
-              ),
-            ],
-          )
-        else
-          labelText,
+        Text(
+          label,
+          style: AppTypography.textXsMedium.copyWith(
+            color: context.colors.textPrimaryMuted,
+          ),
+        ),
         SizedBox(height: 4.h),
         Text(
           value,
@@ -108,101 +83,12 @@ class PerformanceStatsRow extends StatelessWidget {
         ),
       ],
     );
-    if (!showInfo) return item;
-    return Tooltip(
-      message: 'About combined $label',
-      child: InkWell(onTap: () => _showTimeControlHelp(context), child: item),
-    );
   }
 
   String _formatRatingValue(int? value, {bool signed = false}) {
     if (value == null) return '-';
-    final estimate = showCombinedEstimates ? '≈' : '';
     final sign = signed && value >= 0 ? '+' : '';
-    return '$estimate$sign$value';
-  }
-
-  void _showTimeControlHelp(BuildContext context) {
-    showAlertModal<void>(
-      context: context,
-      child: Builder(
-        builder: (dialogContext) {
-          final colors = dialogContext.colors;
-          final bodyStyle = AppTypography.textSmRegular.copyWith(
-            color: colors.textPrimary.withValues(alpha: 0.7),
-          );
-          return PopupGlass(
-            width: double.infinity,
-            padding: EdgeInsets.all(24.sp),
-            borderRadius: BorderRadius.circular(16.br),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Combined estimates',
-                  style: AppTypography.textMdBold.copyWith(
-                    color: colors.textPrimary,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 12.h),
-                Text(
-                  'Tap a rating box above to see that format’s stats.',
-                  style: bodyStyle,
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 12.h),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 12.sp,
-                  runSpacing: 8.sp,
-                  children: [
-                    for (final (asset, label) in const [
-                      (PngAsset.classicalIcon, 'Classical'),
-                      (PngAsset.rapidIcon, 'Rapid'),
-                      (PngAsset.blitzIcon, 'Blitz'),
-                    ])
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TimeControlGlyph(asset, size: 16.sp),
-                          SizedBox(width: 4.sp),
-                          Text(
-                            label,
-                            style: AppTypography.textSmMedium.copyWith(
-                              color: colors.textPrimary,
-                            ),
-                          ),
-                        ],
-                      ),
-                  ],
-                ),
-                SizedBox(height: 12.h),
-                Text(
-                  'Combined stats are estimates, not official Elo changes.',
-                  style: bodyStyle,
-                  textAlign: TextAlign.center,
-                ),
-                SizedBox(height: 24.h),
-                SizedBox(
-                  width: double.infinity,
-                  height: 44.h,
-                  child: FilledButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    style: mainButtonStyle(
-                      context,
-                      minimumSize: Size.zero,
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                    ),
-                    child: const Text('OK'),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+    return '$sign$value';
   }
 
   String _formatScore(double score, int totalGames) {

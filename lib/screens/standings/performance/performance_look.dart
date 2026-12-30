@@ -1,0 +1,536 @@
+import 'dart:io' show File;
+
+import 'package:chessever2/screens/favorites/story/story_face.dart'
+    show largePlayerPhotoUrl;
+import 'package:chessever2/screens/favorites/story/story_text.dart'
+    show SnugText, drawnTextStyle;
+import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
+    show playerPhotoProvider;
+import 'package:chessever2/screens/my_prep/models/prep_models.dart'
+    show PrepSource;
+import 'package:chessever2/screens/my_prep/widgets/prep_common.dart'
+    show PrepPhotoSourceMark;
+import 'package:chessever2/screens/standings/performance/performance_event.dart'
+    show performanceEventForms;
+import 'package:chessever2/screens/standings/performance/performance_story.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/federation_flag.dart';
+import 'package:chessever2/widgets/player_initials_avatar.dart';
+import 'package:chessever2/widgets/retrying_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// The small shared pieces of the performance card.
+
+/// What the card does with one of its games or opponents.
+class PerformanceActions {
+  const PerformanceActions({
+    required this.openGame,
+    required this.openOpponent,
+    required this.shareGame,
+    this.profiles = const [],
+    this.nextPlayer,
+    this.nextPlayerName,
+    this.nextPlayerFederation,
+  });
+
+  final void Function(PerformanceGame game) openGame;
+  final void Function(PlayerCard opponent) openOpponent;
+  final void Function(PerformanceGame game) shareGame;
+
+  /// "Full profile", or one link for each member of a pair.
+  final List<(String, VoidCallback)> profiles;
+
+  /// The next player in the standings, when the card is swiped through them.
+  final VoidCallback? nextPlayer;
+  final String? nextPlayerName;
+  final String? nextPlayerFederation;
+}
+
+/// Everything on the card stands in one column; a tablet leaves the rest of
+/// its width empty.
+const performanceColumn = 640.0;
+
+const performanceGold = Color(0xFFF0C244);
+const performanceSilver = Color(0xFFCDD6DE);
+const performanceBronze = Color(0xFFE0A070);
+const performanceGreen = Color(0xFF4FD07A);
+
+extension PerformanceToneColors on PerformanceTone {
+  /// The color of the result, as ink and as a fill.
+  Color ink(BuildContext context) {
+    final light = context.isLightTheme;
+    return switch (this) {
+      PerformanceTone.gold => light ? const Color(0xFF8A6400) : performanceGold,
+      PerformanceTone.silver =>
+        light ? const Color(0xFF4A5A68) : performanceSilver,
+      PerformanceTone.bronze =>
+        light ? const Color(0xFF8F4D17) : performanceBronze,
+      PerformanceTone.win => light ? const Color(0xFF00702F) : performanceGreen,
+      PerformanceTone.none => context.colors.textPrimary,
+    };
+  }
+
+  /// Text on that fill.
+  Color onInk(BuildContext context) {
+    if (this == PerformanceTone.none) return context.colors.background;
+    if (context.isLightTheme) return Colors.white;
+    return switch (this) {
+      PerformanceTone.gold => const Color(0xFF221A00),
+      PerformanceTone.silver => const Color(0xFF12181D),
+      PerformanceTone.bronze => const Color(0xFF231000),
+      _ => const Color(0xFF04160A),
+    };
+  }
+
+  /// [base] with a breath of the color, for the bar and the tabs.
+  Color tint(BuildContext context, Color base, double amount) =>
+      this == PerformanceTone.none
+      ? base
+      : Color.alphaBlend(ink(context).withValues(alpha: amount), base);
+}
+
+/// The chip of a place on the path: 1st, 2nd and 3rd have their own colors.
+(Color, Color)? performancePlaceColors(BuildContext context, int place) =>
+    switch (place) {
+      1 => (performanceGold, const Color(0xFF221A00)),
+      2 => (
+        context.isLightTheme ? const Color(0xFFB4C1CC) : performanceSilver,
+        const Color(0xFF12181D),
+      ),
+      3 => (performanceBronze, const Color(0xFF231000)),
+      _ => null,
+    };
+
+/// White or black for the pieces, the score inside: the same circle in every
+/// tab.
+class PerformanceDisc extends StatelessWidget {
+  const PerformanceDisc(this.game, {super.key, required this.size});
+
+  final PerformanceGame game;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final white = game.isWhite;
+    final light = context.isLightTheme;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: white ? Colors.white : Colors.black,
+        border: white
+            ? (light
+                  ? Border.all(color: context.colors.textTertiary, width: 1.1)
+                  : null)
+            : light
+            ? null
+            : Border.all(
+                color: Colors.white.withValues(alpha: .32),
+                width: 1.1,
+              ),
+      ),
+      child: game.isPlaying
+          ? Container(
+              width: size * .32,
+              height: size * .32,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: context.colors.brand,
+              ),
+            )
+          : Padding(
+              padding: EdgeInsets.all(size * .1),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  game.label == '-' ? '–' : game.label,
+                  textScaler: TextScaler.noScaling,
+                  style: AppTypography.textXsBold.copyWith(
+                    fontSize: size * .54,
+                    height: 1.1,
+                    color: white ? Colors.black : Colors.white,
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+}
+
+class PerformanceFlag extends StatelessWidget {
+  const PerformanceFlag(this.federation, {super.key, required this.height});
+
+  final String federation;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => FederationFlag(
+    federation: federation,
+    height: height,
+    width: height * 1.4,
+    borderRadius: BorderRadius.circular(2),
+  );
+}
+
+/// "GM Praggnanandhaa 2728" on one line: the type gets a little smaller
+/// before anything is cut.
+class PerformanceName extends StatelessWidget {
+  const PerformanceName({
+    super.key,
+    required this.title,
+    required this.name,
+    this.rating,
+    required this.style,
+    this.minScale = .8,
+    this.alignEnd = false,
+  });
+
+  final String? title;
+  final String name;
+  final int? rating;
+  final TextStyle style;
+  final double minScale;
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final drawn = drawnTextStyle(context, style);
+    final colors = context.colors;
+    TextSpan span(double scale) {
+      final size = drawn.fontSize! * scale;
+      return TextSpan(
+        style: drawn.copyWith(fontSize: size),
+        children: [
+          if ((title ?? '').isNotEmpty)
+            TextSpan(
+              text: '$title ',
+              style: TextStyle(color: colors.titleAccent),
+            ),
+          TextSpan(text: name),
+          if ((rating ?? 0) > 0)
+            TextSpan(
+              text: '\u2002$rating',
+              style: TextStyle(
+                fontSize: size * .87,
+                fontWeight: FontWeight.w500,
+                color: colors.textSecondary,
+              ),
+            ),
+        ],
+      );
+    }
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        var scale = 1.0;
+        if (box.hasBoundedWidth) {
+          final painter = TextPainter(
+            textDirection: TextDirection.ltr,
+            textScaler: MediaQuery.textScalerOf(context),
+            maxLines: 1,
+          );
+          while (scale > minScale) {
+            painter
+              ..text = span(scale)
+              ..layout();
+            if (painter.width <= box.maxWidth) break;
+            scale -= .04;
+          }
+          painter.dispose();
+        }
+        return Text.rich(
+          span(scale),
+          maxLines: 1,
+          softWrap: false,
+          overflow: TextOverflow.ellipsis,
+          textAlign: alignEnd ? TextAlign.end : TextAlign.start,
+        );
+      },
+    );
+  }
+}
+
+/// The event's name on one line: a long one is said shorter, not cut. A hair
+/// too long is only drawn a little smaller.
+class PerformanceEventLine extends StatelessWidget {
+  const PerformanceEventLine(this.name, {super.key, required this.style});
+
+  final String name;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final forms = performanceEventForms(name);
+      if (forms.isEmpty) return const SizedBox.shrink();
+      return Semantics(
+        label: forms.first,
+        excludeSemantics: true,
+        child: SnugText(
+          forms.firstWhere(
+            (form) =>
+                performanceTextWidth(context, form, style) * .92 <=
+                box.maxWidth,
+            orElse: () => forms.last,
+          ),
+          minScale: .8,
+          style: style,
+        ),
+      );
+    },
+  );
+}
+
+/// A round photo, whole from the top of the head, or the initials.
+class PerformanceFace extends ConsumerWidget {
+  const PerformanceFace({
+    super.key,
+    required this.fideId,
+    required this.initials,
+    required this.size,
+    this.photoFile,
+  });
+
+  final int? fideId;
+
+  /// The Chess.com photo of a downloaded player, on screen only and marked
+  /// as theirs. Used when there is no FIDE photo.
+  final File? photoFile;
+  final String initials;
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final plain = PrepPhotoSourceMark(
+      source: photoFile == null ? null : PrepSource.chesscom,
+      child: PlayerInitialsAvatar(
+        photoFile: photoFile,
+        initials: initials,
+        size: size,
+        borderRadius: size / 2,
+      ),
+    );
+    final url = ref.watch(playerPhotoProvider(fideId)).valueOrNull;
+    if (url == null || url.isEmpty) return plain;
+    return SizedBox.square(
+      dimension: size,
+      child: ClipOval(
+        child: RetryingNetworkImage(
+          imageUrl: size > 40 ? largePlayerPhotoUrl(url) : url,
+          imageBuilder: (context, image) => Image(
+            image: image,
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -.76),
+            width: size,
+            height: size,
+            excludeFromSemantics: true,
+          ),
+          placeholder: (_) => ColoredBox(color: context.colors.skeleton),
+          errorWidget: (_) => plain,
+        ),
+      ),
+    );
+  }
+}
+
+/// "Durarbayli, Vasif" and "Vasif Durarbayli" → "DV".
+String performanceInitials(String name) {
+  final parts = name.contains(',')
+      ? name.split(',')
+      : name.trim().split(RegExp(r'\s+')).reversed.toList();
+  return [
+    for (final part in parts.take(2))
+      if (part.trim().isNotEmpty) part.trim()[0].toUpperCase(),
+  ].join();
+}
+
+/// The two lines at the top: the answer in the color of the result, then what
+/// it is measured against. Both lines share one size, and the wording gives
+/// way before the type gets small.
+class PerformanceHeadlineText extends StatelessWidget {
+  const PerformanceHeadlineText({
+    super.key,
+    required this.headline,
+    required this.tone,
+    this.size = 24,
+    this.smallest = 17,
+    this.quiet,
+  });
+
+  final PerformanceHeadline headline;
+  final Color tone;
+  final double size;
+  final double smallest;
+  final Color? quiet;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = drawnTextStyle(
+      context,
+      AppTypography.textXlBold.copyWith(height: 1.17, letterSpacing: -.3),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final painter = TextPainter(
+          textDirection: TextDirection.ltr,
+          textScaler: MediaQuery.textScalerOf(context),
+          maxLines: 1,
+        );
+        double width(String text, double size) {
+          painter
+            ..text = TextSpan(
+              text: text,
+              style: style.copyWith(fontSize: size),
+            )
+            ..layout();
+          return painter.width;
+        }
+
+        // The full wording at a size that still reads as a headline, else the
+        // shorter one.
+        String choose(List<String> lines) => lines.firstWhere(
+          (line) => width(line, size * .81) <= box.maxWidth,
+          orElse: () => lines.last,
+        );
+        final first = choose(headline.first);
+        final second = choose(headline.second);
+        var fit = size;
+        while (fit > smallest &&
+            (width(first, fit) > box.maxWidth ||
+                width(second, fit) > box.maxWidth)) {
+          fit -= .5;
+        }
+        painter.dispose();
+        return Semantics(
+          header: true,
+          label: '$first $second',
+          excludeSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (text, color) in [
+                (first, tone),
+                (second, quiet ?? context.colors.textSecondary),
+              ])
+                Text(
+                  text,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.copyWith(fontSize: fit, color: color),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// A quiet link at the end of a tab.
+class PerformanceLink extends StatelessWidget {
+  const PerformanceLink({
+    super.key,
+    required this.text,
+    required this.onTap,
+    this.leading,
+  });
+
+  final String text;
+  final VoidCallback onTap;
+  final Widget? leading;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: InkWell(
+      onTap: onTap,
+      child: Container(
+        constraints: BoxConstraints(minHeight: 52.sp),
+        decoration: BoxDecoration(
+          border: Border(
+            bottom: BorderSide(color: context.colors.divider, width: .7),
+          ),
+        ),
+        child: Row(
+          children: [
+            if (leading != null) ...[leading!, SizedBox(width: 9.sp)],
+            Expanded(
+              child: SnugText(
+                text,
+                style: AppTypography.textSmMedium.copyWith(
+                  fontSize: 15.f,
+                  color: context.colors.textPrimary,
+                ),
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              size: 20.ic,
+              color: context.colors.textTertiary,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Full profile, and the next player in the standings.
+class PerformanceLinks extends StatelessWidget {
+  const PerformanceLinks({super.key, required this.actions});
+
+  final PerformanceActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final next = actions.nextPlayer;
+    final name = actions.nextPlayerName;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: performanceColumn),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20.sp, 14.sp, 20.sp, 0),
+          child: Column(
+            children: [
+              for (final (text, open) in actions.profiles)
+                PerformanceLink(text: text, onTap: open),
+              if (next != null && name != null)
+                PerformanceLink(
+                  text: name,
+                  onTap: next,
+                  leading: PerformanceFlag(
+                    actions.nextPlayerFederation ?? '',
+                    height: 14.sp,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How wide [text] will be drawn here.
+double performanceTextWidth(
+  BuildContext context,
+  String text,
+  TextStyle style,
+) {
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: drawnTextStyle(context, style)),
+    textDirection: TextDirection.ltr,
+    textScaler: MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width;
+}

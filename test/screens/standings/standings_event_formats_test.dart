@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/screens/favorites/story/favorite_story.dart'
+    show shortEventName;
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/standings_builder.dart';
 import 'package:chessever2/screens/standings/team_standings_builder.dart';
@@ -489,5 +491,15 @@ void main() {
       signature(row(name: 'Festival | Standard')),
       isNot(signature(row())),
     );
+  });
+
+  // Favorites told a nine-year-old's parents that she played the World Rapid.
+  test('the children’s championships are not called the World Rapid', () {
+    const youth = 'FIDE World Rapid and Blitz U7-U17 Chess Championships 2026';
+    expect(shortEventName('$youth | Rapid | G09'), 'World U9 Girls Rapid');
+    expect(shortEventName('$youth | Blitz | O17'), 'World U17 Blitz');
+    const open = 'FIDE World Rapid & Blitz Championships 2026';
+    expect(shortEventName('$open | Rapid | Open'), 'World Rapid');
+    expect(shortEventName('$open | Blitz | Women'), 'Women’s World Blitz');
   });
 }
