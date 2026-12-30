@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
@@ -168,6 +169,7 @@ class GameCard extends ConsumerWidget {
                 label: 'Share',
                 onSelected: () => onShare?.call(game),
               ),
+            ...headToHeadMenuActions(context, game),
             if (spaceDraft != null)
               spaceMenuAction(context: context, ref: ref, draft: spaceDraft),
           ],

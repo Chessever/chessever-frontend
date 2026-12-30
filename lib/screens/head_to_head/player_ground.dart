@@ -39,12 +39,16 @@ String wholePhoto(String url) => url.replaceFirst(
 );
 
 /// The ground a player stands on: the colour of their shirt, or their own
-/// fallback while there is no photo.
-Color watchGround(WidgetRef ref, PlayerCard player) {
+/// fallback while there is no photo. Set [whole] to false on square-avatar
+/// surfaces (`FaceSquare`) so both the avatar and shirt sampler share one
+/// transformed CDN image.
+Color watchGround(WidgetRef ref, PlayerCard player, {bool whole = true}) {
   final url = ref.watch(playerPhotoProvider(player.fideId)).valueOrNull;
   final shirt = url == null || url.isEmpty
       ? null
-      : ref.watch(shirtColorProvider(url)).valueOrNull;
+      : ref
+            .watch(shirtColorProvider(whole ? wholePhoto(url) : url))
+            .valueOrNull;
   return shirt ?? groundFor(eventPlayerKey(player));
 }
 

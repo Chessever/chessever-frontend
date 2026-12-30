@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -6,19 +7,41 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+const _maxShirtColorEntries = 200;
+final _shirtColorCache = LinkedHashMap<String, Color>();
+
+String _colorCacheKey(String url) => url.split('?').first;
+
 /// The ground behind a player's photo: the main colour of their shirt, so
 /// a photo that ends goes on in its own colour. Null until it is known.
 final shirtColorProvider = FutureProvider.autoDispose.family<Color?, String>((
   ref,
   url,
 ) async {
+  final key = _colorCacheKey(url);
+  final cached = _shirtColorCache[key];
+  if (cached != null) {
+    // Refresh LRU order.
+    _shirtColorCache.remove(key);
+    _shirtColorCache[key] = cached;
+    return cached;
+  }
   final image = await _small(CachedNetworkImageProvider(url));
   if (image == null) return null;
   try {
     final bytes = await image.toByteData();
     if (bytes == null) return null;
-    ref.keepAlive();
-    return shirtColor(bytes.buffer.asUint8List(), image.width, image.height);
+    final color = shirtColor(
+      bytes.buffer.asUint8List(),
+      image.width,
+      image.height,
+    );
+    _shirtColorCache.remove(key);
+    if (_shirtColorCache.length >= _maxShirtColorEntries) {
+      _shirtColorCache.remove(_shirtColorCache.keys.first);
+    }
+    _shirtColorCache[key] = color;
+    return color;
   } finally {
     image.dispose();
   }

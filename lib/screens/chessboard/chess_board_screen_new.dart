@@ -1,3 +1,5 @@
+import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_screen.dart';
 import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/toby/toby_board_request.dart';
@@ -16902,14 +16904,19 @@ class _EventInfoSheet extends ConsumerWidget {
         ],
 
         // Players section
-        SizedBox(height: 8.h),
-        Text(
-          'Players',
-          style: AppTypography.textSmMedium.copyWith(
-            color: context.textInk(0.6),
+        HeadToHeadHeading(
+          above: 8.h,
+          below: 12.h,
+          heading: Text(
+            'Players',
+            style: AppTypography.textSmMedium.copyWith(
+              color: context.textInk(0.6),
+            ),
           ),
+          onOpen: canOpenHeadToHead(game)
+              ? () => unawaited(HeadToHeadScreen.open(context, game))
+              : null,
         ),
-        SizedBox(height: 12.h),
         // White player
         _buildPlayerRow(context, game.whitePlayer, 'White'),
         SizedBox(height: 8.h),
@@ -17181,14 +17188,19 @@ class _EventInfoSheet extends ConsumerWidget {
         if (aboutModel.location.isNotEmpty)
           _buildLocationRow(aboutModel.location, locationService),
         // Players section with game players highlighted
-        SizedBox(height: 16.h),
-        Text(
-          'Players',
-          style: AppTypography.textSmMedium.copyWith(
-            color: context.textInk(0.6),
+        HeadToHeadHeading(
+          above: 16.h,
+          below: 8.h,
+          heading: Text(
+            'Players',
+            style: AppTypography.textSmMedium.copyWith(
+              color: context.textInk(0.6),
+            ),
           ),
+          onOpen: canOpenHeadToHead(game)
+              ? () => unawaited(HeadToHeadScreen.open(context, game))
+              : null,
         ),
-        SizedBox(height: 8.h),
         // White player
         _buildPlayerRow(context, game.whitePlayer, 'White'),
         SizedBox(height: 8.h),

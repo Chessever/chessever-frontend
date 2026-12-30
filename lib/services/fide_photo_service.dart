@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -48,6 +50,57 @@ class FidePhotoService {
   /// Confirmed-absent: the edge function reported no photo for this player.
   /// Persists for the session.
   static final Set<String> _confirmedAbsent = {};
+
+  /// Client-side rate limit matching the edge function's PER_IP_LIMIT (20 / 10s).
+  static const int _maxConcurrent = 4;
+  static const int _windowLimit = 16;
+  static const Duration _windowDuration = Duration(milliseconds: 10500);
+  static int _activeCount = 0;
+  static final Queue<DateTime> _windowHits = Queue<DateTime>();
+  static final Queue<Completer<void>> _waiters = Queue<Completer<void>>();
+
+  /// Whether the edge function has already confirmed no photo exists.
+  static bool isConfirmedAbsent(String fideId) =>
+      _confirmedAbsent.contains(fideId);
+
+  /// The cached photo URL for [fideId], if already resolved this session.
+  static String? cachedPhotoUrl(String fideId) => _urlCache[fideId];
+
+  static Future<void> _acquireSlot() async {
+    while (true) {
+      while (_activeCount >= _maxConcurrent) {
+        final waiter = Completer<void>();
+        _waiters.addLast(waiter);
+        await waiter.future;
+      }
+      final now = DateTime.now();
+      while (_windowHits.isNotEmpty &&
+          now.difference(_windowHits.first) >= _windowDuration) {
+        _windowHits.removeFirst();
+      }
+      if (_windowHits.length >= _windowLimit) {
+        final remaining = _windowDuration - now.difference(_windowHits.first);
+        if (remaining > Duration.zero) {
+          await Future<void>.delayed(remaining);
+        }
+        continue;
+      }
+      _activeCount++;
+      _windowHits.addLast(now);
+      return;
+    }
+  }
+
+  static void _releaseSlot() {
+    if (_activeCount > 0) _activeCount--;
+    while (_waiters.isNotEmpty && _activeCount < _maxConcurrent) {
+      final waiter = _waiters.removeFirst();
+      if (!waiter.isCompleted) {
+        waiter.complete();
+        break;
+      }
+    }
+  }
 
   /// Transient failures in a row, and when the last one was.
   static final Map<String, ({int count, DateTime at})> _transientFailures = {};
@@ -110,6 +163,7 @@ class FidePhotoService {
     String fideId, {
     required bool forceRefresh,
   }) async {
+    await _acquireSlot();
     try {
       final response = await Supabase.instance.client.functions.invoke(
         'fetch-fide-photo-webp',
@@ -139,6 +193,12 @@ class FidePhotoService {
           return null;
         }
 
+        // Rate-limited responses return an unverified URL without checking
+        // storage; return it for this call without pinning it for the session.
+        if (data['source'] == 'rate_limited') {
+          return url;
+        }
+
         _markResolved(fideId, url);
         return url;
       }
@@ -147,11 +207,29 @@ class FidePhotoService {
       debugPrint('FIDE photo error (${response.status}): ${response.data}');
     } catch (e) {
       debugPrint('Failed to fetch FIDE photo for $fideId: $e');
+    } finally {
+      _releaseSlot();
     }
 
     _markTransientFailure(fideId);
     return null;
   }
+
+  /// The photo we already keep of a player, straight from storage, or an
+  /// address that answers with an error when we keep none. For a crowd of
+  /// small faces, where a lookup for each would be too many.
+  static String storedPhotoUrl(int fideId) =>
+      Supabase.instance.client.storage
+          .from('player-photos')
+          .getPublicUrl(
+            'fide/$fideId.jpg',
+            transform: const TransformOptions(
+              width: 300,
+              height: 300,
+              resize: ResizeMode.cover,
+              quality: 80,
+            ),
+          );
 
   static void _markResolved(String fideId, String url) {
     _urlCache[fideId] = url;
@@ -186,6 +264,7 @@ class FidePhotoService {
     _urlCache.clear();
     _confirmedAbsent.clear();
     _transientFailures.clear();
+    _windowHits.clear();
     debugPrint('FidePhotoService: Cache cleared');
   }
 

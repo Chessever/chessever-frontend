@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_round_name.dart';
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart'
@@ -23,6 +24,7 @@ Future<void> showKnockoutMatchSheet({
   required BuildContext context,
   required KnockoutMatch match,
   required ValueChanged<Games> onGameTap,
+  VoidCallback? onHeadToHead,
 }) async {
   await showGlassModalBottomSheet<void>(
     context: context,
@@ -37,15 +39,28 @@ Future<void> showKnockoutMatchSheet({
               (_) => onGameTap(game),
             );
           },
+          onHeadToHead: onHeadToHead == null
+              ? null
+              : () {
+                  Navigator.of(sheetContext).pop();
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => onHeadToHead(),
+                  );
+                },
         ),
   );
 }
 
 class _KnockoutMatchSheet extends StatelessWidget {
-  const _KnockoutMatchSheet({required this.match, required this.onGameTap});
+  const _KnockoutMatchSheet({
+    required this.match,
+    required this.onGameTap,
+    this.onHeadToHead,
+  });
 
   final KnockoutMatch match;
   final ValueChanged<Games> onGameTap;
+  final VoidCallback? onHeadToHead;
 
   @override
   Widget build(BuildContext context) {
@@ -106,41 +121,46 @@ class _KnockoutMatchSheet extends StatelessWidget {
                 child: _AggregateCard(match: match),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(18, 2, 18, 8),
-                child: Row(
-                  children: [
-                    Text(
-                      'Games',
-                      style: TextStyle(
-                        fontFamily: 'InterDisplay',
-                        color: colors.textPrimary,
-                        fontSize: 13,
-                        height: 1,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceRecessed,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        '${match.games.length}',
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: HeadToHeadHeading(
+                  above: 2,
+                  below: 8,
+                  onOpen: onHeadToHead,
+                  heading: Row(
+                    children: [
+                      Text(
+                        'Games',
                         style: TextStyle(
                           fontFamily: 'InterDisplay',
-                          color: colors.textSecondary,
-                          fontSize: 10,
+                          color: colors.textPrimary,
+                          fontSize: 13,
                           height: 1,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 7),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: colors.surfaceRecessed,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${match.games.length}',
+                          style: TextStyle(
+                            fontFamily: 'InterDisplay',
+                            color: colors.textSecondary,
+                            fontSize: 10,
+                            height: 1,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               Flexible(
@@ -511,7 +531,6 @@ String _scoreLabel(double score) {
 /// or decider ("Game 5 · Tiebreak"). Otherwise legs are counted by kind:
 /// "Game 2", "Tiebreak 1", "Rapid tiebreak 2". The kind is read from the
 /// round slug in any language ("esitlik-bozma-maclar", "desempate").
-@visibleForTesting
 String knockoutMatchLegLabel(List<Games> games, int index) {
   final kinds = [for (final game in games) _legKindOf(game)];
   final kind = kinds[index];

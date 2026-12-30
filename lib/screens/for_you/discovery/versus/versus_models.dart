@@ -54,6 +54,13 @@ class VersusPair {
 
   bool get isValid => a != b;
 
+  /// Canonical ordering by numeric FIDE id so (A, B) and (B, A) share fetches.
+  bool get isReversedCanonical => (a.fideId ?? 0) > (b.fideId ?? 0);
+
+  VersusPair get canonical => isReversedCanonical ? VersusPair(b, a) : this;
+
+  String get canonicalKey => '${canonical.a.id}:${canonical.b.id}';
+
   @override
   bool operator ==(Object other) =>
       other is VersusPair && other.a == a && other.b == b;
@@ -79,6 +86,9 @@ class VersusTally {
     draws: draws + other.draws,
     bWins: bWins + other.bWins,
   );
+
+  /// This tally seen from the opposite side.
+  VersusTally flipped() => VersusTally(aWins: bWins, draws: draws, bWins: aWins);
 
   /// This tally with [part] of it taken out, never below nothing.
   VersusTally without(VersusTally part) => VersusTally(
@@ -223,6 +233,30 @@ class VersusScore {
     counted: {},
   );
 
+  /// This score seen from side B instead of side A.
+  VersusScore flipped() => VersusScore(
+    total: total.flipped(),
+    byPool: {for (final e in byPool.entries) e.key: e.value.flipped()},
+    // Canonical A-as-White is reversed A-as-Black, with wins/losses flipped.
+    aAsWhite: aAsBlack.flipped(),
+    aAsBlack: aAsWhite.flipped(),
+    counted: counted,
+  );
+
+  /// Two scores of the same matchup over different games.
+  VersusScore operator +(VersusScore other) => VersusScore(
+    total: total + other.total,
+    byPool: {
+      for (final pool in {...byPool.keys, ...other.byPool.keys})
+        pool:
+            (byPool[pool] ?? const VersusTally()) +
+            (other.byPool[pool] ?? const VersusTally()),
+    },
+    aAsWhite: aAsWhite + other.aAsWhite,
+    aAsBlack: aAsBlack + other.aAsBlack,
+    counted: {...counted, ...other.counted},
+  );
+
   /// Scores [games] for [pair]. A game counts when it is finished, was
   /// played over the board (a forfeit or a result with no move does not,
   /// [isUnplayedGame]), and has side A on one colour and side B on the
@@ -333,6 +367,16 @@ class VersusArchiveGame {
   final String? site;
 
   bool get bWon => !aWon && !drawn;
+
+  /// This archive game seen from side B instead of side A.
+  VersusArchiveGame flipped() => VersusArchiveGame(
+    card: card,
+    format: format,
+    aWon: bWon,
+    drawn: drawn,
+    aWhite: aWhite == null ? null : !aWhite!,
+    site: site,
+  );
 }
 
 /// The finished games of archive [rows], one per id.
@@ -381,6 +425,86 @@ VersusScore versusScoreOfArchive(Iterable<VersusArchiveGame> games) {
 /// side A's `color` and `outcome`; a row with no outcome is left out.
 VersusScore versusScoreFromArchive(Iterable<Map<String, dynamic>> rows) =>
     versusScoreOfArchive(versusArchiveGames(rows));
+
+/// The day a broadcast game was played. Multi-month leagues can run months
+/// past [dateStart], while a replayed old broadcast can stamp today's date
+/// far before or more than a year after [dateStart].
+DateTime? versusPlayedOn(GamesTourModel game) {
+  final day = game.gameDay ?? game.lastMoveTime;
+  final start = game.dateStart;
+  if (day == null || start == null) return day ?? start;
+  final diff = day.difference(start).inDays;
+  return diff < -31 || diff > 365 ? null : day;
+}
+
+/// The finished [broadcasts] of [pair] that [archive] does not have yet.
+///
+/// The archive gets a game days after it was played, so a score read from it
+/// alone misses this week's games. Games within 14 days before [archive]'s
+/// newest game enter dedup too, so same-day blitz games and out-of-order
+/// recent events are never dropped while already-archived rows match 1-to-1.
+/// The two carry no shared id, so a broadcast game is the archive's when side
+/// A had the same colour and result within a day of it, or within two weeks
+/// in the same format (some archive events carry their first day on every
+/// game). Each archive game stands for one broadcast game, or a blitz match
+/// would lose games.
+///
+/// [event] holds the ids of the event open on screen: its games are always
+/// in the score, whatever the archive's newest day.
+List<GamesTourModel> versusGamesNotInArchive(
+  VersusPair pair,
+  List<VersusArchiveGame> archive,
+  Iterable<GamesTourModel> broadcasts, {
+  Set<String> event = const {},
+}) {
+  DateTime dayOf(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+  DateTime? newest;
+  for (final row in archive) {
+    final played = row.card.lastMoveTime;
+    if (played == null) continue;
+    final day = dayOf(played);
+    if (newest == null || day.isAfter(newest)) newest = day;
+  }
+  final cutoff = newest?.subtract(const Duration(days: 14));
+  final seen = <String>{};
+  var left = <(GamesTourModel, DateTime?)>[];
+  for (final game in broadcasts) {
+    if (!versusCountsGame(game) || !seen.add(game.gameId)) continue;
+    final played = versusPlayedOn(game);
+    final day = played == null ? null : dayOf(played);
+    if (event.contains(game.gameId) ||
+        day != null && cutoff != null && !day.isBefore(cutoff)) {
+      left.add((game, day));
+    }
+  }
+  final open = [...archive];
+  // Near days first, so a loose match never takes another game's row.
+  for (final near in [true, false]) {
+    left = left.where((candidate) {
+      final (game, day) = candidate;
+      if (day == null) return true;
+      final aWhite = pair.a.holds(game.whitePlayer);
+      final drawn = game.gameStatus == GameStatus.draw;
+      final aWon =
+          !drawn && (game.gameStatus == GameStatus.whiteWins) == aWhite;
+      final at = open.indexWhere((row) {
+        final played = row.card.lastMoveTime;
+        if (played == null || row.drawn != drawn || row.aWon != aWon) {
+          return false;
+        }
+        if (row.aWhite != null && row.aWhite != aWhite) return false;
+        final apart = dayOf(played).difference(day).inDays.abs();
+        return near
+            ? apart <= 1
+            : apart <= 14 && row.format == versusBroadcastFormat(game);
+      });
+      if (at < 0) return true;
+      open.removeAt(at);
+      return false;
+    }).toList();
+  }
+  return [for (final (game, _) in left) game];
+}
 
 /// What narrows a matchup: the search's words and the filter sheet. Both
 /// narrow the score and the games under it alike, so the card always
@@ -477,7 +601,11 @@ class VersusNarrowing {
     final aWhite = pair.a.holds(game.whitePlayer)
         ? true
         : (pair.a.holds(game.blackPlayer) ? false : null);
-    final day = game.dateStart ?? game.gameDay ?? game.lastMoveTime;
+    final day =
+        versusPlayedOn(game) ??
+        game.dateStart ??
+        game.gameDay ??
+        game.lastMoveTime;
     return _format(versusBroadcastFormat(game)) &&
         _year(day) &&
         _online(game.isOnline) &&
@@ -494,11 +622,6 @@ class VersusNarrowing {
         ]);
   }
 }
-
-/// The day a game was played, by the order the games of a matchup are listed
-/// in; null when nobody knows.
-DateTime? versusPlayedOn(GamesTourModel game) =>
-    game.dateStart ?? game.gameDay ?? game.lastMoveTime;
 
 /// Whether a game goes into a Versus score: finished, with a move played,
 /// and not a forfeit.

@@ -112,9 +112,14 @@ class EventStarReminder extends ConsumerStatefulWidget {
     super.key,
     required this.broadcast,
     required this.kinds,
+    this.heart = false,
   });
 
   final GroupBroadcast broadcast;
+
+  /// Drawn with a heart, as following somebody is everywhere else, and in
+  /// those words.
+  final bool heart;
 
   /// The time controls the event is played at.
   final Set<TimeControlBucket> kinds;
@@ -183,6 +188,7 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final id = widget.broadcast.id;
+    final heart = widget.heart;
     final stars = ref.watch(favoriteEventsProvider);
     // Not drawn as unstarred while the stars are still being read.
     if (!stars.hasValue && stars.isLoading) return SizedBox(height: 52.h);
@@ -196,14 +202,14 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
       final ink = colors.inkOnAccent;
       return Semantics(
         button: true,
-        label: 'Star and remind me',
+        label: heart ? 'Follow this event' : 'Star and remind me',
         excludeSemantics: true,
         onTap: _busy ? null : () => unawaited(_toggleStar()),
         child: AppButton(
-          text: 'Star and remind me',
+          text: heart ? 'Follow this event' : 'Star and remind me',
           isLoading: _busy,
           icon: SvgWidget(
-            SvgAsset.starIcon,
+            heart ? SvgAsset.favouriteIcon2 : SvgAsset.starIcon,
             height: 20.sp,
             width: 20.sp,
             colorFilter: ColorFilter.mode(ink, BlendMode.srcIn),
@@ -221,6 +227,7 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
       preferences: preferences,
       kinds: widget.kinds,
     );
+    final starred = heart ? 'Following' : 'Starred';
     final kindNames = [
       for (final kind in TimeControlBucket.values)
         if (silent.contains(kind))
@@ -228,21 +235,21 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
     ].join(' and ');
     final (title, note) = switch (hold) {
       StarAlertsHold.none => (
-        'Starred. Alerts on',
+        '$starred. Alerts on',
         starAlertsNote(eventAlertsOf(star, preferences)),
       ),
       StarAlertsHold.phone => (
-        'Starred. No alerts yet',
+        '$starred. No alerts yet',
         'Notifications are off on this phone',
       ),
       StarAlertsHold.choice => (
-        'Starred. No alerts yet',
+        '$starred. No alerts yet',
         'Alerts are off for this event',
       ),
       StarAlertsHold.timeControl =>
         silent.length == widget.kinds.length
-            ? ('Starred. No alerts yet', '$kindNames alerts are off')
-            : ('Starred. Alerts on', '$kindNames alerts are off'),
+            ? ('$starred. No alerts yet', '$kindNames alerts are off')
+            : ('$starred. Alerts on', '$kindNames alerts are off'),
     };
     final on = hold == StarAlertsHold.none;
     return Container(
@@ -256,12 +263,12 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
       child: Row(
         children: [
           IconButton(
-            tooltip: 'Remove star',
+            tooltip: heart ? 'Unfollow' : 'Remove star',
             onPressed: _busy ? null : () => unawaited(_toggleStar()),
             constraints: const BoxConstraints.tightFor(width: 44, height: 44),
             padding: EdgeInsets.zero,
             icon: SvgWidget(
-              SvgAsset.starFilledIcon,
+              heart ? SvgAsset.favouriteRedIcon : SvgAsset.starFilledIcon,
               height: 20.sp,
               width: 20.sp,
               preserveOriginalColors: true,
@@ -299,7 +306,13 @@ class _EventStarReminderState extends ConsumerState<EventStarReminder> {
                 : () => unawaited(
                     on ? _toggleStar() : _turnOn(star, hold, silent),
                   ),
-            child: Text(on ? 'Unstar' : 'Turn on'),
+            child: Text(
+              on
+                  ? heart
+                        ? 'Unfollow'
+                        : 'Unstar'
+                  : 'Turn on',
+            ),
           ),
         ],
       ),

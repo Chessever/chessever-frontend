@@ -673,6 +673,39 @@ GamesTourModel watchLiveGamePosition(
   return ref.watch(liveGamePositionProvider(params)) ?? positionedGame;
 }
 
+/// Watches only whether a live game started or finished, ignoring clock ticks
+/// and moves after move 1 so outer screens do not rebuild on every move.
+GamesTourModel watchLiveGameLifecycle(
+  WidgetRef ref,
+  GamesTourModel game, {
+  LiveGamesBatchKey? batchKey,
+  bool streamEnabled = true,
+}) {
+  if (!TickerMode.valuesOf(ref.context).enabled) return game;
+  _preloadVideo(ref, game);
+  game = watchHydratedTourCard(ref, game);
+  final positionedGame = watchHydratedGamebaseCard(ref, game);
+  _ensureBaseGame(ref, positionedGame);
+  final params = _liveWatchParamsForGame(
+    game: positionedGame,
+    batchKey: batchKey,
+    streamEnabled: streamEnabled,
+  );
+  final fallback = (
+    positionedGame.hasStarted,
+    positionedGame.gameStatus,
+    positionedGame.effectiveGameStatus,
+  );
+  ref.watch(
+    liveGamePositionProvider(params).select(
+      (live) => live == null
+          ? fallback
+          : (live.hasStarted, live.gameStatus, live.effectiveGameStatus),
+    ),
+  );
+  return ref.read(liveGamePositionProvider(params)) ?? positionedGame;
+}
+
 GamesTourModel watchHydratedGamebaseCard(WidgetRef ref, GamesTourModel game) {
   if (!shouldHydrateGamebaseCard(game)) return game;
   return ref.watch(hydratedGamebaseCardProvider(game)).valueOrNull ?? game;
