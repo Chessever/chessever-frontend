@@ -101,42 +101,47 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
     return start;
   }
 
-  /// The filter over a round (what to watch) the list was last built with,
-  /// and where every game stood before it.
+  /// The filter over a round (what to watch) the list stands for, and where
+  /// every game stood before it.
   WatchedFilter? _watched;
   ({String roundId, ListResumePoint? point})? _beforeWatch;
-  ListResumePoint? _afterWatch;
 
-  /// Where every game starts once a filter is taken off: the reader's place
-  /// before it, or the round they went to meanwhile.
-  ListResumePoint? _startAfterWatch(WatchedFilter? watched) {
+  /// A filter starts at its top. Once it is taken off, every game is back at
+  /// the reader's place before it, or at the round they went to meanwhile.
+  void _onWatchedFilter(WatchedFilter? _, WatchedFilter? watched) {
+    // A search shows its hits, whatever filter waits under it.
+    if (ref.read(gamesTourScreenProvider).valueOrNull?.isSearchMode ?? false) {
+      return;
+    }
     final was = _watched;
     _watched = watched;
+    // Its boards may have changed: the reader stays where they are.
+    if (was?.filter == watched?.filter && was?.roundId == watched?.roundId) {
+      return;
+    }
+    final scroll = ref.read(
+      gamesTourScrollProvider(ref.read(gamesTourScrollScopeProvider)).notifier,
+    );
+    ListResumePoint? start;
     if (was == null && watched != null) {
-      final scopeId = ref.read(gamesTourScrollScopeProvider);
       _beforeWatch = (
         roundId: watched.roundId,
-        point: ListResumePoint.capture(
-          ref
-              .read(gamesTourScrollProvider(scopeId).notifier)
-              .itemPositionsListener,
-        ),
+        point: ListResumePoint.capture(scroll.itemPositionsListener),
       );
     } else if (was != null && watched == null) {
       final before = _beforeWatch;
       final roundId = ref.read(gamesTourRoundOnScreenProvider) ?? was.roundId;
-      final header = ref
-          .read(gamesTourListPresentationProvider)
-          .layout
-          .roundHeaderIndex(roundId);
-      _afterWatch = before?.roundId == roundId
-          ? before?.point
-          : header == null
-          ? null
-          : ListResumePoint(index: header, alignment: 0);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _afterWatch = null);
+      if (before?.roundId == roundId) {
+        start = before?.point;
+      } else if (ref
+              .read(gamesTourListPresentationProvider)
+              .layout
+              .roundHeaderIndex(roundId)
+          case final header? when header > 0) {
+        start = ListResumePoint(index: header, alignment: 0);
+      }
     }
-    return watched == null ? _afterWatch : null;
+    scroll.jumpForFilter(start);
   }
 
   /// A round without filters (a small one) lets go of the picked one, so it
@@ -155,6 +160,8 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
   Widget build(BuildContext context) {
     super.build(context);
     ref.listen<WatchedRound?>(whatToWatchRoundProvider, _onWatchRound);
+    ref.listen<WatchedFilter?>(whatToWatchFilterProvider, _onWatchedFilter);
+    ref.watch(eventShieldsPrefetchProvider);
     // The tab holds the filters, not the list: a search without hits takes the
     // list away, and the picked filter and the shields must outlast it.
     if (ref.watch(whatToWatchTourIdProvider) case final tourId?) {
@@ -215,11 +222,6 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
             } else {
               useNormalMode = effectiveMode == GamesTourScreenMode.normal;
             }
-            // A search shows its hits, whatever filter waits under it.
-            final afterWatch = data.isSearchMode
-                ? null
-                : _startAfterWatch(ref.watch(whatToWatchFilterProvider));
-
             final list = RefreshIndicator(
               onRefresh: _handleRefresh,
               color: context.colors.textPrimaryMuted,
@@ -230,7 +232,7 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
                   ? GamesTourContentBody(
                       gamesScreenModel: data,
                       gamesListViewMode: gamesListViewMode,
-                      startAt: startAt ?? afterWatch,
+                      startAt: startAt,
                     )
                   : GroupEventGamesTourContentBody(
                       gamesScreenModel: data,

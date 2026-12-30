@@ -50,8 +50,10 @@ class GamesTourContentBody extends ConsumerWidget {
         .read(gamesTourScrollProvider(scopeId).notifier)
         .itemPositionsListener;
 
-    final watched = ref.watch(whatToWatchFilterProvider);
-    if (watched != null && presentation.layout.orderedGames.isEmpty) {
+    final watched = presentation.layout.orderedGames.isEmpty
+        ? ref.watch(whatToWatchFilterProvider)
+        : null;
+    if (watched != null) {
       return SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         child: SearchNoMatches(
@@ -67,10 +69,10 @@ class GamesTourContentBody extends ConsumerWidget {
       // A search's hits and every game are two lists: the hits start at
       // their top, and every game comes back where the reader left it
       // ([startAt]). Opening or closing a search with nothing searched keeps
-      // this very list. So does a filter over a round (what to watch).
+      // this very list. So does a filter over a round (what to watch): the
+      // tab moves the list it has ([GamesTourScreen]).
       key: ValueKey(
-        'games_list_${gamesListViewMode.name}_search_$isSearchMode'
-        '_watch_${watched?.filter.name}_${watched?.roundId}',
+        'games_list_${gamesListViewMode.name}_search_$isSearchMode',
       ),
       startAt: startAt,
       gamesByRound: gamesByRound,
@@ -86,9 +88,18 @@ class GamesTourContentBody extends ConsumerWidget {
       },
     );
     final marksOf = ref.watch(whatToWatchTourIdProvider);
+    const none = WhatToWatchState();
     final marks = marksOf == null
-        ? const WhatToWatchState()
-        : ref.watch(whatToWatchProvider(marksOf));
+        ? (onFire: none.onFire, unbeaten: none.unbeaten, pool: none.pool)
+        : ref.watch(
+            whatToWatchProvider(marksOf).select(
+              (watch) => (
+                onFire: watch.onFire,
+                unbeaten: watch.unbeaten,
+                pool: watch.pool,
+              ),
+            ),
+          );
     return EventPlayerMarks(
       onFire: marks.onFire,
       unbeaten: marks.unbeaten,
