@@ -40,6 +40,7 @@ class VersusMatchupCard extends ConsumerStatefulWidget {
     required this.onClearNarrowing,
     required this.loading,
     required this.onPick,
+    this.onHintDone,
   });
 
   final VersusSide? a;
@@ -66,6 +67,10 @@ class VersusMatchupCard extends ConsumerStatefulWidget {
   final VoidCallback? onClearNarrowing;
   final bool loading;
   final ValueChanged<int> onPick;
+
+  /// Set while a first-time reader is shown that a photo changes its player;
+  /// called when the showing is over.
+  final VoidCallback? onHintDone;
 
   @override
   ConsumerState<VersusMatchupCard> createState() => _VersusMatchupCardState();
@@ -292,6 +297,8 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
                 half(1, b, right),
               ],
             ),
+            if (widget.onHintDone case final done? when a != null && b != null)
+              Positioned.fill(child: _ChangeHint(onDone: done)),
             if (a == null || b == null)
               const Center(child: IgnorePointer(child: _Seam())),
           ],
@@ -788,16 +795,187 @@ class _Half extends StatelessWidget {
               ),
             ),
             SizedBox(height: 10.h),
-            Text(
-              _placeholder,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: discoveryType(context, DiscoveryType.title),
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8.w),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  'Tap to add player',
+                  maxLines: 1,
+                  style: discoveryType(context, DiscoveryType.title),
+                ),
+              ),
             ),
             SizedBox(height: 18.h),
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Played once, to somebody new: a finger comes in, taps the opponent's photo
+/// twice, and a line says what that does. It lets every touch through.
+class _ChangeHint extends StatefulWidget {
+  const _ChangeHint({required this.onDone});
+
+  final VoidCallback onDone;
+
+  @override
+  State<_ChangeHint> createState() => _ChangeHintState();
+}
+
+class _ChangeHintState extends State<_ChangeHint>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _play = AnimationController(
+    vsync: this,
+    // Its length is reading time, also where the phone asks for less motion.
+    animationBehavior: AnimationBehavior.preserve,
+    duration: const Duration(milliseconds: 4600),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _play.forward().whenComplete(() {
+      if (mounted) widget.onDone();
+    });
+  }
+
+  @override
+  void dispose() {
+    _play.dispose();
+    super.dispose();
+  }
+
+  static double _part(double t, double from, double to, [Curve? curve]) =>
+      (curve ?? Curves.linear).transform(
+        ((t - from) / (to - from)).clamp(0.0, 1.0),
+      );
+
+  /// When the finger touches the photo.
+  static const _taps = [.24, .56];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final still = MediaQuery.disableAnimationsOf(context);
+    final words = Semantics(
+      liveRegion: true,
+      child: DecoratedBox(
+        key: const ValueKey('versus_change_hint'),
+        decoration: BoxDecoration(
+          color: colors.brand,
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x73000000),
+              blurRadius: 16,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 7.h),
+          child: Text(
+            'Tap to change player',
+            maxLines: 1,
+            style: AppTypography.textSmBold.copyWith(
+              height: 18 / 14,
+              letterSpacing: 0,
+              color: colors.inkOnAccent,
+            ),
+          ),
+        ),
+      ),
+    );
+    return IgnorePointer(
+      child: LayoutBuilder(
+        builder: (context, box) {
+          // Where the fingertip lands: the opponent's photo, under the face.
+          final at = Offset(box.maxWidth * .75, box.maxHeight * .56);
+          return AnimatedBuilder(
+            animation: _play,
+            builder: (context, _) {
+              final t = _play.value;
+              final leave = 1 - _part(t, .92, 1);
+              final come = still ? 1.0 : _part(t, 0, .18, Curves.easeOutCubic);
+              final press = still
+                  ? 0.0
+                  : _taps
+                        .map((tap) => 1 - ((t - tap).abs() / .045))
+                        .fold(0.0, math.max);
+              final said = still
+                  ? 1.0
+                  : _part(t, _taps.first, _taps.first + .08, Curves.easeOut);
+              return Opacity(
+                opacity: leave,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (!still)
+                      for (final tap in _taps)
+                        if (t > tap && t < tap + .2)
+                          _ripple(at, _part(t, tap, tap + .2)),
+                    Positioned(
+                      // The fingertip of the glyph, not its middle.
+                      left: at.dx - 21 + 34 * (1 - come),
+                      top: at.dy - 9 + 46 * (1 - come),
+                      child: Opacity(
+                        opacity: come,
+                        child: Transform.scale(
+                          scale: 1.08 - .2 * press,
+                          alignment: const Alignment(-.12, -.6),
+                          child: const Icon(
+                            Icons.touch_app_rounded,
+                            size: 48,
+                            color: Colors.white,
+                            shadows: [
+                              Shadow(color: Color(0xB3000000), blurRadius: 12),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 8.w,
+                      left: 8.w,
+                      top: at.dy - 62.h + 6 * (1 - said),
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Opacity(
+                          opacity: said,
+                          child: CappedTextScale(child: words),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _ripple(Offset at, double t) {
+    final size = 24 + 76 * Curves.easeOutCubic.transform(t);
+    return Positioned(
+      left: at.dx - size / 2,
+      top: at.dy - size / 2,
+      width: size,
+      height: size,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.white.withValues(alpha: .28 * (1 - t)),
+          border: Border.all(
+            width: 2,
+            color: Colors.white.withValues(alpha: .9 * (1 - t)),
+          ),
+        ),
+      ),
     );
   }
 }

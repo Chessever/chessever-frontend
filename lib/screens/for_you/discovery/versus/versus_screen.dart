@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/screens/collections/event_view_shell.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_matchup.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
@@ -27,6 +29,7 @@ import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Head to Head (Versus in code): the score of two players, with the games
 /// behind that score listed below it.
@@ -232,11 +235,44 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
     }
   }
 
+  /// Shown once in the life of the app, to somebody who has not changed a
+  /// player yet: any touch puts it away.
+  static const _hintSeenKey = 'versus_change_hint_seen';
+  bool _hint = false;
+  bool _hintAsked = false;
+
+  Future<void> _maybeHint() async {
+    if (_hintAsked) return;
+    _hintAsked = true;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_hintSeenKey) ?? false) return;
+    // The page and its score come first.
+    await Future<void>.delayed(const Duration(milliseconds: 900));
+    // Not under a sheet, and not once they have picked by themselves.
+    if (!mounted ||
+        !(ModalRoute.of(context)?.isCurrent ?? true) ||
+        (prefs.getBool(_hintSeenKey) ?? false)) {
+      _hintAsked = false;
+      return;
+    }
+    setState(() => _hint = true);
+    unawaited(prefs.setBool(_hintSeenKey, true));
+  }
+
+  void _putHintAway() {
+    if (_hint && mounted) setState(() => _hint = false);
+  }
+
   Future<void> _pick(int slot) async {
     final other = ref.read(versusSideProvider(1 - slot));
     final side = await pickVersusSide(context, exclude: other);
     if (side == null || !mounted) return;
     _side(slot).state = side;
+    unawaited(
+      SharedPreferences.getInstance().then(
+        (prefs) => prefs.setBool(_hintSeenKey, true),
+      ),
+    );
     // The second side completes the pair: ask at once, over the blur.
     final a = ref.read(versusSideProvider(0));
     final b = ref.read(versusSideProvider(1));
@@ -270,25 +306,35 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
       query: ref.watch(versusQueryProvider),
     );
     final loaded = result?.valueOrNull;
+    // Two players the reader did not pick: Discovery's matchup of the day.
+    if (pair != null && pair == widget.featured && loaded != null) {
+      unawaited(_maybeHint());
+    }
     final shown = loaded?.narrowed(pair!, narrowing);
     final slivers = <Widget>[
       SliverToBoxAdapter(
         child: Padding(
           padding: EdgeInsets.fromLTRB(hubGutter, 8.h, hubGutter, 12.h),
-          child: VersusMatchupCard(
-            a: a,
-            b: b,
-            result: loaded,
-            score: shown?.score,
-            games: shown?.games ?? const [],
-            narrowing: narrowing,
-            onFilter: (filter) =>
-                ref.read(versusFilterProvider.notifier).state = filter,
-            onClearNarrowing: _clearNarrowing,
-            loading: pair != null && result!.isLoading && loaded == null,
-            locked: locked,
-            onUnlock: _unlock,
-            onPick: _pick,
+          child: TapRegion(
+            // The hint lets every touch through, so all of them land here.
+            onTapInside: (_) => _putHintAway(),
+            onTapOutside: (_) => _putHintAway(),
+            child: VersusMatchupCard(
+              a: a,
+              b: b,
+              result: loaded,
+              score: shown?.score,
+              games: shown?.games ?? const [],
+              narrowing: narrowing,
+              onFilter: (filter) =>
+                  ref.read(versusFilterProvider.notifier).state = filter,
+              onClearNarrowing: _clearNarrowing,
+              loading: pair != null && result!.isLoading && loaded == null,
+              locked: locked,
+              onUnlock: _unlock,
+              onPick: _pick,
+              onHintDone: _hint ? _putHintAway : null,
+            ),
           ),
         ),
       ),

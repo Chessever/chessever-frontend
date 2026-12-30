@@ -835,6 +835,7 @@ class _HeadToHeadTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final read = ref.watch(discoveryMatchupProvider);
     final matchup = read.valueOrNull;
+    // The picture opens the two players on it.
     void open() =>
         unawaited(VersusScreen.open(context, featured: matchup?.pair));
 
@@ -849,7 +850,8 @@ class _HeadToHeadTile extends ConsumerWidget {
       tile: 'versus',
       position: 4,
       title: 'Head to Head',
-      onOpen: open,
+      // The title opens the page itself: two empty sides to fill.
+      onOpen: () => unawaited(VersusScreen.open(context)),
       child: _Picture(
         tile: 'versus',
         position: 4,
