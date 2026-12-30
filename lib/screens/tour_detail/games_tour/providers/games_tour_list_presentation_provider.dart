@@ -82,27 +82,18 @@ final gamesTourListPresentationProvider =
           ? watchEventServerLiveIds(ref.watch, grouped.liveScopes) ??
                 const <String>{}
           : const <String>{};
-      // What to watch leaves only its matching boards of one round. The rest
-      // stays in [GamesTourListPresentation.gamesByRound], which the live
-      // channels are grouped by: a filter opens none of its own.
-      final watched = ref.watch(whatToWatchFilterProvider);
+      // What to watch leaves only its matching boards, and no round without
+      // one. The rest stays in [GamesTourListPresentation.gamesByRound], which
+      // the live channels are grouped by: a filter opens and closes none.
+      final watched = ref.watch(whatToWatchGamesProvider);
       final layout = buildGamesTourFlattenedLayout(
         rounds: watched == null
             ? displayRounds
             : [
                 for (final round in displayRounds)
-                  if (round.id == watched.roundId) round,
+                  if (watched.containsKey(round.id)) round,
               ],
-        gamesByRound: watched == null
-            ? grouped.gamesByRound
-            : {
-                watched.roundId: [
-                  for (final game
-                      in grouped.gamesByRound[watched.roundId] ??
-                          const <GamesTourModel>[])
-                    if (watched.gameIds.contains(game.gameId)) game,
-                ],
-              },
+        gamesByRound: watched ?? grouped.gamesByRound,
         mode: viewMode,
         matchExpansionState:
             isSearchMode

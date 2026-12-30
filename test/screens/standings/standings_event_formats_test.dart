@@ -6,6 +6,8 @@ import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/favorites/story/favorite_story.dart'
     show shortEventName;
 import 'package:chessever2/screens/head_to_head/head_to_head_event.dart';
+import 'package:chessever2/screens/standings/performance/performance_event.dart';
+import 'package:chessever2/screens/standings/performance/performance_story.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/standings_builder.dart';
 import 'package:chessever2/screens/standings/team_standings_builder.dart';
@@ -657,5 +659,140 @@ void main() {
     const open = 'FIDE World Rapid & Blitz Championships 2026';
     expect(shortEventName('$open | Rapid | Open'), 'World Rapid');
     expect(shortEventName('$open | Blitz | Women'), 'Women’s World Blitz');
+  });
+
+  group('The performance card', () {
+    PlayerStandingModel standing(int id, String score) => PlayerStandingModel(
+      countryCode: '',
+      name: 'Player $id',
+      score: 2400,
+      scoreChange: 0,
+      matchScore: score,
+      fideId: id,
+    );
+    // Player 1 draws everything; three points for a win, one for a draw.
+    final games = [
+      _game('a', 1, 2, result: GameStatus.draw, round: 'round-1'),
+      _game('b', 3, 4, result: GameStatus.draw, round: 'round-1'),
+      _game('c', 1, 3, result: GameStatus.draw, round: 'round-2'),
+      _game('d', 2, 4, result: GameStatus.whiteWins, round: 'round-2'),
+      _game('e', 1, 4, result: GameStatus.draw, round: 'round-3'),
+      _game('f', 2, 3, result: GameStatus.whiteWins, round: 'round-3'),
+    ];
+    PerformanceEvent event({String? decidedIn, bool threePoints = true}) =>
+        PerformanceEvent.withPlaces(
+          name: 'Test',
+          format: '4-player round-robin',
+          standings: [
+            for (final (id, own, usual) in [
+              (2, '7 / 3', '2.5 / 3'),
+              (1, '3 / 3', '1.5 / 3'),
+              (3, '2 / 3', '1 / 3'),
+              (4, '2 / 3', '1 / 3'),
+            ])
+              standing(id, threePoints ? own : usual),
+          ],
+          games: games,
+          totalRounds: 3,
+          completed: true,
+          decidedIn: decidedIn,
+        );
+    PerformanceStory story(
+      PerformanceEvent event, {
+      int player = 1,
+      required double score,
+      int here = 3,
+    }) {
+      final mine = [
+        for (final game in games)
+          if (game.whitePlayer.fideId == player ||
+              game.blackPlayer.fideId == player)
+            game,
+      ];
+      return PerformanceStory(
+        player: 'Player $player',
+        playerTitle: null,
+        federation: '',
+        fideId: player,
+        games: [
+          for (final (index, game) in mine.take(here).indexed)
+            PerformanceGame(
+              index: index,
+              game: game,
+              isWhite: game.whitePlayer.fideId == player,
+              label: '',
+              score: game.gameStatus == GameStatus.draw ? .5 : 1,
+              unplayed: false,
+              myRating: 2400,
+              opponentRating: 2400,
+            ),
+        ],
+        event: event,
+        score: score,
+        scoreGames: 3,
+        performance: null,
+        ratingDiff: null,
+        rating: 2400,
+      );
+    }
+
+    test('does not call three points for a win a share of the games', () {
+      expect(event().hasOwnPoints, isTrue);
+      expect(story(event(), score: 3).isInPoints, isTrue);
+      expect(event(threePoints: false).hasOwnPoints, isFalse);
+      expect(
+        story(event(threePoints: false), score: 1.5).isInPoints,
+        isFalse,
+      );
+      // Two games the broadcast does not have may well have been won.
+      expect(story(event(), score: 2.5, here: 1).isInPoints, isFalse);
+    });
+
+    test('gives the title only where it is decided', () {
+      const open = 'World Blitz 2026 | Open';
+      const women = 'World Blitz 2026 | Women';
+      const sections = [open, women, '$open Knockout'];
+      expect(performanceDecidedIn(open, sections), isNotNull);
+      expect(performanceDecidedIn(women, sections), isNull);
+      expect(performanceDecidedIn('$open Knockout', sections), isNull);
+      // The women's playoffs settle nothing for the open group.
+      expect(
+        performanceDecidedIn('Cup | Group A', const [
+          'Cup | Group A',
+          'Cup | Women | Playoffs',
+        ]),
+        isNull,
+      );
+      expect(
+        story(event(), player: 2, score: 7).tone,
+        PerformanceTone.gold,
+      );
+      expect(
+        story(event(decidedIn: 'the knockout'), player: 2, score: 7).tone,
+        PerformanceTone.win,
+      );
+    });
+
+    test('ranks nobody across two groups that never meet', () {
+      List<PerformanceEntry> table({required bool meet}) =>
+          PerformanceEvent.withPlaces(
+            name: 'Test',
+            format: '2-player match',
+            standings: [
+              for (final id in [1, 3, 2, 4])
+                standing(id, id.isOdd ? '1' : '0.5'),
+            ],
+            games: [
+              _game('a', 1, 2, result: GameStatus.draw, round: 'round-1'),
+              _game('b', 3, 4, result: GameStatus.draw, round: 'round-1'),
+              if (meet)
+                _game('c', 1, 3, result: GameStatus.draw, round: 'round-2'),
+            ],
+            totalRounds: 2,
+            completed: true,
+          ).table;
+      expect(table(meet: false), isEmpty);
+      expect(table(meet: true), hasLength(4));
+    });
   });
 }

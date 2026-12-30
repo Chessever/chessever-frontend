@@ -576,9 +576,19 @@ class PerformanceStory {
   /// The score is not a share of the games: three points for a win.
   bool get isInPoints {
     final score = this.score ?? 0;
-    if (score > (scoreGames ?? 0)) return true;
-    final results = games.fold(0.0, (sum, game) => sum + (game.score ?? 0));
-    return (event?.hasOwnPoints ?? false) && (score - results).abs() > .01;
+    final of = scoreGames ?? 0;
+    if (score > of) return true;
+    if (!(event?.hasOwnPoints ?? false)) return false;
+    var results = 0.0;
+    var missing = of;
+    for (final game in games) {
+      if (game.score == null) continue;
+      results += game.score!;
+      missing--;
+    }
+    // A game that is not here may have been won: up to a point each, the
+    // score is still a share of the games.
+    return score - results - math.max(0, missing) > .01;
   }
 
   /// "9.5 of 13"; an event that gives three points for a win has only
@@ -1249,14 +1259,16 @@ class PerformanceStory {
                     ? 'who leads the event'
                     : 'now $pl'
               : first
-              ? (event!.decidedIn == null ? 'who won the event' : 'who finished first')
+              ? event!.decidedIn == null
+                    ? 'who won the event'
+                    : 'who finished first'
               : 'who finished $pl'}',
           short: live
               ? first
                     ? 'The leader'
                     : '$them is $pl'
-              : first
-              ? (event!.decidedIn == null ? 'The winner' : 'The leader')
+              : first && event!.decidedIn == null
+              ? 'The winner'
               : '$them came $pl',
           also: live ? '$them is now $pl.' : '$them finished $pl.',
         );

@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 
 class GamesTourContentBody extends ConsumerWidget {
   final GamesScreenModel gamesScreenModel;
@@ -54,6 +55,15 @@ class GamesTourContentBody extends ConsumerWidget {
         ? ref.watch(whatToWatchFilterProvider)
         : null;
     if (watched != null) {
+      // Some rounds are still on their way, unless they could not be read.
+      final complete = ref.watch(
+        whatToWatchProvider(watched.tourId).select((watch) => watch.complete),
+      );
+      if (!complete &&
+          ref.read(gamesTourProvider(watched.tourId).notifier).catalogError ==
+              null) {
+        return const TourLoadingWidget();
+      }
       return SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         child: SearchNoMatches(
@@ -69,7 +79,7 @@ class GamesTourContentBody extends ConsumerWidget {
       // A search's hits and every game are two lists: the hits start at
       // their top, and every game comes back where the reader left it
       // ([startAt]). Opening or closing a search with nothing searched keeps
-      // this very list. So does a filter over a round (what to watch): the
+      // this very list. So does a filter over the boards (what to watch): the
       // tab moves the list it has ([GamesTourScreen]).
       key: ValueKey(
         'games_list_${gamesListViewMode.name}_search_$isSearchMode',

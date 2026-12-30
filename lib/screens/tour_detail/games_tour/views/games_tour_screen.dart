@@ -22,7 +22,9 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_re
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_no_matches.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_bar.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_place.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -101,13 +103,47 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
     return start;
   }
 
-  /// The filter over a round (what to watch) the list stands for, and where
-  /// every game stood before it.
+  /// The filter over the boards (what to watch) the list stands for, where the
+  /// reader was before it, and which rounds were folded then.
   WatchedFilter? _watched;
-  ({String roundId, ListResumePoint? point})? _beforeWatch;
+  GamesListPlace? _placeBefore;
+  Map<String, bool>? _expansionBefore;
+  late final RoundExpansionNotifier _expansion;
 
-  /// A filter starts at its top. Once it is taken off, every game is back at
-  /// the reader's place before it, or at the round they went to meanwhile.
+  @override
+  void initState() {
+    super.initState();
+    _expansion = ref.read(roundExpansionProvider.notifier);
+  }
+
+  @override
+  void dispose() {
+    // Left with a filter on (for Combined, or the event was closed): the
+    // rounds it opened fold again.
+    if (_expansionBefore case final before?) {
+      Future(() {
+        if (_expansion.mounted) _expansion.restore(before);
+      });
+    }
+    super.dispose();
+  }
+
+  /// A chip was tapped: the first one takes the reader away from every game.
+  void _onPickWatchFilter() {
+    if (ref.read(whatToWatchFilterProvider) != null) return;
+    _watched = null;
+    _placeBefore = ref
+        .read(
+          gamesTourScrollProvider(
+            ref.read(gamesTourScrollScopeProvider),
+          ).notifier,
+        )
+        .place;
+  }
+
+  /// A filter starts at its top, with every round open. Once it is taken off,
+  /// the rounds fold as they were and the reader is back at their place, or at
+  /// the round they picked meanwhile.
   void _onWatchedFilter(WatchedFilter? _, WatchedFilter? watched) {
     // A search shows its hits, whatever filter waits under it.
     if (ref.read(gamesTourScreenProvider).valueOrNull?.isSearchMode ?? false) {
@@ -116,50 +152,57 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
     final was = _watched;
     _watched = watched;
     // Its boards may have changed: the reader stays where they are.
-    if (was?.filter == watched?.filter && was?.roundId == watched?.roundId) {
-      return;
-    }
+    if (was?.filter == watched?.filter) return;
     final scroll = ref.read(
       gamesTourScrollProvider(ref.read(gamesTourScrollScopeProvider)).notifier,
     );
-    ListResumePoint? start;
-    if (was == null && watched != null) {
-      _beforeWatch = (
-        roundId: watched.roundId,
-        point: ListResumePoint.capture(scroll.itemPositionsListener),
-      );
-    } else if (was != null && watched == null) {
-      final before = _beforeWatch;
-      final roundId = ref.read(gamesTourRoundOnScreenProvider) ?? was.roundId;
-      if (before?.roundId == roundId) {
-        start = before?.point;
-      } else if (ref
-              .read(gamesTourListPresentationProvider)
-              .layout
-              .roundHeaderIndex(roundId)
-          case final header? when header > 0) {
-        start = ListResumePoint(index: header, alignment: 0);
-      }
+    if (watched != null) {
+      _expansionBefore ??= ref.read(roundExpansionProvider);
+      // Also those without a match: one may come while the filter is on.
+      _expansion.expandAll([
+        for (final round in ref.read(gamesTourDisplayRoundsProvider)) round.id,
+      ]);
+      scroll.jumpForFilter();
+      return;
     }
-    scroll.jumpForFilter(start);
+    final before = _placeBefore;
+    _placeBefore = null;
+    if (_expansionBefore case final expansion?) _expansion.restore(expansion);
+    _expansionBefore = null;
+    // Another section, or none while it loads, has places of its own.
+    if (ref.read(whatToWatchTourIdProvider) != was!.tourId) return;
+    final watch = ref.read(whatToWatchProvider(was.tourId).notifier);
+    // One that No Spoilers took away does not come back by itself.
+    watch.clear();
+    final pickedRound = watch.pickedRound;
+    scroll.jumpForFilter(
+      (layout) => gamesListPointAfterWatch(
+        layout,
+        before: before,
+        pickedRound: pickedRound,
+      ),
+    );
   }
 
-  /// A round without filters (a small one) lets go of the picked one, so it
-  /// does not come back by itself over the next big round.
-  void _onWatchRound(WatchedRound? previous, WatchedRound? next) {
+  /// An event that offers no filters any more lets go of the picked one, so it
+  /// does not come back by itself with the next big round.
+  void _onWatchRounds(String? previous, String? next) {
     if (previous == null || next != null) return;
-    if (ref.read(whatToWatchTourIdProvider) != previous.tourId ||
+    if (ref.read(whatToWatchTourIdProvider) != previous ||
         (ref.read(gamesTourScreenProvider).valueOrNull?.isSearchMode ??
             false)) {
       return;
     }
-    ref.read(whatToWatchProvider(previous.tourId).notifier).clear();
+    ref.read(whatToWatchProvider(previous).notifier).clear();
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    ref.listen<WatchedRound?>(whatToWatchRoundProvider, _onWatchRound);
+    ref.listen<String?>(
+      whatToWatchRoundsProvider.select((rounds) => rounds?.tourId),
+      _onWatchRounds,
+    );
     ref.listen<WatchedFilter?>(whatToWatchFilterProvider, _onWatchedFilter);
     ref.watch(eventShieldsPrefetchProvider);
     // The tab holds the filters, not the list: a search without hits takes the
@@ -244,7 +287,7 @@ class _GamesTourScreenState extends ConsumerState<GamesTourScreen>
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const WhatToWatchBar(),
+                WhatToWatchBar(onPick: _onPickWatchFilter),
                 Expanded(child: list),
               ],
             );

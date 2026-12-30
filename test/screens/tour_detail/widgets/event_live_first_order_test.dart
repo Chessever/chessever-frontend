@@ -17,14 +17,18 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_ba
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_games.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_place.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -60,10 +64,11 @@ Games _row(
   required int board,
   bool finished = false,
   String tourId = 'tour-1',
+  int round = 1,
 }) => Games(
   id: id,
-  roundId: 'round-1-$tourId',
-  roundSlug: 'round-1',
+  roundId: 'round-$round-$tourId',
+  roundSlug: 'round-$round',
   tourId: tourId,
   tourSlug: tourId,
   name: '$id White - $id Black',
@@ -127,6 +132,9 @@ class _LoadedRows extends StateNotifier<AsyncValue<List<Games>>>
   _LoadedRows(List<Games> rows) : super(AsyncValue.data(rows));
 
   @override
+  bool isCatalogComplete = true;
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
@@ -152,8 +160,10 @@ class _Screen extends GamesTourScreenProvider {
 ProviderContainer _singleCategory({
   required bool liveFirst,
   Set<String>? server,
+  List<Games>? games,
+  List<Override> overrides = const [],
 }) {
-  final rows = _rows();
+  final rows = games ?? _rows();
   final container = ProviderContainer(
     overrides: [
       combinedCategorySelectedProvider.overrideWithValue(false),
@@ -178,6 +188,7 @@ ProviderContainer _singleCategory({
       eventLiveGameIdsProvider.overrideWith(
         (ref, scope) => FakeLiveGameIds(server),
       ),
+      ...overrides,
     ],
   );
   addTearDown(container.dispose);
@@ -562,7 +573,23 @@ void main() {
       expect(late.state.gamesOf(WatchFilter.upsets), isEmpty);
     });
 
-    test('a chip stands only for boards of the round on screen', () {
+    test('a lost game is not under Unbeaten once the player has a run', () {
+      // Lost the first round, then not one of the next twelve.
+      final games = event(rounds: 13, lost: 1);
+      final unbeaten = unbeatenPlayers(games, const {1: 17});
+      expect(unbeaten, {1: 12});
+      expect(
+        watchMatchesOfGames(
+          games,
+          reader: const WatchReader(),
+          onFire: const {},
+          unbeaten: unbeaten,
+        )[WatchFilter.unbeaten],
+        {for (var round = 2; round <= 13; round++) 'r$round'},
+      );
+    });
+
+    test('a chip stands only for boards the list shows', () {
       const watch = WhatToWatchState(
         selected: WatchFilter.onFire,
         matches: {
@@ -571,10 +598,13 @@ void main() {
           WatchFilter.upsets: {'b'},
         },
       );
-      Map<WatchFilter, int> chips({bool hidesResults = false}) => {
+      Map<WatchFilter, int> chips({
+        WatchFilter? selected = WatchFilter.onFire,
+        bool hidesResults = false,
+      }) => {
         for (final chip in watchChipsOf(
           watchCountsOf(watch.matches, const ['a', 'b', 'c', 'd']),
-          selected: watch.selected,
+          selected: selected,
           hidesResults: hidesResults,
         ))
           chip.filter: chip.count,
@@ -585,11 +615,104 @@ void main() {
         WatchFilter.onFire: 0,
         WatchFilter.upsets: 1,
       });
+      // Picked before the field became so: it counts the boards it lists.
+      expect(chips(selected: WatchFilter.countrymen), {
+        WatchFilter.favorites: 1,
+        WatchFilter.countrymen: 3,
+        WatchFilter.upsets: 1,
+      });
       // No Spoilers: a count of upsets would tell results.
       expect(chips(hidesResults: true).keys, [
         WatchFilter.favorites,
         WatchFilter.onFire,
       ]);
+      // One big round is enough, many small ones are not.
+      expect(offersWhatToWatch(const [3, 12, 1]), isTrue);
+      expect(offersWhatToWatch(const [11, 11, 11]), isFalse);
+    });
+
+    test('a filter runs over every round and gives the reader back', () {
+      // Followed: a player on board 1 of rounds 1 and 2, nobody in round 3.
+      final games = [
+        for (final (round, boards) in [(1, 12), (2, 3), (3, 2)])
+          for (var board = 1; board <= boards; board++)
+            _row('r$round-$board', board: board, round: round, finished: true),
+      ];
+      String followed(String game) => watchPlayerKey(
+        fideId: _player('$game White').fideId,
+        name: '$game White',
+      );
+      final container = _singleCategory(
+        liveFirst: false,
+        games: games,
+        overrides: [
+          whatToWatchTourIdProvider.overrideWithValue('tour-1'),
+          gamesListViewModeProvider.overrideWithValue(
+            GamesListViewMode.gamesCard,
+          ),
+          watchReaderProvider.overrideWithValue(
+            WatchReader(favorites: {followed('r1-1'), followed('r2-1')}),
+          ),
+          appDatabaseProvider.overrideWithValue(_Settings({})),
+        ],
+      );
+      for (final provider in [
+        gamesTourListPresentationProvider,
+        whatToWatchChipsProvider,
+      ]) {
+        addTearDown(container.listen(provider, (_, _) {}).close);
+      }
+      String round(int number) => 'round-$number-tour-1';
+      GamesTourListPresentation list() =>
+          container.read(gamesTourListPresentationProvider);
+      WhatToWatchNotifier watch() =>
+          container.read(whatToWatchProvider('tour-1').notifier);
+      final folds = container.read(roundExpansionProvider.notifier);
+
+      // Round 3, the first in the list, is folded, and the reader is at the
+      // second board of round 2.
+      folds.collapseRound(round(3));
+      final folded = container.read(roundExpansionProvider);
+      final everyGame = list().gamesByRound;
+      final index = list().layout.itemIndexForGameId('r2-2')!;
+      final before = gamesListPlaceAt(
+        list().layout,
+        ListResumePoint(index: index, alignment: -.25),
+      );
+      expect(container.read(whatToWatchChipsProvider), [
+        (filter: WatchFilter.favorites, count: 2),
+      ]);
+
+      watch().toggle(WatchFilter.favorites);
+      folds.expandAll([for (var n = 1; n <= 3; n++) round(n)]);
+      expect(_ids(list().layout.orderedGames).toSet(), {'r1-1', 'r2-1'});
+      expect(list().layout.roundHeaderIndex(round(3)), isNull);
+      // The live channels are grouped by this very map.
+      expect(identical(list().gamesByRound, everyGame), isTrue);
+
+      // With every round open again, an index would point elsewhere.
+      watch().clear();
+      expect(list().layout.itemIndexForGameId('r2-2'), isNot(index));
+      folds.restore(folded);
+      ListResumePoint? after() => gamesListPointAfterWatch(
+        list().layout,
+        before: before,
+        pickedRound: watch().pickedRound,
+      );
+      expect(after(), ListResumePoint(index: index, alignment: -.25));
+
+      // A round picked by hand under the filter is where the reader goes.
+      watch().toggle(WatchFilter.favorites);
+      pickRoundUnderWatch(container.read, round(1));
+      expect(watch().state.selected, WatchFilter.favorites);
+      watch().clear();
+      expect(after()!.index, list().layout.roundHeaderIndex(round(1)));
+      // One without a match takes the filter off at once.
+      watch().toggle(WatchFilter.favorites);
+      expect(watch().pickedRound, isNull);
+      pickRoundUnderWatch(container.read, round(3));
+      expect(container.read(whatToWatchFilterProvider), isNull);
+      expect(after()!.index, list().layout.roundHeaderIndex(round(3)));
     });
 
     // Player 1 beats somebody stronger in each of six rounds.
@@ -680,8 +803,10 @@ void main() {
 
       // One round of the event says nothing about a performance: the flames
       // stay as they were, and a first look at one round has none.
+      expect(before.complete, isTrue);
       page.setGames([games.last], roundStarts: starts, complete: false);
       expect(identical(page.state.onFire, before.onFire), isTrue);
+      expect(page.state.complete, isFalse);
       final cold = WhatToWatchNotifier();
       addTearDown(cold.dispose);
       cold.setGames(games, roundStarts: starts, complete: false);

@@ -79,6 +79,15 @@ final performanceEventProvider = Provider.autoDispose
       }
       final first = tours.first;
       final isOpen = open?.contains(first) ?? false;
+      // Another stage of the event may settle the title: then first place here
+      // is not the win. Asked for beside the games, not after them; stages
+      // shown together have no table to say it of.
+      final group = first.tour.groupBroadcastId ?? '';
+      final sections = isOpen
+          ? AsyncData([for (final t in open!) t.tour.name])
+          : tours.length > 1 || group.isEmpty
+          ? const AsyncData(<String>[])
+          : ref.watch(_performanceSectionsProvider(group));
       // The pages of a tournament split by boards are one tournament.
       final related = isOpen && tours.length == 1
           ? standingsToursFor(
@@ -132,15 +141,7 @@ final performanceEventProvider = Provider.autoDispose
           ? ref.watch(knockoutBracketProvider).valueOrNull
           : null;
 
-      // Another stage of the event may settle the title: then first place here
-      // is not the win.
-      var sections = [for (final t in open ?? const <TourModel>[]) t.tour.name];
-      final group = first.tour.groupBroadcastId ?? '';
-      if (!isOpen && group.isNotEmpty) {
-        final read = ref.watch(_performanceSectionsProvider(group));
-        if (read.isLoading && !read.hasValue) return const AsyncLoading();
-        sections = read.valueOrNull ?? const [];
-      }
+      if (sections.isLoading && !sections.hasValue) return const AsyncLoading();
 
       try {
         return AsyncData(
@@ -151,7 +152,7 @@ final performanceEventProvider = Provider.autoDispose
             rounds: rounds,
             games: games,
             standings: standings,
-            sections: sections,
+            sections: sections.valueOrNull ?? const [],
             now: DateTime.now(),
           ),
         );

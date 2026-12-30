@@ -14,6 +14,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
@@ -290,6 +291,11 @@ final eventGamesSectionsProvider = Provider.autoDispose<EventGamesSections>((
     return EventGamesSections.none;
   }
   if (screen.requireValue.isSearchMode) return EventGamesSections.none;
+  // Under a filter (what to watch) only the rounds it leaves are there.
+  if (ref.watch(whatToWatchGamesProvider) case final watched?) {
+    final roundIds = watched.keys.toList(growable: false);
+    return EventGamesSections(roundIds: roundIds, foldRoundIds: roundIds);
+  }
   final roundIds = [
     for (final round in ref.watch(gamesTourDisplayRoundsProvider)) round.id,
   ];

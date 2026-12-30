@@ -20,6 +20,7 @@ import 'package:chessever2/repository/supabase/round/round_repository.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart'; // adjust import path if needed
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -297,6 +298,7 @@ class _GamesAppBarNotifier
       userSelected: true,
     );
 
+    pickRoundUnderWatch(ref.read, targetModel.id);
     print('🔵 select() - calling _scrollToRound');
     _scrollToRound(targetModel.id);
 
@@ -428,8 +430,7 @@ class _GamesAppBarNotifier
     for (int attempt = 0; attempt < maxAttempts; attempt++) {
       if (attempt > 0) {
         await Future.delayed(Duration(milliseconds: retryDelays[attempt]));
-        // Closed meanwhile, or another round was picked: a filter can hide
-        // this one's boards for longer than the retries take.
+        // Closed meanwhile, or another round was picked.
         if (!mounted) return;
         final picked = ref.read(userSelectedRoundProvider);
         if (picked != null && picked.userSelected && picked.id != roundId) {

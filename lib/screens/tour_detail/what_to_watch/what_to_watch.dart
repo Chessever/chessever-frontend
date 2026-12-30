@@ -2,11 +2,12 @@
 // file (`lib/desktop/events/what_to_watch.dart` in chessever_frontend_desktop):
 // a limit changed in one changes in both.
 
-/// The ways to narrow a big round to the boards worth opening, in the order
-/// their chips stand.
+/// The ways to narrow an event to the boards worth opening, in the order their
+/// chips stand.
 enum WatchFilter { favorites, countrymen, onFire, unbeaten, upsets }
 
-/// A round with fewer boards than this is read at a glance.
+/// A round with fewer boards than this is read at a glance. An event of such
+/// rounds alone has no filters.
 const whatToWatchMinimumBoards = 12;
 
 /// Rating points a performance is above the player's rating to be on fire.
@@ -40,8 +41,8 @@ String watchFilterMeaning(WatchFilter filter, {required String pool}) =>
       WatchFilter.upsets => 'A player rated $upsetRatingGap+ lower won',
     };
 
-/// What the list says when [filter] leaves nothing of the round.
+/// What the list says when [filter] leaves nothing of the event.
 String watchFilterEmpty(WatchFilter filter) => switch (filter) {
-  WatchFilter.upsets => 'No upset in this round yet',
-  _ => 'No such game in this round',
+  WatchFilter.upsets => 'No upset in this event yet',
+  _ => 'No such game in this event',
 };

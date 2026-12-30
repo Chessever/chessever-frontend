@@ -59,6 +59,9 @@ class RoundExpansionNotifier extends StateNotifier<Map<String, bool>> {
     state = newState;
   }
 
+  /// Folds and opens the rounds as they were in [expansion].
+  void restore(Map<String, bool> expansion) => state = expansion;
+
   void reset() {
     state = const {};
   }

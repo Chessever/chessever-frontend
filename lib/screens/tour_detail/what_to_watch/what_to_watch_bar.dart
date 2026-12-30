@@ -1,5 +1,4 @@
 import 'package:chessever2/providers/country_dropdown_provider.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/player_form_marks.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
@@ -13,24 +12,23 @@ import 'package:chessever2/widgets/press_spring.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// One line of filters above a big round, each with how many of its boards it
-/// leaves. A filter that matches nothing is not there, and a round without
-/// any takes no room.
+/// One line of filters above an event's boards, each with how many of them it
+/// leaves in all rounds. A filter that matches nothing is not there, and an
+/// event without any takes no room.
 class WhatToWatchBar extends ConsumerWidget {
-  const WhatToWatchBar({super.key});
+  const WhatToWatchBar({super.key, required this.onPick});
+
+  /// A chip was tapped; the list still stands as it did before.
+  final VoidCallback onPick;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final round = ref.watch(
-      whatToWatchRoundProvider.select(
-        (round) => round == null
-            ? null
-            : (tourId: round.tourId, roundId: round.roundId),
-      ),
+    final tourId = ref.watch(
+      whatToWatchRoundsProvider.select((rounds) => rounds?.tourId),
     );
     final chips = ref.watch(whatToWatchChipsProvider);
-    if (round == null || chips.isEmpty) return const SizedBox.shrink();
-    final watch = whatToWatchProvider(round.tourId);
+    if (tourId == null || chips.isEmpty) return const SizedBox.shrink();
+    final watch = whatToWatchProvider(tourId);
     final pool = ref.watch(watch.select((state) => state.pool));
     final selected = ref.watch(
       whatToWatchFilterProvider.select((watched) => watched?.filter),
@@ -53,10 +51,7 @@ class WhatToWatchBar extends ConsumerWidget {
               selected: chip.filter == selected,
               onTap: () {
                 HapticFeedbackService.selection();
-                // Boards asked for are shown, also in a folded round.
-                ref
-                    .read(roundExpansionProvider.notifier)
-                    .expandRound(round.roundId);
+                onPick();
                 ref.read(watch.notifier).toggle(chip.filter);
                 // Told now, the list goes to its top in the very frame that
                 // brings the filter's boards.

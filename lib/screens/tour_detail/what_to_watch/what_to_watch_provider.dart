@@ -126,6 +126,7 @@ class WhatToWatchState {
     this.matches = const {},
     this.onFire = const {},
     this.unbeaten = const {},
+    this.complete = true,
   });
 
   /// `standard`, `rapid` or `blitz`: the event's time control.
@@ -141,6 +142,10 @@ class WhatToWatchState {
   /// As [unbeatenPlayers] gives it.
   final Map<int, int> unbeaten;
 
+  /// False while only some rounds of the event were read: a filter without a
+  /// game may still get one.
+  final bool complete;
+
   Set<String> gamesOf(WatchFilter filter) => matches[filter] ?? const {};
 
   @override
@@ -148,6 +153,7 @@ class WhatToWatchState {
       other is WhatToWatchState &&
       other.pool == pool &&
       other.selected == selected &&
+      other.complete == complete &&
       identical(other.onFire, onFire) &&
       identical(other.unbeaten, unbeaten) &&
       (identical(other.matches, matches) ||
@@ -159,6 +165,7 @@ class WhatToWatchState {
   int get hashCode => Object.hash(
     pool,
     selected,
+    complete,
     identityHashCode(onFire),
     identityHashCode(unbeaten),
   );
@@ -291,9 +298,24 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     _readMatches(const [WatchFilter.unbeaten]);
   }
 
+  /// The round picked by hand while a filter is on, never one scrolled to:
+  /// where the reader goes once the filter is off.
+  String? get pickedRound => _pickedRound;
+  String? _pickedRound;
+
   /// Picks [filter], or shows every board when it is picked already.
-  void toggle(WatchFilter filter) =>
-      _publish(selected: state.selected == filter ? null : filter);
+  void toggle(WatchFilter filter) {
+    if (state.selected == null) _pickedRound = null;
+    _publish(selected: state.selected == filter ? null : filter);
+  }
+
+  /// The reader picked [roundId] by hand. A filter it has no match for
+  /// ([hasMatches]) goes, or there would be nothing to show of the round.
+  void pickRound(String roundId, {required bool hasMatches}) {
+    if (state.selected == null) return;
+    _pickedRound = roundId;
+    if (!hasMatches) clear();
+  }
 
   /// Shows every board again.
   void clear() => _publish(selected: null);
@@ -342,6 +364,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
       matches: matches ?? state.matches,
       onFire: _onFire,
       unbeaten: _unbeaten,
+      complete: _complete,
     );
     if (next != state) state = next;
   }
@@ -403,21 +426,43 @@ final whatToWatchTourIdProvider = Provider.autoDispose<String?>((ref) {
   return tourId == null || tourId.isEmpty ? null : tourId;
 });
 
-/// The round under the reader's eyes in the Games list: the one scrolled to,
-/// or picked in the round menu. Null before the list has said.
-final gamesTourRoundOnScreenProvider = StateProvider.autoDispose<String?>(
-  (ref) => null,
-);
+/// What the filters are about: every round the Games list shows, with all its
+/// boards. Where the reader scrolled to changes nothing here.
+@immutable
+class WatchedRounds {
+  const WatchedRounds({
+    required this.tourId,
+    required this.roundIds,
+    required this.gamesByRound,
+  });
 
-/// The big round the filters are about, with all its boards. Null where none
-/// is offered: a small round, a search, or a list without filters.
-typedef WatchedRound = ({
-  String tourId,
-  String roundId,
-  List<GamesTourModel> games,
-});
+  final String tourId;
 
-final whatToWatchRoundProvider = Provider.autoDispose<WatchedRound?>((ref) {
+  /// The rounds with a board, as the list has them.
+  final List<String> roundIds;
+  final Map<String, List<GamesTourModel>> gamesByRound;
+
+  Iterable<GamesTourModel> get games =>
+      roundIds.expand((id) => gamesByRound[id] ?? const []);
+
+  @override
+  bool operator ==(Object other) =>
+      other is WatchedRounds &&
+      other.tourId == tourId &&
+      identical(other.gamesByRound, gamesByRound) &&
+      listEquals(other.roundIds, roundIds);
+
+  @override
+  int get hashCode => Object.hash(
+    tourId,
+    identityHashCode(gamesByRound),
+    Object.hashAll(roundIds),
+  );
+}
+
+/// Null where no filter is offered: an event without a big round, a search, or
+/// a list without filters.
+final whatToWatchRoundsProvider = Provider.autoDispose<WatchedRounds?>((ref) {
   final tourId = ref.watch(whatToWatchTourIdProvider);
   if (tourId == null) return null;
   final searching = ref.watch(
@@ -426,19 +471,26 @@ final whatToWatchRoundProvider = Provider.autoDispose<WatchedRound?>((ref) {
     ),
   );
   if (searching) return null;
-  final gamesByRound = ref.watch(gamesTourGroupedProvider).gamesByRound;
-  final rounds = [
+  final gamesByRound = ref.watch(
+    gamesTourGroupedProvider.select((grouped) => grouped.gamesByRound),
+  );
+  final roundIds = [
     for (final round in ref.watch(gamesTourDisplayRoundsProvider))
       if (gamesByRound[round.id]?.isNotEmpty ?? false) round.id,
   ];
-  if (rounds.isEmpty) return null;
-  final onScreen = ref.watch(gamesTourRoundOnScreenProvider);
-  final roundId = rounds.contains(onScreen) ? onScreen! : rounds.first;
-  final games = gamesByRound[roundId]!;
-  return games.length < whatToWatchMinimumBoards
-      ? null
-      : (tourId: tourId, roundId: roundId, games: games);
+  return offersWhatToWatch(roundIds.map((id) => gamesByRound[id]!.length))
+      ? WatchedRounds(
+          tourId: tourId,
+          roundIds: roundIds,
+          gamesByRound: gamesByRound,
+        )
+      : null;
 });
+
+/// Whether rounds of so many [boards] have filters: one big round is enough,
+/// many small ones are not.
+bool offersWhatToWatch(Iterable<int> boards) =>
+    boards.any((count) => count >= whatToWatchMinimumBoards);
 
 /// Whether this event hides its results (No Spoilers): counting its upsets
 /// would tell them.
@@ -450,19 +502,20 @@ final _hidesResultsProvider = Provider.autoDispose.family<bool, String>(
   ),
 );
 
-/// The filter in force: the picked one, on the round it is about.
+/// The filter in force: the picked one, with its games in all rounds.
 typedef WatchedFilter = ({
   WatchFilter filter,
   String tourId,
-  String roundId,
   Set<String> gameIds,
 });
 
 final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
-  final round = ref.watch(whatToWatchRoundProvider);
-  if (round == null) return null;
+  final tourId = ref.watch(
+    whatToWatchRoundsProvider.select((rounds) => rounds?.tourId),
+  );
+  if (tourId == null) return null;
   final (filter, gameIds) = ref.watch(
-    whatToWatchProvider(round.tourId).select(
+    whatToWatchProvider(tourId).select(
       (watch) => switch (watch.selected) {
         null => (null, const <String>{}),
         final filter => (filter, watch.gamesOf(filter)),
@@ -471,37 +524,74 @@ final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
   );
   if (filter == null ||
       (filter == WatchFilter.upsets &&
-          ref.watch(_hidesResultsProvider(round.tourId)))) {
+          ref.watch(_hidesResultsProvider(tourId)))) {
     return null;
   }
-  return (
-    filter: filter,
-    tourId: round.tourId,
-    roundId: round.roundId,
-    gameIds: gameIds,
-  );
+  return (filter: filter, tourId: tourId, gameIds: gameIds);
 });
 
-/// One chip of the row: how many boards of the round it leaves.
+/// The boards the filter in force leaves, by round; null without a filter.
+final whatToWatchGamesProvider =
+    Provider.autoDispose<Map<String, List<GamesTourModel>>?>((ref) {
+      final watched = ref.watch(whatToWatchFilterProvider);
+      if (watched == null) return null;
+      final rounds = ref.watch(whatToWatchRoundsProvider);
+      return rounds == null ? null : watchedGamesOf(rounds, watched.gameIds);
+    });
+
+/// The boards of [rounds] among [gameIds]. A round left with none is not there.
+Map<String, List<GamesTourModel>> watchedGamesOf(
+  WatchedRounds rounds,
+  Set<String> gameIds,
+) => {
+  for (final id in rounds.roundIds)
+    if ([
+          for (final game in rounds.gamesByRound[id]!)
+            if (gameIds.contains(game.gameId)) game,
+        ]
+        case final games when games.isNotEmpty)
+      id: games,
+};
+
+/// [roundId] was picked by hand (the round menu, a link), so a filter taken off
+/// later leaves the reader there. A round it leaves nothing of has no place in
+/// the list: then the filter goes at once.
+void pickRoundUnderWatch(
+  T Function<T>(ProviderListenable<T> provider) read,
+  String roundId,
+) {
+  final watched = read(whatToWatchFilterProvider);
+  if (watched == null) return;
+  final games = read(gamesTourGroupedProvider).gamesByRound[roundId];
+  // Nothing to go to: another round is opened in its place.
+  if (games == null || games.isEmpty) return;
+  read(whatToWatchProvider(watched.tourId).notifier).pickRound(
+    roundId,
+    hasMatches: games.any((game) => watched.gameIds.contains(game.gameId)),
+  );
+  // Told now, the list has every round again before anybody asks it where
+  // this one is.
+  read(whatToWatchFilterProvider);
+}
+
+/// One chip of the row: how many boards of the event it leaves.
 typedef WatchChip = ({WatchFilter filter, int count});
 
 /// Counted apart from the picked filter: picking one counts nothing again.
-final _whatToWatchCountsProvider = Provider.autoDispose<Map<WatchFilter, int>>((
-  ref,
-) {
-  final round = ref.watch(whatToWatchRoundProvider);
-  if (round == null) return const {};
+final _whatToWatchCountsProvider = Provider.autoDispose<WatchCounts>((ref) {
+  final rounds = ref.watch(whatToWatchRoundsProvider);
+  if (rounds == null) return (byFilter: const {}, total: 0);
   return watchCountsOf(
     ref.watch(
-      whatToWatchProvider(round.tourId).select((watch) => watch.matches),
+      whatToWatchProvider(rounds.tourId).select((watch) => watch.matches),
     ),
-    [for (final game in round.games) game.gameId],
+    [for (final game in rounds.games) game.gameId],
   );
 });
 
 final whatToWatchChipsProvider = Provider.autoDispose<List<WatchChip>>((ref) {
   final tourId = ref.watch(
-    whatToWatchRoundProvider.select((round) => round?.tourId),
+    whatToWatchRoundsProvider.select((rounds) => rounds?.tourId),
   );
   if (tourId == null) return const [];
   return watchChipsOf(
@@ -513,32 +603,40 @@ final whatToWatchChipsProvider = Provider.autoDispose<List<WatchChip>>((ref) {
   );
 });
 
-/// How many boards of a round of [gameIds] each filter leaves.
-Map<WatchFilter, int> watchCountsOf(
+/// How many of the [total] boards shown each filter leaves.
+typedef WatchCounts = ({Map<WatchFilter, int> byFilter, int total});
+
+WatchCounts watchCountsOf(
   Map<WatchFilter, Set<String>> matches,
   List<String> gameIds,
-) => {
-  for (final MapEntry(key: filter, value: games) in matches.entries)
-    if (gameIds.where(games.contains).length case final matching)
-      // Where most of the field shares a country it says nothing.
-      filter: filter == WatchFilter.countrymen && matching * 2 > gameIds.length
-          ? 0
-          : matching,
-};
+) => (
+  byFilter: {
+    for (final MapEntry(key: filter, value: games) in matches.entries)
+      filter: gameIds.where(games.contains).length,
+  },
+  total: gameIds.length,
+);
 
-/// The chips over a round: a filter that matches nothing is not there, unless
+/// The chips over the list: a filter that matches nothing is not there, unless
 /// it is the one picked.
 List<WatchChip> watchChipsOf(
-  Map<WatchFilter, int> counts, {
+  WatchCounts counts, {
   WatchFilter? selected,
   bool hidesResults = false,
-}) => [
-  for (final filter in WatchFilter.values)
-    if (!(hidesResults && filter == WatchFilter.upsets))
-      if ((filter: filter, count: counts[filter] ?? 0) case final chip
-          when chip.count > 0 || filter == selected)
-        chip,
-];
+}) {
+  bool isOffered(WatchFilter filter, int count) =>
+      count > 0 &&
+      // Where most of the field shares a country it says nothing.
+      !(filter == WatchFilter.countrymen && count * 2 > counts.total);
+  return [
+    for (final filter in WatchFilter.values)
+      if (!(hidesResults && filter == WatchFilter.upsets))
+        if ((filter: filter, count: counts.byFilter[filter] ?? 0)
+            case final chip
+            when filter == selected || isOffered(filter, chip.count))
+          chip,
+  ];
+}
 
 /// The marks of one player on the opened board, as the game's card in the
 /// event shows them. Only from the event's own page below the board: a game

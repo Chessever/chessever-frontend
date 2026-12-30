@@ -283,6 +283,11 @@ Map<WatchFilter, Set<String>> watchMatchesOfGames(
       side.rating > 0 &&
       game.opponentOf(side).rating - side.rating >= upsetRatingGap;
 
+  // As the cards wear the shield: not in a game the player lost.
+  bool isUnbeaten(WatchGame game, WatchSide side) =>
+      unbeaten.containsKey(side.fideId) &&
+      !(game.played && game.pointsOf(side) == 0);
+
   final favorites = known[WatchFilter.favorites] ?? <String>{};
   final countrymen = known[WatchFilter.countrymen] ?? <String>{};
   final upsets = known[WatchFilter.upsets] ?? <String>{};
@@ -309,8 +314,7 @@ Map<WatchFilter, Set<String>> watchMatchesOfGames(
         upsets.add(id);
       }
       if (readsUnbeaten &&
-          (unbeaten.containsKey(white.fideId) ||
-              unbeaten.containsKey(black.fideId))) {
+          (isUnbeaten(game, white) || isUnbeaten(game, black))) {
         unbeatenGames.add(id);
       }
     }

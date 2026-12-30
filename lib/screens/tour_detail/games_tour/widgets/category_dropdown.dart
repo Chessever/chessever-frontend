@@ -13,6 +13,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/utils/round_space_shortcut.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -48,9 +49,9 @@ void scrollToRoundFromTournamentContext(WidgetRef ref, String roundId) {
   final scrollNotifier = ref.read(gamesTourScrollProvider(scopeId).notifier);
   final controller = scrollNotifier.scrollController;
 
-  // A filter over the boards (what to watch) leaves only its round in the
-  // list: it moves to this one first, so there is a place to scroll to.
-  scrollNotifier.showsRound(roundId);
+  // A filter over the boards (what to watch) that leaves none of this round
+  // goes first, so there is a place to scroll to.
+  pickRoundUnderWatch(ref.read, roundId);
 
   // Calculate the index using the app bar provider
   final itemIndex = ref

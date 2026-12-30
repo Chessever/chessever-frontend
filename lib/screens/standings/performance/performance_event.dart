@@ -575,9 +575,13 @@ String performancePlainName(String name) {
 /// "the knockout", when one of an event's [sections] settles the title that
 /// [section] only leads to. Null when first place there is the title.
 String? performanceDecidedIn(String section, Iterable<String> sections) {
+  // The women's playoffs settle nothing for the open groups beside them.
+  final women = RegExp(r"\b(women|girls?|female)\b", caseSensitive: false);
   final stages = [
     for (final name in sections)
-      if (name != section && isDecidingStageOf(name, section))
+      if (name != section &&
+          women.hasMatch(name) == women.hasMatch(section) &&
+          isDecidingStageOf(name, section))
         name.split('|').last,
   ];
   for (final (pattern, words) in const [

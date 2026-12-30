@@ -4,11 +4,12 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_ba
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_flattened_layout.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
-import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_place.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 import 'package:flutter/rendering.dart';
@@ -329,13 +330,8 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
     _isProgrammaticScroll = true;
     if (targetRoundId != null) {
       _lastVisibleRoundId = targetRoundId;
-      showsRound(targetRoundId);
     }
   }
-
-  /// The list now stands at [roundId]: scrolled there, or picked.
-  void showsRound(String roundId) =>
-      _ref.read(gamesTourRoundOnScreenProvider.notifier).state = roundId;
 
   /// Reset flag after programmatic scroll completes to re-enable scroll sync
   void endProgrammaticScroll() {
@@ -345,23 +341,42 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
     });
   }
 
-  /// Puts the list at [start], or at its top, as a filter over a round (what to
-  /// watch) comes, changes or goes. The top is there in the frame that brings
-  /// the new rows. A place further down can lie past the rows the list has
-  /// now, so it waits until they are laid out.
-  void jumpForFilter(ListResumePoint? start) {
-    void jump() {
-      if (!mounted || !state.isAttached) return;
-      state.jumpTo(index: start?.index ?? 0, alignment: start?.alignment ?? 0);
+  /// What stands at the top of the board list now; null at its very top.
+  GamesListPlace? get place => _isGroupEvent
+      ? null
+      : gamesListPlaceAt(
+          _ref.read(gamesTourListPresentationProvider).layout,
+          ListResumePoint.capture(_itemPositionsListener),
+        );
+
+  /// Puts the list where [find] says, or at its top, as a filter over the
+  /// boards (what to watch) comes, changes or goes. The top is there in the
+  /// frame that brings the new rows. A place further down can lie past the
+  /// rows the list has now, so it is looked for once they are laid out.
+  void jumpForFilter([
+    ListResumePoint? Function(GamesTourFlattenedLayout layout)? find,
+  ]) {
+    void jump(ListResumePoint? to) {
+      if (!state.isAttached) return;
+      state.jumpTo(index: to?.index ?? 0, alignment: to?.alignment ?? 0);
     }
 
     startProgrammaticScroll();
     final binding = SchedulerBinding.instance;
-    if (start == null && binding.schedulerPhase == SchedulerPhase.idle) {
-      jump();
-    } else {
-      binding.addPostFrameCallback((_) => jump());
-    }
+    final jumpsNow =
+        find == null && binding.schedulerPhase == SchedulerPhase.idle;
+    if (jumpsNow) jump(null);
+    binding.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final layout = _ref.read(gamesTourListPresentationProvider).layout;
+      final to = find?.call(layout);
+      if (!jumpsNow) jump(to);
+      // Nobody scrolled there, so nothing else tells the round menu.
+      if (layout.roundIdAt(to?.index ?? 0) case final roundId?) {
+        _lastVisibleRoundId = roundId;
+        _notifyRoundChange(roundId, jumped: true);
+      }
+    });
     endProgrammaticScroll();
   }
 
@@ -388,7 +403,6 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
       }
 
       final visibleRoundId = _getRoundIdFromItemIndex(topItem.index);
-      if (visibleRoundId != null) showsRound(visibleRoundId);
       if (visibleRoundId != null && visibleRoundId != _lastVisibleRoundId) {
         _lastVisibleRoundId = visibleRoundId;
         _notifyRoundChange(visibleRoundId);
@@ -425,13 +439,23 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
         .itemIndexForGameId(gameId);
   }
 
-  void _notifyRoundChange(String roundId) {
+  /// Names [roundId] in the round menu. A round picked by hand keeps its name
+  /// there while the list is scrolled, but not once a filter [jumped] away.
+  void _notifyRoundChange(String roundId, {bool jumped = false}) {
     final gamesAppBarAsync = _ref.read(gamesAppBarProvider);
     final gamesAppBarData = gamesAppBarAsync.valueOrNull;
     if (gamesAppBarData == null) return;
 
     final currentSelected = gamesAppBarData.selectedId;
-    final wasUserSelected = gamesAppBarData.userSelectedId;
+    // A round still to come can be in the list only because it was picked.
+    final wasUserSelected =
+        gamesAppBarData.userSelectedId &&
+        !(jumped &&
+            gamesAppBarData.gamesAppBarModels.any(
+              (round) =>
+                  round.id == currentSelected &&
+                  round.roundStatus != RoundStatus.upcoming,
+            ));
 
     // Only update if round actually changed and it wasn't a user selection
     if (currentSelected != roundId && !wasUserSelected) {
