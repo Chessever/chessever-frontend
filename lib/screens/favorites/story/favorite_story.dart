@@ -89,7 +89,8 @@ String storySurname(String name) {
       .trim()
       .split(RegExp(r'\s+'))
       .lastWhere(
-        (word) => word.replaceAll('.', '').length > 1,
+        // Not an initial, and not "Md." or "Jr.".
+        (word) => word.length > 1 && !word.endsWith('.'),
         orElse: () => name.trim(),
       );
 }
@@ -323,7 +324,14 @@ String storyPlace(int n) {
 /// Tuesday".
 String shortEventName(String full) {
   final parts = [
-    for (final part in full.split('|'))
+    // "FIDE Candidates 2026: Open" names its section after a colon.
+    for (final part
+        in full
+            .replaceFirstMapped(
+              RegExp(r':\s*(Open|Women|Men|Girls|Boys)$', caseSensitive: false),
+              (match) => '| ${match[1]}',
+            )
+            .split('|'))
       if (part.trim().isNotEmpty) part.trim(),
   ];
   if (parts.isEmpty) return '';
@@ -335,7 +343,14 @@ String shortEventName(String full) {
         : sections.contains('rapid')
         ? 'Rapid'
         : null;
-    if (speed != null) {
+    // The children's championships are named the same but for the age: "FIDE
+    // World Rapid and Blitz U7-U17 Chess Championships 2026 | Rapid | G15".
+    final age = RegExp(r'\b([og])(\d{1,2})\b').firstMatch(sections);
+    if (speed != null && age != null) {
+      return 'World U${int.parse(age[2]!)} '
+          '${age[1] == 'g' ? 'Girls ' : ''}$speed';
+    }
+    if (speed != null && !RegExp(r'\bU\d').hasMatch(name)) {
       return "${sections.contains('women') ? 'Women’s ' : ''}World $speed";
     }
   }
@@ -355,13 +370,14 @@ String shortEventName(String full) {
       .replaceAll(RegExp(r'\b(19|20)\d\d(\s*[/–-]\s*\d{2,4})?\b'), ' ')
       .replaceFirst(RegExp(r'^\s*FIDE\s+'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAllMapped(RegExp(r' ([:,])'), (match) => match[1]!)
       .replaceAll(RegExp(r'^[\s,:–-]+|[\s,:–-]+$'), '')
       .trim();
   return name.isEmpty ? parts.first : name;
 }
 
 /// "the World Blitz" but "Titled Tuesday".
-String _inSentence(String event) =>
+String eventInSentence(String event) =>
     RegExp(
       r'^World\b|\b(Championships?|Olympiad|Cup|Open|Classic|Memorial|Prix|'
       r'Candidates|League|Festival|Congress|Tournament|Swiss|Masters)\b',
@@ -380,7 +396,7 @@ StoryLine _withEvent(
   String? gameId,
   String? past,
 }) {
-  final named = event.isEmpty ? null : say(_inSentence(event));
+  final named = event.isEmpty ? null : say(eventInSentence(event));
   final fits = named != null && named.length <= _headlineRoom;
   return StoryLine(
     fits ? named : say(null),
@@ -781,7 +797,7 @@ List<StorySuggestion> buildStorySuggestions({
               '${isLive ? 'now' : _when(day!, now)}',
           standing: rank == 1 && event != null && event.name.length <= 18
               ? '${event.nextRound == null ? 'Won' : 'Leads'} '
-                    '${_inSentence(event.name)}'
+                    '${eventInSentence(event.name)}'
               : null,
           via: game,
           mine: mine,

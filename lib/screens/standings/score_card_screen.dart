@@ -7,8 +7,18 @@ import 'dart:math' as math;
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/player_backfill_provider.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
+import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart'
+    show buildGameShareUrl;
+import 'package:chessever2/screens/my_prep/providers/prep_downloaded_photo.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/player_profile/utils/player_menu_actions.dart';
+import 'package:chessever2/screens/standings/performance/performance_card.dart';
+import 'package:chessever2/screens/standings/performance/performance_event.dart';
+import 'package:chessever2/screens/standings/performance/performance_list.dart';
+import 'package:chessever2/screens/standings/performance/performance_look.dart';
+import 'package:chessever2/screens/standings/performance/performance_picture.dart';
+import 'package:chessever2/screens/standings/performance/performance_story.dart';
+import 'package:chessever2/screens/standings/performance/performance_top.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/space_shortcut_drafts.dart';
@@ -70,7 +80,6 @@ import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_poster.dart';
-import 'package:chessever2/widgets/screenshot_share_nudge.dart';
 import 'package:chessever2/widgets/player_name_share_target.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
 import 'package:path_provider/path_provider.dart';
@@ -287,8 +296,12 @@ class _ScoreCardScreenState extends ConsumerState<ScoreCardScreen> {
   PageController? _pageController;
   int _currentPage = 0;
 
+  /// The reader keeps looking at the same thing from player to player.
+  final _tab = ValueNotifier<PerformanceTab?>(null);
+
   @override
   void dispose() {
+    _tab.dispose();
     _pageController?.dispose();
     super.dispose();
   }
@@ -312,6 +325,7 @@ class _ScoreCardScreenState extends ConsumerState<ScoreCardScreen> {
     if (players == null || players.length < 2 || selectedIndex < 0) {
       return _ScoreCardPage(
         player: selectedIndex >= 0 ? players![selectedIndex] : selectedPlayer,
+        tab: _tab,
       );
     }
 
@@ -351,6 +365,8 @@ class _ScoreCardScreenState extends ConsumerState<ScoreCardScreen> {
       itemBuilder: (context, index) {
         return _ScoreCardPage(
           player: players[index],
+          tab: _tab,
+          nextPlayer: players.elementAtOrNull(index + 1),
           isActive: index == _currentPage,
         );
       },
@@ -363,6 +379,8 @@ class _ScoreCardScreenState extends ConsumerState<ScoreCardScreen> {
 class _ScoreCardPage extends HookConsumerWidget {
   const _ScoreCardPage({
     required this.player,
+    required this.tab,
+    this.nextPlayer,
     this.isActive = true,
     this.isSheet = false,
     this.onOpponentSelected,
@@ -373,6 +391,13 @@ class _ScoreCardPage extends HookConsumerWidget {
   /// per-index player; swipe navigation is driven by the parent PageView, not
   /// by this widget.
   final PlayerStandingModel player;
+
+  /// The open tab of the performance card; the owner keeps it when the player
+  /// changes.
+  final ValueNotifier<PerformanceTab?> tab;
+
+  /// Who a swipe to the left opens, for the link at the end of the card.
+  final PlayerStandingModel? nextPlayer;
 
   /// Whether this is the currently-visible page. Off-screen neighbour pages
   /// (which the PageView pre-builds) must not arm the screenshot-share nudge,
@@ -887,20 +912,10 @@ class _ScoreCardPage extends HookConsumerWidget {
         ? playerGames
         : [for (final i in visibleIndices) playerGames[i]];
 
-    VoidCallback? onRatingBoxTap(String pool) {
-      if (!mixedFormats) {
-        // A pair has no one profile; its members' buttons are below.
-        if (pair != null) return null;
-        return () => _navigateToPlayerProfile(context, ref, player);
-      }
-      if (!gameFormats.contains(pool)) return null;
-      return () => selection.value = selectedPool == pool
-          ? null
-          : (scope: filterScope, pool: pool);
-    }
-
     final hasArmageddon = hasEventContext && playerGames.any(isArmageddonGame);
     final ratedForView = <ScorecardRatedResult>[];
+    // The whole event's, whichever time control is picked.
+    final ratedForAll = <ScorecardRatedResult>[];
     var eventGamesComplete = false;
     if (hasEventContext) {
       final opponentRatings = <double>[];
@@ -949,11 +964,9 @@ class _ScoreCardPage extends HookConsumerWidget {
         final pool = mixedFormats || hasArmageddon || isCombined
             ? formatForGame(game)
             : null;
-        if (pool != null &&
-            (selectedPool == null || selectedPool == pool) &&
-            isScorecardRatedGame(game)) {
+        if (pool != null && isScorecardRatedGame(game)) {
           final ownRating = _getPlayerRatingForSide(game, isWhite);
-          ratedForView.add((
+          final rated = (
             opponentRating: opponentRating,
             score: isWhite ? whiteScore : blackScore,
             ratingChange: ownRating > 0 && opponentRating > 0
@@ -967,7 +980,11 @@ class _ScoreCardPage extends HookConsumerWidget {
                     ratingPool: pool,
                   )
                 : null,
-          ));
+          );
+          ratedForAll.add(rated);
+          if (selectedPool == null || selectedPool == pool) {
+            ratedForView.add(rated);
+          }
         }
       }
       final sourceScore = _parseScoreValues(player.matchScore ?? '');
@@ -1004,6 +1021,11 @@ class _ScoreCardPage extends HookConsumerWidget {
     // Exclude Armageddon without discarding the event's other results.
     final formatStats = selectedPool != null || eventGamesComplete
         ? summarizeScorecardFormat(ratedForView)
+        : null;
+    final wholeStats = selectedPool == null
+        ? formatStats
+        : eventGamesComplete
+        ? summarizeScorecardFormat(ratedForAll)
         : null;
     if (!mixedFormats && (hasArmageddon || isCombined)) {
       performanceRating = formatStats?.performance;
@@ -1096,6 +1118,288 @@ class _ScoreCardPage extends HookConsumerWidget {
       shareUrl: playerShareUrl,
     );
 
+    Future<void> openGame(GamesTourModel game) async {
+      // Keep board navigation aligned with the visible scorecard rows; the
+      // stages of the event show all of its games whatever the filter is.
+      var games = visibleGames;
+      var index = games.indexWhere((other) => other.gameId == game.gameId);
+      if (index < 0) {
+        games = playerGames;
+        index = games.indexWhere((other) => other.gameId == game.gameId);
+      }
+      if (index < 0) return;
+      // Smart Event and Countrymen games always ask, live ones included; the
+      // rest follow the event.
+      final sourceGate = switch (ref.read(chessboardViewFromProviderNew)) {
+        ChessboardView.smartEvent => ensureSmartEventGameAccess,
+        ChessboardView.countryman => ensureCountrymenGameAccess,
+        _ => null,
+      };
+      if (sourceGate != null) {
+        final allowed = await sourceGate(context);
+        if (!allowed || !context.mounted) return;
+      } else if (hasEventContext) {
+        final allowed = await ensureEventGameAccess(
+          context,
+          tourId: game.tourId,
+        );
+        if (!allowed || !context.mounted) return;
+      }
+      final navigation = scoreCardGameNavigationContext(
+        hasEventContext: hasEventContext,
+      );
+      ref
+          .read(gameCardWrapperProvider)
+          .navigateToChessBoard(
+            context: context,
+            orderedGames: games,
+            gameIndex: index,
+            onReturnFromChessboard: (_) {},
+            viewSource: navigation.viewSource,
+            listPolicy: navigation.listPolicy,
+            playerProfileDataSource: profileDataSource,
+          );
+    }
+
+    void openOpponent(PlayerCard opponent) =>
+        _openOpponentCard(context: context, ref: ref, opponent: opponent);
+
+    if (hasEventContext) {
+      final openTour =
+          selectedBroadcast != null &&
+              !isOtherCombinedCategory &&
+              profileDataSource == PlayerProfileDataSource.supabase
+          ? ref.watch(
+              tourDetailScreenProvider.select(
+                (state) => state.valueOrNull?.aboutTourModel.id,
+              ),
+            )
+          : null;
+      final ratingPool = selectedPool ?? eventFormatPool;
+      final downloadedUrl = prepDownloadedPhotoUrl(
+        playerName: player.name,
+        games: playerGames,
+        profiles: ref.watch(prepDownloadedPhotoProfilesProvider),
+      );
+      final next = nextPlayer;
+
+      // [part]: only the games and numbers of the time control picked.
+      PerformanceStory tell(PerformanceEvent? event, {required bool part}) {
+        final games = <PerformanceGame>[];
+        String? team;
+        for (final (index, game)
+            in (part ? visibleGames : playerGames).indexed) {
+          final row = shareRows[part ? visibleIndices[index] : index];
+          final opponent = row.isWhite ? game.blackPlayer : game.whitePlayer;
+          final slugRound =
+              _extractRoundNumber(game.roundSlug) ??
+              _extractRoundNumber(game.roundId);
+          team ??= (row.isWhite ? game.whitePlayer : game.blackPlayer).team;
+          games.add(
+            PerformanceGame(
+              index: index,
+              game: game,
+              isWhite: row.isWhite,
+              label: row.result,
+              unplayed: row.isUnplayed,
+              myRating: _getPlayerRatingForSide(game, row.isWhite).round(),
+              opponentRating: _getPlayerRatingForSide(
+                game,
+                !row.isWhite,
+              ).round(),
+              score: game.isDoubleForfeit
+                  ? 0
+                  : standardResultValueForSide(
+                      game.gameStatus,
+                      isWhite: row.isWhite,
+                    ),
+              // A knockout's slugs count down to the final, below zero.
+              round: event != null
+                  ? event.roundNumbers[game.roundId]
+                  : slugRound != null && slugRound > 0
+                  ? slugRound
+                  : null,
+              ratingChange: row.ratingChange,
+              pairName: resolveConsultationPair(
+                opponent,
+                game.tourId,
+              )?.shortLabel,
+            ),
+          );
+        }
+        // Without a filter these are the event's own totals.
+        final stats = part ? formatStats : wholeStats;
+        return PerformanceStory(
+          player: player.name,
+          pairName: pair?.shortLabel,
+          playerTitle: pair == null ? player.title : null,
+          federation: player.countryCode,
+          fideId: pair == null ? player.fideId : null,
+          team: player.team ?? team,
+          games: games,
+          event: event,
+          score: part ? stats?.score : eventScore,
+          scoreGames: !part
+              ? eventTotalGames
+              : (stats?.totalGames ?? 0) > 0
+              ? stats?.totalGames
+              : null,
+          performance: mixedFormats ? stats?.performance : performanceRating,
+          ratingDiff: mixedFormats ? stats?.ratingDiff : eventRatingDiff,
+          rating: player.score,
+          allGames: !part,
+          estimate: mixedFormats && !part,
+        );
+      }
+
+      return PerformanceCard(
+        eventKey: isCombined
+            ? categories.tourIds.join(',')
+            : profileDataSource == PlayerProfileDataSource.twic
+            ? ''
+            : openTour ?? contextEvent ?? '',
+        tell: (event) => tell(event, part: false),
+        tellPart: selectedPool == null
+            ? null
+            : (event) => tell(event, part: true),
+        tab: tab,
+        // An event read on its own has its name; its slug is the last resort.
+        eventTitle: selectedBroadcast?.name,
+        fallbackTitle: eventName,
+        initials: initials,
+        pair: pair,
+        photoFile: downloadedUrl == null
+            ? null
+            : ref.watch(prepCachedPhotoFileProvider(downloadedUrl)).valueOrNull,
+        estimate: mixedFormats && selectedPool == null,
+        loadingGames: isLoadingGames,
+        // On a deep-linked cold start the games provider can briefly be empty
+        // before the event itself is known: that is still loading.
+        maybeLoading:
+            !fromHome &&
+            !isCombined &&
+            profileDataSource != PlayerProfileDataSource.twic &&
+            playerGames.isEmpty &&
+            ref
+                    .watch(tourDetailScreenProvider)
+                    .valueOrNull
+                    ?.aboutTourModel
+                    .id
+                    .isNotEmpty !=
+                true,
+        // `isActive` keeps the PageView's pre-built neighbour pages out of
+        // this: the nudge's guards are per-instance, so without it one
+        // screenshot opens a share preview for two or three players at once.
+        nudge: isActive,
+        scrollController: scrollController,
+        actions: PerformanceActions(
+          openGame: (game) => openGame(game.game),
+          openOpponent: openOpponent,
+          shareGame: (_) {},
+          profiles: pair == null
+              ? [
+                  (
+                    'Full profile',
+                    () => _navigateToPlayerProfile(context, ref, player),
+                  ),
+                ]
+              // A pair has no one profile: each member with a FIDE id does.
+              : [
+                  for (final member in pair.members)
+                    if (member.fideId != null)
+                      (
+                        member.fullLabel,
+                        () => openConsultationMemberProfile(context, member),
+                      ),
+                ],
+          nextPlayer: next == null
+              ? null
+              : () => ref.read(selectedPlayerProvider.notifier).state = next,
+          nextPlayerName: next == null
+              ? null
+              : [
+                  if ((next.title ?? '').isNotEmpty) next.title!,
+                  formatPlayerDisplayName(next.name),
+                ].join(' '),
+          nextPlayerFederation: next?.countryCode,
+        ),
+        ratings: PerformanceRatings(
+          request: AllRatingsRequest(
+            fideId: player.fideId,
+            playerName: player.name,
+            searchByName: pair == null,
+          ),
+          eventPool: eventFormatPool,
+          pools: mixedFormats ? gameFormats.nonNulls.toSet() : const {},
+          selected: selectedPool,
+          onSelect: (pool) => selection.value = selectedPool == pool
+              ? null
+              : (scope: filterScope, pool: pool),
+          onTap: pair != null
+              ? null
+              : () => _navigateToPlayerProfile(context, ref, player),
+        ),
+        stageOf: (game) => stageLabels[game.game.tourId],
+        rowMenu: (game, row, lifted) => CardContextMenu(
+          onPreviewTap: () => openGame(game.game),
+          actions: (rowContext) => _opponentRowActions(
+            rowContext,
+            ref,
+            game: game.game,
+            opponent: game.opponent,
+            onOpenGame: () => openGame(game.game),
+            onOpenOpponent: () => openOpponent(game.opponent),
+          ),
+          previewBuilder: (previewContext) => LiftedRowSurface(
+            // The row's own fill, so the plate's rounded edge anti-aliases
+            // against the same colour.
+            color: previewContext.colors.surface,
+            child: lifted(previewContext),
+          ),
+          child: row,
+        ),
+        bar:
+            (
+              context, {
+              required ground,
+              required solid,
+              required eventTitle,
+              required onShare,
+            }) => _SliverScoreboardAppBar(
+              player: player,
+              consultationPair: pair,
+              coachmarkEnabled: false,
+              isSheet: isSheet,
+              onSharePerformance: onShare,
+              scorecardShareUrl: playerShareUrl,
+              eventName: eventTitle,
+              onEventCard: (
+                ground: solid ? ground : ground.withValues(alpha: 0),
+                onTitleTap: pair == null
+                    ? () => _navigateToPlayerProfile(context, ref, player)
+                    : null,
+              ),
+            ),
+        onShare: (story, tab, game, title) => _sharePerformance(
+          context: context,
+          story: story,
+          tab: tab,
+          game: game,
+          eventTitle: title ?? '',
+          photoFuture: photoFuture,
+          initials: initials,
+          ratingName: PerformanceRatings.names
+              .where((name) => name.$1 == ratingPool)
+              .firstOrNull
+              ?.$2,
+          shareUrl:
+              (game == null ? null : buildGameShareUrl(game: game.game)) ??
+              playerShareUrl,
+        ),
+      );
+    }
+
+    // A player's games from everywhere: there is no event to tell about.
     // Consistent horizontal padding - matches chessboard screen patterns
     final horizontalPadding = ResponsiveHelper.adaptive(
       phone: 20.sp,
@@ -1108,8 +1412,12 @@ class _ScoreCardPage extends HookConsumerWidget {
     );
     // Gap between rating boxes
     final ratingBoxGap = ResponsiveHelper.adaptive(phone: 6.w, tablet: 10.sp);
+    // A pair has no one profile; its members' buttons are below.
+    final openProfile = pair != null
+        ? null
+        : () => _navigateToPlayerProfile(context, ref, player);
 
-    final scoreCardScaffold = Scaffold(
+    return Scaffold(
       key: e2eKey(E2eIds.scorecardRoot),
       backgroundColor: context.colors.background,
       body: SafeArea(
@@ -1177,10 +1485,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                                         searchByName: pair == null,
                                         timeControlType: "standard",
                                         assetPath: PngAsset.classicalIcon,
-                                        eventFormat:
-                                            eventFormatPool == 'standard',
-                                        selected: selectedPool == 'standard',
-                                        onTap: onRatingBoxTap('standard'),
+                                        onTap: openProfile,
                                       ),
                                     ),
                                     SizedBox(width: ratingBoxGap),
@@ -1192,9 +1497,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                                         searchByName: pair == null,
                                         timeControlType: "rapid",
                                         assetPath: PngAsset.rapidIcon,
-                                        eventFormat: eventFormatPool == 'rapid',
-                                        selected: selectedPool == 'rapid',
-                                        onTap: onRatingBoxTap('rapid'),
+                                        onTap: openProfile,
                                       ),
                                     ),
                                     SizedBox(width: ratingBoxGap),
@@ -1206,9 +1509,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                                         searchByName: pair == null,
                                         timeControlType: "blitz",
                                         assetPath: PngAsset.blitzIcon,
-                                        eventFormat: eventFormatPool == 'blitz',
-                                        selected: selectedPool == 'blitz',
-                                        onTap: onRatingBoxTap('blitz'),
+                                        onTap: openProfile,
                                       ),
                                     ),
                                   ],
@@ -1218,42 +1519,18 @@ class _ScoreCardPage extends HookConsumerWidget {
                           ],
                         ),
                         SizedBox(height: 12.h),
-                        if (mixedFormats)
-                          PerformanceStatsRow(
-                            score: selectedPool == null
-                                ? eventScore
-                                : formatStats?.score,
-                            totalGames: selectedPool == null
-                                ? eventTotalGames
-                                : (formatStats?.totalGames ?? 0) > 0
-                                ? formatStats?.totalGames
-                                : null,
-                            performanceRating: formatStats?.performance,
-                            ratingDiff: formatStats?.ratingDiff,
-                            showCombinedEstimates: selectedPool == null,
-                          )
-                        else
-                          GestureDetector(
-                            onTap: pair != null
-                                ? null
-                                : () => _navigateToPlayerProfile(
-                                    context,
-                                    ref,
-                                    player,
-                                  ),
-                            child: PerformanceStatsRow(
-                              performanceRating: performanceRating,
-                              score: eventScore,
-                              totalGames: eventTotalGames,
-                              ratingDiff: eventRatingDiff,
-                            ),
+                        GestureDetector(
+                          onTap: openProfile,
+                          child: PerformanceStatsRow(
+                            performanceRating: performanceRating,
+                            score: eventScore,
+                            totalGames: eventTotalGames,
+                            ratingDiff: eventRatingDiff,
                           ),
+                        ),
                         if (pair == null) ...[
                           SizedBox(height: 10.h),
-                          _ProfileNavigationButton(
-                            onTap: () =>
-                                _navigateToPlayerProfile(context, ref, player),
-                          ),
+                          _ProfileNavigationButton(onTap: openProfile!),
                         ] else if (pair.members.any(
                           (member) => member.fideId != null,
                         )) ...[
@@ -1287,23 +1564,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                   ),
                 ),
                 SliverToBoxAdapter(child: SizedBox(height: 12.h)),
-                if (isLoadingGames ||
-                    // On a deep-linked cold-start the games-tour provider
-                    // can briefly emit AsyncData([]) before tourDetail
-                    // resolves; treat that window as still loading so we
-                    // don't flash "No games in this tournament" between the
-                    // push and the real data arriving.
-                    (hasEventContext &&
-                        !fromHome &&
-                        !isCombined &&
-                        playerGames.isEmpty &&
-                        ref
-                                .watch(tourDetailScreenProvider)
-                                .valueOrNull
-                                ?.aboutTourModel
-                                .id
-                                .isNotEmpty !=
-                            true))
+                if (isLoadingGames)
                   const SliverFillRemaining(
                     child: Center(child: CircularProgressIndicator()),
                   )
@@ -1320,9 +1581,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                           ),
                           SizedBox(height: 12.h),
                           Text(
-                            hasEventContext
-                                ? 'No games in this tournament'
-                                : 'No games available',
+                            'No games available',
                             style: AppTypography.textSmMedium.copyWith(
                               color: context.colors.textPrimary.withValues(
                                 alpha: 0.7,
@@ -1331,9 +1590,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                           ),
                           SizedBox(height: 6.h),
                           Text(
-                            hasEventContext
-                                ? 'This player has not played in this tournament yet'
-                                : 'Games will appear once they are played',
+                            'Games will appear once they are played',
                             textAlign: TextAlign.center,
                             style: AppTypography.textXsRegular.copyWith(
                               color: context.textInk(0.5),
@@ -1347,14 +1604,6 @@ class _ScoreCardPage extends HookConsumerWidget {
                   SliverList(
                     delegate: SliverChildBuilderDelegate((context, index) {
                       final game = visibleGames[index];
-                      final firstInStage =
-                          isCombined &&
-                          (index == 0 ||
-                              visibleGames[index - 1].tourId != game.tourId);
-                      final lastInStage =
-                          index == visibleGames.length - 1 ||
-                          (isCombined &&
-                              visibleGames[index + 1].tourId != game.tourId);
                       // Fide-first, fuzzy-name-fallback match — see note in
                       // the performance loop above.
                       final isWhite = playerUtils.isSamePlayerWithFideId(
@@ -1368,51 +1617,7 @@ class _ScoreCardPage extends HookConsumerWidget {
                           : game.whitePlayer;
                       final result = _getPlayerResult(game, isWhite);
 
-                      Future<void> openGame() async {
-                        // Smart Event and Countrymen games always ask, live
-                        // ones included; the rest follow the event.
-                        final sourceGate = switch (ref.read(
-                          chessboardViewFromProviderNew,
-                        )) {
-                          ChessboardView.smartEvent =>
-                            ensureSmartEventGameAccess,
-                          ChessboardView.countryman =>
-                            ensureCountrymenGameAccess,
-                          _ => null,
-                        };
-                        if (sourceGate != null) {
-                          final allowed = await sourceGate(context);
-                          if (!allowed || !context.mounted) return;
-                        } else if (hasEventContext) {
-                          final allowed = await ensureEventGameAccess(
-                            context,
-                            tourId: game.tourId,
-                          );
-                          if (!allowed || !context.mounted) return;
-                        }
-                        final navigation = scoreCardGameNavigationContext(
-                          hasEventContext: hasEventContext,
-                        );
-
-                        // Keep board navigation aligned with the visible scorecard rows.
-                        ref
-                            .read(gameCardWrapperProvider)
-                            .navigateToChessBoard(
-                              context: context,
-                              orderedGames: visibleGames,
-                              gameIndex: index,
-                              onReturnFromChessboard: (_) {},
-                              viewSource: navigation.viewSource,
-                              listPolicy: navigation.listPolicy,
-                              playerProfileDataSource: profileDataSource,
-                            );
-                      }
-
-                      void openOpponent() => _openOpponentCard(
-                        context: context,
-                        ref: ref,
-                        opponent: opponent,
-                      );
+                      void open() => openGame(game);
 
                       // One builder for the live row and its lifted copy. In
                       // the list the row is a segment (a rule under it, only
@@ -1420,9 +1625,6 @@ class _ScoreCardPage extends HookConsumerWidget {
                       // rule, and the plate rounds all four corners.
                       Widget scoreRow({bool whole = false}) =>
                           ScoreboardCardWidget(
-                            roundLabel: hasEventContext
-                                ? _buildRoundLabel(game)
-                                : null,
                             countryCode: opponent.countryCode,
                             title: opponent.title,
                             name: opponent.name,
@@ -1432,31 +1634,31 @@ class _ScoreCardPage extends HookConsumerWidget {
                             matchScore: result,
                             isWhite: isWhite,
                             index: index,
-                            isFirst: whole || index == 0 || firstInStage,
-                            isLast: whole || lastInStage,
-                            onPlayerTap: openOpponent,
-                            onTap: openGame,
+                            isFirst: whole || index == 0,
+                            isLast: whole || index == visibleGames.length - 1,
+                            onPlayerTap: () => openOpponent(opponent),
+                            onTap: open,
                             consultationPair: resolveConsultationPair(
                               opponent,
                               game.tourId,
                             ),
                           );
 
-                      final row = Padding(
+                      return Padding(
                         padding: EdgeInsets.symmetric(
                           horizontal: horizontalPadding,
                         ),
                         // Long-press lifts the row into the focus menu: the
                         // game and the opponent, each openable or pinnable.
                         child: CardContextMenu(
-                          onPreviewTap: openGame,
+                          onPreviewTap: open,
                           actions: (rowContext) => _opponentRowActions(
                             rowContext,
                             ref,
                             game: game,
                             opponent: opponent,
-                            onOpenGame: openGame,
-                            onOpenOpponent: openOpponent,
+                            onOpenGame: open,
+                            onOpenOpponent: () => openOpponent(opponent),
                           ),
                           previewBuilder: (previewContext) => LiftedRowSurface(
                             // The row's own fill, so the plate's rounded
@@ -1466,26 +1668,6 @@ class _ScoreCardPage extends HookConsumerWidget {
                           ),
                           child: scoreRow(),
                         ),
-                      );
-                      final stageLabel = stageLabels[game.tourId];
-                      if (!firstInStage || stageLabel == null) return row;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              horizontalPadding,
-                              12.h,
-                              horizontalPadding,
-                              8.h,
-                            ),
-                            child: Text(
-                              stageLabel,
-                              style: AppTypography.textSmMedium,
-                            ),
-                          ),
-                          row,
-                        ],
                       );
                     }, childCount: visibleGames.length),
                   ),
@@ -1503,15 +1685,6 @@ class _ScoreCardPage extends HookConsumerWidget {
       ),
     );
 
-    // Detect a screenshot of the scorecard and nudge sharing the branded card.
-    return ScreenshotShareNudge(
-      // `isActive` keeps the PageView's pre-built neighbour pages out of this:
-      // the nudge's guards are per-instance, so without it one screenshot
-      // opens a share preview for two or three players at once.
-      enabled: isActive && hasEventContext && playerGames.isNotEmpty,
-      onShare: sharePlayerProfile,
-      child: scoreCardScaffold,
-    );
   }
 
   /// The opponent row's focus menu: open or share the game, open the
@@ -1759,6 +1932,34 @@ class _ScoreCardPage extends HookConsumerWidget {
     }
   }
 
+  /// Sends the picture of what is on screen: the open tab, or one game.
+  Future<void> _sharePerformance({
+    required BuildContext context,
+    required PerformanceStory story,
+    required PerformanceTab tab,
+    required PerformanceGame? game,
+    required String eventTitle,
+    required Future<String?>? photoFuture,
+    required String initials,
+    required String? ratingName,
+    required String? shareUrl,
+  }) => _sharePicture(
+    context: context,
+    width: PerformancePicture.width,
+    photoFuture: photoFuture,
+    subject: eventTitle,
+    shareUrl: shareUrl,
+    picture: (photo) => PerformancePicture(
+      story: story,
+      tab: tab,
+      game: game,
+      eventTitle: eventTitle,
+      photo: photo,
+      initials: initials,
+      ratingName: ratingName,
+    ),
+  );
+
   Future<void> _sharePlayerEventProfile({
     required BuildContext context,
     required PlayerStandingModel player,
@@ -1770,10 +1971,38 @@ class _ScoreCardPage extends HookConsumerWidget {
     required int? ratingDiff,
     required List<PlayerEventShareGameRow> rows,
     required String? shareUrl,
+  }) {
+    final width = math.min(MediaQuery.of(context).size.width, 430.0);
+    return _sharePicture(
+      context: context,
+      width: width,
+      photoFuture: photoFuture,
+      subject: eventName,
+      shareUrl: shareUrl,
+      picture: (photo) => PlayerEventShareImageCard(
+        width: width,
+        player: player,
+        photo: photo,
+        eventName: eventName,
+        performanceRating: performanceRating,
+        eventScore: eventScore,
+        eventTotalGames: eventTotalGames,
+        ratingDiff: ratingDiff,
+        rating: player.score.round(),
+        rows: rows,
+      ),
+    );
+  }
+
+  Future<void> _sharePicture({
+    required BuildContext context,
+    required double width,
+    required Future<String?>? photoFuture,
+    required String? subject,
+    required String? shareUrl,
+    required Widget Function(ImageProvider? photo) picture,
   }) async {
     try {
-      final logicalWidth = math.min(MediaQuery.of(context).size.width, 430.0);
-
       final photo = await loadSharePhoto(context, photoFuture);
       if (!context.mounted) return;
 
@@ -1787,20 +2016,9 @@ class _ScoreCardPage extends HookConsumerWidget {
       // we snapshot. Height stays intrinsic (no row dropped on long event runs).
       final imageBytes = await captureCardPng(
         context,
-        width: logicalWidth,
+        width: width,
         pixelRatio: 3.0,
-        child: PlayerEventShareImageCard(
-          width: logicalWidth,
-          player: player,
-          photo: photo,
-          eventName: eventName,
-          performanceRating: performanceRating,
-          eventScore: eventScore,
-          eventTotalGames: eventTotalGames,
-          ratingDiff: ratingDiff,
-          rating: player.score.round(),
-          rows: rows,
-        ),
+        child: picture(photo),
       );
       if (imageBytes == null) {
         throw StateError('Share card render produced no image');
@@ -1816,9 +2034,7 @@ class _ScoreCardPage extends HookConsumerWidget {
       // (built via buildEventShareUrl). Opening it pushes the event then this
       // player's scorecard in-app, and renders the player OG card on the web.
       final playerShareUrl = shareUrl;
-      final subject = eventName?.trim().isNotEmpty == true
-          ? eventName!
-          : 'ChessEver';
+      final title = subject?.trim().isNotEmpty == true ? subject! : 'ChessEver';
 
       await showShareImagePreview(
         context,
@@ -1827,7 +2043,7 @@ class _ScoreCardPage extends HookConsumerWidget {
           await shareFilesWithText(
             [XFile(file.path, mimeType: 'image/png')],
             text: playerShareUrl,
-            subject: subject,
+            subject: title,
             sharePositionOrigin: sharePreviewOrigin(),
             telemetryObject: 'scorecard',
           );
@@ -1837,7 +2053,7 @@ class _ScoreCardPage extends HookConsumerWidget {
             : () async {
                 final shared = await Share.share(
                   playerShareUrl,
-                  subject: subject,
+                  subject: title,
                   sharePositionOrigin: sharePreviewOrigin(),
                 );
                 logContentShared(
@@ -2068,7 +2284,7 @@ class _ProfileNavigationButtonState extends State<_ProfileNavigationButton> {
 
 /// The scorecard's name line: the federation's flag (or its empty slot),
 /// then the title in the title accent and the player's display name, on one
-/// line. Public so the Learn page's live demos show the same line.
+/// line.
 class ScorecardPlayerHeader extends StatelessWidget {
   final String countryCode;
   final String rawCountryCode;
@@ -2172,7 +2388,13 @@ class _SliverScoreboardAppBar extends ConsumerStatefulWidget {
     this.scorecardShareUrl,
     this.eventName,
     this.consultationPair,
+    this.onEventCard,
   });
+
+  /// Set on the performance card: the event stands under the name, the
+  /// picture has its own button, and the name opens the profile. [ground] is
+  /// clear until the page scrolls under the bar.
+  final ({Color ground, VoidCallback? onTitleTap})? onEventCard;
 
   /// The performance's share destination. Only an event-scoped
   /// `/broadcast/.../player/<fideId>` link is pinnable as "this scorecard";
@@ -2186,7 +2408,9 @@ class _SliverScoreboardAppBar extends ConsumerStatefulWidget {
   final PlayerStandingModel player;
   final bool coachmarkEnabled;
   final bool isSheet;
-  final Future<void> Function() onSharePerformance;
+
+  /// Null while there is nothing to share yet.
+  final Future<void> Function()? onSharePerformance;
 
   /// The members when [player] is a pair side, else null.
   final ConsultationPair? consultationPair;
@@ -2394,9 +2618,15 @@ class _SliverScoreboardAppBarState
       pair: widget.consultationPair,
     );
 
+    final card = widget.onEventCard;
+    final share = widget.onSharePerformance;
     return SliverAppBar(
       pinned: true,
-      backgroundColor: context.colors.background,
+      backgroundColor: card?.ground ?? context.colors.background,
+      surfaceTintColor: card == null ? null : Colors.transparent,
+      scrolledUnderElevation: card == null ? null : 0,
+      toolbarHeight: card == null ? kToolbarHeight : context.textExtent(48.sp),
+      titleSpacing: card == null ? null : 0,
       elevation: 0,
       centerTitle: false,
       leading: IconButton(
@@ -2423,17 +2653,36 @@ class _SliverScoreboardAppBarState
             titleContext,
             actions: (menuContext) => _menuActions(menuContext, player),
           ),
-          child: PlayerNameShareTarget(
-            playerName: player.name,
-            onShare: widget.onSharePerformance,
-            coachmarkEnabled: widget.coachmarkEnabled,
-            coachmarkMessage:
-                'Tap the player’s name to share this performance.',
-            child: headerRow,
-          ),
+          onTap: card?.onTitleTap,
+          child: card != null || share == null
+              ? PerformanceBarTitle(
+                  federation: player.countryCode,
+                  title: player.title,
+                  name: formatPlayerDisplayName(player.name),
+                  event: widget.eventName?.trim() ?? '',
+                  pair: widget.consultationPair == null ? null : headerRow,
+                )
+              : PlayerNameShareTarget(
+                  playerName: player.name,
+                  onShare: share,
+                  coachmarkEnabled: widget.coachmarkEnabled,
+                  coachmarkMessage:
+                      'Tap the player’s name to share this performance.',
+                  child: headerRow,
+                ),
         ),
       ),
       actions: [
+        if (card != null && share != null)
+          IconButton(
+            tooltip: 'Share a picture',
+            onPressed: share,
+            icon: Icon(
+              Icons.ios_share_rounded,
+              size: 21.ic,
+              color: context.colors.textPrimary,
+            ),
+          ),
         InkWell(
           onTap: _toggleFavorite,
           child: Container(
@@ -2473,8 +2722,8 @@ class _SliverScoreboardAppBarState
       menuContext,
       ref,
       player,
-      // The name in the bar already shares the performance card, a richer
-      // share than the bare profile link.
+      // The bar already shares the performance card, a richer share than the
+      // bare profile link.
       includeShare: false,
       extra: [
         if (scorecardDraft != null)
@@ -2485,11 +2734,12 @@ class _SliverScoreboardAppBarState
             addLabel: 'Add this scorecard to My Space',
             removeLabel: 'Remove this scorecard from My Space',
           ),
-        LibraryMenuAction(
-          icon: Icons.ios_share_rounded,
-          label: 'Share performance',
-          onSelected: widget.onSharePerformance,
-        ),
+        if (widget.onSharePerformance case final share?)
+          LibraryMenuAction(
+            icon: Icons.ios_share_rounded,
+            label: 'Share performance',
+            onSelected: share,
+          ),
       ],
     );
   }
@@ -2559,8 +2809,6 @@ class ScorecardRatingDisplay extends ConsumerWidget {
   final String timeControlType;
   final String assetPath;
   final VoidCallback? onTap;
-  final bool selected;
-  final bool eventFormat;
 
   const ScorecardRatingDisplay({
     super.key,
@@ -2570,8 +2818,6 @@ class ScorecardRatingDisplay extends ConsumerWidget {
     required this.timeControlType,
     required this.assetPath,
     this.onTap,
-    this.selected = false,
-    this.eventFormat = false,
     this.searchByName = true,
   });
 
@@ -2601,7 +2847,6 @@ class ScorecardRatingDisplay extends ConsumerWidget {
     final ink = context.colors.textPrimary;
     return Semantics(
       button: onTap != null,
-      selected: selected,
       child: GestureDetector(
         onTap: onTap,
         child: Container(
@@ -2613,14 +2858,6 @@ class ScorecardRatingDisplay extends ConsumerWidget {
           height: context.textExtent(containerHeight),
           decoration: BoxDecoration(
             color: context.colors.surface,
-            border: Border.all(
-              color: selected || eventFormat
-                  ? context.colors.accentText.withValues(
-                      alpha: selected ? 0.52 : 0.28,
-                    )
-                  : Colors.transparent,
-              strokeAlign: BorderSide.strokeAlignCenter,
-            ),
             borderRadius: BorderRadius.circular(8.br),
           ),
           child: Column(
@@ -2728,6 +2965,13 @@ class _OpponentScoreCardSheet extends StatefulWidget {
 
 class _OpponentScoreCardSheetState extends State<_OpponentScoreCardSheet> {
   late PlayerStandingModel _player = widget.player;
+  final _tab = ValueNotifier<PerformanceTab?>(null);
+
+  @override
+  void dispose() {
+    _tab.dispose();
+    super.dispose();
+  }
 
   /// Resting height of the sheet, as a fraction of the (already status-bar
   /// reduced) space the route gives it. Keeps it clear of the top edge on
@@ -2811,33 +3055,46 @@ class _OpponentScoreCardSheetState extends State<_OpponentScoreCardSheet> {
     ScrollController scrollController,
   ) {
     // The rounded top and the fill come from the sheet's decoration, so this
-    // is only the grabber and the card itself.
-    return Column(
-      children: [
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: 8.h),
-          child: Container(
-            width: 40.w,
-            height: 4.h,
-            decoration: BoxDecoration(
-              color: context.colors.textPrimary.withValues(alpha: 0.22),
-              borderRadius: BorderRadius.circular(2.br),
+    // is only the grabber and the card itself. The card runs under the
+    // grabber, whose room it leaves as it would leave a status bar's.
+    final media = MediaQuery.of(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20.br)),
+      child: Stack(
+        children: [
+          MediaQuery(
+            data: media.copyWith(
+              padding: media.padding.copyWith(top: 16.h + 4.h),
+            ),
+            child: _ScoreCardPage(
+              player: _player,
+              tab: _tab,
+              // Neighbour-page guards: the sheet never arms the screenshot
+              // nudge or the share coachmark, both of which belong to the
+              // card underneath it.
+              isActive: false,
+              isSheet: true,
+              scrollController: scrollController,
+              onOpponentSelected: _showOpponent,
             ),
           ),
-        ),
-        Expanded(
-          child: _ScoreCardPage(
-            player: _player,
-            // Neighbour-page guards: the sheet never arms the screenshot
-            // nudge or the share coachmark, both of which belong to the
-            // card underneath it.
-            isActive: false,
-            isSheet: true,
-            scrollController: scrollController,
-            onOpponentSelected: _showOpponent,
+          Positioned(
+            top: 8.h,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: Container(
+                width: 40.w,
+                height: 4.h,
+                decoration: BoxDecoration(
+                  color: context.colors.textPrimary.withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(2.br),
+                ),
+              ),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
