@@ -46,32 +46,24 @@ class PerformancePath extends StatelessWidget {
   final DateTime now;
   final double? availableWidth;
 
-  static List<PerformanceGame> _laneGames(
-    PerformanceStory story,
-    double score,
-  ) {
-    final seen = <String>{};
-    return [
-      for (final game in story.games)
-        if (game.counts &&
-            game.score == score &&
-            game.opponentEntry != null &&
-            seen.add(performancePlainName(game.opponent.name)))
-          game,
-    ]..sort((a, b) => a.opponentEntry!.place.compareTo(b.opponentEntry!.place));
+  /// Everybody met, by the place they came in, with every game against them.
+  static List<List<PerformanceGame>> _met(PerformanceStory story) {
+    final by = <String, List<PerformanceGame>>{};
+    for (final game in story.games) {
+      if (!game.counts || game.score == null || game.opponentEntry == null) {
+        continue;
+      }
+      (by[performancePlainName(game.opponent.name)] ??= []).add(game);
+    }
+    return by.values.toList()..sort(
+      (a, b) =>
+          a.first.opponentEntry!.place.compareTo(b.first.opponentEntry!.place),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final lanes = [
-      ('Beat', _laneGames(story, 1)),
-      ('Drew with', _laneGames(story, .5)),
-      ('Lost to', _laneGames(story, 0)),
-    ];
-    final hasLanes = lanes.any((lane) => lane.$2.isNotEmpty);
-    final maxLaneRows = hasLanes
-        ? lanes.fold(0, (most, lane) => math.max(most, lane.$2.length))
-        : 0;
+    final met = _met(story);
 
     final width = math.min(
       availableWidth ?? MediaQuery.sizeOf(context).width,
@@ -96,40 +88,21 @@ class PerformancePath extends StatelessWidget {
                       width: width,
                     ),
                     _End(story: story),
-                    if (hasLanes) _LanesHeader(lanes: lanes),
+                    if (met.isNotEmpty) _MetHeader(met: met),
                   ],
                 ),
               ),
             ),
           ),
-          if (maxLaneRows > 0)
-            SliverList.builder(
-              itemCount: maxLaneRows,
-              itemBuilder: (context, rowIndex) => Center(
-                child: SizedBox(
-                  width: width,
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20.sp),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        for (final (colIndex, (_, games)) in lanes.indexed) ...[
-                          if (colIndex > 0) SizedBox(width: 12.sp),
-                          Expanded(
-                            child: rowIndex < games.length
-                                ? _LanePerson(
-                                    game: games[rowIndex],
-                                    actions: actions,
-                                  )
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
+          SliverList.builder(
+            itemCount: met.length,
+            itemBuilder: (context, index) => Center(
+              child: SizedBox(
+                width: width,
+                child: _MetPerson(games: met[index], actions: actions),
               ),
             ),
+          ),
           SliverToBoxAdapter(child: PerformanceLinks(actions: actions)),
         ],
       ),
@@ -163,8 +136,8 @@ class _Map extends StatelessWidget {
     final row = 40 * u, start = 34 * u, names = 134 * u;
     final lane = performanceLane(
       [entry.seed, for (final step in steps) step.place, entry.place],
-      from: 36 * u,
-      to: 103 * u,
+      from: 48 * u,
+      to: 106 * u,
     );
     final chip = AppTypography.textXsBold.copyWith(fontSize: 13 * u, height: 1);
     final last = chip.copyWith(fontSize: 18 * u);
@@ -240,7 +213,7 @@ class _Map extends StatelessWidget {
           at(0, start, [
             Positioned(
               left: names,
-              right: 16 * u,
+              right: 20 * u,
               top: 0,
               bottom: 0,
               child: Align(
@@ -397,7 +370,7 @@ class _Map extends StatelessWidget {
           else
             Positioned(
               left: names,
-              right: 16 * u,
+              right: 20 * u,
               top: 0,
               bottom: 0,
               child: Row(
@@ -668,112 +641,114 @@ class _End extends StatelessWidget {
   }
 }
 
-/// Column headers for who was beaten, drawn, or lost to; rows render lazily
-/// below via [SliverList.builder].
-class _LanesHeader extends StatelessWidget {
-  const _LanesHeader({required this.lanes});
+/// "Who they met", and how it went in a line.
+class _MetHeader extends StatelessWidget {
+  const _MetHeader({required this.met});
 
-  final List<(String, List<PerformanceGame>)> lanes;
+  final List<List<PerformanceGame>> met;
 
   @override
   Widget build(BuildContext context) {
+    final games = met.expand((games) => games);
+    int count(double score) => games.where((g) => g.score == score).length;
+    final line = [
+      if (count(1) case final n when n > 0) 'beat $n',
+      if (count(.5) case final n when n > 0) 'drew with $n',
+      if (count(0) case final n when n > 0) 'lost to $n',
+    ].join(', ');
     return Padding(
-      padding: EdgeInsets.fromLTRB(20.sp, 28.sp, 20.sp, 0),
+      padding: EdgeInsets.fromLTRB(
+        performanceGutter,
+        28.sp,
+        performanceGutter,
+        8.sp,
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
         children: [
-          for (final (index, (title, games)) in lanes.indexed) ...[
-            if (index > 0) SizedBox(width: 12.sp),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    title,
-                    style: AppTypography.textSmMedium.copyWith(
-                      color: context.colors.textSecondary,
-                    ),
-                  ),
-                  Text(
-                    games.isEmpty ? 'nobody' : '${games.length}',
-                    style: AppTypography.textXlBold.copyWith(
-                      fontSize: games.isEmpty ? 17.f : 24.f,
-                      height: games.isEmpty ? 28 / 17 : 28 / 24,
-                      color: context.colors.textPrimary,
-                    ),
-                  ),
-                  Divider(
-                    height: 17.sp,
-                    thickness: .7,
-                    color: context.colors.divider,
-                  ),
-                ],
+          Expanded(
+            child: Text(
+              'Who they met',
+              style: AppTypography.textMdBold.copyWith(
+                fontSize: 17.f,
+                color: context.colors.textPrimary,
               ),
             ),
-          ],
+          ),
+          Text(
+            '${line.substring(0, 1).toUpperCase()}${line.substring(1)}',
+            style: AppTypography.textSmMedium.copyWith(
+              color: context.colors.textSecondary,
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _LanePerson extends StatelessWidget {
-  const _LanePerson({required this.game, required this.actions});
+class _MetPerson extends StatelessWidget {
+  const _MetPerson({required this.games, required this.actions});
 
-  final PerformanceGame game;
+  final List<PerformanceGame> games;
   final PerformanceActions actions;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: '${game.opponent.name}, ${storyPlace(game.opponentEntry!.place)}',
-    excludeSemantics: true,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => actions.openOpponent(game.opponent),
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 6.sp),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final game = games.first;
+    final place = storyPlace(game.opponentEntry!.place);
+    return Semantics(
+      button: true,
+      label: '${game.opponent.name}, $place',
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: () => actions.openOpponent(game.opponent),
+        child: SizedBox(
+          height: context.textExtent(48.sp),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: performanceGutter),
+            child: Row(
               children: [
+                SizedBox(
+                  width: 38.sp,
+                  child: Text(
+                    place,
+                    style: AppTypography.textSmMedium.copyWith(
+                      fontSize: 14.f,
+                      color: colors.textSecondary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
                 PerformanceFace(
                   fideId: game.opponent.fideId,
                   initials: performanceInitials(game.opponent.name),
                   size: 34.sp,
                 ),
+                SizedBox(width: 12.sp),
+                PerformanceFlag(game.opponent.countryCode, height: 13.sp),
                 SizedBox(width: 8.sp),
-                Flexible(
-                  child: SnugText(
-                    storyPlace(game.opponentEntry!.place),
+                Expanded(
+                  child: PerformanceName(
+                    title: game.opponent.title,
+                    name: storySurname(game.opponent.name),
                     style: AppTypography.textSmBold.copyWith(
                       fontSize: 15.f,
-                      color: context.colors.textPrimary,
+                      color: colors.textPrimary,
                     ),
                   ),
                 ),
+                for (final game in games) ...[
+                  SizedBox(width: 6.sp),
+                  PerformanceDisc(game, size: 26.sp),
+                ],
               ],
             ),
-            SizedBox(height: 5.sp),
-            Row(
-              children: [
-                PerformanceFlag(game.opponent.countryCode, height: 11.sp),
-                SizedBox(width: 5.sp),
-                Expanded(
-                  child: SnugText(
-                    storySurname(game.opponent.name),
-                    style: AppTypography.textXsMedium.copyWith(
-                      fontSize: 13.f,
-                      color: context.colors.textPrimary,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

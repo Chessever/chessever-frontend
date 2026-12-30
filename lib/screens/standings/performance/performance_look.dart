@@ -94,6 +94,9 @@ extension PerformanceToneColors on PerformanceTone {
       : Color.alphaBlend(ink(context).withValues(alpha: amount), base);
 }
 
+/// The one edge every tab of the card keeps.
+double get performanceGutter => 20.sp;
+
 /// The ring and the open tab: no color, and a clear step up from the tabs'
 /// own ground, which already carries a breath of the result's.
 Color performanceQuiet(BuildContext context) => context.isLightTheme

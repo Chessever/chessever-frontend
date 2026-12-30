@@ -60,7 +60,7 @@ class PerformanceRatings extends ConsumerWidget {
       child: Builder(
         builder: (context) => Padding(
           padding: EdgeInsets.symmetric(
-            horizontal: (reserveCaption ? 16 : 20).sp,
+            horizontal: performanceGutter,
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -413,7 +413,7 @@ class PerformanceList extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: performanceColumn),
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16.sp),
+              padding: EdgeInsets.symmetric(horizontal: performanceGutter),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

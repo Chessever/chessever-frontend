@@ -135,9 +135,9 @@ class PerformanceHero extends StatelessWidget {
           );
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        16.sp + ring,
+        performanceGutter + ring,
         7.sp + ring,
-        16.sp,
+        performanceGutter,
         14.sp + ring,
       ),
       child: Row(
@@ -339,7 +339,12 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: performanceColumn),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
+                padding: EdgeInsets.fromLTRB(
+                  performanceGutter,
+                  0,
+                  performanceGutter,
+                  8.sp,
+                ),
                 child: Container(
                   padding: EdgeInsets.all(3.sp),
                   decoration: BoxDecoration(
@@ -507,7 +512,12 @@ class PerformanceTabsPlaceholderHeader extends SliverPersistentHeaderDelegate {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: performanceColumn),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
+                padding: EdgeInsets.fromLTRB(
+                  performanceGutter,
+                  0,
+                  performanceGutter,
+                  8.sp,
+                ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: context.colors.surface,

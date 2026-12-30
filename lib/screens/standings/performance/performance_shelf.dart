@@ -56,10 +56,7 @@ class _PerformanceShelfState extends State<PerformanceShelf> {
     }
   }
 
-  List<List<PerformanceGame>> _rowsFor(
-    List<PerformanceGame> shelf,
-    int at,
-  ) {
+  List<List<PerformanceGame>> _rowsFor(List<PerformanceGame> shelf, int at) {
     if (identical(_cachedStory, widget.story) && _cachedAt == at) {
       return _cachedRows;
     }
@@ -176,7 +173,7 @@ class _Lead extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final edge = 18.sp;
+    final edge = performanceGutter;
     return LayoutBuilder(
       builder: (context, box) {
         // On a wide, low screen the board leaves room for its caption.
@@ -408,22 +405,26 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final gap = 10.sp;
-      final room = math.min(box.maxWidth, performanceColumn) - 36.sp;
+      final room =
+          math.min(box.maxWidth, performanceColumn) - performanceGutter * 2;
       final width = ((room - gap) / 2).floorToDouble();
-      return Center(
-        child: SizedBox(
-          width: room,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (index, game) in games.indexed) ...[
-                if (index > 0) SizedBox(width: gap),
-                SizedBox(
-                  width: width,
-                  child: _Small(game: game, width: width, actions: actions),
-                ),
+      return Padding(
+        padding: EdgeInsets.only(top: 16.sp),
+        child: Center(
+          child: SizedBox(
+            width: room,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (index, game) in games.indexed) ...[
+                  if (index > 0) SizedBox(width: gap),
+                  SizedBox(
+                    width: width,
+                    child: _Small(game: game, width: width, actions: actions),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       );
@@ -512,19 +513,19 @@ class _Small extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                        SnugText(
-                          PerformanceStory.says(game),
-                          maxLines: 3,
-                          balance: true,
-                          style: AppTypography.textMdBold.copyWith(
-                            fontSize: 15.f,
-                            height: 1.22,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                        SizedBox(height: 4.sp),
-                        Text(PerformanceStory.facts(game), style: quiet),
-                      ],
+                  SnugText(
+                    PerformanceStory.says(game),
+                    maxLines: 3,
+                    balance: true,
+                    style: AppTypography.textMdBold.copyWith(
+                      fontSize: 15.f,
+                      height: 1.22,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  SizedBox(height: 4.sp),
+                  Text(PerformanceStory.facts(game), style: quiet),
+                ],
               ),
             ),
           ),
