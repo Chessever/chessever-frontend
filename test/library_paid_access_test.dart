@@ -553,7 +553,8 @@ void main() {
       final historical = tester.widget<DiscoveryGameList>(
         find.byType(DiscoveryGameList).first,
       );
-      historical.onOpen!(historical.games, 0);
+      // The first is the week's most liked, free for everyone.
+      historical.onOpen!(historical.games, 1);
       await _settle(tester);
       expect(find.text('Sign in to get Premium'), findsOneWidget);
       Navigator.of(tester.element(find.text('Sign in to get Premium'))).pop();
