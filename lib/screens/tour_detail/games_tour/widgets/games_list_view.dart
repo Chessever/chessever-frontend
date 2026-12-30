@@ -103,7 +103,9 @@ class GamesListView extends ConsumerWidget {
     // card still rebuilds individually (it selects only its own gameId from
     // the shared update map), so updates stay per-card and instant. Chunked so
     // one channel's `in` filter never grows unbounded on huge rounds.
-    final liveBatchKeyByGameId = _buildLiveBatchKeys(gamesByRound);
+    final liveBatchKeyByGameId = ref.watch(
+      _liveBatchKeysProvider(gamesByRound),
+    );
 
     // No Spoilers is stored per event under the tour the menu writes —
     // `aboutTourModel.id` (tournament_menu_button.dart). Keying off a game's
@@ -524,6 +526,9 @@ class GamesListView extends ConsumerWidget {
     );
 
     return GameCardWrapperWidget(
+      // As in the grid: another game in this row is another card, so its board
+      // does not play the way there from the last one.
+      key: ValueKey('game_${item.game1.gameId}'),
       game: item.game1,
       liveBatchKey: liveBatchKeyByGameId[item.game1.gameId],
       gamesData: modifiedGamesData,
@@ -601,18 +606,23 @@ class MatchSegmentDividerSlot extends ConsumerWidget {
 /// Every live Supabase game in a round is assigned a chunked batch key so the
 /// round's visible live games share a handful of realtime channels instead of
 /// one channel per card. Finished/static cards remain display-only.
-Map<String, LiveGamesBatchKey> _buildLiveBatchKeys(
-  Map<String, List<GamesTourModel>> gamesByRound,
-) {
-  final result = <String, LiveGamesBatchKey>{};
-  for (final entry in gamesByRound.entries) {
-    final roundId = entry.key;
-    result.addAll(
-      liveBatchKeysForGames(
-        games: entry.value,
-        scopePrefix: 'tour_round:$roundId',
-      ),
-    );
-  }
-  return result;
-}
+///
+/// Built once for each map of games, not on every build of the list: a map
+/// equals only itself, and the same one comes back until the games change.
+final _liveBatchKeysProvider = Provider.autoDispose
+    .family<Map<String, LiveGamesBatchKey>, Map<String, List<GamesTourModel>>>((
+      ref,
+      gamesByRound,
+    ) {
+      final result = <String, LiveGamesBatchKey>{};
+      for (final entry in gamesByRound.entries) {
+        final roundId = entry.key;
+        result.addAll(
+          liveBatchKeysForGames(
+            games: entry.value,
+            scopePrefix: 'tour_round:$roundId',
+          ),
+        );
+      }
+      return result;
+    });

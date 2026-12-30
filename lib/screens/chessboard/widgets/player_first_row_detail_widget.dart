@@ -1,4 +1,5 @@
 import 'package:chessever2/widgets/main_button.dart';
+import 'package:chessever2/widgets/paywall/past_game_access.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
@@ -633,7 +634,9 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
       final ensureAccess =
           PremiumCollectionPlayerAccess.maybeOf(context) ??
           switch (scoreCardViewSource) {
-            ChessboardView.favorites => ensureFavoritesGameAccess,
+            // Free while the event runs, like opening the game itself.
+            ChessboardView.favorites => (BuildContext context) =>
+                ensurePastGameAccess(context, game: effectiveGameModel),
             ChessboardView.countryman => ensureCountrymenGameAccess,
             ChessboardView.smartEvent => ensureSmartEventGameAccess,
             _ => null,

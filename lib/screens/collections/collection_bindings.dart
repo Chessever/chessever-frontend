@@ -389,7 +389,7 @@ Future<void> openCollectionEvent(
   Future<bool> pushTournament(GroupBroadcast broadcast) async {
     if (!context.mounted) return false;
     // A second tap: the first already opened it.
-    if (!context.mounted || !isPageOnTop(context)) return true;
+    if (!isPageOnTop(context)) return true;
     if (!await ensurePastEventAccess(context, broadcast: broadcast)) {
       // Dismissing the offer still handled the tap; the event is available.
       return true;

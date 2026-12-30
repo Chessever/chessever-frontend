@@ -67,7 +67,11 @@ Future<List<TournamentSearchScore>> scoreTournamentBroadcastsInBackground({
       {
         'index': index,
         'name': broadcasts[index].name,
-        'aliases': broadcasts[index].search,
+        'aliases': [
+          ...broadcasts[index].search,
+          if ((broadcasts[index].location?.trim() ?? '').isNotEmpty)
+            broadcasts[index].location!.trim(),
+        ],
       },
   ];
   final hits = await Isolate.run(
@@ -180,10 +184,14 @@ extension GroupBroadcastLocalStorageSearch on GroupBroadcastLocalStorage {
           liveBroadcastId ?? [],
         );
 
+        final location = gb.location?.trim();
         final tournamentMatch = bestFlexibleEventSearchMatch(
           query: queryLower,
           name: gb.name,
-          aliases: gb.search,
+          aliases:
+              (location != null && location.isNotEmpty)
+                  ? [...gb.search, location]
+                  : gb.search,
         );
 
         if (tournamentMatch.score > 10.0) {

@@ -13,6 +13,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
 import 'package:chessever2/screens/countrymen/tabs/countrymen_players_tab.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever2/screens/favorites/story/favorite_stories_provider.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_list_tab.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
@@ -553,7 +554,8 @@ void main() {
       final historical = tester.widget<DiscoveryGameList>(
         find.byType(DiscoveryGameList).first,
       );
-      historical.onOpen!(historical.games, 0);
+      // The first is the week's most liked, free for everyone.
+      historical.onOpen!(historical.games, 1);
       await _settle(tester);
       expect(find.text('Sign in to get Premium'), findsOneWidget);
       Navigator.of(tester.element(find.text('Sign in to get Premium'))).pop();
@@ -582,6 +584,7 @@ void main() {
         premium: false,
         overrides: [
           favoritePlayersNotifierProvider.overrideWith(_FollowedPlayer.new),
+          favoriteStoryLiveIdsProvider.overrideWith((_) => const {}),
           countrymenPlayersProvider.overrideWith((_) => _CountryPlayers()),
         ],
       );

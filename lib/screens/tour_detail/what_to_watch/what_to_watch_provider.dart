@@ -4,6 +4,7 @@ import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
@@ -29,11 +30,13 @@ const _unbeatenIsAbout = Duration(days: 3);
 /// Everybody unbeaten at one kind of game (`standard`, `rapid` or `blitz`):
 /// FIDE id to games without a loss, over all events. The server lists only
 /// runs it checked against FIDE's own games, some hundred at most, so one read
-/// serves every event and no new player asks again.
+/// serves every event and no new player asks again: it is kept for twenty
+/// minutes, also between events, and read again only while a page shows it.
 final unbeatenShieldsProvider = FutureProvider.autoDispose
     .family<Map<int, int>, String>((ref, pool) async {
       final again = Timer(const Duration(minutes: 20), ref.invalidateSelf);
       ref.onDispose(again.cancel);
+      final kept = ref.keepAlive();
       try {
         final rows = await Supabase.instance.client
             .from('player_unbeaten_shield')
@@ -50,11 +53,55 @@ final unbeatenShieldsProvider = FutureProvider.autoDispose
               id.toInt(): games.toInt(),
         };
       } catch (error) {
-        // One filter fewer; the rest do not need it.
+        // One filter fewer; the rest do not need it. The next event asks again.
+        kept.close();
         debugPrint('What to watch: shields not read: $error');
         return const {};
       }
     });
+
+/// Asks for the shields of the selected event as its page opens, beside its
+/// games instead of after them. The event's own time control says which. An
+/// event that shows no shields (over for days, a team or knockout event), or
+/// one that does not name its time control, asks for none here.
+final eventShieldsPrefetchProvider = Provider.autoDispose<void>((ref) {
+  if (ref.watch(combinedCategorySelectedProvider) ||
+      ref.watch(gamesTourScreenModeProvider).valueOrNull !=
+          GamesTourScreenMode.normal) {
+    return;
+  }
+  final pool = ref.watch(
+    tourDetailScreenProvider.select((state) {
+      final event = state.valueOrNull;
+      final tour = event?.tours
+          .firstWhereOrNull((tour) => tour.tour.id == event.aboutTourModel.id)
+          ?.tour;
+      return tour == null ? null : _shieldsPoolOf(tour, now: DateTime.now());
+    }),
+  );
+  if (pool != null) ref.read(unbeatenShieldsProvider(pool));
+});
+
+/// `standard`, `rapid` or `blitz` for a [tour] whose Games list wears shields
+/// and that says itself which it is; else null.
+String? _shieldsPoolOf(Tour tour, {required DateTime now}) {
+  if (tour.dates.isEmpty ||
+      tour.dates.first.isAfter(now) ||
+      now.difference(tour.dates.last) >= _unbeatenIsAbout) {
+    return null;
+  }
+  if ((tour.info.format ?? '').toLowerCase().contains('knockout')) return null;
+  String poolWith({String? eventLabel}) => resolveTourFidePool(
+    declared: tour.info.fideTc,
+    clockText: tour.info.tc,
+    eventLabel: eventLabel,
+    sectionName: tour.name,
+  );
+  // The label of the whole event is not known here. Where it would decide,
+  // the games say it a moment later.
+  final pool = poolWith();
+  return pool == poolWith(eventLabel: 'blitz') ? pool : null;
+}
 
 /// The reader's own side of the filters: who they follow, and their country.
 final watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
@@ -103,9 +150,10 @@ class WhatToWatchState {
       other.selected == selected &&
       identical(other.onFire, onFire) &&
       identical(other.unbeaten, unbeaten) &&
-      WatchFilter.values.every(
-        (filter) => setEquals(other.gamesOf(filter), gamesOf(filter)),
-      );
+      (identical(other.matches, matches) ||
+          WatchFilter.values.every(
+            (filter) => setEquals(other.gamesOf(filter), gamesOf(filter)),
+          ));
 
   @override
   int get hashCode => Object.hash(
@@ -113,10 +161,6 @@ class WhatToWatchState {
     selected,
     identityHashCode(onFire),
     identityHashCode(unbeaten),
-    Object.hashAll([
-      for (final filter in WatchFilter.values)
-        Object.hashAllUnordered(gamesOf(filter)),
-    ]),
   );
 }
 
@@ -128,29 +172,38 @@ final whatToWatchProvider = StateNotifierProvider.autoDispose
       final notifier = WhatToWatchNotifier();
       ProviderSubscription<AsyncValue<Map<int, int>>>? shields;
       String? shieldsOf;
+      void readGames() {
+        final games =
+            ref.read(gamesTourProvider(tourId)).valueOrNull ?? const <Games>[];
+        notifier.setGames(
+          games,
+          roundStarts: ref.read(eventRoundStartsProvider(tourId)),
+          // The first look at an event may hold one round of it.
+          complete: ref
+              .read(gamesTourProvider(tourId).notifier)
+              .isCatalogComplete,
+        );
+        final pool = notifier.pool;
+        if (games.isEmpty || !notifier.isCurrent || pool == shieldsOf) return;
+        shieldsOf = pool;
+        shields?.close();
+        shields = ref.listen(unbeatenShieldsProvider(pool), (_, next) {
+          if (next.valueOrNull case final found?) notifier.setShields(found);
+        }, fireImmediately: true);
+      }
+
       ref
         ..listen(
           watchReaderProvider,
           (_, reader) => notifier.setReader(reader),
           fireImmediately: true,
         )
-        ..listen(gamesTourProvider(tourId), (_, next) {
-          final games = next.valueOrNull ?? const <Games>[];
-          final tour = ref.read(gamesTourProvider(tourId).notifier);
-          notifier.setGames(
-            games,
-            roundStarts: tour.roundStarts,
-            // The first look at an event may hold one round of it.
-            complete: tour.isCatalogComplete,
-          );
-          final pool = notifier.pool;
-          if (games.isEmpty || !notifier.isCurrent || pool == shieldsOf) return;
-          shieldsOf = pool;
-          shields?.close();
-          shields = ref.listen(unbeatenShieldsProvider(pool), (_, next) {
-            if (next.valueOrNull case final found?) notifier.setShields(found);
-          }, fireImmediately: true);
-        }, fireImmediately: true);
+        ..listen(eventRoundStartsProvider(tourId), (_, _) => readGames())
+        ..listen(
+          gamesTourProvider(tourId),
+          (_, _) => readGames(),
+          fireImmediately: true,
+        );
       return notifier;
     });
 
@@ -160,7 +213,12 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
       super(const WhatToWatchState());
 
   final DateTime Function() _now;
+
+  /// The list and the round starts [_games] was read from.
+  List<Games>? _source;
+  Map<String, DateTime?> _roundStarts = const {};
   List<WatchGame> _games = const [];
+  DateTime? _latestStart;
 
   /// The games seen here before they had a result.
   final Set<String> _waited = {};
@@ -174,44 +232,63 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   String pool = 'standard';
 
   /// Whether the event is on, or ended within the last days.
-  bool get isCurrent {
-    final latest = _games
-        .map((game) => game.roundStart)
-        .nonNulls
-        .fold<DateTime?>(
-          null,
-          (last, start) => last == null || start.isAfter(last) ? start : last,
-        );
-    return latest != null && _now().difference(latest) < _unbeatenIsAbout;
-  }
+  bool get isCurrent => switch (_latestStart) {
+    null => false,
+    final latest => _now().difference(latest) < _unbeatenIsAbout,
+  };
 
+  /// Reads the event again. While it is not [complete] the flames stay as the
+  /// last complete one had them: a performance needs every round.
   void setGames(
     List<Games> games, {
     required Map<String, DateTime?> roundStarts,
     bool complete = true,
   }) {
+    if (!mounted ||
+        (identical(games, _source) &&
+            complete == _complete &&
+            mapEquals(roundStarts, _roundStarts))) {
+      return;
+    }
+    _source = games;
+    _roundStarts = roundStarts;
     final read = [
       for (final game in games)
         ?watchGameOf(game, roundStart: roundStarts[game.roundId]),
     ];
     _games = withResultsBeforeMoves(read, waited: _waited, now: _now());
-    _waited.addAll([
-      for (final game in read)
-        if (game.whitePoints == null) game.id,
-    ]);
+    _latestStart = null;
+    for (final game in read) {
+      if (game.whitePoints == null) _waited.add(game.id);
+      if (game.roundStart case final start?
+          when _latestStart?.isBefore(start) ?? true) {
+        _latestStart = start;
+      }
+    }
     _complete = complete;
     if (games.isNotEmpty) pool = _poolOf(games.first);
-    _readGames();
+    if (complete) {
+      final onFire = playersOnFire(_games);
+      // The cards below follow this map, so it changes only with its content.
+      if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
+        _onFire = onFire;
+      }
+    }
+    _readUnbeaten();
+    _readMatches(WatchFilter.values);
   }
 
   void setReader(WatchReader reader) {
+    if (!mounted) return;
     _reader = reader;
-    _readGames();
+    _readMatches(const [WatchFilter.favorites, WatchFilter.countrymen]);
   }
 
   void setShields(Map<int, int> shields) {
+    if (!mounted) return;
     _shields = shields;
-    _readGames();
+    _readUnbeaten();
+    _readMatches(const [WatchFilter.unbeaten]);
   }
 
   /// Picks [filter], or shows every board when it is picked already.
@@ -221,28 +298,37 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   /// Shows every board again.
   void clear() => _publish(selected: null);
 
-  void _readGames() {
-    if (!mounted) return;
-    final onFire = _complete
-        ? playersOnFire(_games)
-        : const <String, Map<String, int>>{};
-    // The cards below follow this map, so it changes only with its content.
-    if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
-      _onFire = onFire;
-    }
+  void _readUnbeaten() {
     final unbeaten = isCurrent
         ? unbeatenPlayers(_games, _shields)
         : const <int, int>{};
     if (!mapEquals(unbeaten, _unbeaten)) _unbeaten = unbeaten;
-    _publish(
-      selected: state.selected,
-      matches: watchMatchesOfGames(
-        _games,
-        reader: _reader,
-        onFire: _onFire,
-        unbeaten: _unbeaten,
-      ),
+  }
+
+  /// Reads the games of [changed] again; the other filters keep theirs.
+  void _readMatches(List<WatchFilter> changed) {
+    final before = state.matches;
+    final matches = watchMatchesOfGames(
+      _games,
+      reader: _reader,
+      onFire: _onFire,
+      unbeaten: _unbeaten,
+      known: {
+        for (final MapEntry(key: filter, value: games) in before.entries)
+          if (!changed.contains(filter)) filter: games,
+      },
     );
+    // The same games stay the same set, so what counts or lists them rests.
+    var isSame = true;
+    for (final filter in WatchFilter.values) {
+      final games = before[filter];
+      if (games != null && setEquals(games, matches[filter])) {
+        matches[filter] = games;
+      } else {
+        isSame = false;
+      }
+    }
+    _publish(selected: state.selected, matches: isSame ? before : matches);
   }
 
   void _publish({
@@ -375,8 +461,14 @@ typedef WatchedFilter = ({
 final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
   final round = ref.watch(whatToWatchRoundProvider);
   if (round == null) return null;
-  final watch = ref.watch(whatToWatchProvider(round.tourId));
-  final filter = watch.selected;
+  final (filter, gameIds) = ref.watch(
+    whatToWatchProvider(round.tourId).select(
+      (watch) => switch (watch.selected) {
+        null => (null, const <String>{}),
+        final filter => (filter, watch.gamesOf(filter)),
+      },
+    ),
+  );
   if (filter == null ||
       (filter == WatchFilter.upsets &&
           ref.watch(_hidesResultsProvider(round.tourId)))) {
@@ -386,43 +478,66 @@ final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
     filter: filter,
     tourId: round.tourId,
     roundId: round.roundId,
-    gameIds: watch.gamesOf(filter),
+    gameIds: gameIds,
   );
 });
 
 /// One chip of the row: how many boards of the round it leaves.
 typedef WatchChip = ({WatchFilter filter, int count});
 
-final whatToWatchChipsProvider = Provider.autoDispose<List<WatchChip>>((ref) {
+/// Counted apart from the picked filter: picking one counts nothing again.
+final _whatToWatchCountsProvider = Provider.autoDispose<Map<WatchFilter, int>>((
+  ref,
+) {
   final round = ref.watch(whatToWatchRoundProvider);
-  if (round == null) return const [];
-  return watchChipsOf(ref.watch(whatToWatchProvider(round.tourId)), [
-    for (final game in round.games) game.gameId,
-  ], hidesResults: ref.watch(_hidesResultsProvider(round.tourId)));
+  if (round == null) return const {};
+  return watchCountsOf(
+    ref.watch(
+      whatToWatchProvider(round.tourId).select((watch) => watch.matches),
+    ),
+    [for (final game in round.games) game.gameId],
+  );
 });
 
-/// The chips over a round of [gameIds]: a filter that matches nothing is not
-/// there, unless it is the one picked.
+final whatToWatchChipsProvider = Provider.autoDispose<List<WatchChip>>((ref) {
+  final tourId = ref.watch(
+    whatToWatchRoundProvider.select((round) => round?.tourId),
+  );
+  if (tourId == null) return const [];
+  return watchChipsOf(
+    ref.watch(_whatToWatchCountsProvider),
+    selected: ref.watch(
+      whatToWatchProvider(tourId).select((watch) => watch.selected),
+    ),
+    hidesResults: ref.watch(_hidesResultsProvider(tourId)),
+  );
+});
+
+/// How many boards of a round of [gameIds] each filter leaves.
+Map<WatchFilter, int> watchCountsOf(
+  Map<WatchFilter, Set<String>> matches,
+  List<String> gameIds,
+) => {
+  for (final MapEntry(key: filter, value: games) in matches.entries)
+    if (gameIds.where(games.contains).length case final matching)
+      // Where most of the field shares a country it says nothing.
+      filter: filter == WatchFilter.countrymen && matching * 2 > gameIds.length
+          ? 0
+          : matching,
+};
+
+/// The chips over a round: a filter that matches nothing is not there, unless
+/// it is the one picked.
 List<WatchChip> watchChipsOf(
-  WhatToWatchState watch,
-  List<String> gameIds, {
+  Map<WatchFilter, int> counts, {
+  WatchFilter? selected,
   bool hidesResults = false,
 }) => [
   for (final filter in WatchFilter.values)
     if (!(hidesResults && filter == WatchFilter.upsets))
-      if (gameIds.where(watch.gamesOf(filter).contains).length
-          case final matching)
-        // Where most of the field shares a country it says nothing.
-        if ((
-              filter: filter,
-              count:
-                  filter == WatchFilter.countrymen &&
-                      matching * 2 > gameIds.length
-                  ? 0
-                  : matching,
-            )
-            case final chip when chip.count > 0 || filter == watch.selected)
-          chip,
+      if ((filter: filter, count: counts[filter] ?? 0) case final chip
+          when chip.count > 0 || filter == selected)
+        chip,
 ];
 
 /// The marks of one player on the opened board, as the game's card in the

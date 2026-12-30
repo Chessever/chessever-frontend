@@ -7,6 +7,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -344,12 +345,34 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
     });
   }
 
+  /// Puts the list at [start], or at its top, as a filter over a round (what to
+  /// watch) comes, changes or goes. The top is there in the frame that brings
+  /// the new rows. A place further down can lie past the rows the list has
+  /// now, so it waits until they are laid out.
+  void jumpForFilter(ListResumePoint? start) {
+    void jump() {
+      if (!mounted || !state.isAttached) return;
+      state.jumpTo(index: start?.index ?? 0, alignment: start?.alignment ?? 0);
+    }
+
+    startProgrammaticScroll();
+    final binding = SchedulerBinding.instance;
+    if (start == null && binding.schedulerPhase == SchedulerPhase.idle) {
+      jump();
+    } else {
+      binding.addPostFrameCallback((_) => jump());
+    }
+    endProgrammaticScroll();
+  }
+
   void _onItemPositionsChanged() {
     // Skip updates during programmatic scroll
     if (_isProgrammaticScroll) return;
 
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 50), () {
+      // The rows may have changed under the positions it waited with.
+      if (_isProgrammaticScroll) return;
       final positions = _itemPositionsListener.itemPositions.value;
       if (positions.isEmpty) return;
 

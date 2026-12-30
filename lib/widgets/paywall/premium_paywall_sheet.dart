@@ -847,7 +847,7 @@ class _PaywallContent extends HookConsumerWidget {
           : null,
       ownCountry: ref.watch(temporaryCountryProvider) == null,
       players: switch (trigger) {
-        PaywallTrigger.favorites || PaywallTrigger.favoriteGames => [
+        PaywallTrigger.favorites => [
           for (final player
               in ref.watch(favoritePlayersProviderNew).valueOrNull ??
                   const <FavoritePlayer>[])

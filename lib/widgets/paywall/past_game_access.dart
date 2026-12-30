@@ -53,6 +53,58 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
   );
 }
 
+/// The event a game's tour belongs to, kept for the session once known.
+final _tourEventProvider = FutureProvider.autoDispose
+    .family<GroupBroadcast, String>((ref, tourId) async {
+      final event = await ref
+          .read(groupBroadcastRepositoryProvider)
+          .getGroupBroadcastById(tourId);
+      ref.keepAlive();
+      return event;
+    });
+
+Future<T> _ask<T>(
+  ProviderContainer container,
+  ProviderListenable<Future<T>> question,
+) async {
+  final subscription = container.listen(question, (_, _) {});
+  try {
+    return await subscription.read();
+  } finally {
+    subscription.close();
+  }
+}
+
+/// Learns ahead of a tap whether [games] belong to finished events, so a board
+/// (or Premium) opens at once: the answer takes several requests in a row.
+/// Asks about [events] at most, each once a session, and never for Premium.
+Future<void> warmPastGameAccess(
+  ProviderContainer container,
+  Iterable<GamesTourModel> games, {
+  int events = 8,
+}) async {
+  if (container.read(premiumAccessProvider)) return;
+  final tours = <String>{
+    for (final game in games)
+      if (game.source == GameSource.supabase && game.tourId.isNotEmpty)
+        game.tourId,
+  };
+  await Future.wait([
+    for (final tourId in tours.take(events))
+      () async {
+        try {
+          final event = await _ask(
+            container,
+            _tourEventProvider(tourId).future,
+          );
+          await _ask(container, pastEventMembershipProvider(event.id).future);
+        } catch (_) {
+          // The tap asks again.
+        }
+      }(),
+  ]);
+}
+
 /// Games tabs can mix events without opening a tournament first. Resolve the
 /// tapped game's own event so a stale selected event cannot decide its access.
 /// Current SQL membership wins over old dates; paid/rewarded viewers skip all
@@ -106,7 +158,7 @@ Future<bool> ensurePastGameAccess(
   var resolvedByName = false;
   final repository = container.read(groupBroadcastRepositoryProvider);
   try {
-    broadcast = await repository.getGroupBroadcastById(game.tourId);
+    broadcast = await _ask(container, _tourEventProvider(game.tourId).future);
   } catch (_) {
     if (game.source == GameSource.supabase) {
       // A failed metadata lookup cannot prove that a Current game is past.

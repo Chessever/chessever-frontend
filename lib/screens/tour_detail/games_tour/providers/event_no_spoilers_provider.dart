@@ -24,6 +24,51 @@ bool shouldHideEventEvaluation({
   return isBroadcastGame && (spoilerState.isLoading || spoilerState.enabled);
 }
 
+/// Which events hide their results, read from the phone in one go the first
+/// time an event asks. Every event opened after that knows on its first frame.
+class EventNoSpoilersFlags {
+  EventNoSpoilersFlags(this._db);
+
+  static const _prefix = 'event_no_spoilers_';
+
+  final AppDatabase _db;
+  Set<String>? _hidden;
+  Future<void>? _reading;
+
+  /// What was chosen since, which a read under way does not know.
+  final Map<String, bool> _chosen = {};
+
+  /// Null until the phone has been read.
+  bool? operator [](String tourId) =>
+      _chosen[tourId] ?? _hidden?.contains(tourId);
+
+  Future<void> read() => _reading ??= _read();
+
+  Future<void> _read() async {
+    try {
+      final hidden = <String>{};
+      for (final key in await _db.getAllKeys()) {
+        if (key.startsWith(_prefix) && await _db.getBool(key) == true) {
+          hidden.add(key.substring(_prefix.length));
+        }
+      }
+      _hidden = hidden;
+    } catch (_) {
+      _reading = null;
+      rethrow;
+    }
+  }
+
+  Future<void> choose(String tourId, bool enabled) {
+    _chosen[tourId] = enabled;
+    return _db.setBool('$_prefix$tourId', enabled);
+  }
+}
+
+final eventNoSpoilersFlagsProvider = Provider<EventNoSpoilersFlags>(
+  (ref) => EventNoSpoilersFlags(ref.watch(appDatabaseProvider)),
+);
+
 final eventNoSpoilersProvider = StateNotifierProvider.family<
   EventNoSpoilersController,
   EventNoSpoilersState,
@@ -60,8 +105,6 @@ class EventNoSpoilersController extends StateNotifier<EventNoSpoilersState> {
   final String tourId;
   bool _hasLocalOverride = false;
 
-  String get _key => 'event_no_spoilers_$tourId';
-
   Future<void> load() async {
     if (tourId.isEmpty) {
       state = const EventNoSpoilersState(enabled: false, isLoading: false);
@@ -69,12 +112,16 @@ class EventNoSpoilersController extends StateNotifier<EventNoSpoilersState> {
     }
 
     try {
-      final db = ref.read(appDatabaseProvider);
-      final enabled = await db.getBool(_key) ?? false;
-      if (_hasLocalOverride) return;
-      state = EventNoSpoilersState(enabled: enabled, isLoading: false);
+      final flags = ref.read(eventNoSpoilersFlagsProvider);
+      // Nothing is awaited once they are read, so the first state holds them.
+      if (flags[tourId] == null) await flags.read();
+      if (_hasLocalOverride || !mounted) return;
+      state = EventNoSpoilersState(
+        enabled: flags[tourId] ?? false,
+        isLoading: false,
+      );
     } catch (_) {
-      if (_hasLocalOverride) return;
+      if (_hasLocalOverride || !mounted) return;
       state = const EventNoSpoilersState(enabled: false, isLoading: false);
     }
   }
@@ -85,8 +132,7 @@ class EventNoSpoilersController extends StateNotifier<EventNoSpoilersState> {
     if (tourId.isEmpty) return;
 
     try {
-      final db = ref.read(appDatabaseProvider);
-      await db.setBool(_key, enabled);
+      await ref.read(eventNoSpoilersFlagsProvider).choose(tourId, enabled);
     } catch (_) {
       // Local preference persistence failure should not block the UI toggle.
     }

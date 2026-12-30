@@ -7,7 +7,7 @@ import 'package:chessever2/utils/country_utils.dart';
 
 /// One player of a [WatchGame].
 class WatchSide {
-  const WatchSide({
+  WatchSide({
     required this.name,
     this.fideId = 0,
     this.rating = 0,
@@ -19,8 +19,9 @@ class WatchSide {
   final int rating;
   final String federation;
 
-  /// Names the player across the rounds of one event.
-  String get key => watchPlayerKey(fideId: fideId, name: name);
+  /// Names the player across the rounds of one event. Kept, because every
+  /// filter asks for it over all the games of the event.
+  late final String key = watchPlayerKey(fideId: fideId, name: name);
 }
 
 String watchPlayerKey({required int? fideId, required String name}) =>
@@ -137,19 +138,27 @@ const _onFireGames = 4;
 /// two apps would differ.
 int _performance({
   required double score,
-  required Iterable<int> opponentRatings,
+  required int games,
+  required int opponentRatingSum,
 }) {
-  final games = opponentRatings.length;
   final share = score / games;
   final above = share >= 1
       ? 800
       : share <= 0
       ? -800
       : 400 * (2 * share - 1);
-  final average =
-      opponentRatings.fold(0, (sum, rating) => sum + rating) / games;
+  final average = opponentRatingSum / games;
   // Halves go up, as on the website.
   return (average + above + .5).floor();
+}
+
+/// One player's event up to the round being read. Only results against a rated
+/// opponent count.
+class _Run {
+  int appearances = 0;
+  int rated = 0;
+  double score = 0;
+  int opponentRatingSum = 0;
 }
 
 /// The players far above their rating in the event, as it stood in each round:
@@ -177,41 +186,35 @@ Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
       .length;
   final missingAllowed = everyRound >= appearances.length * 0.9 ? 1 : 0;
 
-  final seen = <String, int>{};
-  final results = <String, List<({double points, int opponentRating})>>{};
+  final runs = <String, _Run>{};
   final onFire = <String, Map<String, int>>{};
   for (final (index, round) in rounds.indexed) {
     for (final game in round) {
       for (final side in [game.white, game.black]) {
-        final key = side.key;
-        seen[key] = (seen[key] ?? 0) + 1;
-        final list = results[key] ??= [];
+        final run = runs[side.key] ??= _Run();
+        run.appearances++;
         final points = game.pointsOf(side);
-        if (points != null && game.played) {
-          list.add((
-            points: points,
-            opponentRating: game.opponentOf(side).rating,
-          ));
+        final opponentRating = game.opponentOf(side).rating;
+        if (points != null && game.played && opponentRating > 0) {
+          run
+            ..rated += 1
+            ..score += points
+            ..opponentRatingSum += opponentRating;
         }
         if (side.rating <= 0 ||
-            list.length < _onFireGames ||
-            seen[key]! < index + 1 - missingAllowed) {
+            run.rated < _onFireGames ||
+            run.appearances < index + 1 - missingAllowed ||
+            run.score * 2 < run.rated) {
           continue;
         }
-        final rated = [
-          for (final game in list)
-            if (game.opponentRating > 0) game,
-        ];
-        if (rated.length < _onFireGames) continue;
-        final score = rated.fold(0.0, (sum, game) => sum + game.points);
-        final performance = _performance(
-          score: score,
-          opponentRatings: rated.map((game) => game.opponentRating),
-        );
-        if (score * 2 >= rated.length &&
-            performance - side.rating >= onFireMargin) {
-          (onFire[game.id] ??= {})[key] = performance - side.rating;
-        }
+        final above =
+            _performance(
+              score: run.score,
+              games: run.rated,
+              opponentRatingSum: run.opponentRatingSum,
+            ) -
+            side.rating;
+        if (above >= onFireMargin) (onFire[game.id] ??= {})[side.key] = above;
       }
     }
   }
@@ -252,37 +255,71 @@ Map<int, int> unbeatenPlayers(
 
 /// The games of every filter that is about who plays or how a game ended,
 /// whether or not the round is still on.
+///
+/// A filter whose games are [known] keeps them: following a player changes
+/// nothing about the upsets.
 Map<WatchFilter, Set<String>> watchMatchesOfGames(
   Iterable<WatchGame> games, {
   required WatchReader reader,
   required Map<String, Map<String, int>> onFire,
   required Map<int, int> unbeaten,
+  Map<WatchFilter, Set<String>> known = const {},
 }) {
   final country = reader.country.toUpperCase();
   final home = <String, bool>{};
-  bool isCountryman(WatchSide side) =>
-      country.isNotEmpty &&
-      (home[side.federation] ??=
-          CountryUtils.toIso2Code(side.federation).toUpperCase() == country);
-  Set<String> where(bool Function(WatchGame game, WatchSide side) test) => {
-    for (final game in games)
-      if (test(game, game.white) || test(game, game.black)) game.id,
-  };
+  bool isCountryman(WatchSide side) => home[side.federation] ??=
+      CountryUtils.toIso2Code(side.federation).toUpperCase() == country;
+  // Only a player followed without a FIDE id is known by name.
+  final followsNames = reader.favorites.any((key) => key.startsWith('name:'));
+  bool isFavorite(WatchSide side) =>
+      reader.favorites.contains(side.key) ||
+      (followsNames &&
+          side.fideId > 0 &&
+          reader.favorites.contains(
+            watchPlayerKey(fideId: 0, name: side.name),
+          ));
+  bool isUpset(WatchGame game, WatchSide side) =>
+      game.pointsOf(side) == 1 &&
+      side.rating > 0 &&
+      game.opponentOf(side).rating - side.rating >= upsetRatingGap;
+
+  final favorites = known[WatchFilter.favorites] ?? <String>{};
+  final countrymen = known[WatchFilter.countrymen] ?? <String>{};
+  final upsets = known[WatchFilter.upsets] ?? <String>{};
+  final unbeatenGames = known[WatchFilter.unbeaten] ?? <String>{};
+  final readsFavorites =
+      !known.containsKey(WatchFilter.favorites) && reader.favorites.isNotEmpty;
+  final readsCountrymen =
+      !known.containsKey(WatchFilter.countrymen) && country.isNotEmpty;
+  final readsUpsets = !known.containsKey(WatchFilter.upsets);
+  final readsUnbeaten =
+      !known.containsKey(WatchFilter.unbeaten) && unbeaten.isNotEmpty;
+  if (readsFavorites || readsCountrymen || readsUpsets || readsUnbeaten) {
+    for (final game in games) {
+      final WatchGame(:id, :white, :black) = game;
+      if (readsFavorites && (isFavorite(white) || isFavorite(black))) {
+        favorites.add(id);
+      }
+      if (readsCountrymen && (isCountryman(white) || isCountryman(black))) {
+        countrymen.add(id);
+      }
+      if (readsUpsets &&
+          game.played &&
+          (isUpset(game, white) || isUpset(game, black))) {
+        upsets.add(id);
+      }
+      if (readsUnbeaten &&
+          (unbeaten.containsKey(white.fideId) ||
+              unbeaten.containsKey(black.fideId))) {
+        unbeatenGames.add(id);
+      }
+    }
+  }
   return {
-    WatchFilter.favorites: where(
-      (_, side) =>
-          reader.favorites.contains(side.key) ||
-          reader.favorites.contains(watchPlayerKey(fideId: 0, name: side.name)),
-    ),
-    WatchFilter.countrymen: where((_, side) => isCountryman(side)),
-    WatchFilter.onFire: onFire.keys.toSet(),
-    WatchFilter.upsets: where((game, side) {
-      final opponent = game.opponentOf(side);
-      return game.played &&
-          game.pointsOf(side) == 1 &&
-          side.rating > 0 &&
-          opponent.rating - side.rating >= upsetRatingGap;
-    }),
-    WatchFilter.unbeaten: where((_, side) => unbeaten.containsKey(side.fideId)),
+    WatchFilter.favorites: favorites,
+    WatchFilter.countrymen: countrymen,
+    WatchFilter.onFire: known[WatchFilter.onFire] ?? onFire.keys.toSet(),
+    WatchFilter.upsets: upsets,
+    WatchFilter.unbeaten: unbeatenGames,
   };
 }

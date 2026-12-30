@@ -6,6 +6,12 @@ import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 
+/// The row is no longer this account's to write: deleted, say, or left behind
+/// by a guest who signed in to an account.
+class UnsavedRowGone implements Exception {
+  const UnsavedRowGone();
+}
+
 /// The columns of an account's settings row that the reader changed and the
 /// server has not confirmed.
 ///
@@ -99,10 +105,11 @@ class UnsavedColumns {
           await write(sent).timeout(_timeout);
         } catch (e) {
           record.waited = true;
-          // The database refused a value itself. Sending it again would fail
-          // for ever, and every later change with it.
-          if (e is PostgrestException &&
-              RegExp(r'^2[23]\w{3}$').hasMatch(e.code ?? '')) {
+          // The database refused a value itself, or has no such row. Sending
+          // it again would fail for ever, and every later change with it.
+          if (e is UnsavedRowGone ||
+              e is PostgrestException &&
+                  RegExp(r'^2[23]\w{3}$').hasMatch(e.code ?? '')) {
             record.confirm(sent);
             await _store(owner, record);
           }

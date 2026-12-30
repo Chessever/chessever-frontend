@@ -4179,6 +4179,7 @@ class ChessBoardScreenNotifierNew
       folderId: folderId,
       tags: tags,
     );
+    _unsentColumns.clear();
     // Snapshot current game tree so auto-save doesn't immediately re-save
     final analysisGame = currentState?.analysisState.game;
     if (analysisGame != null) {
@@ -4208,6 +4209,7 @@ class ChessBoardScreenNotifierNew
   /// timer) stops it targeting the now-deleted row.
   void detachSavedAnalysis() {
     _autoSaveTimer?.cancel();
+    _unsentColumns.clear();
     savedAnalysisData = null;
     _savedRowMovesOnly = false;
     final currentState = state.valueOrNull;
@@ -4266,6 +4268,11 @@ class ChessBoardScreenNotifierNew
   /// How soon a save that failed is tried again while the board is open.
   static const Duration _autoSaveRetry = Duration(seconds: 15);
 
+  /// The columns of a save that is on its way or did not get through. The next
+  /// save brings them too, even when the board is back to what the server has:
+  /// a comment deleted again offline would otherwise still be sent.
+  final _unsentColumns = <String>{};
+
   /// Perform the actual auto-save by updating the existing row in Supabase.
   ///
   /// Sends only the columns that changed on this board. The rest of its copy
@@ -4282,7 +4289,8 @@ class ChessBoardScreenNotifierNew
     if (analysisGame == null) return;
 
     final currentJson = analysisGame.toJson().toString();
-    if (!_hasUnsavedChanges(currentState, currentJson)) {
+    if (_unsentColumns.isEmpty &&
+        !_hasUnsavedChanges(currentState, currentJson)) {
       return;
     }
 
@@ -4291,10 +4299,14 @@ class ChessBoardScreenNotifierNew
       currentState.copyWith(autoSaveStatus: AutoSaveStatus.saving),
     );
 
+    var sending = const <String>{};
+    bool Function() waits = () => true;
     try {
       final repository = ref.read(libraryRepositoryProvider);
+      final edits = ref.read(savedGameEditsProvider);
       final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) return;
+      waits = () => edits.waits(userId, analysisId);
 
       final write = savedAnalysisWrite(
         game: analysisGame,
@@ -4305,30 +4317,39 @@ class ChessBoardScreenNotifierNew
         movesOnly: _savedRowMovesOnly,
       );
       final baseline = savedAnalysisData;
-      await ref.read(savedGameEditsProvider).save(
+      final columns = <String, Object?>{
+        if (_unsentColumns.contains('chess_game') ||
+            currentJson != _lastAutoSavedGameJson)
+          'chess_game': plainJson(write.chessGame.toJson()),
+        if (_unsentColumns.contains('variation_comments') ||
+            !_autoSaveEquality.equals(
+              currentState.variationComments,
+              baseline?.variationComments,
+            ))
+          'variation_comments': plainJson(write.variationComments),
+        if (_unsentColumns.contains('move_nags') ||
+            !_autoSaveEquality.equals(
+              currentState.moveNags,
+              baseline?.moveNags,
+            ))
+          'move_nags': plainJson(write.moveNags),
+        'analysis_state': plainJson({
+          'move_pointer': write.movePointer,
+          'is_board_flipped': currentState.isBoardFlipped,
+        }),
+        'last_viewed_position': write.lastViewedPosition,
+      };
+      sending = columns.keys.toSet();
+      _unsentColumns.addAll(sending);
+      await edits.save(
         repository,
         userId: userId,
         id: analysisId,
-        columns: {
-          if (currentJson != _lastAutoSavedGameJson)
-            'chess_game': plainJson(write.chessGame.toJson()),
-          if (!_autoSaveEquality.equals(
-            currentState.variationComments,
-            baseline?.variationComments,
-          ))
-            'variation_comments': plainJson(write.variationComments),
-          if (!_autoSaveEquality.equals(
-            currentState.moveNags,
-            baseline?.moveNags,
-          ))
-            'move_nags': plainJson(write.moveNags),
-          'analysis_state': plainJson({
-            'move_pointer': write.movePointer,
-            'is_board_flipped': currentState.isBoardFlipped,
-          }),
-          'last_viewed_position': write.lastViewedPosition,
-        },
+        columns: columns,
       );
+      // The board may belong to another copy by now, or to none.
+      if (savedAnalysisData?.analysisId != analysisId) return;
+      _unsentColumns.removeAll(sending);
       _refreshAutoSaveBaseline(
         gameJson: currentJson,
         analysisGame: analysisGame,
@@ -4358,9 +4379,15 @@ class ChessBoardScreenNotifierNew
       });
     } catch (e) {
       debugPrint('⚠️ Auto-save failed: $e');
-      if (!mounted) return;
-      if (!(_autoSaveTimer?.isActive ?? false)) {
-        _autoSaveTimer = Timer(_autoSaveRetry, _performAutoSave);
+      if (!mounted || savedAnalysisData?.analysisId != analysisId) return;
+      if (waits()) {
+        _unsentColumns.addAll(sending);
+        if (!(_autoSaveTimer?.isActive ?? false)) {
+          _autoSaveTimer = Timer(_autoSaveRetry, _performAutoSave);
+        }
+      } else {
+        // Refused for good, or the game is gone: not again and again.
+        _unsentColumns.removeAll(sending);
       }
       final s = state.valueOrNull;
       if (s != null) {

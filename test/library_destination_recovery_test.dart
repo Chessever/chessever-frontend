@@ -804,6 +804,7 @@ void main() {
       tester,
       repository: repository,
       paid: true,
+      folders: [_database, second],
       save: (context) =>
           showImportPgnToFolderSheet(context: context, games: games),
     );
@@ -816,11 +817,26 @@ void main() {
     expect(repository.saved, hasLength(250));
 
     repository.writesLeft = null;
+    // Into another database first: the rest of this one still waits.
+    await tester.tap(find.text(_database.name));
+    await tester.tap(find.text(second.name));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Import (1)'));
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(repository.saved, hasLength(550));
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_database.name));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Import (1)'));
     await tester.pumpAndSettle();
-    expect(repository.saved.map((row) => row.chessGame), orderedEquals(games));
+    final first = [
+      for (final row in repository.saved)
+        if (row.folderId == _database.id) row,
+    ];
+    expect(first.map((row) => row.chessGame), orderedEquals(games));
     // The database lists the newest first.
-    final listed = [...repository.saved]
+    final listed = [...first]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     expect(
       listed.map((row) => row.chessGame),

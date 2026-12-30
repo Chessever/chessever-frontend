@@ -18,6 +18,7 @@ import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/library/providers/library_auth_provider.dart';
 import 'package:chessever2/screens/library/providers/library_cloud_changes_provider.dart';
 import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
+import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -32,6 +33,10 @@ const _pgn = '[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *';
 /// carries and no others.
 class _Server {
   bool offline = false;
+
+  /// Deleted on another device, or not this account's.
+  bool gone = false;
+  int writes = 0;
   final row = <String, dynamic>{
     'id': 'saved',
     'user_id': 'reader',
@@ -61,10 +66,11 @@ class _Server {
   Future<http.Response> answer(http.Request request) async {
     if (offline) throw http.ClientException('Failed host lookup');
     if (request.method == 'PATCH') {
-      row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
+      writes++;
+      if (!gone) row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
     }
     return http.Response(
-      jsonEncode([row]),
+      jsonEncode([if (!gone) row]),
       200,
       headers: {'content-type': 'application/json'},
       request: request,
@@ -155,6 +161,24 @@ class _Device {
   void close() => _container.dispose();
 }
 
+Future<void> _signIn(String id) =>
+    Supabase.instance.client.auth.recoverSession(
+      jsonEncode(
+        Session(
+          accessToken: 'token',
+          tokenType: 'bearer',
+          expiresIn: 3600,
+          user: User(
+            id: id,
+            appMetadata: const {},
+            userMetadata: const {},
+            aud: 'authenticated',
+            createdAt: '2026-01-01T00:00:00Z',
+          ),
+        ).toJson(),
+      ),
+    );
+
 /// Longer than the pause before a board saves.
 Future<void> _untilSaved(WidgetTester tester) async {
   await tester.pump(const Duration(seconds: 4));
@@ -173,24 +197,61 @@ void main() {
         authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
         httpClient: MockClient((request) => server.answer(request)),
       );
-      await Supabase.instance.client.auth.recoverSession(
-        jsonEncode(
-          Session(
-            accessToken: 'token',
-            tokenType: 'bearer',
-            expiresIn: 3600,
-            user: const User(
-              id: 'reader',
-              appMetadata: {},
-              userMetadata: {},
-              aud: 'authenticated',
-              createdAt: '2026-01-01T00:00:00Z',
-            ),
-          ).toJson(),
-        ),
-      );
+      await _signIn('reader');
     });
     tearDown(() => Supabase.instance.dispose());
+
+    test('unsent edits stay with their account', () async {
+      final disk = _Disk();
+      final edits = SavedGameEdits(() => disk);
+      final repository = LibraryRepository();
+      server.offline = true;
+      await expectLater(
+        edits.save(
+          repository,
+          userId: 'reader',
+          id: 'saved',
+          columns: {
+            'variation_comments': {'0': 'Mine'},
+          },
+        ),
+        throwsA(anything),
+      );
+      server.offline = false;
+
+      await _signIn('somebody-else');
+      await SavedGameEdits(() => disk).sendWaiting(repository);
+      final theirs = server.saved.copyWith(userId: 'somebody-else');
+      final [shown] = await edits.overAll([theirs], opened: 0);
+      expect(server.writes, 0);
+      expect(shown.variationComments, isEmpty);
+
+      await _signIn('reader');
+      await SavedGameEdits(() => disk).sendWaiting(repository);
+      expect(server.row['variation_comments'], {'0': 'Mine'});
+    });
+
+    test('an edit of a game that is gone is not sent for ever', () async {
+      final disk = _Disk();
+      final edits = SavedGameEdits(() => disk);
+      final repository = LibraryRepository();
+      server.gone = true;
+      await expectLater(
+        edits.save(
+          repository,
+          userId: 'reader',
+          id: 'saved',
+          columns: {
+            'variation_comments': {'0': 'Too late'},
+          },
+        ),
+        throwsA(isA<UnsavedRowGone>()),
+      );
+      expect(edits.waits('reader', 'saved'), isFalse);
+      await edits.sendWaiting(repository);
+      expect(server.writes, 1);
+      expect(disk.values.values, ['[]'], reason: 'nothing left to send');
+    });
 
     testWidgets('writes back only what changed on this board', (tester) async {
       final tablet = _Device(server.saved);
@@ -230,6 +291,10 @@ void main() {
         variationId: '0',
         comment: 'Written on a plane',
       );
+      phone.board.toggleMoveNag(pointerId: '0', nag: 1);
+      await _untilSaved(tester);
+      // Second thoughts, still on the plane: the mark must not come back.
+      phone.board.toggleMoveNag(pointerId: '0', nag: 1);
       await _untilSaved(tester);
       phone.close();
       await tester.pump(const Duration(minutes: 1));
@@ -243,6 +308,7 @@ void main() {
       server.offline = false;
       await nextRun.sendWaiting(LibraryRepository());
       expect(server.row['variation_comments'], {'0': 'Written on a plane'});
+      expect(server.row['move_nags'], isEmpty);
       expect(disk.values.values, ['[]'], reason: 'nothing left to send');
     });
 

@@ -21,9 +21,6 @@ enum PaywallTrigger {
   /// One more player than a free account follows.
   favorites,
 
-  /// A game on Favorites.
-  favoriteGames,
-
   /// A game on Countrymen.
   countrymen,
   database,
@@ -58,13 +55,6 @@ class _Copy {
       'Follow your',
       'whole lineup.',
       'Add as many players as you like.',
-    ),
-    PaywallTrigger.favoriteGames => const _Copy(
-      PremiumArt.dusk,
-      PaywallSubject.lineup,
-      'Every game your',
-      'favorites play.',
-      'Open any of them, live or finished.',
     ),
     // The flag stands in for the scene (PremiumPaywallView.country).
     PaywallTrigger.countrymen => _Copy(

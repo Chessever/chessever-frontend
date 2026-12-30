@@ -88,7 +88,12 @@ class CollectionAuthorAboutHeader extends StatelessWidget {
         ],
         if (canStarCollectionAuthor(author)) ...[
           SizedBox(height: author.links.isEmpty ? 20.sp : 14.sp),
-          CollectionAuthorSubscribeButton(author: author),
+          Row(
+            children: [
+              Expanded(child: CollectionAuthorSubscribeButton(author: author)),
+              CollectionAuthorBell(author: author),
+            ],
+          ),
         ],
       ],
     );

@@ -202,7 +202,7 @@ never writes the field.
   on its own.
 - Show the side's own rating; never invent a pair rating.
 - Surname slots that know the game's tour use the pair short label
-  ("Sarin & Ilfeld"): game chip and pin title, `hubFeedCaption`,
+  ("Sarin & Ilfeld"): game chip and pin title, Discovery's Analysis tile,
   `feedResultDetail`, the Feed favourite/streak header and the streak pin.
 - Known gaps: surfaces for a tour this app has not parsed yet, and player pins
   (`spaceSurname`, `SearchRecentTile`), still show only the last word of the

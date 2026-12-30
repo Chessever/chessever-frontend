@@ -1,16 +1,18 @@
 import 'dart:math' as math;
 
+import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
 import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
-/// The parts of the Notifications page: cards of rows, a bell or a switch at
-/// the end of each, and the choices under an open row.
+/// The parts of Settings > Notifications: cards of rows, a bell or a switch at
+/// the end of each, and the choices under an open row. Cards, text and
+/// switches are those of the other sections of Settings.
 
-TextStyle _title(BuildContext context, {double size = 16, Color? color}) =>
+TextStyle _title(BuildContext context, {double size = 14, Color? color}) =>
     AppTypography.textMdMedium.copyWith(
       fontSize: size.f,
       height: 1.3,
@@ -19,77 +21,12 @@ TextStyle _title(BuildContext context, {double size = 16, Color? color}) =>
       color: color ?? context.colors.textPrimary,
     );
 
-TextStyle _note(BuildContext context, {double size = 15}) =>
-    AppTypography.textSmRegular.copyWith(
-      fontSize: size.f,
-      height: 1.3,
-      letterSpacing: 0,
-      color: context.colors.textSecondary,
-    );
-
-class NotifSwitch extends StatelessWidget {
-  const NotifSwitch({
-    super.key,
-    required this.value,
-    required this.label,
-    required this.onChanged,
-  });
-
-  final bool value;
-  final String label;
-
-  /// Null keeps it still and dims it.
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final onChanged = this.onChanged;
-    return Semantics(
-      toggled: value,
-      enabled: onChanged != null,
-      label: label,
-      excludeSemantics: true,
-      onTap: onChanged == null ? null : () => onChanged(!value),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onChanged == null
-            ? null
-            : () {
-                HapticFeedbackService.selection();
-                onChanged(!value);
-              },
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 9.sp),
-          child: Opacity(
-            opacity: onChanged == null ? .4 : 1,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 180),
-              width: 50.sp,
-              height: 30.sp,
-              padding: EdgeInsets.all(3.sp),
-              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              decoration: BoxDecoration(
-                color: value
-                    ? colors.accentText
-                    : colors.textTertiary.withValues(alpha: .55),
-                borderRadius: BorderRadius.circular(15.sp),
-              ),
-              child: Container(
-                width: 24.sp,
-                height: 24.sp,
-                decoration: const BoxDecoration(
-                  color: kWhiteColor,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
+TextStyle _note(BuildContext context) => AppTypography.textXsRegular.copyWith(
+  fontSize: 12.f,
+  height: 1.3,
+  letterSpacing: 0,
+  color: context.colors.textSecondary,
+);
 
 /// A section's heading with its mark, and an optional line under it.
 class NotifHeading extends StatelessWidget {
@@ -108,7 +45,7 @@ class NotifHeading extends StatelessWidget {
   Widget build(BuildContext context) {
     final note = this.note;
     return Padding(
-      padding: EdgeInsets.fromLTRB(4.sp, 20.sp, 4.sp, 10.sp),
+      padding: EdgeInsets.only(top: 18.h, bottom: 12.h),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -121,7 +58,7 @@ class NotifHeading extends StatelessWidget {
                   child: Center(child: mark),
                 ),
                 SizedBox(width: 9.sp),
-                Flexible(child: Text(title, style: _title(context, size: 17))),
+                Flexible(child: Text(title, style: _title(context))),
               ],
             ),
           ),
@@ -135,30 +72,122 @@ class NotifHeading extends StatelessWidget {
   }
 }
 
-/// Rows on one card, a hairline between them.
+/// Rows on one card, a hairline between them: [SettingCard] without its
+/// inset, so that a row can be tapped from edge to edge.
 class NotifCard extends StatelessWidget {
   const NotifCard({super.key, required this.children});
 
   final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: context.colors.surface,
-    borderRadius: BorderRadius.circular(18.br),
-    clipBehavior: Clip.antiAlias,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (index, child) in children.indexed) ...[
-          if (index > 0)
-            Divider(
-              height: 1,
-              thickness: 1,
-              color: context.colors.divider.withValues(alpha: .6),
-            ),
-          child,
-        ],
+  Widget build(BuildContext context) => SettingCard(
+    padding: EdgeInsets.zero,
+    child: Material(
+      type: MaterialType.transparency,
+      borderRadius: BorderRadius.circular(17.br),
+      clipBehavior: Clip.antiAlias,
+      child: NotifRows(children: children),
+    ),
+  );
+}
+
+/// Rows with a hairline between them.
+class NotifRows extends StatelessWidget {
+  const NotifRows({super.key, required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final (index, child) in children.indexed) ...[
+        if (index > 0) const _Hairline(),
+        child,
       ],
+    ],
+  );
+}
+
+class _Hairline extends StatelessWidget {
+  const _Hairline();
+
+  @override
+  Widget build(BuildContext context) => Divider(
+    height: 1,
+    thickness: 1,
+    color: context.colors.divider.withValues(alpha: .6),
+  );
+}
+
+/// A row that opens more rows under itself.
+class NotifFoldRow extends StatelessWidget {
+  const NotifFoldRow({
+    super.key,
+    required this.title,
+    required this.open,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String title;
+  final bool open;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Semantics(
+        button: true,
+        expanded: open,
+        child: InkWell(
+          onTap: () {
+            HapticFeedbackService.selection();
+            onTap();
+          },
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: 54.sp),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: 14.sp),
+              child: Row(
+                children: [
+                  Expanded(child: Text(title, style: _title(context))),
+                  _FoldMark(open: open),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 200),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.topCenter,
+        child: open
+            ? Column(children: [const _Hairline(), child])
+            : const SizedBox(width: double.infinity),
+      ),
+    ],
+  );
+}
+
+class _FoldMark extends StatelessWidget {
+  const _FoldMark({required this.open});
+
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => AnimatedRotation(
+    turns: open ? .5 : 0,
+    duration: const Duration(milliseconds: 180),
+    child: Icon(
+      Icons.expand_more_rounded,
+      size: 18.ic,
+      color: context.colors.textTertiary,
     ),
   );
 }
@@ -245,17 +274,7 @@ class NotifBellRow extends StatelessWidget {
                                     ),
                                     if (opens) ...[
                                       SizedBox(width: 3.sp),
-                                      AnimatedRotation(
-                                        turns: open ? .5 : 0,
-                                        duration: const Duration(
-                                          milliseconds: 180,
-                                        ),
-                                        child: Icon(
-                                          Icons.expand_more_rounded,
-                                          size: 18.ic,
-                                          color: colors.textTertiary,
-                                        ),
-                                      ),
+                                      _FoldMark(open: open),
                                     ],
                                   ],
                                 ),
@@ -276,33 +295,7 @@ class NotifBellRow extends StatelessWidget {
                 ),
               ),
             ),
-            Semantics(
-              enabled: true,
-              toggled: on,
-              label: 'Notifications for $name',
-              excludeSemantics: true,
-              onTap: onBell,
-              child: InkResponse(
-                radius: 26.sp,
-                onTap: () {
-                  HapticFeedbackService.selection();
-                  onBell();
-                },
-                child: SizedBox(
-                  width: 56.sp,
-                  height: 56.sp,
-                  child: Icon(
-                    !on
-                        ? Icons.notifications_off_outlined
-                        : loud
-                        ? Icons.notifications_active_rounded
-                        : Icons.notifications_rounded,
-                    size: 26.ic,
-                    color: on ? colors.accentText : colors.textTertiary,
-                  ),
-                ),
-              ),
-            ),
+            NotifBell(name: name, on: on, loud: loud, onTap: onBell),
           ],
         ),
         AnimatedSize(
@@ -320,27 +313,200 @@ class NotifBellRow extends StatelessWidget {
   }
 }
 
+/// The bell itself, alone on a page or at the end of a [NotifBellRow].
+class NotifBell extends StatelessWidget {
+  const NotifBell({
+    super.key,
+    required this.name,
+    required this.on,
+    required this.onTap,
+    this.loud = false,
+  });
+
+  final String name;
+  final bool on;
+  final bool loud;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    enabled: true,
+    toggled: on,
+    label: 'Notifications for $name',
+    excludeSemantics: true,
+    onTap: onTap,
+    child: InkResponse(
+      radius: 26.sp,
+      onTap: () {
+        HapticFeedbackService.selection();
+        onTap();
+      },
+      child: SizedBox(
+        width: 56.sp,
+        height: 56.sp,
+        child: Icon(
+          !on
+              ? Icons.notifications_off_outlined
+              : loud
+              ? Icons.notifications_active_rounded
+              : Icons.notifications_rounded,
+          size: 26.ic,
+          color: on ? context.colors.accentText : context.colors.textTertiary,
+        ),
+      ),
+    ),
+  );
+}
+
+/// What starred events send, as buttons: Start, Result and Reminder, and how
+/// long before while the reminder is on.
+List<({String? title, List<List<NotifChoice>> rows})> eventAlertGroups(
+  EventAlerts alerts, {
+  String? title,
+  required ValueChanged<EventAlerts> onChoose,
+}) {
+  NotifChoice choice(String label, bool on, EventAlerts next) =>
+      (label: label, on: on, onTap: () => onChoose(next));
+  return [
+    (
+      title: title,
+      rows: [
+        [
+          choice('Start', alerts.start, alerts.copyWith(start: !alerts.start)),
+          choice(
+            'Result',
+            alerts.result,
+            alerts.copyWith(result: !alerts.result),
+          ),
+          choice(
+            'Reminder',
+            alerts.reminder > 0,
+            alerts.copyWith(
+              reminder: alerts.reminder > 0 ? 0 : kDefaultReminderMinutes,
+            ),
+          ),
+        ],
+      ],
+    ),
+    if (alerts.reminder > 0)
+      (
+        title: 'Remind me before it starts',
+        rows: [
+          [
+            for (final minutes in kReminderMinutes)
+              choice(
+                '$minutes min',
+                alerts.reminder == minutes,
+                alerts.copyWith(reminder: minutes),
+              ),
+          ],
+        ],
+      ),
+  ];
+}
+
+/// What one favorite player sends, as buttons, wherever it is chosen: the
+/// kinds of games, what else comes with them, and the reminder.
+List<({String? title, List<List<NotifChoice>> rows})> playerAlertGroups(
+  PlayerAlerts alerts, {
+  required String name,
+  required bool offersEveryGame,
+  required ValueChanged<PlayerAlerts> onChoose,
+}) {
+  NotifChoice choice(String label, bool on, PlayerAlerts next) =>
+      (label: label, on: on, onTap: () => onChoose(next));
+  return [
+    (
+      title: 'Tell me when $name plays',
+      rows: [
+        [
+          choice(
+            'Classical',
+            alerts.classical,
+            alerts.copyWith(classical: !alerts.classical),
+          ),
+          choice('Rapid', alerts.rapid, alerts.copyWith(rapid: !alerts.rapid)),
+          choice('Blitz', alerts.blitz, alerts.copyWith(blitz: !alerts.blitz)),
+        ],
+      ],
+    ),
+    (
+      title: 'Also send me',
+      rows: [
+        [
+          choice(
+            'Result',
+            alerts.result,
+            alerts.copyWith(result: !alerts.result),
+          ),
+          choice('News', alerts.news, alerts.copyWith(news: !alerts.news)),
+        ],
+        [
+          if (offersEveryGame)
+            choice(
+              'Every game',
+              alerts.everyGame,
+              alerts.copyWith(everyGame: !alerts.everyGame),
+            ),
+          choice(
+            'Reminder',
+            alerts.reminder > 0,
+            alerts.copyWith(
+              reminder: alerts.reminder > 0 ? 0 : kDefaultReminderMinutes,
+            ),
+          ),
+        ],
+      ],
+    ),
+    if (alerts.reminder > 0)
+      (
+        title: 'Remind me before it starts',
+        rows: [
+          [
+            for (final minutes in kReminderMinutes)
+              choice(
+                '$minutes min',
+                alerts.reminder == minutes,
+                alerts.copyWith(reminder: minutes),
+              ),
+          ],
+        ],
+      ),
+  ];
+}
+
 typedef NotifChoice = ({String label, bool on, VoidCallback onTap});
 
 /// The choices of one open row: a line of text, then equal buttons.
 class NotifChoices extends StatelessWidget {
-  const NotifChoices({super.key, required this.groups, this.footer});
+  const NotifChoices({
+    super.key,
+    required this.groups,
+    this.footer,
+    this.inset = true,
+  });
 
-  final List<({String title, List<List<NotifChoice>> rows})> groups;
+  final List<({String? title, List<List<NotifChoice>> rows})> groups;
   final Widget? footer;
+
+  /// Whether it keeps the room of a card's rows around itself.
+  final bool inset;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.fromLTRB(14.sp, 2.sp, 14.sp, 16.sp),
+    padding: inset
+        ? EdgeInsets.fromLTRB(14.sp, 2.sp, 14.sp, 16.sp)
+        : EdgeInsets.zero,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (index, group) in groups.indexed) ...[
           if (index > 0) SizedBox(height: 14.sp),
-          Padding(
-            padding: EdgeInsets.symmetric(horizontal: 2.sp),
-            child: Text(group.title, style: _note(context)),
-          ),
+          if (group.title case final title?)
+            Padding(
+              padding: EdgeInsets.symmetric(horizontal: 2.sp),
+              child: Text(title, style: _note(context)),
+            ),
           for (final row in group.rows) ...[
             SizedBox(height: 8.sp),
             Row(
@@ -410,7 +576,7 @@ class _ChoiceButton extends StatelessWidget {
                       ],
                       Text(
                         choice.label,
-                        style: _title(context, size: 15, color: ink),
+                        style: _title(context, size: 13, color: ink),
                       ),
                     ],
                   ),
@@ -424,7 +590,7 @@ class _ChoiceButton extends StatelessWidget {
   }
 }
 
-/// A title, a line under it, and a switch.
+/// A title, a line under it, and the switch of every section of Settings.
 class NotifSwitchRow extends StatelessWidget {
   const NotifSwitchRow({
     super.key,
@@ -437,31 +603,49 @@ class NotifSwitchRow extends StatelessWidget {
   final String title;
   final String note;
   final bool value;
+
+  /// Null keeps it still and dims it.
   final ValueChanged<bool>? onChanged;
 
   @override
-  Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(minHeight: 64.sp),
-    child: Padding(
-      padding: EdgeInsets.fromLTRB(14.sp, 6.sp, 14.sp, 6.sp),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: _title(context)),
-                Text(note, style: _note(context)),
-              ],
-            ),
+  Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
+    return MergeSemantics(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: 60.sp),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(14.sp, 8.sp, 10.sp, 8.sp),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: _title(context)),
+                    SizedBox(height: 2.sp),
+                    Text(note, style: _note(context)),
+                  ],
+                ),
+              ),
+              SizedBox(width: 10.sp),
+              Switch.adaptive(
+                value: value,
+                thumbColor: settingsSwitchThumb(context),
+                trackColor: settingsSwitchTrack(context),
+                onChanged: onChanged == null
+                    ? null
+                    : (on) {
+                        HapticFeedbackService.selection();
+                        onChanged(on);
+                      },
+              ),
+            ],
           ),
-          SizedBox(width: 10.sp),
-          NotifSwitch(value: value, label: title, onChanged: onChanged),
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// A row that leads somewhere: a page, a sheet, or an empty section's way in.

@@ -123,6 +123,30 @@ class RoundRepository extends BaseRepository {
     });
   }
 
+  /// When each tour's next round starts, for the tours that have one left.
+  Future<Map<String, DateTime>> getNextRoundStarts(
+    List<String> tourIds, {
+    DateTime? now,
+  }) async {
+    if (tourIds.isEmpty) return const {};
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('rounds')
+          .select('tour_id, starts_at')
+          .inFilter('tour_id', tourIds)
+          .gt('starts_at', (now ?? DateTime.now()).toUtc().toIso8601String())
+          .order('starts_at', ascending: true);
+      final next = <String, DateTime>{};
+      for (final row in (rows as List).cast<Map<String, dynamic>>()) {
+        next.putIfAbsent(
+          row['tour_id'] as String,
+          () => DateTime.parse(row['starts_at'] as String).toLocal(),
+        );
+      }
+      return next;
+    });
+  }
+
   /// The rounds among [roundIds] with a move or a result in any game.
   /// Published pairings alone are not play. Reads one game id per round.
   Future<Set<String>> getBegunRoundIds(List<String> roundIds) async {

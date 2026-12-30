@@ -159,9 +159,14 @@ class _SnackOverPopup extends StatefulWidget {
   /// The one on screen: a new snack replaces it.
   static OverlayEntry? _shown;
 
+  /// Forgets the entry first: it may be removed only once. One that was shown
+  /// this very frame is not mounted yet and has to go all the same.
   static void close() {
-    _shown?.remove();
+    final entry = _shown;
     _shown = null;
+    entry
+      ?..remove()
+      ..dispose();
   }
 
   static void show(
@@ -188,8 +193,8 @@ class _SnackOverPopup extends StatefulWidget {
         },
       ),
     );
-    _shown = entry;
     Overlay.of(context, rootOverlay: true).insert(entry);
+    _shown = entry;
   }
 
   @override

@@ -12,7 +12,6 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/consultation_pairs.dart';
-import 'package:chessever2/widgets/hub_tile_captions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// London Chess Classic 2026: Pro Biz Cup (tour `y4zMp0Kj`). The surfaces
@@ -73,26 +72,6 @@ void main() {
       _register();
       expect(boardGameTitleLabel(_game()), 'Sarin & Ilfeld vs McShane & Bedny');
       expect(boardGameTitleLabel(_game(tourId: _otherTour)), 'IIfeld vs Bedny');
-    });
-
-    test('Feed hub caption reads the pair short labels', () {
-      expect(hubFeedCaption(_item(_game())), 'IIfeld vs Bedny');
-      _register();
-      expect(
-        hubFeedCaption(_item(_game())),
-        'Sarin & Ilfeld vs McShane & Bedny',
-      );
-      // The same strings in a tour without pairs stay as they were.
-      expect(
-        hubFeedCaption(_item(_game(tourId: _otherTour))),
-        'IIfeld vs Bedny',
-      );
-      expect(
-        hubFeedCaption(
-          _item(_game(white: 'Carlsen, Magnus', black: 'Gukesh D')),
-        ),
-        'Carlsen vs Gukesh',
-      );
     });
 
     test('Feed result line names the winning pair', () {

@@ -7,6 +7,7 @@ import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/repository/library/models/shared_book_preview.dart';
 import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
+import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/foundation.dart' show protected;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -884,21 +885,23 @@ class LibraryRepository extends BaseRepository {
   /// another database, tags, a note, someone else's comments.
   ///
   /// Throws the server's own error, which tells a refused value from a lost
-  /// connection ([UnsavedColumns.save]).
+  /// connection ([UnsavedColumns.save]), or [UnsavedRowGone].
   Future<void> updateSavedAnalysisColumns(
     String analysisId,
     Map<String, Object?> columns,
   ) async {
     final userId = supabase.auth.currentUser?.id;
     if (userId == null) throw Exception('User not authenticated');
-    await supabase
+    final written = await supabase
         .from('user_saved_analyses')
         .update({
           ...columns,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         })
         .eq('id', analysisId)
-        .eq('user_id', userId);
+        .eq('user_id', userId)
+        .select('id');
+    if (written.isEmpty) throw const UnsavedRowGone();
   }
 
   /// Update only the user-facing classification tags for a saved analysis.

@@ -6,6 +6,9 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/player_games/provider/favorites_combined_games_provider.dart';
 import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
+import 'package:chessever2/screens/favorites/story/favorite_stories_provider.dart';
+import 'package:chessever2/screens/favorites/story/favorite_story_wall.dart'
+    show kStoryAllBig;
 import 'package:chessever2/screens/favorites/tabs/favorites_games_tab.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_list_tab.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart';
@@ -30,6 +33,8 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 class FavoritesTabScreen extends ConsumerStatefulWidget {
   const FavoritesTabScreen({super.key, this.initialMode});
 
+  /// The tab to open on. Null lets the page choose: Games while a favorite
+  /// is playing, otherwise Favorites, for what they have done.
   final FavoritesScreenMode? initialMode;
 
   @override
@@ -66,6 +71,48 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
   /// page never mounts the Games controls, which would start a games fetch.
   FavoritesScreenMode? _pendingInitialMode;
 
+  /// Asking whether a favorite is playing, to open on their games. The
+  /// Favorites tab stays empty meanwhile, so nothing is read and then taken
+  /// away; any touch, or no answer in time, leaves the page where it is.
+  bool _choosing = false;
+  Timer? _choosingEnds;
+  ProviderSubscription<Set<String>?>? _liveAnswer;
+
+  void _chooseTab() {
+    if (!mounted || !_choosing) return;
+    _choosingEnds = Timer(const Duration(milliseconds: 900), _stopChoosing);
+    _liveAnswer = ref.listenManual(favoriteStoryLiveIdsProvider, (_, live) {
+      if (live == null || !_choosing) return;
+      // No players yet is no answer.
+      if (!ref.read(favoritePlayersNotifierProvider).hasValue) return;
+      if (live.isNotEmpty && _pageController.hasClients) {
+        ref
+            .read(selectedFavoritesModeProvider.notifier)
+            .update((_) => FavoritesScreenMode.games);
+        _pageController.jumpToPage(
+          FavoritesScreenMode.values.indexOf(FavoritesScreenMode.games),
+        );
+      }
+      _stopChoosing();
+    }, fireImmediately: true);
+    // Answered at once: there is nothing left to wait for.
+    if (!_choosing) _endWait();
+  }
+
+  void _stopChoosing() {
+    if (!_choosing) return;
+    _choosing = false;
+    _endWait();
+    if (mounted) setState(() {});
+  }
+
+  void _endWait() {
+    _choosingEnds?.cancel();
+    _choosingEnds = null;
+    _liveAnswer?.close();
+    _liveAnswer = null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -81,6 +128,9 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
             .read(selectedFavoritesModeProvider.notifier)
             .update((_) => initialMode);
       });
+    } else {
+      _choosing = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _chooseTab());
     }
     _pageController = PageController(
       initialPage: FavoritesScreenMode.values.indexOf(mode),
@@ -89,6 +139,8 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
 
   @override
   void dispose() {
+    _choosing = false;
+    _endWait();
     _pageController.dispose();
     _scrollToTopBus.dispose();
     _search.dispose();
@@ -101,6 +153,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
   DateTime? _tabTappedAt;
 
   void _handleTabSelection(int index) {
+    _stopChoosing();
     try {
       final currentIndex = FavoritesScreenMode.values.indexOf(
         ref.read(selectedFavoritesModeProvider),
@@ -140,6 +193,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
         ref.read(selectedFavoritesModeProvider),
       );
       if (currentModeIndex != index) {
+        _stopChoosing();
         if (_tabTappedAt == null ||
             DateTime.now().difference(_tabTappedAt!) >
                 const Duration(milliseconds: 900)) {
@@ -216,17 +270,21 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
     // mounts the Games controls, which would start a games fetch.
     final shownMode = _pendingInitialMode ?? selectedMode;
     // Watched here so the answer outlives a change of tab.
-    final hasFavorites = ref.watch(
+    final favorites = ref.watch(
       favoritePlayersNotifierProvider.select(
-        (state) => state.valueOrNull?.players.isNotEmpty ?? false,
+        (state) => state.valueOrNull?.players.length ?? 0,
       ),
     );
+    final hasFavorites = favorites > 0;
 
     return SearchModeHost(
       controller: _search,
       chrome: _chrome,
       debounce: const Duration(milliseconds: 400),
-      onOpen: () => _searchedMode = _currentMode,
+      onOpen: () {
+        _stopChoosing();
+        _searchedMode = _currentMode;
+      },
       onChanged: _onSearchChanged,
       onQuery: _onSearchQuery,
       onClose: _onSearchClosed,
@@ -239,7 +297,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
         // flies back into the search as it closes.
         floatingActionButton: SlidingFabs(
           controller: _chrome,
-          child: _FavoritesFabs(mode: shownMode, hasFavorites: hasFavorites),
+          child: _FavoritesFabs(mode: shownMode, favorites: favorites),
         ),
         body: Center(
           child: ConstrainedBox(
@@ -289,6 +347,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
                                 switch (index) {
                                   case 0:
                                     return FavoritesListTab(
+                                      waiting: _choosing,
                                       onBrowsePlayers: _browsePlayers,
                                     );
                                   case 1:
@@ -411,18 +470,22 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
 /// tab's search button, so a flow finds it wherever it is.
 ///
 /// With nobody followed, Games and Favorites have nothing to search and float
-/// nothing over their empty page.
+/// nothing over their empty page; nor does Favorites while everybody is in
+/// view at once.
 class _FavoritesFabs extends StatelessWidget {
-  const _FavoritesFabs({required this.mode, required this.hasFavorites});
+  const _FavoritesFabs({required this.mode, required this.favorites});
 
   final FavoritesScreenMode mode;
-  final bool hasFavorites;
+  final int favorites;
 
   @override
   Widget build(BuildContext context) {
-    if (!hasFavorites && mode != FavoritesScreenMode.players) {
-      return const SizedBox.shrink();
-    }
+    final least = switch (mode) {
+      FavoritesScreenMode.favorites => kStoryAllBig + 1,
+      FavoritesScreenMode.games => 1,
+      FavoritesScreenMode.players => 0,
+    };
+    if (favorites < least) return const SizedBox.shrink();
     return switch (mode) {
       FavoritesScreenMode.games => const FavoritesGamesFabs(),
       FavoritesScreenMode.favorites => InkFabStack(

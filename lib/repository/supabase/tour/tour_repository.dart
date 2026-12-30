@@ -231,6 +231,32 @@ class TourRepository extends BaseRepository {
     });
   }
 
+  /// The published places of several tours at once, with what says whether a
+  /// place means anything there, and nothing else of the tour.
+  Future<
+    List<({String id, String name, String? format, List<TournamentPlayer> players})>
+  >
+  getTourStandings(List<String> tourIds) async {
+    if (tourIds.isEmpty) return const [];
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('tours')
+          .select('id, name, format:info->>format, players')
+          .inFilter('id', tourIds);
+      return [
+        for (final row in (rows as List).cast<Map<String, dynamic>>())
+          (
+            id: row['id'] as String,
+            name: row['name'] as String? ?? '',
+            format: row['format'] as String?,
+            players: parsePlayersFromJson(
+              row['players'] is List ? row['players'] as List : const [],
+            ),
+          ),
+      ];
+    });
+  }
+
   /// Fetch the full tournament roster for a single tour from Supabase.
   /// Used to compute overall standings / ranks for search results when the
   /// local tour cache may be stale or partial.

@@ -345,14 +345,18 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
 
   // Country queries: FTS includes player names + federations in search_fts,
   // so e.g. "norway" surfaces "… Championship for Prisoners" because a player
-  // there is from NOR. For a country term, the tournament list should be
-  // events whose NAME references the country. Match on word-prefix so short
+  // there is from NOR. Keep events whose NAME references the country OR whose
+  // host location matches the country. Match on word-prefix/boundaries so short
   // codes ("us", "no") don't slip in via mid-word substrings ("August").
   final qLowerForFilter = trimmedQuery.toLowerCase();
   final broadcasts =
       isCountrySearch
           ? rawBroadcasts
-              .where((b) => _nameStartsWithToken(b.name, qLowerForFilter))
+              .where(
+                (b) =>
+                    _nameStartsWithToken(b.name, qLowerForFilter) ||
+                    matchesEventLocation(b.location, trimmedQuery),
+              )
               .toList()
           : rawBroadcasts;
 
@@ -379,9 +383,11 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     if (aStart && !bStart) return -1;
     if (!aStart && bStart) return 1;
 
-    /* 3. contains beats no match */
-    final aContain = keyA.contains(qLower);
-    final bContain = keyB.contains(qLower);
+    /* 3. contains or location match beats no match */
+    final aContain =
+        keyA.contains(qLower) || matchesEventLocation(a.location, trimmedQuery);
+    final bContain =
+        keyB.contains(qLower) || matchesEventLocation(b.location, trimmedQuery);
     if (aContain && !bContain) return -1;
     if (!aContain && bContain) return 1;
 
@@ -407,18 +413,25 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
 
   for (final gb in broadcasts) {
     final tourEventModel = GroupEventCardModel.fromGroupBroadcast(gb, liveIds);
+    final location = gb.location?.trim();
+    final hasLocation = location != null && location.isNotEmpty;
+    final locationMatched = matchesEventLocation(location, trimmedQuery);
     final tournamentMatch = bestFlexibleEventSearchMatch(
       query: trimmedQuery,
       name: gb.name,
-      aliases: gb.search,
+      aliases: hasLocation ? [...gb.search, location] : gb.search,
     );
 
-    if (tournamentMatch.score > 10.0) {
+    if (tournamentMatch.score > 10.0 || locationMatched) {
       tournamentResults.add(
         SearchResult(
           tournament: tourEventModel,
-          score: tournamentMatch.score,
-          matchedText: tournamentMatch.matchedText,
+          score:
+              tournamentMatch.score > 10.0 ? tournamentMatch.score : 85.0,
+          matchedText:
+              tournamentMatch.score > 10.0
+                  ? tournamentMatch.matchedText
+                  : location ?? gb.name,
           type: SearchResultType.tournament,
         ),
       );

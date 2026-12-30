@@ -30,6 +30,14 @@ class _Storage extends GamesLocalStorage {
   Future<List<Games>> getCachedGames(String tourId) async =>
       cached == null ? <Games>[] : await cached!;
   @override
+  Future<Map<String, DateTime?>> getRoundStarts(String tourId) async =>
+      const {};
+  @override
+  Future<void> saveRoundStarts(
+    String tourId,
+    Map<String, DateTime?> starts,
+  ) async {}
+  @override
   Future<List<Games>> fetchAndSaveGames(
     String tourId, {
     bool forceRefresh = false,

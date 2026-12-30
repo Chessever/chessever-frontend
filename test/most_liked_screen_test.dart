@@ -15,6 +15,8 @@ import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
 import 'package:chessever2/screens/for_you/discovery/most_liked_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/providers/discovery_providers.dart';
+import 'package:chessever2/screens/for_you/discovery/widgets/most_liked_controls.dart'
+    show isFreeLikedGame;
 import 'package:chessever2/screens/my_likes/provider/my_likes_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
@@ -328,6 +330,24 @@ void main() {
     Navigator.of(tester.element(prompt)).pop();
     await _settle(tester);
     expect(find.byType(MostLikedScreen), findsOneWidget);
+    await _teardown(tester, container);
+  });
+
+  testWidgets("The week's most liked game is free, the next one is not", (
+    tester,
+  ) async {
+    final container = await _pump(tester, subscribed: false);
+    final context = tester.element(find.byType(MostLikedScreen));
+    final ranking = _ranking(2);
+    expect(await isFreeLikedGame(context, ranking[0].game), isTrue);
+    if (!context.mounted) return;
+    expect(await isFreeLikedGame(context, ranking[1].game), isFalse);
+    final second = find.byType(GridGameCardWrapperWidget).hitTestable().at(1);
+    await tester.tapAt(tester.getCenter(second));
+    await _settle(tester);
+    expect(find.text('Sign in to get Premium'), findsOneWidget);
+    Navigator.of(tester.element(find.text('Sign in to get Premium'))).pop();
+    await _settle(tester);
     await _teardown(tester, container);
   });
 

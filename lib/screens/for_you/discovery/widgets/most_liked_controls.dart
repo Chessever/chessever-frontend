@@ -9,8 +9,10 @@ import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/widgets/figma_player_card.dart';
 import 'package:chessever2/screens/for_you/discovery/models/discovery_models.dart';
+import 'package:chessever2/screens/for_you/discovery/providers/discovery_hub_provider.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/utils/player_menu_actions.dart';
@@ -29,6 +31,23 @@ Future<bool> ensureMostLikedContentAccess(BuildContext context) =>
       featureId: 'most_liked_rankings',
       returnTo: discoveryReturnTo('most_liked'),
     );
+
+/// Whether [game] is the one Discovery shows, the week's most liked. It opens
+/// for everyone, from Discovery and from the ranking alike; the others are
+/// Premium.
+Future<bool> isFreeLikedGame(BuildContext context, GamesTourModel game) async {
+  final lead = ProviderScope.containerOf(
+    context,
+    listen: false,
+  ).listen(discoveryLikedLeadProvider.future, (_, _) {});
+  try {
+    return (await lead.read())?.game.gameId == game.gameId;
+  } catch (_) {
+    return false;
+  } finally {
+    lead.close();
+  }
+}
 
 /// Long-press menu for a ranking section or its selected date.
 Future<void> showMostLikedShareMenu(

@@ -88,6 +88,38 @@ List<Games> retainGamesAcrossTransientEmptyRefresh(
   return incomingGames;
 }
 
+/// When each of an event's rounds starts, by round id: as the last visit saved
+/// them until the round list is read. [GamesTourNotifier] writes it.
+final eventRoundStartsProvider = StateProvider.autoDispose
+    .family<Map<String, DateTime?>, String>((ref, tourId) => const {});
+
+/// Whether [saved], a whole event, is still whole once a fresh read of
+/// [freshRoundIds] joins it: every other round that began is there with its
+/// results. Where one is missing or was left in play, totals counted from the
+/// two together would be short.
+@visibleForTesting
+bool savedCatalogStaysComplete({
+  required List<Games> saved,
+  required Set<String> freshRoundIds,
+  required Map<String, DateTime?> roundStarts,
+  required DateTime now,
+}) {
+  final isOver = <String, bool>{};
+  for (final game in saved) {
+    isOver[game.roundId] =
+        (isOver[game.roundId] ?? true) &&
+        GameStatus.fromString(game.status).isFinished;
+  }
+  return isOver.isNotEmpty &&
+      isOver.keys.every(roundStarts.containsKey) &&
+      roundStarts.entries.every(
+        (round) =>
+            freshRoundIds.contains(round.key) ||
+            (round.value?.isAfter(now) ?? false) ||
+            (isOver[round.key] ?? false),
+      );
+}
+
 final gamesTourProvider =
     AutoDisposeStateNotifierProvider.family<
       GamesTourNotifier,
@@ -137,6 +169,8 @@ final completeGamesTourFutureProvider = FutureProvider.autoDispose
 class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   GamesTourNotifier({required this.ref, required this.tourId})
     : super(const AsyncValue.loading()) {
+    // Kept as long as the games are.
+    ref.listen(eventRoundStartsProvider(tourId), (_, _) {});
     _loadFinished = _loadInitialGames();
     ref.onCancel(() {
       _observed = false;
@@ -217,10 +251,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   Timer? _reconcileTimer;
 
   /// The event's rounds as the last full load had them.
-  Map<String, DateTime?> _roundStarts = const <String, DateTime?>{};
-
-  /// When each of the event's rounds starts, by round id.
-  Map<String, DateTime?> get roundStarts => _roundStarts;
+  Map<String, DateTime?> get _roundStarts =>
+      ref.read(eventRoundStartsProvider(tourId));
+  set _roundStarts(Map<String, DateTime?> starts) =>
+      ref.read(eventRoundStartsProvider(tourId).notifier).state = starts;
   final Map<String, DateTime> _followRoundUntil = <String, DateTime>{};
   int _checksUntilWholeEvent = 0;
   DateTime? _wholeEventReadAt;
@@ -231,8 +265,13 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   /// The event's rounds, whenever the round list has read them. A new one, such
   /// as a tie-break, is worth a look at the whole event.
   void noteRounds(Iterable<Round> rounds) {
-    final isNew = rounds.any((round) => !_roundStarts.containsKey(round.id));
-    _roundStarts = {for (final round in rounds) round.id: round.startsAt};
+    final known = _roundStarts;
+    final isNew = rounds.any((round) => !known.containsKey(round.id));
+    final starts = {for (final round in rounds) round.id: round.startsAt};
+    if (!mapEquals(starts, known)) {
+      _roundStarts = starts;
+      unawaited(ref.read(gamesLocalStorage).saveRoundStarts(tourId, starts));
+    }
     if (isNew) _checksUntilWholeEvent = 0;
   }
 
@@ -274,6 +313,14 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
 
       final gamesLocalStorageProvider = ref.read(gamesLocalStorage);
       if (visibleGames.isEmpty) {
+        // Its rounds' starts come with it: the flames need their order.
+        unawaited(
+          gamesLocalStorageProvider.getRoundStarts(tourId).then((starts) {
+            if (isCurrent() && starts.isNotEmpty && _roundStarts.isEmpty) {
+              _roundStarts = starts;
+            }
+          }),
+        );
         // A saved complete roster can paint while the fresh request runs.
         // Never let a slow disk read replace a newer network result.
         unawaited(
@@ -329,9 +376,16 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         onPriorityRound: (roundGames) {
           if (!isCurrent()) return;
           roundPublished = true;
-          isCatalogComplete = false;
           final current = state.valueOrNull ?? const <Games>[];
           final roundIds = roundGames.map((game) => game.roundId).toSet();
+          isCatalogComplete =
+              isCatalogComplete &&
+              savedCatalogStaysComplete(
+                saved: current,
+                freshRoundIds: roundIds,
+                roundStarts: _roundStarts,
+                now: clock.now(),
+              );
           state = AsyncValue.data([
             ...roundGames,
             ...current.where((game) => !roundIds.contains(game.roundId)),
@@ -594,11 +648,12 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   /// The rounds a new result, pairing or board can come to now.
   Set<String> _changingRounds(List<Games> games) {
     final now = clock.now();
+    final roundStarts = _roundStarts;
     final withGames = <String>{};
     for (final game in games) {
       withGames.add(game.roundId);
       if (GameStatus.fromString(game.status).isFinished) continue;
-      final start = _roundStarts[game.roundId];
+      final start = roundStarts[game.roundId];
       if (start == null || _isPlayedAround(start, now)) {
         _followRoundUntil[game.roundId] = now.add(_followFinishedRound);
       }
@@ -608,10 +663,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
       ..._followRoundUntil.keys,
       // The server knows, whatever this phone's clock or a start time says.
       ..._liveRoundIds.where(
-        (id) => withGames.contains(id) || _roundStarts.containsKey(id),
+        (id) => withGames.contains(id) || roundStarts.containsKey(id),
       ),
       // Its pairings can be published any moment.
-      for (final MapEntry(key: id, value: start) in _roundStarts.entries)
+      for (final MapEntry(key: id, value: start) in roundStarts.entries)
         if (!withGames.contains(id) &&
             start != null &&
             _isPlayedAround(start, now))

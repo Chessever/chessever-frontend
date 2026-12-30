@@ -55,7 +55,7 @@ import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.da
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/provider/player_profile_provider.dart'
     show PlayerResultFilter;
-import 'package:chessever2/screens/settings/notifications_page.dart';
+import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
@@ -1594,7 +1594,14 @@ void main() {
         expect(DeepLinkService.instance.hasPendingDestination, isTrue);
         await finishOnboarding(tester);
         await settle(tester);
-        expect(opened.single, isA<NotificationsPage>());
+        expect(
+          opened.single,
+          isA<SettingsPage>().having(
+            (page) => page.initiallyExpanded,
+            'open section',
+            SettingsSection.notifications,
+          ),
+        );
       },
     );
 
@@ -1992,7 +1999,14 @@ void main() {
       await settle(tester);
       await finishOnboarding(tester);
       await settle(tester);
-      expect(opened.single, isA<NotificationsPage>());
+      expect(
+        opened.single,
+        isA<SettingsPage>().having(
+          (page) => page.initiallyExpanded,
+          'open section',
+          SettingsSection.notifications,
+        ),
+      );
     });
 
     testWidgets('a game link signed out opens the board after sign-in', (
@@ -2353,7 +2367,14 @@ void main() {
       );
       DeepLinkService.notifyAppReady();
       await tapLink(tester, 'https://chessever.com/app/settings/notifications');
-      expect(opened.single, isA<NotificationsPage>());
+      expect(
+        opened.single,
+        isA<SettingsPage>().having(
+          (page) => page.initiallyExpanded,
+          'open section',
+          SettingsSection.notifications,
+        ),
+      );
       expect(stack.names, ['/home_screen', '/app/inbox/message']);
     });
 

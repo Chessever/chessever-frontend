@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import 'package:chessever2/providers/live_game_ids_provider.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
@@ -8,6 +11,7 @@ import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.
 import 'package:chessever2/screens/tour_detail/combined/combined_round_sections.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/game_display_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -263,6 +267,80 @@ Map<String, List<String>> _combinedOrder(ProviderContainer container) {
   };
 }
 
+// ---------------------------------------------------------------------------
+// What to watch
+
+/// `playersOnFire` as it was written first, every performance added up anew.
+Map<String, Map<String, int>> _onFireAddedUp(List<List<WatchGame>> rounds) {
+  final appearances = <String, int>{};
+  for (final game in rounds.expand((round) => round)) {
+    for (final side in [game.white, game.black]) {
+      appearances[side.key] = (appearances[side.key] ?? 0) + 1;
+    }
+  }
+  final everyRound = appearances.values
+      .where((count) => count >= rounds.length)
+      .length;
+  final missingAllowed = everyRound >= appearances.length * 0.9 ? 1 : 0;
+  final seen = <String, int>{};
+  final results = <String, List<(double, int)>>{};
+  final onFire = <String, Map<String, int>>{};
+  for (final (index, round) in rounds.indexed) {
+    for (final game in round) {
+      for (final side in [game.white, game.black]) {
+        seen[side.key] = (seen[side.key] ?? 0) + 1;
+        final list = results[side.key] ??= [];
+        final points = game.pointsOf(side);
+        if (points != null && game.played) {
+          list.add((points, game.opponentOf(side).rating));
+        }
+        final rated = [...list.where((game) => game.$2 > 0)];
+        if (side.rating <= 0 ||
+            rated.length < 4 ||
+            seen[side.key]! < index + 1 - missingAllowed) {
+          continue;
+        }
+        final score = rated.fold(0.0, (sum, game) => sum + game.$1);
+        final share = score / rated.length;
+        final above = share >= 1
+            ? 800
+            : share <= 0
+            ? -800
+            : 400 * (2 * share - 1);
+        final average =
+            rated.fold(0, (sum, game) => sum + game.$2) / rated.length;
+        final above200 = (average + above + .5).floor() - side.rating;
+        if (score * 2 >= rated.length && above200 >= 200) {
+          (onFire[game.id] ??= {})[side.key] = above200;
+        }
+      }
+    }
+  }
+  return onFire;
+}
+
+/// The phone's saved settings, and how often they were read.
+class _Settings implements AppDatabase {
+  _Settings(this.saved);
+  final Map<String, bool> saved;
+  int reads = 0;
+
+  @override
+  Future<List<String>> getAllKeys() async {
+    reads++;
+    return [...saved.keys, 'theme'];
+  }
+
+  @override
+  Future<bool?> getBool(String key) async => saved[key];
+
+  @override
+  Future<void> setBool(String key, bool value) async => saved[key] = value;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   group('One category: Live first lifts the server\'s games in play', () {
     test('the board the server has in play leads, a leftover `*` stays '
@@ -377,6 +455,47 @@ void main() {
       expect(playersOnFire(event(rounds: 6, missing: {3})), isEmpty);
     });
 
+    test('on fire is what adding up every performance gives', () {
+      for (var seed = 0; seed < 20; seed++) {
+        final random = Random(seed);
+        final ratings = [
+          for (var i = 0; i < 40; i++)
+            i % 13 == 0 ? 0 : 2000 + random.nextInt(700),
+        ];
+        final rounds = <List<WatchGame>>[];
+        for (var round = 0; round < 12; round++) {
+          final order = [for (var i = 0; i < 40; i++) i]..shuffle(random);
+          rounds.add([
+            for (var board = 0; board < 20; board++)
+              // A bye now and then: often in some events, rarely in others.
+              if (random.nextInt(seed.isEven ? 200 : 15) != 0)
+                WatchGame(
+                  id: '$round-$board',
+                  roundId: '$round',
+                  roundStart: start.add(Duration(minutes: round * 20)),
+                  white: player(order[board * 2], ratings[order[board * 2]]),
+                  black: player(
+                    order[board * 2 + 1],
+                    ratings[order[board * 2 + 1]],
+                  ),
+                  whitePoints: random.nextInt(20) == 0
+                      ? null
+                      : random.nextInt(3) / 2,
+                  played: random.nextInt(20) != 0,
+                ),
+          ]);
+        }
+        final expected = _onFireAddedUp(rounds);
+        expect(expected, isNotEmpty);
+        // In any order, as the rows of a page come.
+        expect(
+          playersOnFire(rounds.reversed.expand((round) => round)),
+          expected,
+          reason: 'seed $seed',
+        );
+      }
+    });
+
     test('a won upset stays, and a loss takes the shield at once', () {
       Map<WatchFilter, Set<String>> matches(List<WatchGame> games) =>
           watchMatchesOfGames(
@@ -453,12 +572,11 @@ void main() {
         },
       );
       Map<WatchFilter, int> chips({bool hidesResults = false}) => {
-        for (final chip in watchChipsOf(watch, const [
-          'a',
-          'b',
-          'c',
-          'd',
-        ], hidesResults: hidesResults))
+        for (final chip in watchChipsOf(
+          watchCountsOf(watch.matches, const ['a', 'b', 'c', 'd']),
+          selected: watch.selected,
+          hidesResults: hidesResults,
+        ))
           chip.filter: chip.count,
       };
       // Most of the field shares the country; the picked one stays at 0.
@@ -472,6 +590,151 @@ void main() {
         WatchFilter.favorites,
         WatchFilter.onFire,
       ]);
+    });
+
+    // Player 1 beats somebody stronger in each of six rounds.
+    List<Games> rows({int rounds = 6}) => [
+      for (var round = 1; round <= rounds; round++)
+        Games(
+          id: 'g$round',
+          roundId: 'r$round',
+          roundSlug: 'r$round',
+          tourId: 't',
+          tourSlug: 't',
+          players: [
+            for (final (id, rating, fed) in [
+              (1, 2300, 'NOR'),
+              (100 + round, 2500, 'GER'),
+            ])
+              Player(
+                name: 'P$id',
+                title: '',
+                rating: rating,
+                fideId: id,
+                fed: fed,
+                clock: 0,
+                team: '',
+              ),
+          ],
+          status: '1-0',
+          lastMove: 'e2e4',
+        ),
+    ];
+    final starts = {
+      for (var round = 1; round <= 6; round++)
+        'r$round': start.add(Duration(minutes: round * 20)),
+    };
+
+    test('a change reads only the filters it is about', () {
+      final page = WhatToWatchNotifier(
+        now: () => start.add(const Duration(hours: 3)),
+      );
+      addTearDown(page.dispose);
+      final games = rows();
+      page.setGames(games, roundStarts: const {});
+      // Without the order of the rounds nobody is on fire yet.
+      expect(page.state.onFire, isEmpty);
+      page.setGames(games, roundStarts: starts);
+      expect(page.state.gamesOf(WatchFilter.onFire), {'g4', 'g5', 'g6'});
+      expect(page.state.gamesOf(WatchFilter.upsets), hasLength(6));
+
+      void changes(void Function() change, Set<WatchFilter> changed) {
+        final before = page.state;
+        change();
+        for (final filter in WatchFilter.values) {
+          expect(
+            identical(page.state.gamesOf(filter), before.gamesOf(filter)),
+            !changed.contains(filter),
+            reason: filter.name,
+          );
+        }
+        expect(identical(page.state.onFire, before.onFire), isTrue);
+      }
+
+      changes(
+        () => page.setReader(
+          const WatchReader(
+            favorites: {'fide:103', 'name:p104'},
+            country: 'DE',
+          ),
+        ),
+        {WatchFilter.favorites, WatchFilter.countrymen},
+      );
+      expect(page.state.gamesOf(WatchFilter.favorites), {'g3', 'g4'});
+      expect(page.state.gamesOf(WatchFilter.countrymen), hasLength(6));
+      changes(() => page.setShields(const {106: 12}), const {});
+      expect(page.state.unbeaten, isEmpty);
+      changes(() => page.setShields(const {1: 12}), {WatchFilter.unbeaten});
+      expect(page.state.gamesOf(WatchFilter.unbeaten), hasLength(6));
+
+      final matches = page.state.matches;
+      page.toggle(WatchFilter.onFire);
+      expect(page.state.selected, WatchFilter.onFire);
+      expect(identical(page.state.matches, matches), isTrue);
+      page.clear();
+      expect(page.state.selected, isNull);
+      // The next poll brings the same results: nothing to draw again.
+      final before = page.state;
+      page.setGames([...games], roundStarts: starts);
+      expect(identical(page.state, before), isTrue);
+
+      // One round of the event says nothing about a performance: the flames
+      // stay as they were, and a first look at one round has none.
+      page.setGames([games.last], roundStarts: starts, complete: false);
+      expect(identical(page.state.onFire, before.onFire), isTrue);
+      final cold = WhatToWatchNotifier();
+      addTearDown(cold.dispose);
+      cold.setGames(games, roundStarts: starts, complete: false);
+      expect(cold.state.onFire, isEmpty);
+    });
+
+    test('a saved event stays whole only with every round that began', () {
+      bool whole(List<Games> saved, {Duration at = const Duration(hours: 3)}) =>
+          savedCatalogStaysComplete(
+            saved: saved,
+            freshRoundIds: const {'r6'},
+            roundStarts: starts,
+            now: start.add(at),
+          );
+      expect(whole(rows(rounds: 5)), isTrue);
+      expect(whole(rows()), isTrue);
+      // The first visit has only the round just read.
+      expect(whole(const []), isFalse);
+      // Away for a round: its results are missing.
+      expect(whole(rows(rounds: 4)), isFalse);
+      expect(whole(rows(rounds: 4), at: const Duration(minutes: 90)), isTrue);
+      // Left while a round was still played.
+      final left = rows(rounds: 5);
+      left.last = left.last.copyWith(status: '*');
+      expect(whole(left), isFalse);
+    });
+
+    test('No Spoilers is known at once after the first event', () async {
+      final settings = _Settings({
+        'event_no_spoilers_a': true,
+        'event_no_spoilers_b': false,
+      });
+      final container = ProviderContainer(
+        overrides: [appDatabaseProvider.overrideWithValue(settings)],
+      );
+      addTearDown(container.dispose);
+      EventNoSpoilersState of(String id) =>
+          container.read(eventNoSpoilersProvider(id));
+      // Nothing is shown before the phone was read.
+      expect(of('first').isLoading, isTrue);
+      await container.read(eventNoSpoilersFlagsProvider).read();
+      await null;
+      expect(of('first').isLoading, isFalse);
+      for (final (id, hidden) in [('a', true), ('b', false), ('new', false)]) {
+        expect(of(id).isLoading, isFalse, reason: id);
+        expect(of(id).enabled, hidden, reason: id);
+      }
+      expect(settings.reads, 1);
+      // A choice outlasts its page.
+      await container.read(eventNoSpoilersProvider('b').notifier).toggle();
+      container.invalidate(eventNoSpoilersProvider('b'));
+      expect(of('b').enabled, isTrue);
+      expect(settings.saved['event_no_spoilers_b'], isTrue);
     });
   });
 }

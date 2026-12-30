@@ -13,7 +13,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
-  Widget pairScreen({required bool premium}) => ProviderScope(
+  const carlsenCaruana = VersusPair(
+    VersusSide.player(fideId: 1503014, name: 'Carlsen, Magnus'),
+    VersusSide.player(fideId: 2020009, name: 'Caruana, Fabiano'),
+  );
+  Widget pairScreen({required bool premium, VersusPair? featured}) => ProviderScope(
     overrides: [
       versusPickerPlayersProvider.overrideWith((ref) async => const []),
       playerPhotoProvider.overrideWith((ref, fideId) async => null),
@@ -34,7 +38,7 @@ void main() {
       home: Builder(
         builder: (context) {
           ResponsiveHelper.init(context);
-          return const VersusScreen();
+          return VersusScreen(featured: featured);
         },
       ),
     ),
@@ -63,6 +67,31 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.byKey(const ValueKey('versus_locked')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets("Discovery's matchup is free, any other pair is not", (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      pairScreen(premium: false, featured: carlsenCaruana),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('versus_locked')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+
+    await tester.pumpWidget(
+      pairScreen(
+        premium: false,
+        featured: const VersusPair(
+          VersusSide.player(fideId: 1503014, name: 'Carlsen, Magnus'),
+          VersusSide.player(fideId: 2016192, name: 'Nakamura, Hikaru'),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byKey(const ValueKey('versus_locked')), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
   });

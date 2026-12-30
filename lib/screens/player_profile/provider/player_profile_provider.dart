@@ -19,6 +19,7 @@ import 'package:chessever2/screens/player_profile/utils/player_game_recency.dart
 import 'package:chessever2/screens/player_profile/utils/twic_event_identity.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
+import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
@@ -3282,7 +3283,10 @@ final twicPlayerStatsProvider = FutureProvider.family
           stats.add(
             OpeningStatistic(
               eco: ecoCode,
-              openingName: row['openingName']?.toString(),
+              // The Memorial statistics leave most names out.
+              openingName:
+                  row['openingName']?.toString() ??
+                  EcoOpenings.getOpeningName(ecoCode),
               count: asInt(row['games']),
               wins: asInt(row['wins']),
               draws: asInt(row['draws']),

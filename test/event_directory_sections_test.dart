@@ -1,15 +1,10 @@
 import 'dart:convert';
 
-import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
-import 'package:chessever2/repository/favorites/models/favorite_player.dart';
-import 'package:chessever2/repository/supabase/game/game_repository.dart';
-import 'package:chessever2/screens/group_event/directory/event_directory_hearts.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -178,36 +173,13 @@ void main() {
       },
     );
 
-    test('starred, then hearted, then pinned, then live by rating', () {
-      final now = DateTime(2026, 12, 28, 15);
-      const hearts = {'heart1': 1, 'heart3': 3, 'heart_live': 1, 'star': 2};
-      final groups = currentEventGroups(
-        [
-          _card(slug: 'engine', state: 'live', maxAvgElo: 3300),
-          _card(slug: 'low', state: 'live', maxAvgElo: 2000),
-          _card(slug: 'high', state: 'live', maxAvgElo: 2700),
-          _card(slug: 'admin', pinnedAt: DateTime(2026, 12, 28)),
-          _card(slug: 'heart1', maxAvgElo: 2800),
-          _card(
-            slug: 'heart3',
-            maxAvgElo: 2100,
-            pinnedAt: DateTime(2026, 12, 27),
-          ),
-          _card(slug: 'heart_live', state: 'live'),
-          _card(slug: 'star'),
-        ],
-        now,
-        starredAt: (card) => card.slug == 'star' ? DateTime(2026, 12) : null,
-        hearts: (card) => hearts[card.slug] ?? 0,
-      );
-      expect(groups.keys, ['Pinned', 'Live now']);
-      expect(_slugs(groups['Pinned']!), [
-        'star',
-        'heart_live',
-        'heart3',
-        'heart1',
-        'admin',
-      ]);
+    test('live events go by rating, engines last', () {
+      final groups = currentEventGroups([
+        _card(slug: 'engine', state: 'live', maxAvgElo: 3300),
+        _card(slug: 'low', state: 'live', maxAvgElo: 2000),
+        _card(slug: 'high', state: 'live', maxAvgElo: 2700),
+      ], DateTime(2026, 12, 28, 15));
+      expect(groups.keys, ['Live now']);
       expect(_slugs(groups['Live now']!), ['high', 'low', 'engine']);
     });
 
@@ -314,18 +286,7 @@ void main() {
     expect(_slugs(sections.values.single), ['newer', 'z_strong', 'a_small']);
   });
 
-  group('hearts and stars helpers', () {
-    test('key is unique sorted group ids, count is highest group id', () {
-      final cards = [
-        _card(slug: 'a', groupIds: const ['b', 'a']),
-        _card(slug: 'b', groupIds: const ['b', 'c']),
-        _card(slug: 'c'),
-      ];
-      expect(eventsDirectoryHeartsKey(cards), 'a,b,c');
-      expect(eventCardHearts(cards[0], const {'a': 1, 'b': 3}), 3);
-      expect(eventCardHearts(cards[2], const {'a': 4}), 0);
-    });
-
+  group('stars', () {
     test('starredAt matches group ids and calendar alias, newest wins', () {
       final starredAt = eventDirectoryStarredAt([
         _favorite(
@@ -373,64 +334,6 @@ void main() {
       );
       expect(starredAt(_card(slug: 'plain', title: 'Plain')), isNull);
     });
-
-    test('provider batches one query and fails to an empty map', () async {
-      final players = [
-        _player('1', '100'),
-        _player('2', '200'),
-        _player('3', '100'),
-        _player('4', 'bad'),
-      ];
-      final repo = _HeartsRepository(
-        matches: const {
-          'gb1': [100, 200],
-          'gb2': [200],
-        },
-      );
-      final container = ProviderContainer(
-        overrides: [
-          favoritePlayersProviderNew.overrideWith(() => _Favorites(players)),
-          gameRepositoryProvider.overrideWithValue(repo),
-        ],
-      );
-      addTearDown(container.dispose);
-      final hearts = await _readHearts(container, 'gb1,gb2');
-      expect(hearts, {'gb1': 2, 'gb2': 1});
-      expect(repo.calls, 1);
-      expect(repo.lastEventIds, ['gb1', 'gb2']);
-      expect(repo.lastFideIds, [100, 200]);
-
-      expect(await _readHearts(container, ''), {});
-      expect(repo.calls, 1);
-    });
-
-    test(
-      'provider skips the query with no followed players and catches errors',
-      () async {
-        final repo = _HeartsRepository(error: StateError('down'));
-        final noPlayers = ProviderContainer(
-          overrides: [
-            favoritePlayersProviderNew.overrideWith(() => _Favorites(const [])),
-            gameRepositoryProvider.overrideWithValue(repo),
-          ],
-        );
-        addTearDown(noPlayers.dispose);
-        expect(await _readHearts(noPlayers, 'gb1'), {});
-        expect(repo.calls, 0);
-
-        final failing = ProviderContainer(
-          overrides: [
-            favoritePlayersProviderNew.overrideWith(
-              () => _Favorites([_player('1', '100')]),
-            ),
-            gameRepositoryProvider.overrideWithValue(repo),
-          ],
-        );
-        addTearDown(failing.dispose);
-        expect(await _readHearts(failing, 'gb1'), {});
-        expect(repo.calls, 1);
-      },
-    );
   });
 
   group('paging without jumps', () {
@@ -683,57 +586,3 @@ final Map<String, String> _responses = {
   ], nextPage: null),
   'upcoming:fide:1': _feed(const [], nextPage: null),
 };
-
-Future<Map<String, int>> _readHearts(
-  ProviderContainer container,
-  String key,
-) async {
-  final provider = eventsDirectoryHeartsProvider(key);
-  final sub = container.listen(provider, (_, __) {});
-  try {
-    return await container.read(provider.future);
-  } finally {
-    sub.close();
-  }
-}
-
-FavoritePlayer _player(String id, String fideId) => FavoritePlayer(
-  id: id,
-  userId: 'u1',
-  fideId: fideId,
-  playerName: 'Player $id',
-  metadata: const {},
-  createdAt: DateTime(2026),
-  updatedAt: DateTime(2026),
-);
-
-class _Favorites extends FavoritePlayersNotifierNew {
-  _Favorites(this._players);
-
-  final List<FavoritePlayer> _players;
-
-  @override
-  Future<List<FavoritePlayer>> build() async => _players;
-}
-
-class _HeartsRepository extends Fake implements GameRepository {
-  _HeartsRepository({this.matches = const {}, this.error});
-
-  final Map<String, List<int>> matches;
-  final Object? error;
-  int calls = 0;
-  List<String>? lastEventIds;
-  List<int>? lastFideIds;
-
-  @override
-  Future<Map<String, List<int>>> getForYouFavoritePlayerFideIdsByEventIds({
-    required List<String> eventIds,
-    required List<int> favoriteFideIds,
-  }) async {
-    calls++;
-    lastEventIds = eventIds;
-    lastFideIds = favoriteFideIds;
-    if (error != null) throw error!;
-    return matches;
-  }
-}

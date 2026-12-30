@@ -4,8 +4,259 @@ import 'package:chessever2/repository/supabase/fetch_all_pages.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/text_limits.dart';
+import 'package:country_picker/country_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+final _regexMeta = RegExp(r'[.*+?^${}()|[\]\\]');
+final _locationTokenSplitter = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+
+const Map<String, String> _diacriticFoldMap = {
+  'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ā': 'a',
+  'ă': 'a', 'ą': 'a',
+  'ç': 'c', 'ć': 'c', 'č': 'c',
+  'đ': 'd', 'ď': 'd',
+  'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'ē': 'e', 'ĕ': 'e', 'ė': 'e',
+  'ę': 'e', 'ě': 'e',
+  'ğ': 'g',
+  'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i', 'ĩ': 'i', 'ī': 'i', 'ĭ': 'i',
+  'į': 'i', 'ı': 'i', 'İ': 'i',
+  'ł': 'l', 'ĺ': 'l', 'ļ': 'l', 'ľ': 'l',
+  'ñ': 'n', 'ń': 'n', 'ņ': 'n', 'ň': 'n',
+  'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ø': 'o', 'ō': 'o',
+  'ŏ': 'o', 'ő': 'o',
+  'ŕ': 'r', 'ř': 'r',
+  'ś': 's', 'ŝ': 's', 'ş': 's', 'š': 's',
+  'ţ': 't', 'ť': 't',
+  'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ũ': 'u', 'ū': 'u', 'ŭ': 'u',
+  'ů': 'u',
+  'ý': 'y', 'ÿ': 'y',
+  'ź': 'z', 'ż': 'z', 'ž': 'z',
+  'ß': 'ss',
+};
+
+const Map<String, String> _accentClasses = {
+  'a': '[aàáâãäåāăą]',
+  'c': '[cçćč]',
+  'd': '[dđď]',
+  'e': '[eèéêëēĕėęě]',
+  'g': '[gğ]',
+  'i': '[iìíîïĩīĭįıİ]',
+  'l': '[lłĺļľ]',
+  'n': '[nñńņň]',
+  'o': '[oòóôõöøōŏő]',
+  'r': '[rŕř]',
+  's': '[sśŝşš]',
+  't': '[tţť]',
+  'u': '[uùúûüũūŭů]',
+  'y': '[yýÿ]',
+  'z': '[zźżž]',
+};
+
+String _foldDiacritics(String raw) {
+  final buffer = StringBuffer();
+  for (final rune in raw.toLowerCase().runes) {
+    if (rune >= 0x0300 && rune <= 0x036F) continue;
+    final ch = String.fromCharCode(rune);
+    buffer.write(_diacriticFoldMap[ch] ?? ch);
+  }
+  return buffer.toString();
+}
+
+String _escapeRegex(String raw) =>
+    raw.replaceAllMapped(_regexMeta, (match) => '\\${match[0]}');
+
+String _toAccentInsensitiveRegex(String raw) {
+  final folded = _foldDiacritics(raw.trim());
+  final buffer = StringBuffer();
+  for (final rune in folded.runes) {
+    final ch = String.fromCharCode(rune);
+    buffer.write(_accentClasses[ch] ?? _escapeRegex(ch));
+  }
+  return buffer.toString();
+}
+
+List<Country>? _cachedCountries;
+
+List<Country> _allCountries() => _cachedCountries ??= CountryService().getAll();
+
+const Map<String, String> _explicitTwoLetterCountryAliases = {
+  'US': 'US',
+  'UK': 'GB',
+};
+
+const Map<String, String> _extraCountryAliases = {
+  'america': 'US',
+  'usa': 'US',
+  'uk': 'GB',
+  'britain': 'GB',
+  'great britain': 'GB',
+  'holland': 'NL',
+  'uae': 'AE',
+  'turkiye': 'TR',
+  'turkey': 'TR',
+  'czechia': 'CZ',
+  'korea': 'KR',
+  'south korea': 'KR',
+  'russia': 'RU',
+  'iran': 'IR',
+  'viet nam': 'VN',
+  'taiwan': 'TW',
+  'ivory coast': 'CI',
+  'north macedonia': 'MK',
+  'macedonia': 'MK',
+  'bosnia': 'BA',
+};
+
+/// Country name, variation, and 3-letter FIDE terms for [query], or `null`
+/// when [query] is not a recognized country name or code.
+List<String>? eventLocationCountryTerms(String query) =>
+    _resolveCountryLocationTerms(query.trim());
+
+List<String>? _resolveCountryLocationTerms(String trimmed) {
+  final folded = _foldDiacritics(trimmed);
+  final upper = trimmed.toUpperCase();
+
+  Country? country;
+  String? iso2;
+
+  if (trimmed.length == 2) {
+    iso2 = _explicitTwoLetterCountryAliases[upper];
+  } else {
+    final mappedIso2 = CountryUtils.countryNameToIso2(folded);
+    if (mappedIso2.length == 2) {
+      iso2 = mappedIso2;
+    } else {
+      iso2 = _extraCountryAliases[folded];
+    }
+    if (iso2 == null) {
+      for (final candidate in _allCountries()) {
+        if (_foldDiacritics(candidate.name) == folded) {
+          country = candidate;
+          iso2 = candidate.countryCode;
+          break;
+        }
+      }
+      if (iso2 == null && trimmed.length == 3) {
+        final fromFide = CountryUtils.toIso2Code(upper);
+        if (fromFide.length == 2) {
+          iso2 = fromFide;
+        } else {
+          final byCode = CountryService().findByCode(upper);
+          if (byCode != null) {
+            country = byCode;
+            iso2 = byCode.countryCode;
+          }
+        }
+      }
+    }
+  }
+
+  if (iso2 == null) return null;
+  country ??= CountryService().findByCode(iso2);
+  if (country == null) return null;
+
+  final seen = <String>{};
+  final terms = <String>[];
+  void addTerm(String term) {
+    final clean = term.trim();
+    if (clean.isEmpty) return;
+    if (seen.add(_foldDiacritics(clean))) {
+      terms.add(clean);
+    }
+  }
+
+  addTerm(country.name);
+  for (final variation in CountryUtils.getGamebaseCountryVariations(
+    country.name,
+  )) {
+    addTerm(variation);
+  }
+  if (trimmed.length >= 3) {
+    addTerm(trimmed);
+  }
+  final fideCode = CountryUtils.toFideCode(iso2);
+  if (fideCode.length == 3) {
+    addTerm(fideCode);
+  }
+  return terms;
+}
+
+List<String>? _resolvePlaceLocationTokens(String trimmed) {
+  if (trimmed.length < 3) return null;
+  final rawTokens =
+      _foldDiacritics(trimmed)
+          .split(_locationTokenSplitter)
+          .where((token) => token.isNotEmpty)
+          .toList();
+  if (rawTokens.isEmpty) return null;
+  if (!rawTokens.any((token) => token.length >= 3)) return null;
+
+  final tokens =
+      rawTokens.length == 1
+          ? rawTokens
+          : rawTokens.where((token) => token.length >= 2).take(4).toList();
+  return tokens.isEmpty ? null : tokens;
+}
+
+/// Accent-tolerant POSIX ERE patterns passed to Postgres `imatch` on
+/// `tours.info->>location`.
+///
+/// Country queries produce a single word-boundary alternation (so `"india"`
+/// matches `"India"` and `"IND"` without matching `"Indiana"` or `"Indias"`).
+/// Non-country place queries produce up to four word-start patterns (ANDed).
+@visibleForTesting
+List<String> eventLocationSearchPatterns(String query) {
+  final trimmed = query.trim();
+  if (trimmed.length < 2) return const [];
+
+  final countryTerms = _resolveCountryLocationTerms(trimmed);
+  if (countryTerms != null && countryTerms.isNotEmpty) {
+    final body = countryTerms.map(_toAccentInsensitiveRegex).join('|');
+    return ['(^|[^[:alnum:]])($body)([^[:alnum:]]|\$)'];
+  }
+
+  final tokens = _resolvePlaceLocationTokens(trimmed);
+  if (tokens == null) return const [];
+  return [
+    for (final token in tokens)
+      '(^|[^[:alnum:]])${_toAccentInsensitiveRegex(token)}',
+  ];
+}
+
+/// Dart-side counterpart to [eventLocationSearchPatterns] for filtering and
+/// ranking events returned with a location string.
+bool matchesEventLocation(String? location, String query) {
+  final cleanLocation = location?.trim() ?? '';
+  final trimmed = query.trim();
+  if (cleanLocation.isEmpty || trimmed.length < 2) return false;
+
+  final foldedLocation = _foldDiacritics(cleanLocation);
+  final countryTerms = _resolveCountryLocationTerms(trimmed);
+  if (countryTerms != null && countryTerms.isNotEmpty) {
+    final escaped = countryTerms
+        .map((term) => _escapeRegex(_foldDiacritics(term)))
+        .join('|');
+    final pattern = RegExp(
+      r'(?:^|[^\p{L}\p{N}])(?:' + escaped + r')(?:[^\p{L}\p{N}]|$)',
+      caseSensitive: false,
+      unicode: true,
+    );
+    return pattern.hasMatch(foldedLocation);
+  }
+
+  final tokens = _resolvePlaceLocationTokens(trimmed);
+  if (tokens == null) return false;
+  for (final token in tokens) {
+    final pattern = RegExp(
+      r'(?:^|[^\p{L}\p{N}])' + _escapeRegex(token),
+      caseSensitive: false,
+      unicode: true,
+    );
+    if (!pattern.hasMatch(foldedLocation)) return false;
+  }
+  return true;
+}
 
 final groupBroadcastRepositoryProvider =
     AutoDisposeProvider<GroupBroadcastRepository>((ref) {
@@ -497,7 +748,7 @@ class GroupBroadcastRepository extends BaseRepository {
   /// which opened to nothing.
   static const String _searchColumns =
       'id, created_at, name, search, max_avg_elo, date_start, date_end, '
-      'time_control, tours!inner(id)';
+      'time_control, tours!inner(id, location:info->>location)';
 
   Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
     String query,
@@ -516,6 +767,7 @@ class GroupBroadcastRepository extends BaseRepository {
       final searchTerms = tokens.isNotEmpty ? tokens : [trimmedQuery];
       final ftsAndQuery = searchTerms.map((t) => '$t:*').join(' & ');
       final ftsOrQuery = searchTerms.map((t) => '$t:*').join(' | ');
+      final locationPatterns = eventLocationSearchPatterns(trimmedQuery);
 
       Future<void> runFts(String ftsQuery) async {
         final res = await supabase
@@ -537,7 +789,43 @@ class GroupBroadcastRepository extends BaseRepository {
         }
       }
 
-      await runFts(ftsAndQuery);
+      Future<List<GroupBroadcast>> runLocationSearch() async {
+        if (locationPatterns.isEmpty) return const [];
+        try {
+          var locationQuery = supabase
+              .from('group_broadcasts')
+              .select(_searchColumns);
+          for (final pattern in locationPatterns) {
+            locationQuery = locationQuery.filter(
+              'tours.info->>location',
+              'imatch',
+              pattern,
+            );
+          }
+          final res = await locationQuery
+              .order('date_start', ascending: false, nullsFirst: false)
+              .limit(80)
+              .limit(1, referencedTable: 'tours');
+
+          final resList = res as List?;
+          debugPrint('[Search] Location query results: ${resList?.length ?? 0}');
+          if (resList == null) return const [];
+          return [for (final row in resList) GroupBroadcast.fromJson(row)];
+        } catch (e) {
+          debugPrint('[Search] Location query error: $e');
+          return const [];
+        }
+      }
+
+      final (_, locationMatches) =
+          await (runFts(ftsAndQuery), runLocationSearch()).wait;
+      for (final broadcast in locationMatches) {
+        final existing = resultsById[broadcast.id];
+        if (existing == null ||
+            (existing.location == null && broadcast.location != null)) {
+          resultsById[broadcast.id] = broadcast;
+        }
+      }
       if (resultsById.length < 20 &&
           searchTerms.length > 1 &&
           ftsOrQuery != ftsAndQuery) {

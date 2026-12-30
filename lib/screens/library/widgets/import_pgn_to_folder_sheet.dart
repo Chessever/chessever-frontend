@@ -79,6 +79,10 @@ class _UnfinishedImport {
   /// Goes on in the next try: a new one would list the rest of the file above
   /// its beginning.
   SavedGameFileOrder? order;
+
+  /// An import goes on when its sheet is closed. A second one, from a new
+  /// sheet, would start at the same game and import the rest twice.
+  bool isRunning = false;
 }
 
 /// Mutable flag shared between the sheet and its caller to signal whether
@@ -263,7 +267,12 @@ class _ImportPgnToFolderPageState
       gamesToAdd: widget.games.length * selected.length - alreadyIn,
     );
     if (!allowed || !mounted) return;
+    if (_unfinished.isRunning) {
+      showAppSnack(context, 'These games are still being imported.');
+      return;
+    }
 
+    _unfinished.isRunning = true;
     setState(() {
       _isSaving = true;
       _savedEntries = alreadyIn;
@@ -323,8 +332,11 @@ class _ImportPgnToFolderPageState
         }
       }
 
-      _importedInto.clear();
-      _unfinished.order = null;
+      // Another folder may still wait for the rest from an earlier try.
+      for (final folder in selected) {
+        _importedInto.remove(folder.id);
+      }
+      if (_importedInto.isEmpty) _unfinished.order = null;
       container.invalidate(libraryFoldersStreamProvider);
 
       widget.result.saved = _savedEntries > 0;
@@ -349,6 +361,7 @@ class _ImportPgnToFolderPageState
           ? showAppSnack(context, message, tone: AppSnackTone.danger)
           : showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
     } finally {
+      _unfinished.isRunning = false;
       if (mounted) {
         setState(() => _isSaving = false);
       }

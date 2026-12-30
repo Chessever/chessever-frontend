@@ -35,6 +35,15 @@ class NotificationPreferences {
   final bool fpResult;
   final bool fpEveryGame;
   final int? fpReminderMinutes;
+  // What every starred event sends. Null until the reader has chosen: start
+  // and result, and the older heads-up switch for the reminder.
+  final bool? seStart;
+  final bool? seResult;
+  final int? seReminderMinutes;
+
+  /// Whether the account can keep those three. Until the database has them
+  /// starred events are only all on or all off.
+  final bool eventChoices;
 
   const NotificationPreferences({
     required this.favoriteEventAlerts,
@@ -55,6 +64,10 @@ class NotificationPreferences {
     this.fpResult = true,
     this.fpEveryGame = false,
     this.fpReminderMinutes,
+    this.seStart,
+    this.seResult,
+    this.seReminderMinutes,
+    this.eventChoices = false,
   });
 
   int get _headsUp => headsUpAlerts ? headsUpLeadMinutes : 0;
@@ -71,7 +84,15 @@ class NotificationPreferences {
   );
 
   /// What every starred event without a choice of its own sends.
-  EventAlerts get eventAlerts => EventAlerts(reminder: _headsUp);
+  EventAlerts get eventAlerts => EventAlerts(
+    start: seStart ?? true,
+    result: seResult ?? true,
+    reminder: seReminderMinutes ?? _headsUp,
+  );
+
+  /// Whether the reader still has to say what starred events send: the first
+  /// "Notify me" asks, once per account.
+  bool get asksEventChoices => eventChoices && seStart == null;
 
   /// Whether starred events of [timeControl] send anything. The website and
   /// older builds still switch these; an event's own choice stands above it.
@@ -102,6 +123,10 @@ class NotificationPreferences {
     bool? fpResult,
     bool? fpEveryGame,
     int? fpReminderMinutes,
+    bool? seStart,
+    bool? seResult,
+    int? seReminderMinutes,
+    bool? eventChoices,
   }) {
     return NotificationPreferences(
       favoriteEventAlerts: favoriteEventAlerts ?? this.favoriteEventAlerts,
@@ -123,6 +148,10 @@ class NotificationPreferences {
       fpResult: fpResult ?? this.fpResult,
       fpEveryGame: fpEveryGame ?? this.fpEveryGame,
       fpReminderMinutes: fpReminderMinutes ?? this.fpReminderMinutes,
+      seStart: seStart ?? this.seStart,
+      seResult: seResult ?? this.seResult,
+      seReminderMinutes: seReminderMinutes ?? this.seReminderMinutes,
+      eventChoices: eventChoices ?? this.eventChoices,
     );
   }
 
@@ -164,6 +193,14 @@ class NotificationPreferences {
         before.fpReminderMinutes,
         fpReminderMinutes,
       ),
+      seStart: was('se_start', before.seStart, seStart),
+      seResult: was('se_result', before.seResult, seResult),
+      seReminderMinutes: was(
+        'se_reminder_minutes',
+        before.seReminderMinutes,
+        seReminderMinutes,
+      ),
+      eventChoices: eventChoices,
     );
   }
 
@@ -208,6 +245,11 @@ class NotificationPreferencesNotifier
   SupabaseClient get _supabase =>
       ref.read(notificationPreferencesClientProvider);
   Future<void> _newsWrites = Future.value();
+  Future<void> _eventWrites = Future.value();
+  int _eventChanges = 0;
+
+  /// What the account has for starred events while a change is on its way.
+  NotificationPreferences? _eventsBefore;
   late final _unsaved = UnsavedColumns(
     'notifications',
     () => ref.read(notificationPreferencesCacheProvider),
@@ -310,6 +352,10 @@ class NotificationPreferencesNotifier
             response['fp_every_game'] as bool? ??
             NotificationPreferences.defaults.fpEveryGame,
         fpReminderMinutes: response['fp_reminder_minutes'] as int?,
+        seStart: response['se_start'] as bool?,
+        seResult: response['se_result'] as bool?,
+        seReminderMinutes: response['se_reminder_minutes'] as int?,
+        eventChoices: _hasEventChoices,
       );
 
       unawaited(_cachePreferences(prefs, userId));
@@ -393,6 +439,50 @@ class NotificationPreferencesNotifier
     confirmed: true,
   );
 
+  /// What every starred event without a choice of its own sends. Shown at
+  /// once and saved in the order of the taps. Fails when the account did not
+  /// take it, so that no event's own choice is cleared for one not saved.
+  Future<void> setEventAlerts(EventAlerts alerts) {
+    final owner = _currentUserId();
+    if (owner == null) {
+      return Future.error(StateError('Sign in to change event alerts'));
+    }
+    const columns = ['se_start', 'se_result', 'se_reminder_minutes'];
+    NotificationPreferences chosen(NotificationPreferences prefs) =>
+        prefs.copyWith(
+          seStart: alerts.start,
+          seResult: alerts.result,
+          seReminderMinutes: alerts.reminder,
+        );
+    final shown = state.valueOrNull ?? NotificationPreferences.defaults;
+    _eventsBefore ??= shown;
+    final change = ++_eventChanges;
+    state = AsyncData(chosen(shown));
+    final write = _eventWrites.catchError((Object _) {}).then((_) async {
+      if (_currentUserId() != owner) return;
+      try {
+        await _updatePreferences(
+          // A later tap is already shown: this one is only sent.
+          (prefs) => prefs,
+          columns,
+          confirmed: true,
+          values: _columns(chosen(shown)),
+        );
+        _eventsBefore = chosen(shown);
+      } catch (_) {
+        if (change == _eventChanges && _currentUserId() == owner) {
+          final latest = state.valueOrNull ?? shown;
+          state = AsyncData(latest._withColumns(_eventsBefore!, columns));
+        }
+        rethrow;
+      } finally {
+        if (change == _eventChanges) _eventsBefore = null;
+      }
+    });
+    _eventWrites = write;
+    return write;
+  }
+
   /// One account setting shared by every registered device. Only this column
   /// is written, so changing News cannot overwrite game/event choices.
   Future<void> setFavoritePlayerNewsAlerts(bool value) {
@@ -463,17 +553,15 @@ class NotificationPreferencesNotifier
   }
 
   Future<void> setFpRapid(bool value) async {
-    await _updatePreferences(
-      (prefs) => prefs.copyWith(fpRapid: value),
-      const ['fp_rapid'],
-    );
+    await _updatePreferences((prefs) => prefs.copyWith(fpRapid: value), const [
+      'fp_rapid',
+    ]);
   }
 
   Future<void> setFpBlitz(bool value) async {
-    await _updatePreferences(
-      (prefs) => prefs.copyWith(fpBlitz: value),
-      const ['fp_blitz'],
-    );
+    await _updatePreferences((prefs) => prefs.copyWith(fpBlitz: value), const [
+      'fp_blitz',
+    ]);
   }
 
   // ---------------------------------------------------------------------------
@@ -488,17 +576,15 @@ class NotificationPreferencesNotifier
   }
 
   Future<void> setSeRapid(bool value) async {
-    await _updatePreferences(
-      (prefs) => prefs.copyWith(seRapid: value),
-      const ['se_rapid'],
-    );
+    await _updatePreferences((prefs) => prefs.copyWith(seRapid: value), const [
+      'se_rapid',
+    ]);
   }
 
   Future<void> setSeBlitz(bool value) async {
-    await _updatePreferences(
-      (prefs) => prefs.copyWith(seBlitz: value),
-      const ['se_blitz'],
-    );
+    await _updatePreferences((prefs) => prefs.copyWith(seBlitz: value), const [
+      'se_blitz',
+    ]);
   }
 
   // ---------------------------------------------------------------------------
@@ -537,6 +623,10 @@ class NotificationPreferencesNotifier
         fpResult: current.fpResult,
         fpEveryGame: current.fpEveryGame,
         fpReminderMinutes: current.fpReminderMinutes,
+        seStart: current.seStart,
+        seResult: current.seResult,
+        seReminderMinutes: current.seReminderMinutes,
+        eventChoices: current.eventChoices,
       ),
       const [
         'favorite_event_alerts',
@@ -560,11 +650,13 @@ class NotificationPreferencesNotifier
   /// (or the repertoire star) wrote ([UnsavedColumns]).
   ///
   /// A [confirmed] setting is cached only once the account has it, goes back
-  /// when the save fails, and reports that failure.
+  /// when the save fails, and reports that failure. [values] are sent in
+  /// place of the state's, for a change the state already shows.
   Future<void> _updatePreferences(
     NotificationPreferences Function(NotificationPreferences) update,
     List<String> columns, {
     bool confirmed = false,
+    Map<String, Object?>? values,
   }) async {
     final current = state.valueOrNull ?? NotificationPreferences.defaults;
     final updated = update(current);
@@ -577,7 +669,7 @@ class NotificationPreferencesNotifier
     final known = _knownOwner == userId;
     if (known && !confirmed) unawaited(_cachePreferences(updated, userId));
 
-    final all = _columns(updated);
+    final all = values ?? _columns(updated);
     final changes = {
       for (final column in columns) column: all[column],
       ..._legacyFilters(updated, columns, userId),
@@ -611,26 +703,56 @@ class NotificationPreferencesNotifier
         userId,
         changes,
         isCurrent: () => _currentUserId() == userId,
-        read: () => _read(userId).retry(enabled: false),
+        read: () => _read(userId, retry: false),
         write: (columns) => _write(userId, columns),
         onReplaced: ref.invalidateSelf,
       );
 
-  PostgrestTransformBuilder<Map<String, dynamic>?> _read(String userId) =>
-      _supabase
-      .from('user_notification_preferences')
-      .select(
-        'favorite_event_alerts,favorite_player_alerts,favorite_player_news_alerts,heads_up_alerts,'
-        'daily_digest,call_to_action_alerts,'
-        'book_update_alerts,repertoire_alerts,'
-        'fp_classical,fp_rapid,fp_blitz,'
-        'se_classical,se_rapid,se_blitz,'
-        'notify_classical,notify_rapid,notify_blitz,'
-        'heads_up_lead_minutes,'
-        'fp_result,fp_every_game,fp_reminder_minutes,updated_at',
-      )
-      .eq('user_id', userId)
-      .maybeSingle();
+  /// Whether the database had the columns for starred events when last asked.
+  bool _hasEventChoices = false;
+
+  Future<Map<String, dynamic>?> _read(
+    String userId, {
+    bool retry = true,
+  }) async {
+    try {
+      final row = await _select(
+        userId,
+        ',se_start,se_result,se_reminder_minutes',
+        retry: retry,
+      );
+      _hasEventChoices = true;
+      return row;
+    } on PostgrestException catch (error) {
+      // No such column: this app came before them. The client keeps the
+      // server's code only in the message of a single row's error.
+      if (error.code != '42703' && !error.message.contains('"42703"')) rethrow;
+      _hasEventChoices = false;
+      return _select(userId, '', retry: retry);
+    }
+  }
+
+  Future<Map<String, dynamic>?> _select(
+    String userId,
+    String more, {
+    required bool retry,
+  }) {
+    final query = _supabase
+        .from('user_notification_preferences')
+        .select(
+          'favorite_event_alerts,favorite_player_alerts,favorite_player_news_alerts,heads_up_alerts,'
+          'daily_digest,call_to_action_alerts,'
+          'book_update_alerts,repertoire_alerts,'
+          'fp_classical,fp_rapid,fp_blitz,'
+          'se_classical,se_rapid,se_blitz,'
+          'notify_classical,notify_rapid,notify_blitz,'
+          'heads_up_lead_minutes,'
+          'fp_result,fp_every_game,fp_reminder_minutes,updated_at$more',
+        )
+        .eq('user_id', userId)
+        .maybeSingle();
+    return retry ? query : query.retry(enabled: false);
+  }
 
   Future<void> _write(String userId, Map<String, Object?> columns) async {
     final table = _supabase.from('user_notification_preferences');
@@ -639,7 +761,9 @@ class NotificationPreferencesNotifier
       await table.upsert(
         {
           'user_id': userId,
-          ..._columns(defaults),
+          for (final MapEntry(:key, :value) in _columns(defaults).entries)
+            // Left empty: not chosen yet, or not in the database yet.
+            if (!_eventColumns.contains(key)) key: value,
           'notify_classical': defaults.fpClassical && defaults.seClassical,
           'notify_rapid': defaults.fpRapid && defaults.seRapid,
           'notify_blitz': defaults.fpBlitz && defaults.seBlitz,
@@ -652,6 +776,9 @@ class NotificationPreferencesNotifier
     await table.upsert({'user_id': userId, ...columns}, onConflict: 'user_id');
   }
 
+  static const _eventColumns = {'se_start', 'se_result', 'se_reminder_minutes'};
+
+  /// Every column by its choice; a save sends only those it names.
   Map<String, Object?> _columns(NotificationPreferences prefs) => {
     'favorite_event_alerts': prefs.favoriteEventAlerts,
     'favorite_player_alerts': prefs.favoritePlayerAlerts,
@@ -671,6 +798,9 @@ class NotificationPreferencesNotifier
     'fp_result': prefs.fpResult,
     'fp_every_game': prefs.fpEveryGame,
     'fp_reminder_minutes': prefs.fpReminderMinutes,
+    'se_start': prefs.seStart,
+    'se_result': prefs.seResult,
+    'se_reminder_minutes': prefs.seReminderMinutes,
   };
 
   /// The legacy shared filters, kept for older dispatchers and builds, of the
@@ -722,6 +852,10 @@ class NotificationPreferencesNotifier
         'fpResult': prefs.fpResult,
         'fpEveryGame': prefs.fpEveryGame,
         'fpReminderMinutes': prefs.fpReminderMinutes,
+        'seStart': prefs.seStart,
+        'seResult': prefs.seResult,
+        'seReminderMinutes': prefs.seReminderMinutes,
+        'eventChoices': prefs.eventChoices,
       });
       await db.setString('${_cacheKey}_$userId', json);
     } catch (e) {
@@ -794,6 +928,10 @@ class NotificationPreferencesNotifier
             map['fpEveryGame'] as bool? ??
             NotificationPreferences.defaults.fpEveryGame,
         fpReminderMinutes: map['fpReminderMinutes'] as int?,
+        seStart: map['seStart'] as bool?,
+        seResult: map['seResult'] as bool?,
+        seReminderMinutes: map['seReminderMinutes'] as int?,
+        eventChoices: map['eventChoices'] == true,
       );
     } catch (e) {
       debugPrint('[NotificationPreferences] Error reading cache: $e');

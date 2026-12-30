@@ -21,12 +21,20 @@ class WhatToWatchBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final round = ref.watch(whatToWatchRoundProvider);
+    final round = ref.watch(
+      whatToWatchRoundProvider.select(
+        (round) => round == null
+            ? null
+            : (tourId: round.tourId, roundId: round.roundId),
+      ),
+    );
     final chips = ref.watch(whatToWatchChipsProvider);
     if (round == null || chips.isEmpty) return const SizedBox.shrink();
     final watch = whatToWatchProvider(round.tourId);
     final pool = ref.watch(watch.select((state) => state.pool));
-    final selected = ref.watch(whatToWatchFilterProvider)?.filter;
+    final selected = ref.watch(
+      whatToWatchFilterProvider.select((watched) => watched?.filter),
+    );
     // The list's own gutter, so the first chip starts where the boards do.
     final gutter = ResponsiveHelper.adaptive(phone: 16.sp, tablet: 24.sp);
     return SingleChildScrollView(
@@ -50,6 +58,9 @@ class WhatToWatchBar extends ConsumerWidget {
                     .read(roundExpansionProvider.notifier)
                     .expandRound(round.roundId);
                 ref.read(watch.notifier).toggle(chip.filter);
+                // Told now, the list goes to its top in the very frame that
+                // brings the filter's boards.
+                ref.read(whatToWatchFilterProvider);
               },
             ),
           ],
@@ -205,46 +216,74 @@ class BrokenCrownPainter extends CustomPainter {
 
   final Color color;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final crown = Path()
-      ..moveTo(2.2, 6.5)
-      ..lineTo(7.5, 10.8)
-      ..lineTo(12, 3.5)
-      ..lineTo(16.5, 10.8)
-      ..lineTo(21.8, 6.5)
-      ..lineTo(19.5, 20.5)
-      ..lineTo(4.5, 20.5)
-      ..close();
-    final crack = Path()
-      ..moveTo(12.6, 2)
-      ..lineTo(10.3, 9)
-      ..lineTo(13.7, 12.3)
-      ..lineTo(10.4, 16)
-      ..lineTo(12.2, 22.5);
-    final paint = Paint()..color = color;
-    // The crack is cut out, so it shows whatever the chip's fill is.
-    canvas
-      ..saveLayer(Offset.zero & size, Paint())
-      ..scale(size.width / 24)
-      ..drawPath(crown, paint)
-      ..drawPath(
-        crown,
-        paint
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6
-          ..strokeJoin = StrokeJoin.round,
-      )
-      ..drawPath(
-        crack,
-        Paint()
-          ..blendMode = BlendMode.clear
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.2
-          ..strokeJoin = StrokeJoin.round,
-      )
-      ..restore();
+  /// The crown on a 24 by 24 square. The crack is cut out of the shape, so it
+  /// shows whatever the chip's fill is, without a layer of its own.
+  static final Path _shape = () {
+    const crown = [
+      Offset(2.2, 6.5),
+      Offset(7.5, 10.8),
+      Offset(12, 3.5),
+      Offset(16.5, 10.8),
+      Offset(21.8, 6.5),
+      Offset(19.5, 20.5),
+      Offset(4.5, 20.5),
+    ];
+    const crack = [
+      Offset(12.6, 2),
+      Offset(10.3, 9),
+      Offset(13.7, 12.3),
+      Offset(10.4, 16),
+      Offset(12.2, 22.5),
+    ];
+    return Path.combine(
+      PathOperation.difference,
+      _penned(
+        [...crown, crown.first],
+        width: 1.6,
+        onto: Path()..addPolygon(crown, true),
+      ),
+      _penned(crack, width: 2.2, onto: Path()),
+    );
+  }();
+
+  /// [onto] with the line through [points] added, as a pen of [width] with
+  /// round joins draws it.
+  static Path _penned(
+    List<Offset> points, {
+    required double width,
+    required Path onto,
+  }) {
+    var shape = onto;
+    void add(Path part) =>
+        shape = Path.combine(PathOperation.union, shape, part);
+    for (var i = 1; i < points.length; i++) {
+      final from = points[i - 1];
+      final along = points[i] - from;
+      final side = Offset(-along.dy, along.dx) / along.distance * (width / 2);
+      add(
+        Path()..addPolygon([
+          from + side,
+          points[i] + side,
+          points[i] - side,
+          from - side,
+        ], true),
+      );
+      if (i < points.length - 1 || points.first == points.last) {
+        add(
+          Path()
+            ..addOval(Rect.fromCircle(center: points[i], radius: width / 2)),
+        );
+      }
+    }
+    return shape;
   }
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas
+    ..save()
+    ..scale(size.width / 24)
+    ..drawPath(_shape, Paint()..color = color)
+    ..restore();
 
   @override
   bool shouldRepaint(BrokenCrownPainter oldDelegate) =>

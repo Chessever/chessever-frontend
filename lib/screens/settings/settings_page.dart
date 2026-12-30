@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/chat/botvinnik_icon.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
-import 'package:chessever2/screens/settings/notifications_page.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/screens/settings/widgets/board_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/botvinnik_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/engine_settings_body.dart';
+import 'package:chessever2/screens/settings/widgets/notification_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/settings_primitives.dart';
 import 'package:chessever2/screens/settings/widgets/start_screen_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/story_row_settings_body.dart';
@@ -27,7 +29,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
 
-enum SettingsSection { botvinnik, board, engine, customization }
+enum SettingsSection { botvinnik, board, engine, customization, notifications }
 
 class SettingsPage extends ConsumerStatefulWidget {
   const SettingsPage({super.key, this.initiallyExpanded});
@@ -49,6 +51,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   SettingsSection? _expanded;
   bool _botvinnikExpanded = false;
 
+  /// Built once first opened: it reads the account and players' photos.
+  bool _notificationsBuilt = false;
+  final _notificationsKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -56,6 +62,43 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     _expanded = _botvinnikExpanded
         ? SettingsSection.customization
         : widget.initiallyExpanded;
+    if (_expanded == SettingsSection.notifications) {
+      _notificationsBuilt = true;
+      unawaited(_startAtNotifications());
+    }
+  }
+
+  /// A link asks for this section: start at it, once its players are there to
+  /// scroll over. Until then its title is on the screen anyway.
+  Future<void> _startAtNotifications() async {
+    try {
+      await Future.wait([
+        ref.read(notificationPreferencesProvider.future),
+        ref.read(favoritePlayersProviderNew.future),
+      ]).timeout(const Duration(seconds: 1));
+    } catch (_) {
+      // Shown as far as it goes.
+    }
+    if (!mounted || _expanded != SettingsSection.notifications) return;
+    _showNotifications(ScrollPositionAlignmentPolicy.explicit);
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Brings the last and longest section into view once this frame is laid
+  /// out.
+  void _showNotifications(ScrollPositionAlignmentPolicy policy) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final section = _notificationsKey.currentContext;
+      if (!mounted || section == null) return;
+      Scrollable.ensureVisible(
+        section,
+        alignmentPolicy: policy,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
   /// A save in flight holds the page (its back swipe and back button wait
@@ -95,7 +138,18 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     HapticFeedbackService.selection();
     setState(() {
       _expanded = _expanded == section ? null : section;
+      if (_expanded == SettingsSection.notifications) {
+        _notificationsBuilt = true;
+      }
     });
+    if (_expanded == SettingsSection.notifications) {
+      // A long section above that closes takes this one's title out of view.
+      Future<void>.delayed(const Duration(milliseconds: 300), () {
+        if (!mounted || _expanded != SettingsSection.notifications) return;
+        _showNotifications(ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+        WidgetsBinding.instance.ensureVisualUpdate();
+      });
+    }
   }
 
   @override
@@ -223,14 +277,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   child: EngineSettingsBody(trackPersist: _trackPersist),
                 ),
                 SizedBox(height: 14.h),
-                SettingsNavRow(
-                  icon: Icons.notifications_active_outlined,
+                _CollapsibleSection(
+                  key: _notificationsKey,
                   title: 'Notifications',
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const NotificationsPage(),
-                    ),
+                  leading: Icon(
+                    Icons.notifications_active_outlined,
+                    color: context.colors.iconPrimary,
+                    size: 22.ic,
                   ),
+                  expanded: _expanded == SettingsSection.notifications,
+                  onTap: () => _toggle(SettingsSection.notifications),
+                  child: _notificationsBuilt
+                      ? NotificationSettingsBody(
+                          open: _expanded == SettingsSection.notifications,
+                        )
+                      : const SizedBox.shrink(),
                 ),
                 SizedBox(height: 24.h),
                 _DeleteAccountRow(
@@ -592,6 +653,7 @@ class _DeleteAccountRow extends StatelessWidget {
 
 class _CollapsibleSection extends StatelessWidget {
   const _CollapsibleSection({
+    super.key,
     required this.title,
     required this.leading,
     required this.expanded,

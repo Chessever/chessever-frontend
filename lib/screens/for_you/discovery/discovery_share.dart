@@ -7,9 +7,9 @@ import 'package:flutter/material.dart';
 /// The landing destinations available from Discovery.
 enum DiscoveryShareDestination {
   feed('Feed'),
-  likes('Likes'),
+  likes('Most liked'),
   news('News'),
-  reports('Reports'),
+  reports('Analysis'),
   miniatures('Miniatures'),
   collections('Collections');
 

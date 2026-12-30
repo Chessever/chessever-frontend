@@ -268,6 +268,45 @@ class GamesLocalStorage {
     }
   }
 
+  String _roundStartsKey(String tourId) => 'round_starts_$tourId';
+
+  /// Keeps when the rounds of [tourId] start, by round id, beside its games.
+  Future<void> saveRoundStarts(
+    String tourId,
+    Map<String, DateTime?> starts,
+  ) async {
+    try {
+      await ref
+          .read(appDatabaseProvider)
+          .setCache(
+            key: _roundStartsKey(tourId),
+            value: json.encode({
+              for (final MapEntry(key: id, value: start) in starts.entries)
+                id: start?.toUtc().toIso8601String(),
+            }),
+          );
+    } catch (error) {
+      debugPrint('Round starts not saved: $error');
+    }
+  }
+
+  /// The round starts of the last visit; empty when there was none.
+  Future<Map<String, DateTime?>> getRoundStarts(String tourId) async {
+    try {
+      final entry = await ref
+          .read(appDatabaseProvider)
+          .getCache(key: _roundStartsKey(tourId));
+      if (entry == null) return const {};
+      return {
+        for (final MapEntry(key: id, value: start)
+            in (json.decode(entry.value) as Map<String, dynamic>).entries)
+          id: start is String ? DateTime.parse(start) : null,
+      };
+    } catch (_) {
+      return const {};
+    }
+  }
+
   Future<List<Games>> fetchAndSaveCountrymanGames(String countryCode) async {
     try {
       final games = await ref

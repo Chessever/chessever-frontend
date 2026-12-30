@@ -9,6 +9,8 @@ class CalendarEvent {
   final String? imageUrl;
   final String? websiteUrl;
   final String? countryCode;
+  final String? country;
+  final String? city;
   final List<dynamic>? players;
   final String? fideEventId;
 
@@ -33,6 +35,8 @@ class CalendarEvent {
     this.imageUrl,
     this.websiteUrl,
     this.countryCode,
+    this.country,
+    this.city,
     this.players,
     this.fideEventId,
     this.isMajorUpcoming = false,
@@ -56,6 +60,8 @@ class CalendarEvent {
     imageUrl: json['image_url'] as String?,
     websiteUrl: json['website_url'] as String?,
     countryCode: json['country_code'] as String?,
+    country: json['country'] as String?,
+    city: json['city'] as String?,
     players: json['players'] as List<dynamic>?,
     fideEventId: json['fide_event_id'] as String?,
     isMajorUpcoming: json['is_major_upcoming_event'] as bool? ?? false,
@@ -73,6 +79,8 @@ class CalendarEvent {
     'image_url': imageUrl,
     'website_url': websiteUrl,
     'country_code': countryCode,
+    if (country != null) 'country': country,
+    if (city != null) 'city': city,
     'players': players,
     'fide_event_id': fideEventId,
     'is_major_upcoming_event': isMajorUpcoming,

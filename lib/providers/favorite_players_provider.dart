@@ -628,10 +628,13 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     List<FavoritePlayer> players;
     try {
       players = userId == null ? const [] : await _readFromSupabase(userId);
-      if (read != _refreshes || !_alive) return;
-      if (userId != null && _supabase.auth.currentUser?.id == userId) {
-        unawaited(_cachePlayers(players));
+      // Another account signed in meanwhile: its own list is on the way.
+      if (read != _refreshes ||
+          !_alive ||
+          _supabase.auth.currentUser?.id != userId) {
+        return;
       }
+      if (userId != null) unawaited(_cachePlayers(players));
     } catch (e) {
       debugPrint('[FavoritePlayers] Not refreshed: $e');
       players = await _getCachedPlayers();

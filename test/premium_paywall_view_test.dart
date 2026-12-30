@@ -130,7 +130,6 @@ void main() {
         final headline = switch (trigger) {
           PaywallTrigger.settings => 'Beyond the\nlive board.',
           PaywallTrigger.favorites => 'Follow your\nwhole lineup.',
-          PaywallTrigger.favoriteGames => 'Every game your\nfavorites play.',
           PaywallTrigger.countrymen => 'Every game from\nyour country.',
           PaywallTrigger.database => 'Keep every game\nyou play.',
           PaywallTrigger.pastEvent => 'Replay past\ntournaments.',

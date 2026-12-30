@@ -86,6 +86,13 @@ A new star on an event, smart event, collection, player or Prep profile asks
   path that reads stars must apply the same filter.
 - An event star turns on `favorite_event_alerts` only through Notify me
   (`activateEventStarNotifications`).
+- The account's first "Notify me" for an event also asks what starred events
+  send (`askStarredEventAlerts`), once: an answer or a dismissal fills
+  `se_start`. Not for the World Rapid & Blitz, nor after "Star and remind me".
+- A star's bell changes in the event card's hold menu, the event page's
+  three-dot menu (which also mutes the event for favorite players), the
+  author's About page and the Smart Event's menu. `starRings` says whether it
+  is on, `turnOnEventStarAlerts` lifts whatever holds an event's back.
 - "Star and remind me" (an event's Games tab before it starts,
   `event_star_reminder.dart`) is Notify me without the dialog. The row it
   leaves says what still holds the alerts back: the phone, the star, a mute,
@@ -93,13 +100,23 @@ A new star on an event, smart event, collection, player or Prep profile asks
 
 ## Each favorite and each star chooses for itself
 
-Settings > Notifications writes a player's or event's own choice into
+Settings > Notifications writes a player's own choice into
 `metadata.alerts` on its favorites row (`lib/utils/favorite_alerts.dart`): for a
 player classical, rapid, blitz, result, news, every_game and reminder (0, 5, 10
 or 30 minutes); for an event start, result and reminder. No `alerts`, or null,
 follows the account's columns; "Use for all players" writes those (`fp_*`,
 `favorite_player_news_alerts`) and clears the rows. The bell is still
 `starAlertsOptIn`.
+
+Starred events have one set of choices for all of them: `se_start`,
+`se_result`, `se_reminder_minutes` (null: start and result, and the older
+heads-up reminder). Changing it clears every event's own `alerts`, which the
+app now writes only when one event is turned on while the account's choices
+send nothing for it. All off is kept there too, because
+`favorite_event_alerts` also silences collections, authors and Smart Events.
+The columns come with `20261229170000_starred_event_defaults.sql`; until then
+the app only offers `favorite_event_alerts`. `kBellOnlyEvents`
+(`admin_portal.day_alert_events`) never follow any of this.
 
 - Only the database decides: `favorite_alert_wanted` and
   `starred_event_alert_wanted` (chessever-admin-portal,

@@ -119,6 +119,10 @@ class SavedGameEdits {
     });
   }
 
+  /// Whether something of game [id] still waits to be sent. False after a
+  /// save that failed for good: trying again would not help.
+  bool waits(String userId, String id) => !_game(id).allSaved(userId);
+
   /// [row] was saved whole, so nothing older is left to send.
   Future<void> saved(SavedAnalysis row) =>
       _game(row.id).saved(row.userId, savedGameColumns(row));
@@ -138,10 +142,14 @@ class SavedGameEdits {
 
   static String _listKey(String userId) => 'unsaved_games:$userId';
 
+  Future<List<String>> _readList(String userId) async {
+    final json = await _database().getString(_listKey(userId));
+    return json == null ? [] : (jsonDecode(json) as List).cast<String>();
+  }
+
   Future<List<String>> _waiting(String userId) async {
     try {
-      final json = await _database().getString(_listKey(userId));
-      return json == null ? [] : (jsonDecode(json) as List).cast<String>();
+      return await _readList(userId);
     } catch (error) {
       debugPrint('[SavedGameEdits] list not read: $error');
       return [];
@@ -151,11 +159,12 @@ class SavedGameEdits {
   /// One change of the list at a time: two boards can save at once.
   Future<void> _list(String userId, void Function(Set<String> ids) change) {
     return _listed = _listed.then((_) async {
-      final before = await _waiting(userId);
-      final after = before.toSet();
-      change(after);
-      if (after.length == before.length) return;
       try {
+        // Never over a list that could not be read: the others on it wait too.
+        final before = await _readList(userId);
+        final after = before.toSet();
+        change(after);
+        if (after.length == before.length) return;
         await _database().setString(
           _listKey(userId),
           jsonEncode(after.toList()),

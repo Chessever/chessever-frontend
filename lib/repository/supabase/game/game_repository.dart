@@ -1554,6 +1554,29 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// A player's newest games by day, without their movetext: `date_start` is
+  /// missing on part of the rows, so the day the database keeps decides.
+  Future<List<Games>> getLatestGamesOfPlayer(
+    int fideId, {
+    required int limit,
+  }) async {
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('games')
+          .select(_feedCandidateSelectColumns)
+          .contains('player_fide_ids', [fideId])
+          .eq('is_mirror', false)
+          .order('game_day', ascending: false, nullsFirst: false)
+          .order('last_move_time', ascending: false, nullsFirst: false)
+          .limit(limit);
+      final games = await compute(
+        _decodeGamesInIsolate,
+        (rows as List).cast<Map<String, dynamic>>().toList(),
+      );
+      return [for (final game in games) game.copyWith(isPgnDeferred: true)];
+    });
+  }
+
   // Get all games for a specific player by player name (for players without fideId)
   Future<List<Games>> getGamesByPlayerName(
     String playerName, {
