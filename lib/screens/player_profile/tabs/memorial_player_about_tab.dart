@@ -8,8 +8,8 @@ import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
-/// A Memorial player's life story, under the header of their About tab.
-/// Statistics stay off this page: on a phone they only pushed it down.
+/// A Memorial player's life story, under the header of their About tab. The
+/// ratings and statistics are on Overview.
 class MemorialPlayerKnowledge extends StatelessWidget {
   const MemorialPlayerKnowledge({
     super.key,
@@ -40,10 +40,6 @@ class MemorialPlayerKnowledge extends StatelessWidget {
         PlayerAboutFacts(facts: _facts(overview)),
         SizedBox(height: 14.h),
         PlayerAboutStory(summary: summary, highlights: highlights),
-        if (overview.history?.points.isNotEmpty == true) ...[
-          SizedBox(height: 14.h),
-          _HistoricalRatingsCard(overview: overview),
-        ],
         if (overview.sources.isNotEmpty) ...[
           SizedBox(height: 14.h),
           PlayerAboutSources(sources: overview.sources),
@@ -103,16 +99,17 @@ class MemorialPlayerKnowledge extends StatelessWidget {
   }
 }
 
-class _HistoricalRatingsCard extends StatefulWidget {
-  const _HistoricalRatingsCard({required this.overview});
+/// The rating graph of a finished career, on the Overview tab.
+class MemorialRatingsCard extends StatefulWidget {
+  const MemorialRatingsCard({super.key, required this.overview});
 
   final MemorialPlayerOverview overview;
 
   @override
-  State<_HistoricalRatingsCard> createState() => _HistoricalRatingsCardState();
+  State<MemorialRatingsCard> createState() => _MemorialRatingsCardState();
 }
 
-class _HistoricalRatingsCardState extends State<_HistoricalRatingsCard> {
+class _MemorialRatingsCardState extends State<MemorialRatingsCard> {
   MemorialRatingType _selectedType = MemorialRatingType.classical;
 
   List<MemorialRatingType> get _availableTypes {

@@ -299,6 +299,24 @@ void main() {
       ]);
     });
 
+    test('a Memorial profile opens on the life story', () {
+      expect(playerProfileTabsFor(isMemorial: true), const [
+        PlayerProfileTab.biography,
+        PlayerProfileTab.about,
+        PlayerProfileTab.games,
+        PlayerProfileTab.events,
+      ]);
+      PlayerProfileTab opening(PlayerProfileTab tab, {bool memorial = true}) =>
+          playerProfileOpeningTab(tab, isMemorial: memorial);
+      // Shared links and saved shortcuts to these pages say "about".
+      expect(opening(PlayerProfileTab.about), PlayerProfileTab.biography);
+      expect(opening(PlayerProfileTab.games), PlayerProfileTab.games);
+      expect(
+        opening(PlayerProfileTab.biography, memorial: false),
+        PlayerProfileTab.about,
+      );
+    });
+
     test('parses published player biographies and ignores empty ones', () {
       final bio = PlayerBiography.fromJson({
         'birthYear': 1990,
