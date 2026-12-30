@@ -85,6 +85,7 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
     this.combinedSources = false,
     this.hasBiography = false,
     this.biographyResolved = true,
+    this.memorialStory = false,
   });
 
   final int? fideId;
@@ -109,6 +110,10 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
   /// False while the biography request is still loading; the shelf waits so
   /// it never appears here first and then moves to the biography tab.
   final bool biographyResolved;
+
+  /// A Memorial player's About page: the life story under the same header.
+  /// Without it the page is their Overview, with the numbers.
+  final bool memorialStory;
 
   @override
   ConsumerState<PlayerAboutTab> createState() => _PlayerAboutTabState();
@@ -199,11 +204,10 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
             memorialIdentity?.isNotEmpty == true
         ? null
         : ((widget.fideId ?? 0) > 0 ? widget.fideId : sourceFideId);
-    // A Memorial page is a life story: it shows and loads no statistics.
     final databaseAnalysis =
         !widget.accountOnly &&
         widget.sourceAnalysis == null &&
-        memorialOverviewAsync == null;
+        !widget.memorialStory;
     final canUseTwicStats =
         databaseAnalysis && widget.dataSource == PlayerProfileDataSource.twic;
     // Supabase path still uses prefetched games for analytics; TWIC uses backend stats.
@@ -353,7 +357,14 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
               ),
             SizedBox(height: 24.h),
 
-            if (memorialOverviewAsync != null) ...[
+            if (memorialOverviewAsync?.valueOrNull case final overview?
+                when !widget.memorialStory &&
+                    overview.history?.points.isNotEmpty == true) ...[
+              MemorialRatingsCard(overview: overview),
+              SizedBox(height: 24.h),
+            ],
+
+            if (memorialOverviewAsync != null && widget.memorialStory) ...[
               memorialOverviewAsync.when(
                 data: (overview) => overview == null
                     ? const _MemorialKnowledgeState(
@@ -1366,8 +1377,10 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
   }
 
   Widget _buildAvatar(String initials, String effectiveTitle) {
+    // A Memorial player has this header on two tabs, so each has its own tag.
     final heroTag =
-        'player_avatar_profile_${widget.fideId ?? widget.playerName}';
+        'player_avatar_profile_${widget.fideId ?? widget.playerName}_'
+        '${identityHashCode(this)}';
 
     return FutureBuilder<String?>(
       future: _photoFuture,

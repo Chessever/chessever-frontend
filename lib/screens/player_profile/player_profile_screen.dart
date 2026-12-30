@@ -96,13 +96,13 @@ import 'package:motor/motor.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-/// Enum for player profile screen tabs. [about] is the first page of every
-/// profile, with the ratings, accounts and statistics; [biography] is a
-/// current player's life story. Links and shortcuts store these names.
+/// Enum for player profile screen tabs. [about] is the page with the ratings,
+/// accounts and statistics; [biography] is the life story. Links and shortcuts
+/// store these names.
 enum PlayerProfileTab { about, games, events, biography }
 
 /// Tab names for display. Beside a biography, which is the About page, the
-/// first tab takes the name chessever.com gives it.
+/// statistics take the name chessever.com gives them.
 String playerProfileTabName(
   PlayerProfileTab tab, {
   required bool hasBiography,
@@ -113,14 +113,32 @@ String playerProfileTabName(
   PlayerProfileTab.biography => 'About',
 };
 
-/// The biography comes last, so nothing moves when it arrives.
+/// A Memorial profile opens on the life story. A current player's comes last,
+/// so nothing moves when it arrives.
 @visibleForTesting
-List<PlayerProfileTab> playerProfileTabsFor({bool hasBiography = false}) => [
+List<PlayerProfileTab> playerProfileTabsFor({
+  bool hasBiography = false,
+  bool isMemorial = false,
+}) => [
+  if (isMemorial) PlayerProfileTab.biography,
   PlayerProfileTab.about,
   PlayerProfileTab.games,
   PlayerProfileTab.events,
-  if (hasBiography) PlayerProfileTab.biography,
+  if (hasBiography && !isMemorial) PlayerProfileTab.biography,
 ];
+
+/// The tab a profile opens on. "About" in a link or shortcut means the first
+/// page, and so does a life story another profile was left on: a current
+/// player's is not there yet when the profile opens.
+@visibleForTesting
+PlayerProfileTab playerProfileOpeningTab(
+  PlayerProfileTab requested, {
+  required bool isMemorial,
+}) => switch (requested) {
+  PlayerProfileTab.about || PlayerProfileTab.biography =>
+    isMemorial ? PlayerProfileTab.biography : PlayerProfileTab.about,
+  PlayerProfileTab.games || PlayerProfileTab.events => requested,
+};
 
 /// Provider for selected tab
 final selectedPlayerProfileTabProvider =
@@ -138,7 +156,8 @@ typedef PlayerGamesLinkFilters = ({
 
 /// Player profile screen showing detailed player information
 /// with three tabs: About, Games, and Events. A current player with a
-/// published biography has four: Overview, Games, Events, and About.
+/// published biography has four: Overview, Games, Events, and About. A
+/// Memorial player has About, Overview, Games, and Events.
 class PlayerProfileScreen extends ConsumerStatefulWidget {
   const PlayerProfileScreen({
     super.key,
@@ -370,10 +389,13 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
 
   List<PlayerProfileTab> get _availableTabs => _accountOnly
       ? const [PlayerProfileTab.about, PlayerProfileTab.games]
-      : playerProfileTabsFor(hasBiography: _biography != null);
+      : playerProfileTabsFor(
+          hasBiography: _biography != null,
+          isMemorial: _isMemorial,
+        );
 
-  /// The player's published life story, once read. Memorial players keep
-  /// theirs on their first tab.
+  /// A current player's published life story, once read. The app carries the
+  /// Memorial ones.
   PlayerBiography? _biography;
 
   /// False while the biography request is still in flight, so the trophy shelf
@@ -409,7 +431,10 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       _biographyResolved = !initialBiography.isLoading;
     }
     final storedTab = ref.read(_tabProvider);
-    final requestedTab = widget.initialTab ?? storedTab;
+    final requestedTab = playerProfileOpeningTab(
+      widget.initialTab ?? storedTab,
+      isMemorial: _isMemorial,
+    );
     final askForInitialGames =
         _accountOnly &&
         requestedTab == PlayerProfileTab.games &&
@@ -1104,9 +1129,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     final hasActiveFilter = gamesState?.hasActiveFilters ?? false;
 
     var isTwicStatsLoading = false;
-    if (!_accountOnly &&
-        !_isMemorial &&
-        selectedTab == PlayerProfileTab.about) {
+    if (!_accountOnly && selectedTab == PlayerProfileTab.about) {
       final allGamesStats = ref.watch(
         twicPlayerStatsProvider(
           TwicPlayerStatsRequest(
@@ -1893,7 +1916,10 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
               _gamesTabCueCount! > 0) {
             return 'Games ${formatCompactCount(_gamesTabCueCount!)}';
           }
-          return playerProfileTabName(tab, hasBiography: _biography != null);
+          return playerProfileTabName(
+            tab,
+            hasBiography: _isMemorial || _biography != null,
+          );
         })
         .toList(growable: false);
 
@@ -2071,6 +2097,20 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 memorialSourceIdentity: widget.memorialSourceIdentity,
               );
             case PlayerProfileTab.biography:
+              if (_isMemorial) {
+                return PlayerAboutTab(
+                  fideId: widget.fideId,
+                  playerName: widget.playerName,
+                  title: effectiveTitle,
+                  federation: effectiveFederation,
+                  fallbackRating: widget.rating,
+                  dataSource: _source,
+                  gamebasePlayerId: _currentGamebasePlayerId,
+                  memorialSourceIdentity: widget.memorialSourceIdentity,
+                  onOpenGames: _openGames,
+                  memorialStory: true,
+                );
+              }
               final biography = _biography;
               if (biography == null) return const SizedBox.shrink();
               return PlayerBiographyTab(
