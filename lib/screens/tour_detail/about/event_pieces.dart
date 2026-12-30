@@ -194,6 +194,7 @@ class EventFace extends ConsumerWidget {
                       SnugText(
                         name,
                         least: .74,
+                        fades: true,
                         style: AppTypography.textXsBold.copyWith(
                           fontSize: size.f,
                           height: 1.2,

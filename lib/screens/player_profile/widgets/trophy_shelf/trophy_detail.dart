@@ -231,6 +231,13 @@ class _TrophyDetailOverlayState extends ConsumerState<TrophyDetailOverlay>
     _dragging = true;
   }
 
+  /// The handle promises it: a pull down closes the sheet.
+  void _onPullEnd(DragEndDetails details) {
+    if ((details.primaryVelocity ?? 0) > 250) {
+      unawaited(Navigator.of(context).maybePop());
+    }
+  }
+
   double _dragSpan(BuildContext context) =>
       math.max(140.0, MediaQuery.sizeOf(context).width * 0.55);
 
@@ -415,171 +422,176 @@ class _TrophyDetailOverlayState extends ConsumerState<TrophyDetailOverlay>
                 maxWidth: ResponsiveHelper.bottomSheetMaxWidth,
                 maxHeight: screen.height * 0.9,
               ),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: context.colors.surface,
-                  borderRadius: BorderRadius.vertical(
-                    top: Radius.circular(22.br),
-                  ),
-                  border: Border(
-                    top: BorderSide(
-                      color: context.colors.divider.withValues(alpha: 0.7),
-                      width: 1,
+              child: GestureDetector(
+                onVerticalDragEnd: _onPullEnd,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: context.colors.surface,
+                    borderRadius: BorderRadius.vertical(
+                      top: Radius.circular(22.br),
                     ),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: context.colors.shadow.withValues(
-                        alpha: context.isLightTheme ? 0.18 : 0.45,
+                    border: Border(
+                      top: BorderSide(
+                        color: context.colors.divider.withValues(alpha: 0.7),
+                        width: 1,
                       ),
-                      blurRadius: 28,
-                      offset: const Offset(0, -8),
                     ),
-                  ],
-                ),
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    20.sp,
-                    10.sp,
-                    20.sp,
-                    20.sp + MediaQuery.viewPaddingOf(context).bottom,
+                    boxShadow: [
+                      BoxShadow(
+                        color: context.colors.shadow.withValues(
+                          alpha: context.isLightTheme ? 0.18 : 0.45,
+                        ),
+                        blurRadius: 28,
+                        offset: const Offset(0, -8),
+                      ),
+                    ],
                   ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        height: math.max(44.0, 36.h),
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Container(
-                              width: 40.w,
-                              height: 4.h,
-                              decoration: BoxDecoration(
-                                color: context.colors.divider,
-                                borderRadius: BorderRadius.circular(2.br),
-                              ),
-                            ),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: IconButton(
-                                onPressed: () => Navigator.of(context).pop(),
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints(
-                                  minWidth: 44,
-                                  minHeight: 44,
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.fromLTRB(
+                      20.sp,
+                      10.sp,
+                      20.sp,
+                      20.sp + MediaQuery.viewPaddingOf(context).bottom,
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        SizedBox(
+                          height: math.max(44.0, 36.h),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Container(
+                                width: 40.w,
+                                height: 4.h,
+                                decoration: BoxDecoration(
+                                  color: context.colors.divider,
+                                  borderRadius: BorderRadius.circular(2.br),
                                 ),
-                                iconSize: 22.ic,
-                                icon: const Icon(Icons.close_rounded),
-                                tooltip: 'Close',
-                                color: context.colors.textSecondary,
                               ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onHorizontalDragStart: _onDragStart,
-                        onHorizontalDragUpdate: _onDragUpdate,
-                        onHorizontalDragEnd: _onDragEnd,
-                        onHorizontalDragCancel: () => _onDragEnd(),
-                        child: Semantics(
-                          image: true,
-                          label: '${trophy.placeLabel}, ${trophy.title}',
-                          hint: 'Swipe sideways to turn',
-                          excludeSemantics: true,
-                          child: _buildStage(context, artWidth, artHeight),
-                        ),
-                      ),
-                      SizedBox(height: 10.h),
-                      Builder(
-                        builder: (context) {
-                          final tierStyle = TrophyTierStyle.of(
-                            trophy.tier,
-                            isLight: context.isLightTheme,
-                          );
-                          return Container(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 10.w,
-                              vertical: 4.h,
-                            ),
-                            decoration: BoxDecoration(
-                              color: tierStyle.badgeFill,
-                              borderRadius: BorderRadius.circular(6.br),
-                              border: Border.all(
-                                color: tierStyle.badgeBorder,
-                                width: 0.9,
-                              ),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  trophy.kind == PlayerTrophyKind.cup
-                                      ? Icons.emoji_events_rounded
-                                      : Icons.military_tech_rounded,
-                                  size: 14.ic,
-                                  color: tierStyle.inkColor,
-                                ),
-                                SizedBox(width: 5.w),
-                                Text(
-                                  trophy.detailBadgeLabel,
-                                  textAlign: TextAlign.center,
-                                  style: AppTypography.textXsBold.copyWith(
-                                    color: tierStyle.inkColor,
-                                    letterSpacing: 0.2,
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: IconButton(
+                                  onPressed: () => Navigator.of(context).pop(),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 44,
+                                    minHeight: 44,
                                   ),
+                                  iconSize: 22.ic,
+                                  icon: const Icon(Icons.close_rounded),
+                                  tooltip: 'Close',
+                                  color: context.colors.textSecondary,
                                 ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                      SizedBox(height: 6.h),
-                      Text(
-                        trophy.title,
-                        textAlign: TextAlign.center,
-                        style: AppTypography.textLgBold.copyWith(
-                          color: context.colors.textPrimary,
-                        ),
-                      ),
-                      if (section != null) ...[
-                        SizedBox(height: 4.h),
-                        Text(
-                          section,
-                          textAlign: TextAlign.center,
-                          style: AppTypography.textSmRegular.copyWith(
-                            color: context.colors.textSecondary,
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                      if (metaParts.isNotEmpty) ...[
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onHorizontalDragStart: _onDragStart,
+                          onHorizontalDragUpdate: _onDragUpdate,
+                          onHorizontalDragEnd: _onDragEnd,
+                          onHorizontalDragCancel: () => _onDragEnd(),
+                          child: Semantics(
+                            image: true,
+                            label: '${trophy.placeLabel}, ${trophy.title}',
+                            hint: 'Swipe sideways to turn',
+                            excludeSemantics: true,
+                            child: _buildStage(context, artWidth, artHeight),
+                          ),
+                        ),
+                        SizedBox(height: 10.h),
+                        Builder(
+                          builder: (context) {
+                            final tierStyle = TrophyTierStyle.of(
+                              trophy.tier,
+                              isLight: context.isLightTheme,
+                            );
+                            return Container(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: 10.w,
+                                vertical: 4.h,
+                              ),
+                              decoration: BoxDecoration(
+                                color: tierStyle.badgeFill,
+                                borderRadius: BorderRadius.circular(6.br),
+                                border: Border.all(
+                                  color: tierStyle.badgeBorder,
+                                  width: 0.9,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    trophy.kind == PlayerTrophyKind.cup
+                                        ? Icons.emoji_events_rounded
+                                        : Icons.military_tech_rounded,
+                                    size: 14.ic,
+                                    color: tierStyle.inkColor,
+                                  ),
+                                  SizedBox(width: 5.w),
+                                  Text(
+                                    trophy.detailBadgeLabel,
+                                    textAlign: TextAlign.center,
+                                    style: AppTypography.textXsBold.copyWith(
+                                      color: tierStyle.inkColor,
+                                      letterSpacing: 0.2,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
                         SizedBox(height: 10.h),
                         Text(
-                          metaParts.join(' · '),
+                          trophy.title,
                           textAlign: TextAlign.center,
-                          style: AppTypography.textSmRegular.copyWith(
-                            color: context.colors.textSecondary,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                          style: AppTypography.textLgBold.copyWith(
+                            color: context.colors.textPrimary,
                           ),
                         ),
-                      ],
-                      if (trophy.canOpenEvent) ...[
-                        SizedBox(height: 18.h),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: _opening
-                                ? null
-                                : () => _handleOpenEvent(context),
-                            style: mainButtonStyle(context),
-                            child: const Text('Open event'),
+                        if (section != null) ...[
+                          SizedBox(height: 4.h),
+                          Text(
+                            section,
+                            textAlign: TextAlign.center,
+                            style: AppTypography.textSmRegular.copyWith(
+                              color: context.colors.textSecondary,
+                            ),
                           ),
-                        ),
+                        ],
+                        if (metaParts.isNotEmpty) ...[
+                          SizedBox(height: 10.h),
+                          Text(
+                            metaParts.join(' · '),
+                            textAlign: TextAlign.center,
+                            style: AppTypography.textSmRegular.copyWith(
+                              color: context.colors.textSecondary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (trophy.canOpenEvent) ...[
+                          SizedBox(height: 18.h),
+                          SizedBox(
+                            width: double.infinity,
+                            child: FilledButton(
+                              onPressed: _opening
+                                  ? null
+                                  : () => _handleOpenEvent(context),
+                              style: mainButtonStyle(context),
+                              child: const Text('Open event'),
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),

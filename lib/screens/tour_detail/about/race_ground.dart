@@ -42,7 +42,7 @@ class RaceGround extends StatelessWidget {
   final VoidCallback onCrowd;
 
   /// The room for the points at the right.
-  double get _numbers => sized(race.lead(race.last) >= 10 ? 76 : 52);
+  double get _numbers => sized(race.lead(race.last) >= 10 ? 78 : 62);
 
   @override
   Widget build(BuildContext context) =>
@@ -400,6 +400,7 @@ class _Lane extends ConsumerWidget {
                                           child: SnugText(
                                             name,
                                             least: big ? .56 : .7,
+                                            fades: true,
                                             style: AppTypography.textSmBold
                                                 .copyWith(
                                                   fontSize: size.f,

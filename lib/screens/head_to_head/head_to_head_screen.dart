@@ -14,6 +14,8 @@ import 'package:chessever2/screens/head_to_head/match_ground.dart';
 import 'package:chessever2/screens/head_to_head/player_ground.dart';
 import 'package:chessever2/screens/head_to_head/score_bar.dart';
 import 'package:chessever2/screens/head_to_head/shirt_color.dart';
+import 'package:chessever2/screens/tour_detail/about/event_words.dart'
+    show EventClock;
 import 'package:chessever2/screens/tour_detail/bracket/widgets/knockout_match_sheet.dart'
     show knockoutMatchLegLabel;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -40,7 +42,6 @@ import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:intl/intl.dart';
 
 /// Whether [game] can open the head to head page: a game of an event, with
 /// two named players on two different sides.
@@ -684,11 +685,11 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
 
   // ----------------------------------------------------------------- frame
 
-  static String _day(DateTime at) {
-    final local = at.toLocal();
-    return '${DateFormat('EEEE, MMMM d').format(local)} at '
-        '${DateFormat.Hm().format(local)}';
-  }
+  /// In the reader's own time and clock, as on the event's About tab.
+  String _day(DateTime at) => EventClock(
+    now: DateTime.now(),
+    day24: MediaQuery.alwaysUse24HourFormatOf(context),
+  ).dayAndTime(at);
 
   Widget _frame(
     BuildContext context, {

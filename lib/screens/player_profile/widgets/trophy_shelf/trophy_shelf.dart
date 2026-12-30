@@ -296,7 +296,9 @@ class _ShelfHeader extends StatelessWidget {
             style: TextButton.styleFrom(
               foregroundColor: context.colors.accentText,
               minimumSize: const Size(44, 44),
-              padding: EdgeInsets.symmetric(horizontal: 8.sp, vertical: 6.sp),
+              // The words end where the plank does.
+              alignment: Alignment.centerRight,
+              padding: EdgeInsets.only(left: 12.sp),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               textStyle: AppTypography.textSmMedium,
             ),
@@ -809,31 +811,37 @@ class _TrophyShelfItemState extends State<TrophyShelfItem>
                       child: _buildArt(),
                     ),
                   ),
-                  if (shortBadge != null)
-                    Positioned(
-                      top: 0,
-                      right: 0,
-                      child: IgnorePointer(
-                        child: _CompactTierBadge(
-                          label: shortBadge,
-                          tier: widget.trophy.tier,
-                          isLight: isLight,
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
             SizedBox(height: widget.plankHeight - overlap),
             SizedBox(height: 4.h),
-            Text(
-              year,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: AppTypography.textXxsMedium.copyWith(
-                color: context.colors.textSecondary,
-                fontFeatures: const [FontFeature.tabularFigures()],
+            // The place stands with the year, clear of the artwork.
+            SizedBox(
+              width: widget.width,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (shortBadge != null) ...[
+                      _CompactTierBadge(
+                        label: shortBadge,
+                        tier: widget.trophy.tier,
+                        isLight: isLight,
+                      ),
+                      if (year.isNotEmpty) SizedBox(width: 4.w),
+                    ],
+                    Text(
+                      year,
+                      maxLines: 1,
+                      style: AppTypography.textXxsMedium.copyWith(
+                        color: context.colors.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
@@ -858,7 +866,7 @@ class _CompactTierBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = TrophyTierStyle.of(tier, isLight: isLight);
     return Container(
-      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+      padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
       decoration: BoxDecoration(
         color: Color.alphaBlend(style.badgeFill, context.colors.surface),
         borderRadius: BorderRadius.circular(5.br),
@@ -1007,7 +1015,7 @@ class _AllTrophiesSheetContentState extends State<_AllTrophiesSheetContent> {
       mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(20.sp, 16.sp, 8.sp, 8.sp),
+          padding: EdgeInsets.fromLTRB(20.sp, 10.sp, 8.sp, 4.sp),
           child: Row(
             children: [
               Expanded(
@@ -1023,8 +1031,10 @@ class _AllTrophiesSheetContentState extends State<_AllTrophiesSheetContent> {
                         ),
                       ),
                     ),
-                    if (widget.shelf.counts.nonEmptyTiers.isNotEmpty ||
-                        widget.shelf.countLabel.isNotEmpty)
+                    // With filters under it, they say the same numbers.
+                    if (availableTiers.length < 2 &&
+                        (widget.shelf.counts.nonEmptyTiers.isNotEmpty ||
+                            widget.shelf.countLabel.isNotEmpty))
                       Padding(
                         padding: EdgeInsets.only(top: 3.h),
                         child: _TrophyTierSummary(
@@ -1050,7 +1060,7 @@ class _AllTrophiesSheetContentState extends State<_AllTrophiesSheetContent> {
             child: SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               physics: const BouncingScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(20.sp, 0, 20.sp, 10.h),
+              padding: EdgeInsets.fromLTRB(20.sp, 0, 20.sp, 14.h),
               child: Row(
                 children: [
                   _TrophyFilterChip(
@@ -1061,7 +1071,7 @@ class _AllTrophiesSheetContentState extends State<_AllTrophiesSheetContent> {
                     onTap: () => _selectTier(null),
                   ),
                   for (final tier in availableTiers) ...[
-                    SizedBox(width: 8.w),
+                    SizedBox(width: 6.w),
                     _TrophyFilterChip(
                       label: tier.label,
                       count: loadedCounts.countForTier(tier),
@@ -1110,6 +1120,7 @@ class _AllTrophiesSheetContentState extends State<_AllTrophiesSheetContent> {
                     padding: EdgeInsets.only(bottom: 14.h),
                     child: _AllTrophiesRow(
                       trophies: row,
+                      perRow: perRow,
                       itemWidth: itemWidth,
                       artHeight: artHeight,
                       plankHeight: plankHeight,
@@ -1154,6 +1165,8 @@ class _TrophyFilterChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final background = selected
         ? context.colors.textPrimary
+        : context.isLightTheme
+        ? context.colors.surfaceElevated
         : context.colors.surfaceRecessed;
     final foreground = selected
         ? context.colors.background
@@ -1181,7 +1194,7 @@ class _TrophyFilterChip extends StatelessWidget {
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 38),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+                padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -1196,8 +1209,18 @@ class _TrophyFilterChip extends StatelessWidget {
                       ),
                       SizedBox(width: 6.w),
                     ],
-                    Text(
-                      '$label $count',
+                    Text.rich(
+                      TextSpan(
+                        text: label,
+                        children: [
+                          TextSpan(
+                            text: '  $count',
+                            style: TextStyle(
+                              color: foreground.withValues(alpha: .66),
+                            ),
+                          ),
+                        ],
+                      ),
                       maxLines: 1,
                       style: AppTypography.textXsMedium.copyWith(
                         color: foreground,
@@ -1253,6 +1276,7 @@ class _SheetBarrierGuardState extends State<_SheetBarrierGuard> {
 class _AllTrophiesRow extends StatelessWidget {
   const _AllTrophiesRow({
     required this.trophies,
+    required this.perRow,
     required this.itemWidth,
     required this.artHeight,
     required this.plankHeight,
@@ -1264,6 +1288,9 @@ class _AllTrophiesRow extends StatelessWidget {
   });
 
   final List<PlayerTrophy> trophies;
+
+  /// How many a full row holds: a shorter last row keeps the same columns.
+  final int perRow;
   final double itemWidth;
   final double artHeight;
   final double plankHeight;
@@ -1304,6 +1331,8 @@ class _AllTrophiesRow extends StatelessWidget {
                 heroTag: 'trophy_all_${fideId}_${trophy.id}',
                 onOpen: () => onOpen(trophy),
               ),
+            for (var i = trophies.length; i < perRow; i++)
+              SizedBox(width: itemWidth),
           ],
         ),
       ],

@@ -60,12 +60,16 @@ class SnugText extends StatelessWidget {
     required this.style,
     this.least = .7,
     this.align = TextAlign.start,
+    this.fades = false,
   });
 
   final String text;
   final TextStyle style;
   final double least;
   final TextAlign align;
+
+  /// A player's name fades at its end instead of ending in dots.
+  final bool fades;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -87,7 +91,7 @@ class SnugText extends StatelessWidget {
         text,
         maxLines: 1,
         softWrap: false,
-        overflow: TextOverflow.ellipsis,
+        overflow: fades ? TextOverflow.fade : TextOverflow.ellipsis,
         textAlign: align,
         style: fits == 1
             ? style
@@ -154,15 +158,20 @@ class PlayerGround extends ConsumerWidget {
           final height = fades
               ? math.min(photoHeight, width * 1.25 * 1.25)
               : photoHeight;
-          final initials = SizedBox(
-            height: photoHeight,
-            child: Center(
-              child: Text(
-                playerInitials(player.name),
-                textScaler: TextScaler.noScaling,
-                style: AppTypography.displayLgBold.copyWith(
-                  fontSize: math.min(sized(64), width * .4),
-                  color: Colors.white.withValues(alpha: faded ? .18 : .35),
+          // Where the photo would be, clear of the name: the box itself is
+          // tight, so without the Align the height would not count.
+          final initials = Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              height: photoHeight,
+              child: Center(
+                child: Text(
+                  playerInitials(player.name),
+                  textScaler: TextScaler.noScaling,
+                  style: AppTypography.displayLgBold.copyWith(
+                    fontSize: math.min(sized(64), width * .4),
+                    color: Colors.white.withValues(alpha: faded ? .18 : .35),
+                  ),
                 ),
               ),
             ),
@@ -265,6 +274,7 @@ class PlayerNameplate extends StatelessWidget {
         SnugText(
           name,
           least: .62,
+          fades: true,
           align: right ? TextAlign.end : TextAlign.start,
           style: AppTypography.textLgBold.copyWith(height: 22 / 18, color: ink),
         ),
