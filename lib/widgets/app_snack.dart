@@ -207,6 +207,14 @@ class _SnackOverPopupState extends State<_SnackOverPopup>
     vsync: this,
     duration: const Duration(milliseconds: 250),
   );
+  late final CurvedAnimation _enter = CurvedAnimation(
+    parent: _motion,
+    curve: Curves.easeOutCubic,
+  );
+  late final Animation<Offset> _slide = Tween<Offset>(
+    begin: const Offset(0, 0.4),
+    end: Offset.zero,
+  ).animate(_enter);
   Timer? _leave;
 
   @override
@@ -222,31 +230,30 @@ class _SnackOverPopupState extends State<_SnackOverPopup>
   @override
   void dispose() {
     _leave?.cancel();
+    _enter.dispose();
     _motion.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
+    final bottomInset = math.max(
+      MediaQuery.viewInsetsOf(context).bottom,
+      MediaQuery.viewPaddingOf(context).bottom,
+    );
     final width = _capsuleWidth(context);
-    final enter = CurvedAnimation(parent: _motion, curve: Curves.easeOutCubic);
     return Positioned(
       left: 12.sp,
       right: 12.sp,
-      bottom:
-          math.max(media.viewInsets.bottom, media.viewPadding.bottom) + 12.sp,
+      bottom: bottomInset + 12.sp,
       child: Center(
         heightFactor: 1,
         child: SizedBox(
           width: width ?? double.infinity,
           child: FadeTransition(
-            opacity: enter,
+            opacity: _enter,
             child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 0.4),
-                end: Offset.zero,
-              ).animate(enter),
+              position: _slide,
               child: Dismissible(
                 key: ObjectKey(widget.capsule),
                 direction: DismissDirection.down,
@@ -435,22 +442,26 @@ class AppSnackCapsule extends StatelessWidget {
                 right: 16.sp,
                 bottom: 6.sp,
                 height: 2,
-                child: TweenAnimationBuilder<double>(
-                  tween: Tween<double>(begin: 1, end: 0),
-                  duration: drainLife,
-                  curve: Curves.linear,
-                  builder: (context, value, _) {
-                    return FractionallySizedBox(
-                      alignment: Alignment.centerLeft,
-                      widthFactor: value.clamp(0.0, 1.0),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: messageColor.withValues(alpha: 0.26),
-                          borderRadius: BorderRadius.circular(1),
-                        ),
+                child: RepaintBoundary(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween<double>(begin: 1, end: 0),
+                    duration: drainLife,
+                    curve: Curves.linear,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: messageColor.withValues(alpha: 0.26),
+                        borderRadius: BorderRadius.circular(1),
                       ),
-                    );
-                  },
+                    ),
+                    builder: (context, value, child) {
+                      return Transform.scale(
+                        scaleX: value.clamp(0.0, 1.0),
+                        scaleY: 1.0,
+                        alignment: Alignment.centerLeft,
+                        child: child,
+                      );
+                    },
+                  ),
                 ),
               ),
           ],
@@ -479,9 +490,9 @@ class _SnackActionLabel extends StatelessWidget {
         borderRadius: BorderRadius.circular(8.br),
         onTap: () {
           // Same contract as SnackBarAction: acting on a snack closes it.
-          ScaffoldMessenger.of(
+          ScaffoldMessenger.maybeOf(
             context,
-          ).hideCurrentSnackBar(reason: SnackBarClosedReason.action);
+          )?.hideCurrentSnackBar(reason: SnackBarClosedReason.action);
           _SnackOverPopup.close();
           onPressed?.call();
         },

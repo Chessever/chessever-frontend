@@ -91,6 +91,61 @@ class NotifCard extends StatelessWidget {
   );
 }
 
+/// One row inside a virtualized [SliverList] that shares [NotifCard]'s
+/// surface, hairline divider, and top/bottom rounded corners without wrapping
+/// an unbounded column in a single [Clip.antiAlias] layer.
+class NotifCardSliverItem extends StatelessWidget {
+  const NotifCardSliverItem({
+    super.key,
+    required this.isFirst,
+    required this.isLast,
+    required this.child,
+  });
+
+  final bool isFirst;
+  final bool isLast;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = Radius.circular(18.br);
+    final innerRadius = Radius.circular(17.br);
+    final borderRadius = BorderRadius.vertical(
+      top: isFirst ? radius : Radius.zero,
+      bottom: isLast ? radius : Radius.zero,
+    );
+    final innerBorderRadius = BorderRadius.vertical(
+      top: isFirst ? innerRadius : Radius.zero,
+      bottom: isLast ? innerRadius : Radius.zero,
+    );
+    final borderSide = BorderSide(
+      color: context.colors.divider.withValues(alpha: 0.4),
+    );
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        borderRadius: borderRadius,
+        border: Border(
+          left: borderSide,
+          right: borderSide,
+          top: isFirst ? borderSide : BorderSide.none,
+          bottom: isLast ? borderSide : BorderSide.none,
+        ),
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: innerBorderRadius,
+        clipBehavior: (isFirst || isLast) ? Clip.antiAlias : Clip.none,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [if (!isFirst) const _Hairline(), child],
+        ),
+      ),
+    );
+  }
+}
+
 /// Rows with a hairline between them.
 class NotifRows extends StatelessWidget {
   const NotifRows({super.key, required this.children});
@@ -205,7 +260,9 @@ class NotifBellRow extends StatelessWidget {
     required this.open,
     required this.onOpen,
     required this.onBell,
-    required this.choices,
+    this.choices,
+    this.choicesBuilder,
+    this.expandable = true,
   });
 
   final Widget face;
@@ -224,10 +281,16 @@ class NotifBellRow extends StatelessWidget {
   /// Null where the bell is the only choice: the row does not open.
   final Widget? choices;
 
+  /// Lazy builder invoked only when [open] is true.
+  final WidgetBuilder? choicesBuilder;
+
+  /// Whether [choicesBuilder] can open this row.
+  final bool expandable;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final opens = choices != null;
+    final opens = choices != null || (expandable && choicesBuilder != null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -305,7 +368,7 @@ class NotifBellRow extends StatelessWidget {
           curve: Curves.easeOutCubic,
           alignment: Alignment.topCenter,
           child: open && opens
-              ? choices
+              ? (choices ?? choicesBuilder!(context))
               : const SizedBox(width: double.infinity),
         ),
       ],

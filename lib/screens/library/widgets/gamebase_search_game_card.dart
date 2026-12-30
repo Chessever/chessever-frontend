@@ -27,7 +27,7 @@ import 'package:chessever2/widgets/paywall/past_game_access.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-class GamebaseSearchGameCard extends ConsumerWidget {
+class GamebaseSearchGameCard extends ConsumerStatefulWidget {
   const GamebaseSearchGameCard({
     super.key,
     required this.game,
@@ -84,17 +84,33 @@ class GamebaseSearchGameCard extends ConsumerWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final shown = withLiveRoundRow(game, liveRoundRow);
+  ConsumerState<GamebaseSearchGameCard> createState() =>
+      _GamebaseSearchGameCardState();
+}
+
+class _GamebaseSearchGameCardState
+    extends ConsumerState<GamebaseSearchGameCard> {
+  bool _opening = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final game = widget.game;
+    final shown = withLiveRoundRow(game, widget.liveRoundRow);
     Widget buildCard({VoidCallback? onLongPress}) => LibraryGameCard(
       game: shown,
       eventName: game.tourSlug ?? game.tourId,
       eco: game.eco, // Only ECO code, never round info
       date: shown.lastMoveTime,
-      showRound: showRound,
+      showRound: widget.showRound,
       onTap:
-          onTap ??
-          () => _handleGamebaseTap(context, ref, game, allGames, gameIndex),
+          widget.onTap ??
+          () => _handleGamebaseTap(
+            context,
+            ref,
+            game,
+            widget.allGames,
+            widget.gameIndex,
+          ),
       onLongPress: onLongPress,
     );
 
@@ -103,21 +119,21 @@ class GamebaseSearchGameCard extends ConsumerWidget {
     );
 
     final swipeCard = SwipeActionCard(
-      dismissKey: ValueKey('add_${game.gameId}_$gameIndex'),
+      dismissKey: ValueKey('add_${game.gameId}'),
       icon: Icons.add_rounded,
       label: 'Add',
       backgroundColor: kGreenColor,
       onAction: () async {
-        if (requirePremiumToAdd) {
+        if (widget.requirePremiumToAdd) {
           final hasPremium = await requirePremiumGuard(context, ref);
           if (!hasPremium) return;
         }
 
         HapticFeedbackService.medium();
-        onAdd();
+        widget.onAdd();
       },
       // Show swipe hint for the first card only
-      showSwipeHint: showSwipeHint,
+      showSwipeHint: widget.showSwipeHint,
       swipeHintKey: 'library_add',
       child: card,
     );
@@ -126,25 +142,26 @@ class GamebaseSearchGameCard extends ConsumerWidget {
   }
 
   /// Long-press menu for an archive game. Swipe stays the one-gesture "add"
-  /// shortcut; this is the fuller set — the same actions the board offers once
+  /// shortcut; this is the fuller set - the same actions the board offers once
   /// the game is open, without having to open it.
   Future<void> _showActions(
     BuildContext context,
     WidgetRef ref,
     Widget Function({VoidCallback? onLongPress}) buildCard,
   ) {
+    final game = widget.game;
     // Saving into the library is the metered action, so it keeps the same
     // paywall the swipe-to-add gesture uses.
     Future<bool> gateSave() async {
-      if (!requirePremiumToAdd) return true;
+      if (!widget.requirePremiumToAdd) return true;
       return requirePremiumGuard(context, ref);
     }
 
-    // Share / copy match the board, which never gates them — except for the
+    // Share / copy match the board, which never gates them - except for the
     // paid gamebase archive, whose moves are premium content in the first
     // place (opening one of those games already raises the paywall).
     Future<bool> gateContent() async {
-      if (!requirePremiumToAdd || !isGamebaseBackedSource(game.source)) {
+      if (!widget.requirePremiumToAdd || !isGamebaseBackedSource(game.source)) {
         return true;
       }
       return requirePremiumGuard(context, ref);
@@ -171,7 +188,7 @@ class GamebaseSearchGameCard extends ConsumerWidget {
           onSelected: () async {
             if (!await gateSave()) return;
             HapticFeedbackService.medium();
-            onAdd();
+            widget.onAdd();
           },
         ),
         LibraryMenuAction(
@@ -205,12 +222,18 @@ class GamebaseSearchGameCard extends ConsumerWidget {
   }
 
   void _open(BuildContext context, WidgetRef ref) {
-    final handler = onTap;
+    final handler = widget.onTap;
     if (handler != null) {
       handler();
       return;
     }
-    _handleGamebaseTap(context, ref, game, allGames, gameIndex);
+    _handleGamebaseTap(
+      context,
+      ref,
+      widget.game,
+      widget.allGames,
+      widget.gameIndex,
+    );
   }
 
   Future<void> _handleGamebaseTap(
@@ -220,123 +243,130 @@ class GamebaseSearchGameCard extends ConsumerWidget {
     List<GamesTourModel> allGames,
     int gameIndex,
   ) async {
-    final allowed = await ensurePastGameAccess(context, game: game);
-    if (!allowed || !context.mounted) return;
-
-    ref.read(chessboardViewFromProviderNew.notifier).state = viewSource;
-
-    final savedAnalysisData = await _resolveSavedAnalysisData(ref, game);
-    if (!context.mounted || !isPageOnTop(context)) return;
-
-    // Check if PGN has actual moves (not just headers)
-    // Search results only return metadata, so we need to fetch the full game
-    final hasMoves = pgnHasMoves(game.pgn);
-
-    if (hasMoves) {
-      // Already have PGN with moves, navigate directly
-      _navigateToChessboard(
-        ref,
-        context,
-        allGames,
-        gameIndex,
-        savedAnalysisData: savedAnalysisData,
-      );
-      return;
-    }
-
-    // Show loading indicator while fetching PGN
-    if (!context.mounted) return;
-    final loading = LoadingPopup.show(context);
-
+    if (_opening) return;
+    _opening = true;
     try {
-      final gamebaseRepo = ref.read(gamebaseRepositoryProvider);
-      final supabaseRepo = ref.read(gameRepositoryProvider);
+      final allowed = await ensurePastGameAccess(context, game: game);
+      if (!allowed || !context.mounted) return;
 
-      debugPrint(
-        '[GamebaseSearchGameCard] Fetching PGN for game ID: ${game.gameId}',
-      );
+      ref.read(chessboardViewFromProviderNew.notifier).state =
+          widget.viewSource;
 
-      String? pgn;
+      final savedAnalysisData = await _resolveSavedAnalysisData(ref, game);
+      if (!context.mounted || !isPageOnTop(context)) return;
 
-      // 1. Try Supabase first (for live tournament games)
+      // Check if PGN has actual moves (not just headers)
+      // Search results only return metadata, so we need to fetch the full game
+      final hasMoves = pgnHasMoves(game.pgn);
+
+      if (hasMoves) {
+        // Already have PGN with moves, navigate directly
+        _navigateToChessboard(
+          ref,
+          context,
+          allGames,
+          gameIndex,
+          savedAnalysisData: savedAnalysisData,
+        );
+        return;
+      }
+
+      // Show loading indicator while fetching PGN
+      if (!context.mounted) return;
+      final loading = LoadingPopup.show(context);
+
       try {
-        final supabasePgn = await supabaseRepo.getGamePgn(game.gameId);
-        if (supabasePgn != null && pgnHasMoves(supabasePgn)) {
-          pgn = supabasePgn;
-          debugPrint('[GamebaseSearchGameCard] Got PGN from Supabase');
+        final gamebaseRepo = ref.read(gamebaseRepositoryProvider);
+        final supabaseRepo = ref.read(gameRepositoryProvider);
+
+        debugPrint(
+          '[GamebaseSearchGameCard] Fetching PGN for game ID: ${game.gameId}',
+        );
+
+        String? pgn;
+
+        // 1. Try Supabase first (for live tournament games)
+        try {
+          final supabasePgn = await supabaseRepo.getGamePgn(game.gameId);
+          if (supabasePgn != null && pgnHasMoves(supabasePgn)) {
+            pgn = supabasePgn;
+            debugPrint('[GamebaseSearchGameCard] Got PGN from Supabase');
+          }
+        } catch (e) {
+          debugPrint('[GamebaseSearchGameCard] Supabase fetch failed: $e');
         }
-      } catch (e) {
-        debugPrint('[GamebaseSearchGameCard] Supabase fetch failed: $e');
-      }
 
-      // 2. Try Gamebase API if Supabase didn't have it
-      if (pgn == null) {
-        final gameWithPgn = await gamebaseRepo.getGameWithPgn(game.gameId);
+        // 2. Try Gamebase API if Supabase didn't have it
+        if (pgn == null) {
+          final gameWithPgn = await gamebaseRepo.getGameWithPgn(game.gameId);
 
-        if (gameWithPgn != null) {
-          debugPrint('[GamebaseSearchGameCard] Gamebase API returned game');
-          pgn = selectGamebaseBoardPgn(
-            rawPgn: gameWithPgn.pgn,
-            data: gameWithPgn.data,
+          if (gameWithPgn != null) {
+            debugPrint('[GamebaseSearchGameCard] Gamebase API returned game');
+            pgn = selectGamebaseBoardPgn(
+              rawPgn: gameWithPgn.pgn,
+              data: gameWithPgn.data,
+            );
+          } else {
+            debugPrint('[GamebaseSearchGameCard] Gamebase API returned null');
+          }
+        }
+
+        if (!loading.close() || !context.mounted) return;
+
+        // Fallback to header-only PGN if we couldn't get moves
+        if (pgn == null) {
+          debugPrint(
+            '[GamebaseSearchGameCard] Falling back to header-only PGN',
           );
-        } else {
-          debugPrint('[GamebaseSearchGameCard] Gamebase API returned null');
+          pgn = buildHeaderOnlyPgn(
+            whiteName: game.whitePlayer.name,
+            blackName: game.blackPlayer.name,
+            result: game.gameStatus.displayText,
+            event: game.tourSlug?.trim().isNotEmpty == true
+                ? game.tourSlug
+                : game.tourId,
+            eco: game.roundSlug,
+            date: game.lastMoveTime,
+          );
         }
-      }
 
-      if (!loading.close() || !context.mounted) return;
+        final patched = List<GamesTourModel>.from(allGames);
+        patched[gameIndex] = game.copyWith(pgn: pgn);
+        _navigateToChessboard(
+          ref,
+          context,
+          patched,
+          gameIndex,
+          savedAnalysisData: savedAnalysisData,
+        );
+      } catch (e) {
+        debugPrint('[GamebaseSearchGameCard] Error fetching PGN: $e');
+        if (!loading.close() || !context.mounted) return;
 
-      // Fallback to header-only PGN if we couldn't get moves
-      if (pgn == null) {
-        debugPrint('[GamebaseSearchGameCard] Falling back to header-only PGN');
-        pgn = buildHeaderOnlyPgn(
+        // Fallback to header-only PGN on error
+        final patched = List<GamesTourModel>.from(allGames);
+        final eventName = game.tourSlug?.trim().isNotEmpty == true
+            ? game.tourSlug
+            : game.tourId;
+        final pgn = buildHeaderOnlyPgn(
           whiteName: game.whitePlayer.name,
           blackName: game.blackPlayer.name,
           result: game.gameStatus.displayText,
-          event:
-              game.tourSlug?.trim().isNotEmpty == true
-                  ? game.tourSlug
-                  : game.tourId,
+          event: eventName,
           eco: game.roundSlug,
           date: game.lastMoveTime,
         );
+        patched[gameIndex] = game.copyWith(pgn: pgn);
+        _navigateToChessboard(
+          ref,
+          context,
+          patched,
+          gameIndex,
+          savedAnalysisData: savedAnalysisData,
+        );
       }
-
-      final patched = List<GamesTourModel>.from(allGames);
-      patched[gameIndex] = game.copyWith(pgn: pgn);
-      _navigateToChessboard(
-        ref,
-        context,
-        patched,
-        gameIndex,
-        savedAnalysisData: savedAnalysisData,
-      );
-    } catch (e) {
-      debugPrint('[GamebaseSearchGameCard] Error fetching PGN: $e');
-      if (!loading.close() || !context.mounted) return;
-
-      // Fallback to header-only PGN on error
-      final patched = List<GamesTourModel>.from(allGames);
-      final eventName =
-          game.tourSlug?.trim().isNotEmpty == true
-              ? game.tourSlug
-              : game.tourId;
-      final pgn = buildHeaderOnlyPgn(
-        whiteName: game.whitePlayer.name,
-        blackName: game.blackPlayer.name,
-        result: game.gameStatus.displayText,
-        event: eventName,
-        eco: game.roundSlug,
-        date: game.lastMoveTime,
-      );
-      patched[gameIndex] = game.copyWith(pgn: pgn);
-      _navigateToChessboard(
-        ref,
-        context,
-        patched,
-        gameIndex,
-        savedAnalysisData: savedAnalysisData,
-      );
+    } finally {
+      _opening = false;
     }
   }
 
@@ -375,13 +405,14 @@ class GamebaseSearchGameCard extends ConsumerWidget {
           orderedGames: games,
           gameIndex: index,
           onReturnFromChessboard: (_) {},
-          viewSource: viewSource,
-          listPolicy: navigationListPolicy,
-          hideEventInfo: hideEventInfo,
-          playerProfileDataSource: playerProfileDataSource,
-          showGamebaseButton: showGamebaseButton,
+          viewSource: widget.viewSource,
+          listPolicy: widget.navigationListPolicy,
+          hideEventInfo: widget.hideEventInfo,
+          playerProfileDataSource: widget.playerProfileDataSource,
+          showGamebaseButton: widget.showGamebaseButton,
           disableGamebaseOverlayByDefault: true,
-          showClock: playerProfileDataSource != PlayerProfileDataSource.twic,
+          showClock:
+              widget.playerProfileDataSource != PlayerProfileDataSource.twic,
           savedAnalysisData: savedAnalysisData,
         );
   }

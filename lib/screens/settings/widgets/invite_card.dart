@@ -196,13 +196,40 @@ Future<void> showInviteCode(
   child: _InviteCode(link: link, username: username),
 );
 
-class _InviteCode extends StatelessWidget {
+class _InviteCode extends StatefulWidget {
   const _InviteCode({required this.link, required this.username});
 
   final Uri link;
   final String username;
 
   static const _ink = Color(0xFF0E1A1C);
+
+  @override
+  State<_InviteCode> createState() => _InviteCodeState();
+}
+
+class _InviteCodeState extends State<_InviteCode> {
+  late String _encodedData;
+  late QrImage _qrImage;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildQr();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InviteCode oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.link != widget.link) {
+      _rebuildQr();
+    }
+  }
+
+  void _rebuildQr() {
+    _encodedData = '${widget.link}';
+    _qrImage = QrImage(QrCode(payload: QrPayload.fromString(_encodedData)));
+  }
 
   @override
   Widget build(BuildContext context) => Container(
@@ -225,7 +252,7 @@ class _InviteCode extends StatelessWidget {
               child: IconButton(
                 tooltip: 'Close',
                 onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(Icons.close_rounded, color: _ink),
+                icon: const Icon(Icons.close_rounded, color: _InviteCode._ink),
               ),
             ),
             ConstrainedBox(
@@ -234,8 +261,12 @@ class _InviteCode extends StatelessWidget {
                 aspectRatio: 1,
                 child: Semantics(
                   image: true,
-                  label: 'QR code for $link',
-                  child: CustomPaint(painter: _CodePainter('$link')),
+                  label: 'QR code for ${widget.link}',
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: _CodePainter(data: _encodedData, code: _qrImage),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -246,11 +277,13 @@ class _InviteCode extends StatelessWidget {
                   Text(
                     'Join me on ChessEver',
                     textAlign: TextAlign.center,
-                    style: AppTypography.textXlBold.copyWith(color: _ink),
+                    style: AppTypography.textXlBold.copyWith(
+                      color: _InviteCode._ink,
+                    ),
                   ),
                   SizedBox(height: 2.h),
                   Text(
-                    '@$username',
+                    '@${widget.username}',
                     textAlign: TextAlign.center,
                     style: AppTypography.textSmRegular.copyWith(
                       color: const Color(0xFF4D5E61),
@@ -267,20 +300,19 @@ class _InviteCode extends StatelessWidget {
 }
 
 class _CodePainter extends CustomPainter {
-  _CodePainter(this.data)
-    : _code = QrImage(QrCode(payload: QrPayload.fromString(data)));
+  _CodePainter({required this.data, required this.code});
 
   final String data;
-  final QrImage _code;
+  final QrImage code;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final n = _code.moduleCount;
+    final n = code.moduleCount;
     final side = size.width / n;
     final path = Path();
     for (var y = 0; y < n; y++) {
       for (var x = 0; x < n; x++) {
-        if (_code.isDark(y, x)) {
+        if (code.isDark(y, x)) {
           path.addRect(Rect.fromLTWH(x * side, y * side, side, side));
         }
       }

@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/supabase/chess_player/chess_player_repository.dart';
@@ -9,6 +12,37 @@ import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/twic_player_enrichment.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+const int _kTwicPlayerFetchConcurrency = 8;
+const Duration _kTwicPlayerFetchChunkTimeout = Duration(seconds: 8);
+
+Future<List<GamebasePlayer>> _fetchTwicPlayersBounded(
+  GamebaseRepository repository,
+  Set<String> playerIds,
+) async {
+  final ids = playerIds.toList(growable: false);
+  final players = <GamebasePlayer>[];
+  for (var i = 0; i < ids.length; i += _kTwicPlayerFetchConcurrency) {
+    final end = math.min(i + _kTwicPlayerFetchConcurrency, ids.length);
+    final chunk = ids.sublist(i, end);
+    try {
+      final fetched = await Future.wait<GamebasePlayer?>(
+        chunk.map(
+          (id) => repository
+              .getPlayerById(id)
+              .then<GamebasePlayer?>((p) => p)
+              .catchError((_) => null),
+        ),
+      ).timeout(_kTwicPlayerFetchChunkTimeout);
+      for (final player in fetched) {
+        if (player != null) players.add(player);
+      }
+    } on TimeoutException {
+      // Skip slow chunk so the rest of the scorecard still settles.
+    }
+  }
+  return players;
+}
 
 class TwicScorecardEventGamesRequest {
   const TwicScorecardEventGamesRequest({
@@ -30,86 +64,84 @@ class TwicScorecardEventGamesRequest {
   int get hashCode => Object.hash(playerId, event);
 }
 
-final twicScorecardEventGamesProvider = FutureProvider.family.autoDispose<
-  List<GamesTourModel>,
-  TwicScorecardEventGamesRequest
->((ref, request) async {
-  final repository = ref.read(gamebaseRepositoryProvider);
-  final rows = <Map<String, dynamic>>[];
+final twicScorecardEventGamesProvider = FutureProvider.family
+    .autoDispose<List<GamesTourModel>, TwicScorecardEventGamesRequest>((
+      ref,
+      request,
+    ) async {
+      final repository = ref.read(gamebaseRepositoryProvider);
+      final rows = <Map<String, dynamic>>[];
 
-  var page = 0;
-  while (true) {
-    final response = await repository.getPlayerGames(
-      playerId: request.playerId,
-      event: request.event,
-      pageNumber: page,
-      pageSize: 100,
-    );
+      var page = 0;
+      while (true) {
+        final response = await repository.getPlayerGames(
+          playerId: request.playerId,
+          event: request.event,
+          pageNumber: page,
+          pageSize: 100,
+        );
 
-    final data = response['data'];
-    if (data is List) {
-      for (final item in data) {
-        if (item is Map) {
-          rows.add(Map<String, dynamic>.from(item));
+        final data = response['data'];
+        if (data is List) {
+          for (final item in data) {
+            if (item is Map) {
+              rows.add(Map<String, dynamic>.from(item));
+            }
+          }
+        }
+
+        final metadata = response['metadata'];
+        final hasMore = metadata is Map ? metadata['hasMore'] == true : false;
+        if (!hasMore) break;
+        if (data is! List || data.isEmpty) break;
+        page += 1;
+        if (page >= 1000) break;
+      }
+
+      final gamebasePlayersById = <String, GamebasePlayer>{};
+      final playerIds = <String>{};
+      for (final row in rows) {
+        final whitePlayerId = row['whitePlayerId']?.toString().trim();
+        final blackPlayerId = row['blackPlayerId']?.toString().trim();
+        if (whitePlayerId != null && whitePlayerId.isNotEmpty) {
+          playerIds.add(whitePlayerId);
+        }
+        if (blackPlayerId != null && blackPlayerId.isNotEmpty) {
+          playerIds.add(blackPlayerId);
         }
       }
-    }
+      if (playerIds.isNotEmpty) {
+        final fetched = await _fetchTwicPlayersBounded(repository, playerIds);
+        for (final player in fetched) {
+          gamebasePlayersById[player.id] = player;
+        }
+      }
 
-    final metadata = response['metadata'];
-    final hasMore = metadata is Map ? metadata['hasMore'] == true : false;
-    if (!hasMore) break;
-    if (data is! List || data.isEmpty) break;
-    page += 1;
-    if (page >= 1000) break;
-  }
+      var games = rows
+          .map((row) => _mapPlayerGameRowToModel(row, gamebasePlayersById))
+          .toList(growable: false);
+      final fideIds = collectFideIdsFromGames(games);
+      if (fideIds.isNotEmpty) {
+        final playersByFideId = await ref
+            .read(chessPlayerRepositoryProvider)
+            .getPlayersByFideIds(fideIds);
+        games = enrichGamesWithChessPlayers(games, playersByFideId);
+      }
+      final epochFallback = DateTime.fromMillisecondsSinceEpoch(0);
+      games.sort((a, b) {
+        final aTime = a.lastMoveTime ?? epochFallback;
+        final bTime = b.lastMoveTime ?? epochFallback;
+        return bTime.compareTo(aTime);
+      });
 
-  final gamebasePlayersById = <String, GamebasePlayer>{};
-  final playerIds = <String>{};
-  for (final row in rows) {
-    final whitePlayerId = row['whitePlayerId']?.toString().trim();
-    final blackPlayerId = row['blackPlayerId']?.toString().trim();
-    if (whitePlayerId != null && whitePlayerId.isNotEmpty) {
-      playerIds.add(whitePlayerId);
-    }
-    if (blackPlayerId != null && blackPlayerId.isNotEmpty) {
-      playerIds.add(blackPlayerId);
-    }
-  }
-  if (playerIds.isNotEmpty) {
-    final fetched = await Future.wait(
-      playerIds.map(repository.getPlayerById),
-      eagerError: false,
-    );
-    for (final player in fetched.whereType<GamebasePlayer>()) {
-      gamebasePlayersById[player.id] = player;
-    }
-  }
+      if (kDebugMode) {
+        debugPrint(
+          '[twicScorecardEventGamesProvider] loaded ${games.length} games for player=${request.playerId} event="${request.event}"',
+        );
+      }
 
-  var games = rows
-      .map((row) => _mapPlayerGameRowToModel(row, gamebasePlayersById))
-      .toList(growable: false);
-  final fideIds = collectFideIdsFromGames(games);
-  if (fideIds.isNotEmpty) {
-    final playersByFideId = await ref
-        .read(chessPlayerRepositoryProvider)
-        .getPlayersByFideIds(fideIds);
-    games = enrichGamesWithChessPlayers(games, playersByFideId);
-  }
-  final epochFallback = DateTime.fromMillisecondsSinceEpoch(0);
-  games.sort((a, b) {
-    final aTime = a.lastMoveTime ?? epochFallback;
-    final bTime = b.lastMoveTime ?? epochFallback;
-    return bTime.compareTo(aTime);
-  });
-
-  if (kDebugMode) {
-    debugPrint(
-      '[twicScorecardEventGamesProvider] loaded ${games.length} games for player=${request.playerId} event="${request.event}"',
-    );
-  }
-
-  return games;
-});
+      return games;
+    });
 
 GamesTourModel _mapPlayerGameRowToModel(
   Map<String, dynamic> row,
@@ -158,32 +190,30 @@ GamesTourModel _mapPlayerGameRowToModel(
 
   final whitePlayerId = row['whitePlayerId']?.toString().trim();
   final blackPlayerId = row['blackPlayerId']?.toString().trim();
-  final whitePlayer =
-      (whitePlayerId != null && whitePlayerId.isNotEmpty)
-          ? gamebasePlayersById[whitePlayerId]
-          : null;
-  final blackPlayer =
-      (blackPlayerId != null && blackPlayerId.isNotEmpty)
-          ? gamebasePlayersById[blackPlayerId]
-          : null;
+  final whitePlayer = (whitePlayerId != null && whitePlayerId.isNotEmpty)
+      ? gamebasePlayersById[whitePlayerId]
+      : null;
+  final blackPlayer = (blackPlayerId != null && blackPlayerId.isNotEmpty)
+      ? gamebasePlayersById[blackPlayerId]
+      : null;
   final whiteFideId =
       _parseFide(row['whiteFideId']) ?? int.tryParse(whitePlayer?.fideId ?? '');
   final blackFideId =
       _parseFide(row['blackFideId']) ?? int.tryParse(blackPlayer?.fideId ?? '');
-  final whiteFed =
-      (row['whiteFed']?.toString().trim().isNotEmpty ?? false)
-          ? row['whiteFed'].toString().trim()
-          : (whitePlayer?.fed ?? '');
-  final blackFed =
-      (row['blackFed']?.toString().trim().isNotEmpty ?? false)
-          ? row['blackFed'].toString().trim()
-          : (blackPlayer?.fed ?? '');
+  final whiteFed = (row['whiteFed']?.toString().trim().isNotEmpty ?? false)
+      ? row['whiteFed'].toString().trim()
+      : (whitePlayer?.fed ?? '');
+  final blackFed = (row['blackFed']?.toString().trim().isNotEmpty ?? false)
+      ? row['blackFed'].toString().trim()
+      : (blackPlayer?.fed ?? '');
   final whiteEloRaw = (row['whiteElo'] as num?)?.toInt() ?? 0;
   final blackEloRaw = (row['blackElo'] as num?)?.toInt() ?? 0;
-  final whiteElo =
-      whiteEloRaw > 0 ? whiteEloRaw : _ratingFor(whitePlayer, timeControl);
-  final blackElo =
-      blackEloRaw > 0 ? blackEloRaw : _ratingFor(blackPlayer, timeControl);
+  final whiteElo = whiteEloRaw > 0
+      ? whiteEloRaw
+      : _ratingFor(whitePlayer, timeControl);
+  final blackElo = blackEloRaw > 0
+      ? blackEloRaw
+      : _ratingFor(blackPlayer, timeControl);
 
   final whiteCard = PlayerCard(
     name: whiteName,
@@ -197,10 +227,9 @@ GamesTourModel _mapPlayerGameRowToModel(
     countryCode: whiteFed,
     team: null,
     fideId: whiteFideId,
-    gamebasePlayerId:
-        (whitePlayerId != null && whitePlayerId.isNotEmpty)
-            ? whitePlayerId
-            : whitePlayer?.id,
+    gamebasePlayerId: (whitePlayerId != null && whitePlayerId.isNotEmpty)
+        ? whitePlayerId
+        : whitePlayer?.id,
   );
 
   final blackCard = PlayerCard(
@@ -215,10 +244,9 @@ GamesTourModel _mapPlayerGameRowToModel(
     countryCode: blackFed,
     team: null,
     fideId: blackFideId,
-    gamebasePlayerId:
-        (blackPlayerId != null && blackPlayerId.isNotEmpty)
-            ? blackPlayerId
-            : blackPlayer?.id,
+    gamebasePlayerId: (blackPlayerId != null && blackPlayerId.isNotEmpty)
+        ? blackPlayerId
+        : blackPlayer?.id,
   );
 
   final round = row['round']?.toString().trim();
@@ -234,12 +262,11 @@ GamesTourModel _mapPlayerGameRowToModel(
     blackClockCentiseconds: 0,
     gameStatus: GameStatus.fromString(result),
     roundId: (round != null && round.isNotEmpty) ? round : 'twic_event',
-    roundSlug:
-        (round != null && round.isNotEmpty)
-            ? round
-            : ((eco != null && eco.trim().isNotEmpty)
-                ? eco.trim()
-                : (timeControl ?? '')),
+    roundSlug: (round != null && round.isNotEmpty)
+        ? round
+        : ((eco != null && eco.trim().isNotEmpty)
+              ? eco.trim()
+              : (timeControl ?? '')),
     tourId: tourId.isNotEmpty ? tourId : 'Gamebase',
     tourSlug: event.isNotEmpty ? event : 'Gamebase',
     lastMove: row['lastMove']?.toString(),
@@ -250,8 +277,9 @@ GamesTourModel _mapPlayerGameRowToModel(
     pgn: pgn,
     lastMoveTime: date,
     eco: (eco != null && eco.trim().isNotEmpty) ? eco.trim() : null,
-    openingName:
-        (opening != null && opening.trim().isNotEmpty) ? opening.trim() : null,
+    openingName: (opening != null && opening.trim().isNotEmpty)
+        ? opening.trim()
+        : null,
     timeControl: timeControl,
   );
 }

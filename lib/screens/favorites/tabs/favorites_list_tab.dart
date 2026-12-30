@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/providers/game_list_live_first_provider.dart';
+import 'package:chessever2/providers/live_game_ids_provider.dart'
+    show LiveGameIdsNotifier;
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
     show ChessboardView;
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
@@ -10,6 +12,7 @@ import 'package:chessever2/screens/favorites/story/favorite_player_cards.dart';
 import 'package:chessever2/screens/favorites/story/favorite_stories_provider.dart';
 import 'package:chessever2/screens/favorites/story/favorite_story.dart';
 import 'package:chessever2/screens/favorites/story/favorite_story_wall.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -73,8 +76,15 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
 
   /// The live poll rests while another page covers this one.
   final CoveredLiveGamesPoll _livePoll = CoveredLiveGamesPoll();
+  LiveGameIdsNotifier? _coveredPoll;
   bool _covered = false;
   bool _subscribed = false;
+
+  Timer? _scrollIdleTimer;
+  bool _liveCardsPausedForScroll = false;
+  late final StateController<Set<String>> _liveGameCardsPauseReasons;
+  static const Duration _scrollIdleDelay = Duration(milliseconds: 180);
+  String get _liveCardsPauseReason => 'favorites_list_scroll_$hashCode';
 
   @override
   void onScrollToTopRequested() {
@@ -87,7 +97,32 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
   @override
   void initState() {
     super.initState();
+    _liveGameCardsPauseReasons = ref.read(
+      liveGameCardsPauseReasonsProvider.notifier,
+    );
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    _setLiveCardsPausedForScroll(true);
+    _scrollIdleTimer?.cancel();
+    _scrollIdleTimer = Timer(_scrollIdleDelay, _markLiveCardsIdle);
+  }
+
+  void _markLiveCardsIdle() {
+    _setLiveCardsPausedForScroll(false);
+  }
+
+  void _setLiveCardsPausedForScroll(bool paused) {
+    if (_liveCardsPausedForScroll == paused) return;
+    _liveCardsPausedForScroll = paused;
+    setLiveGameCardsPausedWithNotifier(
+      _liveGameCardsPauseReasons,
+      reason: _liveCardsPauseReason,
+      paused: paused,
+    );
   }
 
   @override
@@ -102,21 +137,30 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
 
   @override
   void didPushNext() {
-    _livePoll.cover(ref, favoriteStoryLivePoll(ref));
+    final poll = favoriteStoryLivePoll(ref);
+    _coveredPoll = poll;
+    _livePoll.cover(ref, poll);
+    _scrollIdleTimer?.cancel();
+    _setLiveCardsPausedForScroll(false);
     if (mounted) setState(() => _covered = true);
   }
 
   @override
   void didPopNext() {
     // Back from a board: games may have started or ended meanwhile.
+    _coveredPoll = null;
     _livePoll.uncover(ref, favoriteStoryLivePoll(ref), ask: true);
     if (mounted) setState(() => _covered = false);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Asks only for what is no longer fresh.
-    if (state == AppLifecycleState.resumed && mounted) {
+    // Asks only for what is no longer fresh, and only when this tab is visible.
+    if (state == AppLifecycleState.resumed &&
+        mounted &&
+        !_covered &&
+        ref.read(selectedFavoritesModeProvider) ==
+            FavoritesScreenMode.favorites) {
       ref.invalidate(favoriteStoriesProvider);
     }
   }
@@ -125,6 +169,13 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     if (_subscribed) routeObserver.unsubscribe(this);
+    if (_covered) {
+      _coveredPoll?.visible = true;
+      _coveredPoll = null;
+    }
+    _scrollController.removeListener(_onScroll);
+    _scrollIdleTimer?.cancel();
+    _setLiveCardsPausedForScroll(false);
     _scrollController.dispose();
     super.dispose();
   }
@@ -137,10 +188,29 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     final query = ref.watch(favoritesListSearchQueryProvider).trim();
 
     // The players known so far stay listed through a reload or a failed one.
+    final favoritesAsync = ref.watch(favoritePlayersNotifierProvider);
     final players =
-        ref.watch(favoritePlayersNotifierProvider).valueOrNull?.players ??
-        const <PlayerStandingModel>[];
+        favoritesAsync.valueOrNull?.players ?? const <PlayerStandingModel>[];
     if (players.isEmpty && query.isEmpty) {
+      if (favoritesAsync.isLoading && !favoritesAsync.hasValue) {
+        return Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: ResponsiveHelper.contentMaxWidth,
+            ),
+            child: CustomScrollView(
+              controller: _scrollController,
+              scrollCacheExtent: kListScrollCacheExtent,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: const [
+                SliverToBoxAdapter(child: FavoriteStorySkeleton(count: 4)),
+              ],
+            ),
+          ),
+        );
+      }
       return NoFavoritePlayers(
         title: 'No favorite players selected yet',
         message:
@@ -231,7 +301,10 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     }
 
     final loaded = ref.watch(favoriteStoriesProvider);
-    final stories = loaded.valueOrNull;
+    final cached = loaded.valueOrNull == null
+        ? ref.read(favoriteStoryCacheProvider).storiesFor(allFavorites)
+        : null;
+    final stories = loaded.valueOrNull ?? cached;
     if (widget.waiting || (stories == null && !loaded.hasError)) {
       return SliverToBoxAdapter(
         child: FavoriteStorySkeleton(count: players.length),
@@ -239,10 +312,45 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     }
     // Nothing could be read: the players are still theirs, and open.
     final all = stories?.stories ?? _withoutGames(allFavorites);
+
+    // Precompute O(1) lookup maps so filtering stories and suggestions avoids
+    // nested linear scans across followed players.
+    final filteredByFideId = <int, PlayerStandingModel>{};
+    final filteredByName = <String, PlayerStandingModel>{};
+    for (final p in players) {
+      if (p.fideId != null) {
+        filteredByFideId[p.fideId!] = p;
+      } else {
+        filteredByName[storyPlayerOf(p).name] = p;
+      }
+    }
+    final allByFideId = <int, PlayerStandingModel>{};
+    final allByName = <String, PlayerStandingModel>{};
+    for (final p in allFavorites) {
+      if (p.fideId != null) {
+        allByFideId[p.fideId!] = p;
+      } else {
+        allByName[storyPlayerOf(p).name] = p;
+      }
+    }
+    PlayerStandingModel? lookupPlayer(
+      FavoriteStory story,
+      Map<int, PlayerStandingModel> byId,
+      Map<String, PlayerStandingModel> byName,
+    ) => story.player.fideId != null
+        ? byId[story.player.fideId!]
+        : byName[story.player.name];
+
     final shown = [
       for (final story in all)
-        if (_standing(story, players) != null) story,
+        if (lookupPlayer(story, filteredByFideId, filteredByName) != null)
+          story,
     ];
+    final hiddenTab = ref.watch(
+      selectedFavoritesModeProvider.select(
+        (mode) => mode != FavoritesScreenMode.favorites,
+      ),
+    );
     return FavoriteStoryWall(
       stories: shown,
       suggestions: query.isEmpty
@@ -250,9 +358,8 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
               for (final suggestion
                   in stories?.suggestions ?? const <StorySuggestion>[])
                 // Added a moment ago.
-                if (!allFavorites.any(
-                  (p) => p.fideId == suggestion.player.fideId,
-                ))
+                if (suggestion.player.fideId == null ||
+                    !allByFideId.containsKey(suggestion.player.fideId))
                   suggestion,
             ]
           : const [],
@@ -260,15 +367,13 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
           stories?.liveBatch ??
           LiveGamesBatchKey(scopeId: 'favorites_story', gameIds: const []),
       // Under another page, or beside the tab in view.
-      paused:
-          _covered ||
-          ref.watch(selectedFavoritesModeProvider) !=
-              FavoritesScreenMode.favorites,
+      paused: _covered || hiddenTab,
       allBig: query.isNotEmpty,
+      now: stories?.generatedAt,
       onOpen: (story) => _openStory(story, shown),
       menu: (rowContext, story) => _playerMenuActions(
         rowContext,
-        _standing(story, allFavorites) ?? allFavorites.first,
+        lookupPlayer(story, allByFideId, allByName) ?? allFavorites.first,
       ),
       onSuggestion: (suggestion) => _openGame(context, [suggestion.via], 0),
       onAdd: (suggestion) => _addFavoritePlayer(

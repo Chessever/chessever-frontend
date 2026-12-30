@@ -492,14 +492,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             Positioned(
               left: 16.w,
               right: 16.w,
-              bottom: slot + 8.h,
-              child: ValueListenableBuilder<double>(
-                valueListenable: chrome,
-                builder: (context, shownBy, child) => Transform.translate(
-                  offset: Offset(0, (1 - shownBy.clamp(0.0, 1.0)) * travel),
-                  child: child,
+              // The ride's box reaches down to where the strip stands with
+              // the dock away.
+              bottom: slot + 8.h - travel,
+              child: ChromeRide(
+                controller: chrome,
+                ride: travel,
+                child: const SizedBox(
+                  width: double.infinity,
+                  child: ImportActivityStrip(),
                 ),
-                child: const ImportActivityStrip(),
               ),
             ),
           ],

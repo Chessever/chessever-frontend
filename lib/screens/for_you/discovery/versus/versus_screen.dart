@@ -19,6 +19,7 @@ import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart'
     show showSmoothConfirmDialog;
 import 'package:chessever2/widgets/hub_tile.dart' show hubGutter;
@@ -127,10 +128,15 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final filter = ref.watch(versusFilterProvider);
-    final a = ref.watch(versusSideProvider(0));
-    final b = ref.watch(versusSideProvider(1));
-    ref.watch(versusPickerPlayersProvider);
+    // The frame around the matchup shows a badge and the Reset button, so it
+    // watches those two facts and not the choices behind them.
+    final badge = ref.watch(
+      versusFilterProvider.select((filter) => filter.activeFilterCount),
+    );
+    final noA = ref.watch(versusSideProvider(0).select((side) => side == null));
+    final noB = ref.watch(versusSideProvider(1).select((side) => side == null));
+    // Read ahead for the picker, and kept while the page is open.
+    ref.listen(versusPickerPlayersProvider, (_, _) {});
     return EventViewShell(
       title: 'Head to Head',
       titleIcon: const Icon(Icons.compare_arrows_rounded),
@@ -143,13 +149,13 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
         hintText: 'Search event, opening or year',
         textFieldKey: const ValueKey('versus_search'),
         filterKey: const ValueKey('versus_filters'),
-        badgeCount: filter.activeFilterCount,
+        badgeCount: badge,
         debounce: const Duration(milliseconds: 200),
-        onChanged: (value) =>
+        onQuery: (value) =>
             ref.read(versusQueryProvider.notifier).state = value.trim(),
         onFilters: _showFilters,
         onClose: () => ref.read(versusQueryProvider.notifier).state = '',
-        buttonAbove: a == null && b == null
+        buttonAbove: noA && noB
             ? null
             : InkFab(
                 key: const ValueKey('versus_reset'),
@@ -241,6 +247,24 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
   bool _hint = false;
   bool _hintAsked = false;
 
+  @override
+  void initState() {
+    super.initState();
+    // A matchup already loaded when the page opens is told by no listener.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final featured = widget.featured;
+      if (featured == null ||
+          ref.read(versusSideProvider(0)) != featured.a ||
+          ref.read(versusSideProvider(1)) != featured.b) {
+        return;
+      }
+      if (ref.read(versusResultProvider(featured)).hasValue) {
+        unawaited(_maybeHint());
+      }
+    });
+  }
+
   Future<void> _maybeHint() async {
     if (_hintAsked) return;
     _hintAsked = true;
@@ -282,6 +306,41 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
     }
   }
 
+  /// [loaded] as [narrowing] leaves it, worked out once for each of them: the
+  /// page builds again for the hint, a photo or the lock.
+  ({VersusScore score, List<GamesTourModel> games})? _narrowed(
+    VersusResult? loaded,
+    VersusPair? pair,
+    VersusNarrowing narrowing,
+  ) {
+    if (loaded == null || pair == null) return null;
+    if (_shown case final shown?
+        when identical(shown.result, loaded) &&
+            shown.pair == pair &&
+            shown.filter == narrowing.filter &&
+            shown.query == narrowing.query) {
+      return shown.narrowed;
+    }
+    final narrowed = loaded.narrowed(pair, narrowing);
+    _shown = (
+      result: loaded,
+      pair: pair,
+      filter: narrowing.filter,
+      query: narrowing.query,
+      narrowed: narrowed,
+    );
+    return narrowed;
+  }
+
+  ({
+    VersusResult result,
+    VersusPair pair,
+    GameFilter filter,
+    String query,
+    ({VersusScore score, List<GamesTourModel> games}) narrowed,
+  })?
+  _shown;
+
   void _refreshPair(VersusPair pair) => invalidateVersusResult(ref, pair);
 
   void _clearNarrowing() {
@@ -306,10 +365,12 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
     );
     final loaded = result?.valueOrNull;
     // Two players the reader did not pick: Discovery's matchup of the day.
-    if (pair != null && pair == widget.featured && loaded != null) {
-      unawaited(_maybeHint());
+    if (pair != null && pair == widget.featured) {
+      ref.listen(versusResultProvider(pair), (_, next) {
+        if (next.hasValue) unawaited(_maybeHint());
+      });
     }
-    final shown = loaded?.narrowed(pair!, narrowing);
+    final shown = _narrowed(loaded, pair, narrowing);
     final slivers = <Widget>[
       SliverToBoxAdapter(
         child: Padding(
@@ -344,22 +405,29 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
       slivers.add(
         SliverToBoxAdapter(
           // The games under the lock, blurred, out of reach and fading out.
-          child: ClipRect(
-            key: const ValueKey('versus_locked'),
-            child: ShaderMask(
-              blendMode: BlendMode.dstIn,
-              shaderCallback: (bounds) => const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x99000000), Color(0x00000000)],
-              ).createShader(bounds),
-              child: Padding(
-                padding: EdgeInsets.only(top: 12.h),
-                child: VersusLockBlur(
-                  locked: true,
-                  child: preview.isEmpty
-                      ? const DiscoveryGameListSkeleton(count: 4)
-                      : DiscoveryGameList(games: preview),
+          // They hold still: nobody can read a move through the blur, and
+          // each one would blur the lot again.
+          child: RepaintBoundary(
+            child: ClipRect(
+              key: const ValueKey('versus_locked'),
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (bounds) => const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x99000000), Color(0x00000000)],
+                ).createShader(bounds),
+                child: Padding(
+                  padding: EdgeInsets.only(top: 12.h),
+                  child: VersusLockBlur(
+                    locked: true,
+                    child: preview.isEmpty
+                        ? const DiscoveryGameListSkeleton(count: 4)
+                        : DiscoveryGameList(
+                            games: preview,
+                            streamEnabled: false,
+                          ),
+                  ),
                 ),
               ),
             ),
@@ -418,8 +486,15 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
           );
         default:
           slivers.add(
-            const SliverToBoxAdapter(
-              child: DiscoveryGameListSkeleton(count: 6),
+            SliverToBoxAdapter(
+              child: DiscoveryGameListSkeleton(
+                count: 6,
+                // The event over every game has its place here too.
+                rowLabels: true,
+                labels:
+                    ref.watch(gamesListViewModeProvider) !=
+                    GamesListViewMode.chessBoardGrid,
+              ),
             ),
           );
       }
@@ -448,6 +523,7 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
         }
       },
       child: CustomScrollView(
+        scrollCacheExtent: kBoardListScrollCacheExtent,
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),

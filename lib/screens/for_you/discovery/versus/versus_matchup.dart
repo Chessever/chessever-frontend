@@ -10,6 +10,7 @@ import 'package:chessever2/screens/head_to_head/head_to_head_event.dart';
 import 'package:chessever2/screens/head_to_head/player_ground.dart';
 import 'package:chessever2/screens/head_to_head/score_bar.dart';
 import 'package:chessever2/screens/head_to_head/shirt_color.dart';
+import 'package:chessever2/screens/head_to_head/text_measure.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -108,18 +109,71 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
     query: _narrowing.query,
   ).isNone;
 
+  /// The games counted for every choice on the card, by what else narrows
+  /// them. One walk through the games fills an entry; a tap on a choice, a
+  /// photo that arrives or the hint adds none.
+  final _facets = <GameFilter, VersusFacets>{};
+  String _facetsQuery = '';
+
+  /// Their past as the line over the bar tells it, for the score it is of.
+  ({VersusScore score, List<GamesTourModel> games, HeadToHeadHistory history})?
+  _told;
+
+  @override
+  void didUpdateWidget(VersusMatchupCard old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.result, widget.result) ||
+        old.a != widget.a ||
+        old.b != widget.b) {
+      _facets.clear();
+      _told = null;
+    }
+  }
+
   /// Their score with [filter] in place of the one that is on.
   VersusScore _scoreWith(GameFilter filter) {
-    final (a, b) = (widget.a, widget.b);
-    return a == null || b == null
-        ? VersusScore.empty
-        : widget.result
-                  ?.narrowed(
-                    VersusPair(a, b),
-                    VersusNarrowing(filter: filter, query: _narrowing.query),
-                  )
-                  .score ??
-              VersusScore.empty;
+    final (a, b, result) = (widget.a, widget.b, widget.result);
+    if (a == null || b == null || result == null) return VersusScore.empty;
+    final query = _narrowing.query;
+    if (query != _facetsQuery || _facets.length > 8) {
+      _facets.clear();
+      _facetsQuery = query;
+    }
+    final rest = filter.copyWith(
+      timeControl: GameTimeControlFilter.all,
+      color: GameColorFilter.all,
+      online: GameOnlineFilter.all,
+      addChess960: false,
+    );
+    final facets = _facets[rest] ??= result.facets(
+      VersusPair(a, b),
+      VersusNarrowing(filter: rest, query: query),
+    );
+    return facets.scoreOf(VersusNarrowing(filter: filter, query: query));
+  }
+
+  HeadToHeadHistory _history(VersusPair pair, VersusScore score) {
+    final games = widget.games;
+    if (_told case final told?
+        when identical(told.score, score) && identical(told.games, games)) {
+      return told.history;
+    }
+    final all = HeadToHeadHistory.of(
+      pair,
+      score: score,
+      games: games,
+      event: const [],
+      shown: const [],
+    );
+    // The split by format has its own place under the bar.
+    final history = HeadToHeadHistory(
+      before: all.before,
+      added: all.added,
+      since: all.since,
+      last: all.last,
+    );
+    _told = (score: score, games: games, history: history);
+    return history;
   }
 
   /// "classical", or null for every time control.
@@ -298,7 +352,9 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
               ],
             ),
             if (widget.onHintDone case final done? when a != null && b != null)
-              Positioned.fill(child: _ChangeHint(onDone: done)),
+              Positioned.fill(
+                child: RepaintBoundary(child: _ChangeHint(onDone: done)),
+              ),
             if (a == null || b == null)
               const Center(child: IgnorePointer(child: _Seam())),
           ],
@@ -316,14 +372,18 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
   ) {
     final result = widget.result;
     final score = widget.score;
-    ScoreBar bar(HeadToHeadHistory? history, {String? top}) => ScoreBar(
+    ScoreBar bar(
+      HeadToHeadHistory? history, {
+      String? top,
+      bool rated = true,
+    }) => ScoreBar(
       history: history,
       aGround: left,
       bGround: right,
       aName: names.$1,
       bName: names.$2,
-      aRating: a.rating ?? 0,
-      bRating: b.rating ?? 0,
+      aRating: rated ? a.rating ?? 0 : 0,
+      bRating: rated ? b.rating ?? 0 : 0,
       compact: true,
       top: top,
     );
@@ -380,7 +440,31 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
         ),
       ?choices,
     ];
+    final every =
+        (_narrowing.chess960
+                ? result.score.total
+                : result.score.total.without(result.score.chess960))
+            .games;
     if (total.games == 0) {
+      // They have met, and what is chosen leaves none of it: the bar keeps
+      // its height, so the lines under the finger stay where they are.
+      if (every > 0 &&
+          !_narrowing.isNone &&
+          (narrowed || widget.games.isEmpty)) {
+        return [
+          CappedTextScale(
+            child: bar(
+              const HeadToHeadHistory(
+                before: VersusTally(),
+                added: VersusTally(),
+              ),
+              top: '0 of their $every games',
+              rated: false,
+            ),
+          ),
+          if (under.isEmpty) const SizedBox(height: 6) else ...under,
+        ];
+      }
       if (narrowed) return const [];
       // What is chosen has left nothing: only the way back.
       if (_onlyChess960 || widget.games.isEmpty && under.isNotEmpty) {
@@ -388,26 +472,8 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
       }
       if (!_narrowing.isNone && widget.games.isEmpty) return const [];
     }
-    final all = HeadToHeadHistory.of(
-      VersusPair(a, b),
-      score: score,
-      games: widget.games,
-      event: const [],
-      shown: const [],
-    );
-    final history = HeadToHeadHistory(
-      before: all.before,
-      added: all.added,
-      since: all.since,
-      last: all.last,
-      // The split by format has its own place under the bar.
-    );
+    final history = _history(VersusPair(a, b), score);
     final expected = expectedScore(a.rating ?? 0, b.rating ?? 0) != null;
-    final every =
-        (_narrowing.chess960
-                ? result.score.total
-                : result.score.total.without(result.score.chess960))
-            .games;
     final top = narrowed
         ? '${total.games} of their $every games'
         : total.games > 0
@@ -473,6 +539,7 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
               id: time.name,
               label: time.displayText,
               tally: tally ?? const VersusTally(),
+              every: all.byPool[pool],
               pool: pool,
               on: on,
               onTap: choose(
@@ -482,7 +549,12 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
               ),
             ),
         if (byTime['freestyle'] case final tally?)
-          VersusSplitRow(id: 'chess960', label: 'Chess960', tally: tally),
+          VersusSplitRow(
+            id: 'chess960',
+            label: 'Chess960',
+            tally: tally,
+            every: all.byPool['freestyle'],
+          ),
       ],
       [
         for (final (color, white, played, tally) in colors)
@@ -491,6 +563,7 @@ class _VersusMatchupCardState extends ConsumerState<VersusMatchupCard> {
               id: color.name,
               label: '$a as ${color.displayText}',
               tally: tally,
+              every: played,
               white: white,
               on: on,
               onTap: choose(
@@ -627,7 +700,7 @@ class _Seam extends StatelessWidget {
 
 /// One side as half of the card: the player on their own colour,
 /// who it is, and the arrow that changes it.
-class _Half extends StatelessWidget {
+class _Half extends StatefulWidget {
   const _Half({
     super.key,
     required this.side,
@@ -646,8 +719,26 @@ class _Half extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_Half> createState() => _HalfState();
+}
+
+class _HalfState extends State<_Half> {
+  final _measured = TextMeasure();
+
+  String get name => widget.name;
+  double get height => widget.height;
+  bool get left => widget.left;
+  VoidCallback get onTap => widget.onTap;
+
+  @override
+  void dispose() {
+    _measured.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final side = this.side;
+    final _Half(:side, :ground) = widget;
     final half = Semantics(
       button: true,
       label: side == null ? _placeholder : 'Change ${side.label}',
@@ -722,18 +813,14 @@ class _Half extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         // Beside the name itself: the rating under it can be the wider line.
-        final painter = TextPainter(
-          text: TextSpan(
-            text: name,
-            style: DefaultTextStyle.of(context).style.merge(_nameStyle),
-          ),
-          textDirection: TextDirection.ltr,
-          textScaler: context.textScaler,
-          maxLines: 1,
-        )..layout();
+        final size = _measured.line(
+          name,
+          DefaultTextStyle.of(context).style.merge(_nameStyle),
+          direction: TextDirection.ltr,
+          scaler: context.textScaler,
+        );
         final room = box.maxWidth - 22;
-        final beside = math.min(painter.width, room) + 2;
-        painter.dispose();
+        final beside = math.min(size.width, room) + 2;
         return Stack(
           children: [
             Padding(

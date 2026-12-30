@@ -36,12 +36,17 @@ class EventClock {
   final DateTime now;
   final bool day24;
 
+  static final DateFormat _time24Format = DateFormat('HH:mm');
+  static final DateFormat _time12Format = DateFormat('h:mm a');
+  static final DateFormat _fullDayFormat = DateFormat('EEEE, MMMM d');
+  static final DateFormat _monthDayFormat = DateFormat('MMMM d');
+
   String time(DateTime at) =>
-      DateFormat(day24 ? 'HH:mm' : 'h:mm a').format(at.toLocal());
+      (day24 ? _time24Format : _time12Format).format(at.toLocal());
 
   /// "Friday, October 9 at 7:00 PM".
   String dayAndTime(DateTime at) =>
-      '${DateFormat('EEEE, MMMM d').format(at.toLocal())} at ${time(at)}';
+      '${_fullDayFormat.format(at.toLocal())} at ${time(at)}';
 
   /// "in 3 days", "tomorrow at 11:00 AM", "today at 5:00 PM".
   String away(DateTime at) {
@@ -59,7 +64,7 @@ class EventClock {
     if (days == 0) return 'today at ${time(at)}';
     if (days == 1) return 'tomorrow at ${time(at)}';
     if (days < 14) return 'in $days days';
-    return 'on ${DateFormat('MMMM d').format(local)}';
+    return 'on ${_monthDayFormat.format(local)}';
   }
 }
 

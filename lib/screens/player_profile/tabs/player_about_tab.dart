@@ -86,6 +86,7 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
     this.hasBiography = false,
     this.biographyResolved = true,
     this.memorialStory = false,
+    this.topActionRow,
   });
 
   final int? fideId;
@@ -115,6 +116,10 @@ class PlayerAboutTab extends ConsumerStatefulWidget {
   /// Without it the page is their Overview, with the numbers.
   final bool memorialStory;
 
+  /// Optional action row (e.g. Build Tree) rendered inside this tab so
+  /// CollapsingChrome stays constant height across tab switches.
+  final Widget? topActionRow;
+
   @override
   ConsumerState<PlayerAboutTab> createState() => _PlayerAboutTabState();
 }
@@ -131,16 +136,19 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     animateScrollControllerToTop(_scrollController);
   }
 
+  late final bool _biographyInitiallyPending = !widget.biographyResolved;
+  final ValueNotifier<int> _filterFlashPulse = ValueNotifier<int>(0);
+
   @override
   void dispose() {
+    _filterFlashPulse.dispose();
     _scrollController.dispose();
     super.dispose();
   }
 
   GameFilter? _previousFilter;
-  double _filterFlashValue = 0.0;
 
-  // Cached TWIC analytics — kept across filter changes so we never show a
+  // Cached TWIC analytics - kept across filter changes so we never show a
   // full-page skeleton when the user adjusts a filter. The thin loading bar
   // in the parent screen already signals the in-flight request.
   PlayerAnalytics? _cachedBaseStats;
@@ -157,24 +165,41 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
   );
 
   void _triggerFilterFlash() {
-    setState(() => _filterFlashValue = 1.0);
-    // Let motor handle the spring back to 0
-    Future.delayed(const Duration(milliseconds: 50), () {
-      if (mounted) {
-        setState(() => _filterFlashValue = 0.0);
-      }
-    });
+    if (!mounted) return;
+    _filterFlashPulse.value++;
   }
 
   @override
   Widget build(BuildContext context) {
     super.build(context);
 
-    // Watch filter state and trigger animation on change
-    final gamesState = widget.accountOnly
-        ? PlayerProfileGamesState(playerKey: _playerKey)
-        : ref.watch(playerProfileGamesKeyProvider(_playerKey));
-    final currentFilter = gamesState.filter;
+    final databaseAnalysis =
+        !widget.accountOnly &&
+        widget.sourceAnalysis == null &&
+        !widget.memorialStory;
+    final canUseTwicStats =
+        databaseAnalysis && widget.dataSource == PlayerProfileDataSource.twic;
+
+    // Watch only the filter/result fields (plus filteredGames on TWIC) so
+    // pagination in PlayerGamesTab does not needlessly rebuild PlayerAboutTab.
+    final gamesSlice = widget.accountOnly
+        ? (
+            filter: GameFilter(),
+            playerResultFilter: PlayerResultFilter.all,
+            filteredGames: const <GamesTourModel>[],
+          )
+        : ref.watch(
+            playerProfileGamesKeyProvider(_playerKey).select(
+              (s) => (
+                filter: s.filter,
+                playerResultFilter: s.playerResultFilter,
+                filteredGames: canUseTwicStats
+                    ? s.filteredGames
+                    : const <GamesTourModel>[],
+              ),
+            ),
+          );
+    final currentFilter = gamesSlice.filter;
     final hasActiveFilter = currentFilter.hasActiveFilters;
 
     // Trigger flash animation when any filter changes
@@ -204,12 +229,6 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
             memorialIdentity?.isNotEmpty == true
         ? null
         : ((widget.fideId ?? 0) > 0 ? widget.fideId : sourceFideId);
-    final databaseAnalysis =
-        !widget.accountOnly &&
-        widget.sourceAnalysis == null &&
-        !widget.memorialStory;
-    final canUseTwicStats =
-        databaseAnalysis && widget.dataSource == PlayerProfileDataSource.twic;
     // Supabase path still uses prefetched games for analytics; TWIC uses backend stats.
     final gamesAsync = canUseTwicStats || !databaseAnalysis
         ? const AsyncValue<List<GamesTourModel>>.data([])
@@ -327,6 +346,20 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            AnimatedSize(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              alignment: Alignment.topCenter,
+              clipBehavior: Clip.hardEdge,
+              child: widget.topActionRow == null
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: EdgeInsets.only(bottom: 14.h),
+                      child: widget.topActionRow!,
+                    ),
+            ),
             // Player header with photo and ratings
             _PlayerHeaderSection(
               fideId: widget.fideId,
@@ -354,6 +387,7 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
               PlayerTrophyShelfCard(
                 fideId: trophyFideId!,
                 padding: EdgeInsets.only(top: 16.h),
+                animateOnFirstMount: _biographyInitiallyPending,
               ),
             SizedBox(height: 24.h),
 
@@ -389,7 +423,8 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
               sourceAnalysis
             else if (canUseTwicStats)
               _buildTwicAnalyticsSection(
-                gamesState: gamesState,
+                playerResultFilter: gamesSlice.playerResultFilter,
+                filteredGames: gamesSlice.filteredGames,
                 currentFilter: currentFilter,
                 hasActiveFilter: hasActiveFilter,
                 twicBaseStatsAsync: twicBaseStatsAsync,
@@ -497,7 +532,7 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
                       _OverallStatsSection(
                         resultStats: analytics.resultStats,
                         avgOpponentRating: analytics.avgOpponentRating,
-                        currentResultFilter: gamesState.playerResultFilter,
+                        currentResultFilter: gamesSlice.playerResultFilter,
                         onOpenGames: widget.onOpenGames,
                       ),
 
@@ -506,7 +541,7 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
                       // Color performance
                       _ColorPerformanceSection(
                         colorStats: analytics.colorStats,
-                        currentColorFilter: gamesState.filter.color,
+                        currentColorFilter: currentFilter.color,
                         onOpenGames: widget.onOpenGames,
                       ),
 
@@ -574,66 +609,14 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
       ),
     );
 
-    // Wrap with motor-powered filter flash overlay
+    // Isolated filter flash overlay (no no-op SingleMotionBuilder, no
+    // full-screen ShaderMask saveLayer, and no PlayerAboutTab setState).
     return Stack(
       children: [
-        // Main content with subtle scale when filter active
-        SingleMotionBuilder(
-          motion: const CupertinoMotion.smooth(),
-          value: hasActiveFilter ? 1.0 : 0.0,
-          builder: (context, filterProgress, _) {
-            return content;
-          },
-        ),
-        // Filter flash overlay - elegant wave effect
+        content,
         Positioned.fill(
           child: IgnorePointer(
-            child: SingleMotionBuilder(
-              motion: const CupertinoMotion.bouncy(),
-              value: _filterFlashValue,
-              builder: (context, flashValue, _) {
-                if (flashValue < 0.01) {
-                  return const SizedBox.shrink();
-                }
-
-                // Wave effect - flash sweeps down then fades
-                final waveProgress = flashValue;
-                final opacity = waveProgress * 0.35;
-
-                return ShaderMask(
-                  shaderCallback: (bounds) {
-                    return LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.white.withValues(alpha: 1.0),
-                        Colors.white.withValues(alpha: 0.6),
-                        Colors.transparent,
-                      ],
-                      stops: [
-                        0.0,
-                        0.3 + (waveProgress * 0.2),
-                        0.5 + (waveProgress * 0.3),
-                      ],
-                    ).createShader(bounds);
-                  },
-                  blendMode: BlendMode.dstIn,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          kPrimaryColor.withValues(alpha: opacity),
-                          kPrimaryColor.withValues(alpha: opacity * 0.7),
-                          kPrimaryColor.withValues(alpha: opacity * 0.3),
-                        ],
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
+            child: _FilterFlashOverlay(pulse: _filterFlashPulse),
           ),
         ),
       ],
@@ -792,7 +775,8 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
   );
 
   Widget _buildTwicAnalyticsSection({
-    required PlayerProfileGamesState gamesState,
+    required PlayerResultFilter playerResultFilter,
+    required List<GamesTourModel> filteredGames,
     required GameFilter currentFilter,
     required bool hasActiveFilter,
     required AsyncValue<PlayerAnalytics?> twicBaseStatsAsync,
@@ -853,7 +837,6 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
     }
 
     final filterForOpenings = currentFilter.copyWith(eco: GameEcoFilter.all);
-    final filteredGames = gamesState.filteredGames;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -878,13 +861,13 @@ class _PlayerAboutTabState extends ConsumerState<PlayerAboutTab>
         _OverallStatsSection(
           resultStats: base.resultStats,
           avgOpponentRating: base.avgOpponentRating,
-          currentResultFilter: gamesState.playerResultFilter,
+          currentResultFilter: playerResultFilter,
           onOpenGames: widget.onOpenGames,
         ),
         SizedBox(height: 24.h),
         _ColorPerformanceSection(
           colorStats: base.colorStats,
-          currentColorFilter: gamesState.filter.color,
+          currentColorFilter: currentFilter.color,
           onOpenGames: widget.onOpenGames,
         ),
         SizedBox(height: 24.h),
@@ -1203,10 +1186,11 @@ class _PlayerHeaderSectionState extends ConsumerState<_PlayerHeaderSection> {
     );
     final currentTimeControl = widget.accountOnly
         ? GameTimeControlFilter.all
-        : ref
-              .watch(playerProfileGamesKeyProvider(playerKey))
-              .filter
-              .timeControl;
+        : ref.watch(
+            playerProfileGamesKeyProvider(
+              playerKey,
+            ).select((s) => s.filter.timeControl),
+          );
     final account = widget.onlineAccount;
     final online = account?.source.online == true;
     final handle = account?.username.toLowerCase();
@@ -1457,6 +1441,10 @@ class _PlatformRatingGlyph extends StatelessWidget {
       return Image.network(
         'https://images.chesscomfiles.com/uploads/v1/images_users/tiny_mce/Wind/$file',
         key: ValueKey('rating_glyph_chesscom_$speed'),
+        cacheWidth: (32 * MediaQuery.devicePixelRatioOf(context)).ceil().clamp(
+          32,
+          128,
+        ),
         fit: BoxFit.contain,
         excludeFromSemantics: true,
         // Offline ratings remain legible without mismatched ChessEver art.
@@ -1499,6 +1487,43 @@ class _RatingCard extends StatefulWidget {
 }
 
 class _RatingCardState extends State<_RatingCard> {
+  String? _measuredRef;
+  double? _measuredMaxWidth;
+  double? _measuredFontSize;
+  TextScaler? _measuredScaler;
+  double _cachedScale = 1.0;
+
+  double _resolveLabelScale({
+    required String? reference,
+    required double maxWidth,
+    required TextStyle style,
+    required TextScaler scaler,
+  }) {
+    if (reference == null || !maxWidth.isFinite) return 1.0;
+    final fontSize = style.fontSize;
+    if (_measuredRef == reference &&
+        _measuredMaxWidth == maxWidth &&
+        _measuredFontSize == fontSize &&
+        _measuredScaler == scaler) {
+      return _cachedScale;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: reference, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    final width = painter.width;
+    painter.dispose();
+    final scale = (width > maxWidth && width > 0) ? maxWidth / width : 1.0;
+    _measuredRef = reference;
+    _measuredMaxWidth = maxWidth;
+    _measuredFontSize = fontSize;
+    _measuredScaler = scaler;
+    _cachedScale = scale;
+    return scale;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Semantics(
@@ -1557,21 +1582,12 @@ class _RatingCardState extends State<_RatingCard> {
                         fontSize: 10.sp,
                         height: 1.1,
                       );
-                      var scale = 1.0;
-                      final reference = widget.fitLabel;
-                      if (reference != null && box.maxWidth.isFinite) {
-                        final painter = TextPainter(
-                          text: TextSpan(text: reference, style: style),
-                          textDirection: TextDirection.ltr,
-                          textScaler: MediaQuery.textScalerOf(context),
-                          maxLines: 1,
-                        )..layout();
-                        final width = painter.width;
-                        painter.dispose();
-                        if (width > box.maxWidth && width > 0) {
-                          scale = box.maxWidth / width;
-                        }
-                      }
+                      final scale = _resolveLabelScale(
+                        reference: widget.fitLabel,
+                        maxWidth: box.maxWidth,
+                        style: style,
+                        scaler: MediaQuery.textScalerOf(context),
+                      );
                       return FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
@@ -2587,27 +2603,14 @@ class _ExpandableGameCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isExpanded = selectedGame != null;
-
-    return SingleMotionBuilder(
-      motion: const CupertinoMotion.bouncy(),
-      value: isExpanded ? 1.0 : 0.0,
-      builder: (context, expandProgress, _) {
-        if (expandProgress < 0.01) {
-          return const SizedBox.shrink();
-        }
-
-        // Calculate animated properties
-        final opacity = expandProgress.clamp(0.0, 1.0);
-        final scale = 0.9 + (0.1 * expandProgress);
-
-        return Column(
-          children: [
-            // Divider with animated opacity
-            Opacity(
-              opacity: opacity,
-              child: Container(
+    final staticContent = selectedGame == null
+        ? null
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
                 height: 1,
-                margin: EdgeInsets.only(bottom: 16.h * expandProgress),
+                margin: EdgeInsets.only(bottom: 16.h),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     colors: [
@@ -2618,41 +2621,44 @@ class _ExpandableGameCard extends ConsumerWidget {
                   ),
                 ),
               ),
-            ),
-
-            // Game card with scale and opacity animation
-            Opacity(
-              opacity: opacity,
-              child: Transform.scale(
-                scale: scale,
-                alignment: Alignment.topCenter,
-                child: selectedGame != null
-                    ? _buildTappableGameCard(
-                        context,
-                        ref,
-                        selectedGame!,
-                        eventName,
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ),
-
-            // Hint text
-            Opacity(
-              opacity: opacity * 0.7,
-              child: Padding(
-                padding: EdgeInsets.only(top: 8.h * expandProgress),
+              _buildTappableGameCard(context, ref, selectedGame!, eventName),
+              Padding(
+                padding: EdgeInsets.only(top: 8.h),
                 child: Text(
                   'Tap card to view full game',
                   style: AppTypography.textXsRegular.copyWith(
-                    color: context.textInk(0.4),
+                    color: context.textInk(0.28),
                   ),
                 ),
               ),
-            ),
+              if (bottomPadding > 0) SizedBox(height: bottomPadding),
+            ],
+          );
 
-            SizedBox(height: bottomPadding * expandProgress),
-          ],
+    return SingleMotionBuilder(
+      motion: const CupertinoMotion.bouncy(),
+      value: isExpanded ? 1.0 : 0.0,
+      child: staticContent,
+      builder: (context, expandProgress, child) {
+        if (expandProgress < 0.01 || child == null) {
+          return const SizedBox.shrink();
+        }
+        final factor = expandProgress.clamp(0.0, 1.0);
+        final scale = 0.9 + (0.1 * factor);
+
+        return ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: factor,
+            child: Opacity(
+              opacity: factor,
+              child: Transform.scale(
+                scale: scale,
+                alignment: Alignment.topCenter,
+                child: child,
+              ),
+            ),
+          ),
         );
       },
     );
@@ -2789,26 +2795,19 @@ class _OpeningRepertoireSectionState
   _OpeningRepertoireFilter _localFilter = _OpeningRepertoireFilter.all;
   bool _expanded = false;
 
-  /// Get the effective filter - synced with global color filter
-  _OpeningRepertoireFilter get _effectiveFilter {
-    final gamesState = ref.watch(
-      playerProfileGamesKeyProvider(widget.playerKey),
-    );
-    final colorFilter = gamesState.filter.color;
-
-    // Sync local filter with global color filter
+  _OpeningRepertoireFilter _resolveEffectiveFilter(
+    GameColorFilter colorFilter,
+  ) {
     if (colorFilter == GameColorFilter.white) {
       return _OpeningRepertoireFilter.white;
     } else if (colorFilter == GameColorFilter.black) {
       return _OpeningRepertoireFilter.black;
     }
-    // When global is "all", use local preference
     return _localFilter;
   }
 
-  /// Base openings for stable card list (from all games)
-  List<OpeningStatistic> get _baseOpenings {
-    switch (_effectiveFilter) {
+  List<OpeningStatistic> _baseOpeningsFor(_OpeningRepertoireFilter filter) {
+    switch (filter) {
       case _OpeningRepertoireFilter.white:
         return widget.baseOpeningStatsWhite;
       case _OpeningRepertoireFilter.black:
@@ -2818,9 +2817,8 @@ class _OpeningRepertoireSectionState
     }
   }
 
-  /// Filtered openings (with non-ECO filters) - used to check active/inactive
-  List<OpeningStatistic> get _filteredOpenings {
-    switch (_effectiveFilter) {
+  List<OpeningStatistic> _filteredOpeningsFor(_OpeningRepertoireFilter filter) {
+    switch (filter) {
       case _OpeningRepertoireFilter.white:
         return widget.filteredOpeningStatsWhite;
       case _OpeningRepertoireFilter.black:
@@ -2828,11 +2826,6 @@ class _OpeningRepertoireSectionState
       case _OpeningRepertoireFilter.all:
         return widget.filteredOpeningStats;
     }
-  }
-
-  /// Set of active ECO codes from filtered openings (fast lookup)
-  Set<String> get _activeEcoCodes {
-    return _filteredOpenings.map((o) => o.eco.toUpperCase()).toSet();
   }
 
   int _openingCountForFilter(_OpeningRepertoireFilter filter) {
@@ -2844,51 +2837,37 @@ class _OpeningRepertoireSectionState
     };
   }
 
-  /// Check if an opening is active (has games matching current filters)
-  bool _isOpeningActive(OpeningStatistic opening) {
-    // The NULL-eco bucket has no queryable value behind it, so it can never
-    // drive the filter and is never offered as a tappable control.
+  bool _isOpeningActive(OpeningStatistic opening, Set<String>? activeEcoCodes) {
     if (!opening.isFilterable) return false;
     if (!widget.hasNonEcoFilters) return true;
-    return _activeEcoCodes.contains(opening.eco.toUpperCase());
+    return activeEcoCodes?.contains(opening.eco.toUpperCase()) ?? false;
   }
 
-  /// Check if an opening is currently selected based on ECO filter state
-  bool _isOpeningSelected(OpeningStatistic opening) {
-    final gamesState = ref.watch(
-      playerProfileGamesKeyProvider(widget.playerKey),
-    );
-    final currentEco = gamesState.filter.eco.code;
-
+  bool _isOpeningSelected(OpeningStatistic opening, String? currentEco) {
     if (currentEco != null && currentEco.isNotEmpty) {
       return opening.eco.toUpperCase() == currentEco.toUpperCase();
     }
-
     return false;
   }
 
-  void _onOpeningTapped(OpeningStatistic opening) {
-    // Guarded by _isOpeningActive, but never let a tap reach here and quietly
-    // do nothing: passing a null eco means "leave the filter alone", which is
-    // exactly what made these rows feel broken.
+  void _onOpeningTapped(
+    OpeningStatistic opening, {
+    required _OpeningRepertoireFilter effectiveFilter,
+    required bool isCurrentlySelected,
+  }) {
     if (!opening.isFilterable) return;
 
     HapticFeedbackService.buttonPress();
 
-    final isCurrentlySelected = _isOpeningSelected(opening);
-
     if (isCurrentlySelected) {
-      // Deselect: clear just the eco filter and remove the Games-tab cue.
       widget.onOpenGames?.call(eco: GameEcoFilter.all, gamesTabCueCount: 0);
     } else {
-      // Select: apply the ECO filter only (no searchQuery — ECO is the unique key)
       final eco = opening.eco.trim();
 
-      // Also set matching color filter if selecting from White/Black tab
       GameColorFilter? colorToSet;
-      if (_effectiveFilter == _OpeningRepertoireFilter.white) {
+      if (effectiveFilter == _OpeningRepertoireFilter.white) {
         colorToSet = GameColorFilter.white;
-      } else if (_effectiveFilter == _OpeningRepertoireFilter.black) {
+      } else if (effectiveFilter == _OpeningRepertoireFilter.black) {
         colorToSet = GameColorFilter.black;
       }
 
@@ -2905,6 +2884,7 @@ class _OpeningRepertoireSectionState
   void _showOpeningMenu(
     BuildContext rowContext,
     OpeningStatistic opening, {
+    required _OpeningRepertoireFilter effectiveFilter,
     required bool isSelected,
     required bool isActive,
   }) {
@@ -2912,7 +2892,7 @@ class _OpeningRepertoireSectionState
     final name = (opening.openingName?.trim().isNotEmpty ?? false)
         ? opening.openingName!.trim()
         : EcoOpenings.getOpeningName(eco) ?? eco;
-    final color = switch (_effectiveFilter) {
+    final color = switch (effectiveFilter) {
       _OpeningRepertoireFilter.white => 'white',
       _OpeningRepertoireFilter.black => 'black',
       _OpeningRepertoireFilter.all => 'all',
@@ -2962,8 +2942,6 @@ class _OpeningRepertoireSectionState
     HapticFeedbackService.buttonPress();
     setState(() => _localFilter = newFilter);
 
-    // When user manually switches repertoire tab, also update global color filter
-    // and clear any incompatible opening selection
     final gamesState = ref.read(
       playerProfileGamesKeyProvider(widget.playerKey),
     );
@@ -2974,7 +2952,6 @@ class _OpeningRepertoireSectionState
 
     if (newFilter == _OpeningRepertoireFilter.white) {
       newColorFilter = GameColorFilter.white;
-      // Check if current opening is compatible with White
       if (currentEco != null && currentEco.isNotEmpty) {
         final inWhite = widget.baseOpeningStatsWhite.any(
           (o) => o.eco.toUpperCase() == currentEco.toUpperCase(),
@@ -2983,7 +2960,6 @@ class _OpeningRepertoireSectionState
       }
     } else if (newFilter == _OpeningRepertoireFilter.black) {
       newColorFilter = GameColorFilter.black;
-      // Check if current opening is compatible with Black
       if (currentEco != null && currentEco.isNotEmpty) {
         final inBlack = widget.baseOpeningStatsBlack.any(
           (o) => o.eco.toUpperCase() == currentEco.toUpperCase(),
@@ -2991,7 +2967,6 @@ class _OpeningRepertoireSectionState
         if (!inBlack) shouldClearOpening = true;
       }
     } else {
-      // "All" - clear color filter but keep opening
       newColorFilter = GameColorFilter.all;
     }
 
@@ -3006,10 +2981,26 @@ class _OpeningRepertoireSectionState
 
   @override
   Widget build(BuildContext context) {
+    // Watch color & ECO once instead of inside every row builder.
+    final filterSelection = _expanded
+        ? ref.watch(
+            playerProfileGamesKeyProvider(widget.playerKey).select(
+              (s) => (color: s.filter.color, ecoCode: s.filter.eco.code),
+            ),
+          )
+        : (color: GameColorFilter.all, ecoCode: null);
+    final effectiveFilter = _resolveEffectiveFilter(filterSelection.color);
+    final currentEco = filterSelection.ecoCode;
+
     // Use base openings for stable list (never disappears)
     final topOpenings = _expanded
-        ? _baseOpenings.take(10).toList()
+        ? _baseOpeningsFor(effectiveFilter).take(10).toList(growable: false)
         : const <OpeningStatistic>[];
+    final activeEcoCodes = _expanded && widget.hasNonEcoFilters
+        ? _filteredOpeningsFor(
+            effectiveFilter,
+          ).map((o) => o.eco.toUpperCase()).toSet()
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3052,11 +3043,23 @@ class _OpeningRepertoireSectionState
                   padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 8.h),
                   child: Row(
                     children: [
-                      _buildFilterChip(_OpeningRepertoireFilter.all, 'All'),
+                      _buildFilterChip(
+                        _OpeningRepertoireFilter.all,
+                        'All',
+                        effectiveFilter: effectiveFilter,
+                      ),
                       SizedBox(width: 8.w),
-                      _buildFilterChip(_OpeningRepertoireFilter.white, 'White'),
+                      _buildFilterChip(
+                        _OpeningRepertoireFilter.white,
+                        'White',
+                        effectiveFilter: effectiveFilter,
+                      ),
                       SizedBox(width: 8.w),
-                      _buildFilterChip(_OpeningRepertoireFilter.black, 'Black'),
+                      _buildFilterChip(
+                        _OpeningRepertoireFilter.black,
+                        'Black',
+                        effectiveFilter: effectiveFilter,
+                      ),
                     ],
                   ),
                 ),
@@ -3067,12 +3070,12 @@ class _OpeningRepertoireSectionState
                   indent: 16.w,
                   endIndent: 16.w,
                 ),
-                // Repertoire list - always stable, inactive cards dimmed
+                // Flattened Column (at most 10 rows; avoids nested shrinkWrap ListView)
                 if (topOpenings.isEmpty)
                   Padding(
                     padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 20.h),
                     child: Text(
-                      _effectiveFilter == _OpeningRepertoireFilter.all
+                      effectiveFilter == _OpeningRepertoireFilter.all
                           ? 'No openings found yet'
                           : 'No openings found for this color',
                       style: AppTypography.textSmRegular.copyWith(
@@ -3081,39 +3084,56 @@ class _OpeningRepertoireSectionState
                     ),
                   )
                 else
-                  ListView.separated(
-                    shrinkWrap: true,
-                    padding: EdgeInsets.zero,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: topOpenings.length,
-                    separatorBuilder: (_, __) => Divider(
-                      color: context.colors.divider,
-                      height: 1,
-                      indent: 16.w,
-                      endIndent: 16.w,
-                    ),
-                    itemBuilder: (context, index) {
-                      final opening = topOpenings[index];
-                      final isActive = _isOpeningActive(opening);
-                      final isSelected =
-                          isActive && _isOpeningSelected(opening);
-                      return _OpeningRow(
-                        opening: opening,
-                        isSelected: isSelected,
-                        isActive: isActive,
-                        onTap: isActive
-                            ? () => _onOpeningTapped(opening)
-                            : null,
-                        onLongPress: opening.hasRealEcoCode
-                            ? (rowContext) => _showOpeningMenu(
-                                rowContext,
-                                opening,
-                                isSelected: isSelected,
-                                isActive: isActive,
-                              )
-                            : null,
-                      );
-                    },
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (
+                        var index = 0;
+                        index < topOpenings.length;
+                        index++
+                      ) ...[
+                        if (index > 0)
+                          Divider(
+                            color: context.colors.divider,
+                            height: 1,
+                            indent: 16.w,
+                            endIndent: 16.w,
+                          ),
+                        Builder(
+                          builder: (_) {
+                            final opening = topOpenings[index];
+                            final isActive = _isOpeningActive(
+                              opening,
+                              activeEcoCodes,
+                            );
+                            final isSelected =
+                                isActive &&
+                                _isOpeningSelected(opening, currentEco);
+                            return _OpeningRow(
+                              opening: opening,
+                              isSelected: isSelected,
+                              isActive: isActive,
+                              onTap: isActive
+                                  ? () => _onOpeningTapped(
+                                      opening,
+                                      effectiveFilter: effectiveFilter,
+                                      isCurrentlySelected: isSelected,
+                                    )
+                                  : null,
+                              onLongPress: opening.hasRealEcoCode
+                                  ? (rowContext) => _showOpeningMenu(
+                                      rowContext,
+                                      opening,
+                                      effectiveFilter: effectiveFilter,
+                                      isSelected: isSelected,
+                                      isActive: isActive,
+                                    )
+                                  : null,
+                            );
+                          },
+                        ),
+                      ],
+                    ],
                   ),
               ],
             ),
@@ -3122,8 +3142,12 @@ class _OpeningRepertoireSectionState
     );
   }
 
-  Widget _buildFilterChip(_OpeningRepertoireFilter filter, String label) {
-    final isSelected = _effectiveFilter == filter;
+  Widget _buildFilterChip(
+    _OpeningRepertoireFilter filter,
+    String label, {
+    required _OpeningRepertoireFilter effectiveFilter,
+  }) {
+    final isSelected = effectiveFilter == filter;
     final background = isSelected
         ? context.colors.textPrimary.withValues(alpha: 0.12)
         : context.colors.surface;
@@ -3217,6 +3241,167 @@ class _OpeningRowState extends State<_OpeningRow> {
 
   @override
   Widget build(BuildContext context) {
+    final isSelectedAndActive = widget.isSelected && widget.isActive;
+    final inactiveAmount = widget.isActive ? 0.0 : 1.0;
+
+    final bgColor = isSelectedAndActive
+        ? kPrimaryColor.withValues(alpha: 0.12)
+        : Colors.transparent;
+    final nameColor = !widget.isActive
+        ? context.textInk(0.22)
+        : (widget.isSelected
+              ? Color.lerp(
+                  context.colors.textPrimary,
+                  context.colors.accentText,
+                  0.6,
+                )!
+              : context.colors.textPrimary);
+    final baseEcoColor = _getEcoColor(widget.opening.eco);
+    final ecoColor = widget.isActive
+        ? baseEcoColor
+        : Color.lerp(
+            baseEcoColor,
+            context.colors.surfaceRecessed.withValues(alpha: 0.5),
+            0.7,
+          )!;
+    final baseScoreColor = _getScoreColor(widget.opening.score);
+    final scoreColor = !widget.isActive
+        ? context.textInk(0.18)
+        : (widget.isSelected
+              ? Color.lerp(baseScoreColor, context.colors.accentText, 0.4)!
+              : baseScoreColor);
+    final secondaryTextAlpha = widget.isActive ? 0.4 : 0.12;
+
+    final rowContent = AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: bgColor,
+        border: isSelectedAndActive
+            ? Border(
+                left: BorderSide(
+                  color:
+                      (context.isLightTheme
+                              ? context.colors.accentText
+                              : kPrimaryColor)
+                          .withValues(alpha: 0.8),
+                  width: 3,
+                ),
+              )
+            : null,
+      ),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
+        child: Row(
+          children: [
+            Container(
+              width: 42.w,
+              padding: EdgeInsets.symmetric(vertical: 4.h),
+              decoration: BoxDecoration(
+                color: ecoColor,
+                borderRadius: BorderRadius.circular(6.br),
+                border: isSelectedAndActive
+                    ? Border.all(color: context.colors.accentText, width: 2.0)
+                    : null,
+                boxShadow: isSelectedAndActive && !context.isLightTheme
+                    ? [
+                        BoxShadow(
+                          color: kPrimaryColor.withValues(alpha: 0.3),
+                          blurRadius: 8,
+                          spreadRadius: 0,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: Text(
+                widget.opening.displayEcoBadge,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                style: AppTypography.textXsBold.copyWith(
+                  color: context.isLightTheme
+                      ? Color.lerp(
+                          labelOnFill(context, ecoColor),
+                          context.textInk(0.35),
+                          inactiveAmount,
+                        )
+                      : Color.lerp(
+                          context.colors.textPrimary,
+                          context.colors.textPrimary.withValues(alpha: 0.35),
+                          inactiveAmount,
+                        ),
+                  fontFamily: 'monospace',
+                ),
+              ),
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.opening.displayTitle,
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: nameColor,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  SizedBox(height: 4.h),
+                  Wrap(
+                    spacing: 8.w,
+                    runSpacing: 2.h,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      _WLDIndicator(
+                        value: widget.opening.wins,
+                        type: 'W',
+                        compact: true,
+                        dimAmount: inactiveAmount,
+                      ),
+                      _WLDIndicator(
+                        value: widget.opening.draws,
+                        type: 'D',
+                        compact: true,
+                        dimAmount: inactiveAmount,
+                      ),
+                      _WLDIndicator(
+                        value: widget.opening.losses,
+                        type: 'L',
+                        compact: true,
+                        dimAmount: inactiveAmount,
+                      ),
+                      SizedBox(width: 4.w),
+                      Text(
+                        countLabel(widget.opening.count, 'game'),
+                        style: AppTypography.textXsRegular.copyWith(
+                          color: context.textInk(secondaryTextAlpha),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  '${(widget.opening.score * 100).toStringAsFixed(0)}%',
+                  style: AppTypography.textSmBold.copyWith(color: scoreColor),
+                ),
+                Text(
+                  'score',
+                  style: AppTypography.textXsRegular.copyWith(
+                    color: context.textInk(secondaryTextAlpha),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+
     return GestureDetector(
       onTapDown: widget.onTap != null ? _onTapDown : null,
       onTapUp: widget.onTap != null ? _onTapUp : null,
@@ -3229,247 +3414,9 @@ class _OpeningRowState extends State<_OpeningRow> {
       child: SingleMotionBuilder(
         motion: const CupertinoMotion.snappy(),
         value: _pressScale,
-        builder: (context, pressScale, _) {
-          return SingleMotionBuilder(
-            // Bouncy spring for selection - smooth like a chess piece settling
-            motion: const CupertinoMotion.bouncy(),
-            value: widget.isSelected ? 1.0 : 0.0,
-            builder: (context, selectProgress, _) {
-              // Third layer: active/inactive spring transition
-              return SingleMotionBuilder(
-                motion: const CupertinoMotion.bouncy(),
-                value: widget.isActive ? 1.0 : 0.0,
-                builder: (context, activeProgress, _) {
-                  // Inactive state dims everything smoothly
-                  // activeProgress: 1.0 = fully active, 0.0 = fully inactive
-                  final inactiveAmount = 1.0 - activeProgress;
-
-                  // Interpolate colors based on selection + active state
-                  final bgColor = Color.lerp(
-                    Colors.transparent,
-                    kPrimaryColor.withValues(alpha: 0.12),
-                    selectProgress * activeProgress,
-                  )!;
-
-                  // Name color: white when active, dimmed when inactive
-                  final activeNameColor = Color.lerp(
-                    context.colors.textPrimary,
-                    context.colors.accentText,
-                    selectProgress * 0.6,
-                  )!;
-                  final nameColor = Color.lerp(
-                    activeNameColor,
-                    context.textInk(0.22),
-                    inactiveAmount,
-                  )!;
-
-                  // ECO badge border for selection
-                  final ecoBorderColor = Color.lerp(
-                    Colors.transparent,
-                    context.colors.accentText,
-                    selectProgress * activeProgress,
-                  )!;
-                  final ecoBorderWidth = selectProgress * activeProgress * 2.0;
-
-                  // ECO badge color desaturates when inactive
-                  final baseEcoColor = _getEcoColor(widget.opening.eco);
-                  final ecoColor = Color.lerp(
-                    baseEcoColor,
-                    context.colors.surfaceRecessed.withValues(alpha: 0.5),
-                    inactiveAmount * 0.7,
-                  )!;
-
-                  // Score color dims when inactive
-                  final baseScoreColor = _getScoreColor(widget.opening.score);
-                  final activeScoreColor = Color.lerp(
-                    baseScoreColor,
-                    context.colors.accentText,
-                    selectProgress * 0.4,
-                  )!;
-                  final scoreColor = Color.lerp(
-                    activeScoreColor,
-                    context.textInk(0.18),
-                    inactiveAmount,
-                  )!;
-
-                  // Subtle text color for secondary elements
-                  final secondaryTextAlpha =
-                      0.4 * activeProgress + 0.12 * inactiveAmount;
-
-                  // Scale: subtle selection bump only when active
-                  final selectScale =
-                      1.0 + (selectProgress * activeProgress * 0.01);
-                  final combinedScale = pressScale * selectScale;
-
-                  return Transform.scale(
-                    scale: combinedScale,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: bgColor,
-                        // Left border accent when selected
-                        border: selectProgress > 0.1 && activeProgress > 0.5
-                            ? Border(
-                                left: BorderSide(
-                                  color:
-                                      (context.isLightTheme
-                                              ? context.colors.accentText
-                                              : kPrimaryColor)
-                                          .withValues(
-                                            alpha: selectProgress * 0.8,
-                                          ),
-                                  width: 3 * selectProgress,
-                                ),
-                              )
-                            : null,
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 16.w,
-                          vertical: 12.h,
-                        ),
-                        child: Row(
-                          children: [
-                            // ECO code badge - desaturates when inactive
-                            Container(
-                              width: 42.w,
-                              padding: EdgeInsets.symmetric(vertical: 4.h),
-                              decoration: BoxDecoration(
-                                color: ecoColor,
-                                borderRadius: BorderRadius.circular(6.br),
-                                border: ecoBorderWidth > 0
-                                    ? Border.all(
-                                        color: ecoBorderColor,
-                                        width: ecoBorderWidth,
-                                      )
-                                    : null,
-                                boxShadow:
-                                    selectProgress > 0.5 &&
-                                        activeProgress > 0.5 &&
-                                        !context.isLightTheme
-                                    ? [
-                                        BoxShadow(
-                                          color: kPrimaryColor.withValues(
-                                            alpha: 0.3 * selectProgress,
-                                          ),
-                                          blurRadius: 8 * selectProgress,
-                                          spreadRadius: 0,
-                                        ),
-                                      ]
-                                    : null,
-                              ),
-                              child: Text(
-                                widget.opening.displayEcoBadge,
-                                textAlign: TextAlign.center,
-                                maxLines: 1,
-                                style: AppTypography.textXsBold.copyWith(
-                                  // Paper: the saturated ECO fills (saddle,
-                                  // plum) sink ink to ~2.5:1, so the label
-                                  // takes whichever of ink/white reads.
-                                  color: context.isLightTheme
-                                      ? Color.lerp(
-                                          labelOnFill(context, ecoColor),
-                                          context.textInk(0.35),
-                                          inactiveAmount,
-                                        )
-                                      : Color.lerp(
-                                          context.colors.textPrimary,
-                                          context.colors.textPrimary.withValues(
-                                            alpha: 0.35,
-                                          ),
-                                          inactiveAmount,
-                                        ),
-                                  fontFamily: 'monospace',
-                                ),
-                              ),
-                            ),
-
-                            SizedBox(width: 12.w),
-
-                            // Opening name and stats
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    widget.opening.displayTitle,
-                                    style: AppTypography.textSmMedium.copyWith(
-                                      color: nameColor,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  SizedBox(height: 4.h),
-                                  Wrap(
-                                    spacing: 8.w,
-                                    runSpacing: 2.h,
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    children: [
-                                      _WLDIndicator(
-                                        value: widget.opening.wins,
-                                        type: 'W',
-                                        compact: true,
-                                        dimAmount: inactiveAmount,
-                                      ),
-                                      _WLDIndicator(
-                                        value: widget.opening.draws,
-                                        type: 'D',
-                                        compact: true,
-                                        dimAmount: inactiveAmount,
-                                      ),
-                                      _WLDIndicator(
-                                        value: widget.opening.losses,
-                                        type: 'L',
-                                        compact: true,
-                                        dimAmount: inactiveAmount,
-                                      ),
-                                      SizedBox(width: 4.w),
-                                      Text(
-                                        countLabel(
-                                          widget.opening.count,
-                                          'game',
-                                        ),
-                                        style: AppTypography.textXsRegular
-                                            .copyWith(
-                                              color: context.textInk(
-                                                secondaryTextAlpha,
-                                              ),
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-
-                            // Score percentage
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  '${(widget.opening.score * 100).toStringAsFixed(0)}%',
-                                  style: AppTypography.textSmBold.copyWith(
-                                    color: scoreColor,
-                                  ),
-                                ),
-                                Text(
-                                  'score',
-                                  style: AppTypography.textXsRegular.copyWith(
-                                    color: context.textInk(secondaryTextAlpha),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              );
-            },
-          );
-        },
+        child: rowContent,
+        builder: (context, pressScale, child) =>
+            Transform.scale(scale: pressScale, child: child),
       ),
     );
   }
@@ -3553,6 +3500,82 @@ class _WLDIndicator extends StatelessWidget {
           ),
           maxLines: 1,
           softWrap: false,
+        ),
+      ),
+    );
+  }
+}
+
+/// Isolated filter-change pulse overlay that avoids rebuilding [PlayerAboutTab]
+/// and uses [AnimatedOpacity] instead of a full-screen [ShaderMask] saveLayer.
+class _FilterFlashOverlay extends StatefulWidget {
+  const _FilterFlashOverlay({required this.pulse});
+
+  final ValueNotifier<int> pulse;
+
+  @override
+  State<_FilterFlashOverlay> createState() => _FilterFlashOverlayState();
+}
+
+class _FilterFlashOverlayState extends State<_FilterFlashOverlay> {
+  bool _visible = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.pulse.addListener(_onPulse);
+  }
+
+  @override
+  void didUpdateWidget(covariant _FilterFlashOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pulse != widget.pulse) {
+      oldWidget.pulse.removeListener(_onPulse);
+      widget.pulse.addListener(_onPulse);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.pulse.removeListener(_onPulse);
+    super.dispose();
+  }
+
+  void _onPulse() {
+    if (!mounted) return;
+    final gen = ++_generation;
+    setState(() => _visible = true);
+    Future<void>.delayed(const Duration(milliseconds: 90), () {
+      if (mounted && gen == _generation) {
+        setState(() => _visible = false);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return const SizedBox.shrink();
+    }
+    return AnimatedOpacity(
+      opacity: _visible ? 0.22 : 0.0,
+      duration: _visible
+          ? const Duration(milliseconds: 80)
+          : const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              kPrimaryColor.withValues(alpha: 0.7),
+              kPrimaryColor.withValues(alpha: 0.2),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.35, 0.65],
+          ),
         ),
       ),
     );

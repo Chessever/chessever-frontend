@@ -209,6 +209,9 @@ class _Day extends StatelessWidget {
   final bool picked;
   final VoidCallback? onTap;
 
+  static final DateFormat _dayMonthFormat = DateFormat('EEE, MMM');
+  static final DateFormat _dayOnlyFormat = DateFormat('EEE');
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -239,7 +242,7 @@ class _Day extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SnugText(
-                  DateFormat(month ? 'EEE, MMM' : 'EEE').format(date),
+                  (month ? _dayMonthFormat : _dayOnlyFormat).format(date),
                   style: AppTypography.textXsRegular.copyWith(
                     height: 15 / 12,
                     color: rest ? colors.textTertiary : colors.textSecondary,

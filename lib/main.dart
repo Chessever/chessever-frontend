@@ -58,6 +58,7 @@ import 'package:chessever2/screens/group_event/directory/events_directory_screen
 import 'package:chessever2/screens/calendar/calendar_screen.dart';
 import 'package:chessever2/utils/audio_player_service.dart';
 import 'package:chessever2/utils/chessground_image_cache.dart';
+import 'package:chessever2/utils/device_graphics_tier.dart';
 import 'package:chessever2/utils/foreground_task_scheduler.dart';
 import 'package:chessever2/utils/lifecycle_event_handler.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
@@ -356,13 +357,11 @@ Future<void> runChessEver(AppFlavor flavor) async {
         unawaited(warmBundledMemorialPlayerCatalog());
       });
 
-      // Image cache headroom: dense game-card lists (flags, avatars, board
-      // snapshots) across deep navigation stacks thrash the default 100MB
-      // budget and force re-decodes on back-navigation. More headroom keeps
-      // popped screens warm so scrolling and back-nav stay smooth.
-      PaintingBinding.instance.imageCache
-        ..maximumSize = 1500
-        ..maximumSizeBytes = 200 * 1024 * 1024;
+      // Image cache headroom tiered by device RAM: dense game-card lists
+      // benefit from larger budgets on high-RAM phones, while 3-4 GB Android
+      // devices need a tighter cap to avoid memory reclaim and OOM kills.
+      _configureImageCacheForDevice();
+      _registerImageCacheMemoryObserver();
 
       FlutterNativeSplash.preserve(widgetsBinding: widgetsBinding);
       _e2eStartupLog('native splash preserved');
@@ -511,6 +510,48 @@ Future<void> runChessEver(AppFlavor flavor) async {
     },
     zoneSpecification: ReleaseConsole.zoneSpecification,
   );
+}
+
+bool _imageCacheObserverRegistered = false;
+
+void _configureImageCacheForDevice() {
+  final cache = PaintingBinding.instance.imageCache;
+  switch (DeviceGraphicsTier.current) {
+    case DeviceGraphicsTier.low:
+      cache
+        ..maximumSize = 300
+        ..maximumSizeBytes = 50 * 1024 * 1024;
+    case DeviceGraphicsTier.mid:
+      cache
+        ..maximumSize = 600
+        ..maximumSizeBytes = 96 * 1024 * 1024;
+    case DeviceGraphicsTier.high:
+      cache
+        ..maximumSize = 1500
+        ..maximumSizeBytes = 200 * 1024 * 1024;
+  }
+}
+
+void _registerImageCacheMemoryObserver() {
+  if (_imageCacheObserverRegistered) return;
+  _imageCacheObserverRegistered = true;
+  WidgetsBinding.instance.addObserver(_ImageCacheMemoryObserver());
+}
+
+class _ImageCacheMemoryObserver with WidgetsBindingObserver {
+  @override
+  void didHaveMemoryPressure() {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      PaintingBinding.instance.imageCache.clear();
+    }
+  }
 }
 
 Future<void> _preloadStartupChessgroundAssets() async {

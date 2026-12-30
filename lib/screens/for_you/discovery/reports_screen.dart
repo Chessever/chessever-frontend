@@ -166,9 +166,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         filterKey: const ValueKey('reports_filter_button'),
         badgeCount: filters.activeFilterCount,
       ),
-      pageBuilder:
-          (context, _) =>
-              _ReportsGames(query: _query, onClearQuery: _search.text.clear),
+      pageBuilder: (context, _) =>
+          _ReportsGames(query: _query, onClearQuery: _search.text.clear),
     );
   }
 }
@@ -351,7 +350,21 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
       if (previous != next) _resetForNewList();
     });
     final types = ref.watch(reportsGameTypeProvider);
-    final reports = ref.watch(reportsPaginationProvider);
+    // What the rows are made of. That a page is loading is watched where it
+    // shows, so it does not build every card again in the middle of a scroll;
+    // only the first one decides what the list itself is.
+    final reports = ref.watch(
+      reportsPaginationProvider.select(
+        (s) => (
+          items: s.items,
+          hasMore: s.hasMore,
+          error: s.error,
+          searchAvailable: s.searchAvailable,
+          firstLoading: s.items.isEmpty && s.isLoading,
+        ),
+      ),
+    );
+    ref.listen(reportsPaginationProvider, (_, _) => _checkAfterLayout());
     final mode = ref.watch(gamesListViewModeProvider);
     final filterLabels = ref.watch(
       reportsQueryProvider.select((query) => query.activeFilterLabels),
@@ -383,7 +396,7 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
     double availableWidth, {
     required Set<ReportGameType> types,
     required List<String> filterLabels,
-    required ReportsPaginationState reports,
+    required _ReportsShown reports,
     required GamesListViewMode mode,
     required List<GamesTourModel> items,
   }) {
@@ -415,14 +428,14 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
         searching &&
         items.isEmpty &&
         reports.error == null &&
-        !reports.isLoading &&
+        !reports.firstLoading &&
         !reports.hasMore;
     final noFilterHits =
         !searching &&
         filterLabels.isNotEmpty &&
         items.isEmpty &&
         reports.error == null &&
-        !reports.isLoading &&
+        !reports.firstLoading &&
         !reports.hasMore;
 
     final list = NotificationListener<ScrollMetricsNotification>(
@@ -505,20 +518,29 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
                   ),
                 )
               else if (reports.error == null &&
-                  (reports.isLoading || reports.hasMore))
+                  (reports.firstLoading || reports.hasMore))
                 SliverPadding(
                   padding: EdgeInsets.symmetric(
                     horizontal: horizontalPadding,
                     vertical: 8.h,
                   ),
                   sliver: SliverToBoxAdapter(
-                    child: DiscoveryGameListSkeleton(
-                      count: mode == GamesListViewMode.gamesCard
-                          ? 6
-                          : perRow * 2,
-                      gridColumns: perRow,
-                      padded: false,
-                      viewMode: mode,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // The first day's heading comes with the games: its
+                        // room is kept, or they would land lower.
+                        const _DayHeadingRoom(),
+                        DiscoveryGameListSkeleton(
+                          count: mode == GamesListViewMode.gamesCard
+                              ? 6
+                              : perRow * 2,
+                          gridColumns: perRow,
+                          padded: false,
+                          viewMode: mode,
+                        ),
+                      ],
                     ),
                   ),
                 )
@@ -555,39 +577,8 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
                     onAction: () => unawaited(notifier.retry()),
                   ),
                 )
-              else if (items.isNotEmpty &&
-                  reports.isLoading &&
-                  !reports.isRefreshing)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 24.h),
-                    child: Center(
-                      child: SizedBox(
-                        width: 24.sp,
-                        height: 24.sp,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: context.colors.textPrimary,
-                          semanticsLabel: 'Loading more reports',
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-              else if (items.isNotEmpty && !reports.hasMore)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16.h),
-                    child: Center(
-                      child: Text(
-                        'No more reports',
-                        style: AppTypography.textXsRegular.copyWith(
-                          color: context.colors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+              else if (items.isNotEmpty)
+                const SliverToBoxAdapter(child: _ReportsFoot()),
               // The list ends clear of the home indicator, and of the
               // floating search button while it is there (giving way with
               // it as the search opens).
@@ -602,8 +593,15 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
         ),
       ),
     );
-    return EventViewSearchList(
-      busy: reports.isLoading && reports.items.isNotEmpty,
+    return Consumer(
+      builder: (context, ref, list) => EventViewSearchList(
+        busy: ref.watch(
+          reportsPaginationProvider.select(
+            (s) => s.isLoading && s.items.isNotEmpty,
+          ),
+        ),
+        child: list!,
+      ),
       child: list,
     );
   }
@@ -614,7 +612,12 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
       tablet: 24.w,
     );
     return Padding(
-      padding: EdgeInsets.fromLTRB(horizontalPadding, 4.h, horizontalPadding, 4.h),
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        4.h,
+        horizontalPadding,
+        4.h,
+      ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         primary: false,
@@ -650,6 +653,76 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The part of [ReportsPaginationState] the list is drawn from.
+typedef _ReportsShown = ({
+  List<GamesTourModel> items,
+  bool hasMore,
+  String? error,
+  bool searchAvailable,
+  bool firstLoading,
+});
+
+/// The height of a day's heading and the gap under it, with nothing drawn.
+class _DayHeadingRoom extends StatelessWidget {
+  const _DayHeadingRoom();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Visibility(
+      visible: false,
+      maintainState: true,
+      maintainAnimation: true,
+      maintainSize: true,
+      child: Padding(
+        padding: EdgeInsets.only(bottom: GamesSectionHeader.gap),
+        child: GamesSectionHeader(title: ' ', onToggle: () {}),
+      ),
+    ),
+  );
+}
+
+/// Under the last report: the next page on its way, or that there is none.
+class _ReportsFoot extends ConsumerWidget {
+  const _ReportsFoot();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final (loading, hasMore) = ref.watch(
+      reportsPaginationProvider.select(
+        (s) => (s.isLoading && !s.isRefreshing, s.hasMore),
+      ),
+    );
+    if (loading) {
+      return Padding(
+        padding: EdgeInsets.symmetric(vertical: 24.h),
+        child: Center(
+          child: SizedBox(
+            width: 24.sp,
+            height: 24.sp,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: context.colors.textPrimary,
+              semanticsLabel: 'Loading more reports',
+            ),
+          ),
+        ),
+      );
+    }
+    if (hasMore) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 16.h),
+      child: Center(
+        child: Text(
+          'No more reports',
+          style: AppTypography.textXsRegular.copyWith(
+            color: context.colors.textSecondary,
+          ),
         ),
       ),
     );

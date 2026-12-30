@@ -26,6 +26,7 @@ import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_event_card.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderSliverToBoxAdapter;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The Premium outcome Most Liked sells, word for word from the spec.
@@ -247,7 +248,11 @@ class MostLikedSection extends ConsumerWidget {
     final now = this.now ?? DateTime.now();
     final query = mostLikedActiveQuery(ref, now: now);
     final result = ref.watch(mostLikedProvider(query));
-    final paging = ref.watch(mostLikedPagesProvider(query));
+    // The games alone: a page that only starts loading keeps the same list,
+    // and the footer shows its spinner by itself.
+    final more = ref.watch(
+      mostLikedPagesProvider(query).select((s) => s.entries),
+    );
     Widget box(Widget child) =>
         sliver ? SliverToBoxAdapter(child: child) : child;
     final content = result.when(
@@ -255,7 +260,7 @@ class MostLikedSection extends ConsumerWidget {
         final seen = {for (final entry in initial.entries) entry.game.gameId};
         final value = MostLikedResult.ranked([
           ...initial.entries,
-          for (final entry in paging.entries)
+          for (final entry in more)
             if (seen.add(entry.game.gameId)) entry,
         ]);
         return _PageBody(
@@ -332,19 +337,62 @@ class _MostLikedPagingFooter extends ConsumerWidget {
           )
         : const SizedBox.shrink();
     if (!sliver) return child;
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        if (page.cursor != null &&
-            !page.failed &&
-            !page.loading &&
-            constraints.remainingCacheExtent > 0) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) load();
-          });
-        }
-        return SliverToBoxAdapter(child: child);
-      },
+    return _SliverReach(
+      onReached: page.cursor != null && !page.failed && !page.loading
+          ? () {
+              if (context.mounted) load();
+            }
+          : null,
+      child: child,
     );
+  }
+}
+
+/// A box in a scroll view that calls [onReached] after a frame in which it
+/// stood in the viewport's cache area. It looks while it is laid out, so
+/// scrolling past it builds nothing.
+class _SliverReach extends SingleChildRenderObjectWidget {
+  const _SliverReach({required this.onReached, super.child});
+
+  /// Null while there is nothing to call.
+  final VoidCallback? onReached;
+
+  @override
+  _RenderSliverReach createRenderObject(BuildContext context) =>
+      _RenderSliverReach(onReached);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderSliverReach renderObject,
+  ) => renderObject.onReached = onReached;
+}
+
+class _RenderSliverReach extends RenderSliverToBoxAdapter {
+  _RenderSliverReach(this._onReached);
+
+  VoidCallback? _onReached;
+  set onReached(VoidCallback? value) {
+    final asks = _onReached == null && value != null;
+    _onReached = value;
+    if (asks) markNeedsLayout();
+  }
+
+  bool _scheduled = false;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    if (_onReached == null ||
+        _scheduled ||
+        constraints.remainingCacheExtent <= 0) {
+      return;
+    }
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (attached) _onReached?.call();
+    });
   }
 }
 
@@ -394,9 +442,13 @@ class _PageBody extends ConsumerWidget {
         await isFreeLikedGame(context, games[index])) {
       if (!context.mounted) return;
       // On its own: the board would else lead on to the Premium ones.
-      openDiscoveryGame(context, ref, [
-        games[index],
-      ], 0, teachDiscoveryLikes: true);
+      openDiscoveryGame(
+        context,
+        ref,
+        [games[index]],
+        0,
+        teachDiscoveryLikes: true,
+      );
       return;
     }
     if (!context.mounted ||
@@ -452,40 +504,32 @@ class _PageBody extends ConsumerWidget {
     ];
   }
 
+  /// A line or a control in the page's list: a sliver of its own there.
+  Widget _box(Widget child) =>
+      sliver ? SliverToBoxAdapter(child: child) : child;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final content = _content(context, ref);
-    final hasGames = result.entries.any(
-      (entry) => playerFilter == null || _hasPlayer(entry, playerFilter!),
-    );
-    if (sliver &&
-        !(result.status == MostLikedStatus.ranked &&
-            view == MostLikedView.games &&
-            hasGames)) {
-      return SliverToBoxAdapter(child: content);
-    }
-    return content;
-  }
-
-  Widget _content(BuildContext context, WidgetRef ref) {
     switch (result.status) {
       case MostLikedStatus.notLive:
         // Premium would unlock the same notice, so nothing is sold until the
         // ranking is live.
-        return const DiscoveryNotice(text: kMostLikedNotLive);
+        return _box(const DiscoveryNotice(text: kMostLikedNotLive));
       case MostLikedStatus.premiumRequired:
         // The server refused a Premium window. A subscriber seeing this has
         // an entitlement that has not reached the server yet.
-        return locked
-            ? DiscoveryUpgradeLine(
-                label: kMostLikedUpgradeCta,
-                onTap: onUpgrade,
-              )
-            : DiscoveryNotice(
-                text: 'Your Premium is still syncing',
-                actionLabel: 'Retry',
-                onAction: onRetry,
-              );
+        return _box(
+          locked
+              ? DiscoveryUpgradeLine(
+                  label: kMostLikedUpgradeCta,
+                  onTap: onUpgrade,
+                )
+              : DiscoveryNotice(
+                  text: 'Your Premium is still syncing',
+                  actionLabel: 'Retry',
+                  onAction: onRetry,
+                ),
+        );
       case MostLikedStatus.ranked:
         break;
     }
@@ -495,18 +539,24 @@ class _PageBody extends ConsumerWidget {
 
     final Widget list;
     if (entries.isEmpty) {
-      list = DiscoveryNotice(
-        text: isToday
-            ? 'No games liked yet today'
-            : query.period == MostLikedPeriod.today
-            ? 'No games liked that day'
-            : 'No games liked in this period',
+      list = _box(
+        DiscoveryNotice(
+          text: isToday
+              ? 'No games liked yet today'
+              : query.period == MostLikedPeriod.today
+              ? 'No games liked that day'
+              : 'No games liked in this period',
+        ),
       );
     } else if (view == MostLikedView.players) {
       final players = aggregateMostLikedPlayers(entries);
       list = players.isEmpty
-          ? const DiscoveryNotice(text: 'No players in this ranking yet')
-          : MostLikedPlayersList(players: players, onPick: onPickPlayer);
+          ? _box(const DiscoveryNotice(text: 'No players in this ranking yet'))
+          : MostLikedPlayersList(
+              players: players,
+              onPick: onPickPlayer,
+              sliver: sliver,
+            );
     } else {
       final visible = narrowed == null
           ? entries
@@ -515,8 +565,10 @@ class _PageBody extends ConsumerWidget {
                 if (_hasPlayer(e, narrowed)) e,
             ];
       if (visible.isEmpty && narrowed != null) {
-        list = DiscoveryNotice(
-          text: 'No ranked games for ${narrowed.player.name} here',
+        list = _box(
+          DiscoveryNotice(
+            text: 'No ranked games for ${narrowed.player.name} here',
+          ),
         );
       } else {
         final games = [for (final e in visible) e.game];
@@ -552,37 +604,23 @@ class _PageBody extends ConsumerWidget {
       }
     }
 
-    if (sliver &&
-        view == MostLikedView.games &&
-        entries.any(
-          (entry) => narrowed == null || _hasPlayer(entry, narrowed),
-        )) {
-      return SliverMainAxisGroup(
-        slivers: [
-          if (narrowed != null)
-            SliverToBoxAdapter(
-              child: _NarrowedBanner(
-                name: narrowed.player.name,
-                onClear: onClearPlayerFilter,
-              ),
-            ),
-          list,
-        ],
-      );
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (narrowed != null && view == MostLikedView.games)
+    final parts = [
+      if (narrowed != null && view == MostLikedView.games)
+        _box(
           _NarrowedBanner(
             name: narrowed.player.name,
             onClear: onClearPlayerFilter,
           ),
-        list,
-      ],
-    );
+        ),
+      list,
+    ];
+    return sliver
+        ? SliverMainAxisGroup(slivers: parts)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: parts,
+          );
   }
 }
 

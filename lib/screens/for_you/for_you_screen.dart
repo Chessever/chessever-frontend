@@ -5,6 +5,7 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/for_you/discovery/discovery_view.dart';
 import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/group_event/widget/for_you_games_widget.dart';
+import 'package:chessever2/screens/head_to_head/text_measure.dart';
 import 'package:chessever2/screens/home/start_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/my_space/my_space_view.dart';
@@ -20,6 +21,7 @@ import 'package:chessever2/widgets/home_top_bar.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/press_spring.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -101,10 +103,11 @@ class ForYouScreen extends HookConsumerWidget {
     restingIndex.value = selectedIndex;
     // The pages the PageView shows, first to last: one at rest, two while a
     // swipe or its settle carries the view between them. Null until the
-    // view first moves, which means the selected page alone.
-    final shownPages = useState<(int, int)?>(null);
-    // Watched so it lives exactly as long as this screen; written below.
-    ref.watch(forYouTodayInViewProvider);
+    // view first moves, which means the selected page alone. The pages listen
+    // for themselves, so a swipe does not build the header again.
+    final shownPages = useValueNotifier<(int, int)?>(null);
+    // Listened to so it lives exactly as long as this screen; written below.
+    ref.listen(forYouTodayInViewProvider, (_, _) {});
 
     ScrollController controllerForIndex(int index) {
       return switch (ForYouTab.values[index]) {
@@ -306,26 +309,18 @@ class ForYouScreen extends HookConsumerWidget {
                       swipedTo.value = index;
                       selectTab(tab, method: 'swipe');
                     },
-                    itemBuilder: (context, index) {
-                      // Built: the selected page and any page a swipe shows
-                      // beside it. At rest that is the selected page alone;
-                      // the others keep their provider caches, not their
-                      // widget trees.
-                      final shown = shownPages.value;
-                      final inView =
-                          shown != null &&
-                          index >= shown.$1 &&
-                          index <= shown.$2;
-                      if (index >= pageCount ||
-                          (index != selectedIndex && !inView)) {
-                        return const SizedBox.shrink();
-                      }
-                      return buildPage(
-                        context,
-                        ForYouTab.values[index],
-                        controllerForIndex(index),
-                      );
-                    },
+                    itemBuilder: (context, index) => index >= pageCount
+                        ? const SizedBox.shrink()
+                        : _ForYouPageSlot(
+                            index: index,
+                            selected: index == selectedIndex,
+                            shown: shownPages,
+                            builder: (context) => buildPage(
+                              context,
+                              ForYouTab.values[index],
+                              controllerForIndex(index),
+                            ),
+                          ),
                   ),
                 ),
               ),
@@ -335,6 +330,78 @@ class ForYouScreen extends HookConsumerWidget {
       ),
     );
   }
+}
+
+/// One page of the pager. Built: the selected page and any page a swipe shows
+/// beside it. At rest that is the selected page alone; the others keep their
+/// provider caches, not their widget trees.
+class _ForYouPageSlot extends StatefulWidget {
+  const _ForYouPageSlot({
+    required this.index,
+    required this.selected,
+    required this.shown,
+    required this.builder,
+  });
+
+  final int index;
+  final bool selected;
+
+  /// The pages in view, first to last; null before the pager first moves.
+  final ValueNotifier<(int, int)?> shown;
+  final WidgetBuilder builder;
+
+  @override
+  State<_ForYouPageSlot> createState() => _ForYouPageSlotState();
+}
+
+class _ForYouPageSlotState extends State<_ForYouPageSlot> {
+  bool _inView = false;
+
+  bool _look() {
+    final shown = widget.shown.value;
+    return shown != null &&
+        widget.index >= shown.$1 &&
+        widget.index <= shown.$2;
+  }
+
+  void _moved() {
+    final inView = _look();
+    if (inView == _inView) return;
+    // The selected page is built either way.
+    if (widget.selected) {
+      _inView = inView;
+    } else {
+      setState(() => _inView = inView);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _inView = _look();
+    widget.shown.addListener(_moved);
+  }
+
+  @override
+  void didUpdateWidget(_ForYouPageSlot old) {
+    super.didUpdateWidget(old);
+    if (old.shown != widget.shown) {
+      old.shown.removeListener(_moved);
+      widget.shown.addListener(_moved);
+    }
+    _inView = _look();
+  }
+
+  @override
+  void dispose() {
+    widget.shown.removeListener(_moved);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.selected || _inView
+      ? widget.builder(context)
+      : const SizedBox.shrink();
 }
 
 /// The key of Today's Search button.
@@ -426,7 +493,7 @@ class _ForYouHeader extends StatelessWidget {
 /// named `<dotScope>.<label>`, as the segmented tabs these replaced were:
 /// the dot sits off the word's top-right shoulder, and the tab is reached
 /// by a tap or by being the page on screen.
-class ForYouPageTabs extends StatelessWidget {
+class ForYouPageTabs extends StatefulWidget {
   const ForYouPageTabs({
     super.key,
     required this.pageController,
@@ -452,6 +519,27 @@ class ForYouPageTabs extends StatelessWidget {
   /// none.
   final String? dotScope;
 
+  @override
+  State<ForYouPageTabs> createState() => _ForYouPageTabsState();
+}
+
+class _ForYouPageTabsState extends State<ForYouPageTabs> {
+  /// The words' sizes, by what they were measured with.
+  final _measured = TextMeasure();
+
+  PageController get pageController => widget.pageController;
+  int get selectedIndex => widget.selectedIndex;
+  List<String> get labels => widget.labels;
+  ValueChanged<int> get onSelected => widget.onSelected;
+  ValueChanged<int>? get onHold => widget.onHold;
+  String Function(int index)? get holdHint => widget.holdHint;
+
+  @override
+  void dispose() {
+    _measured.dispose();
+    super.dispose();
+  }
+
   /// The indicator's thickness: 3 on a phone, 4 under a tablet's larger
   /// titles ([HomeTopBarMetrics.titleStyle]).
   static double get _barHeight =>
@@ -465,38 +553,20 @@ class ForYouPageTabs extends StatelessWidget {
     -word.height / 2 + 5,
   );
 
-  /// Where the pages are, as a tab index: fractional mid-swipe.
-  double _position() {
-    if (pageController.hasClients) {
-      final position = pageController.position;
-      if (position.hasPixels &&
-          position.hasViewportDimension &&
-          position.viewportDimension > 0) {
-        return (position.pixels / position.viewportDimension).clamp(
-          0.0,
-          labels.length - 1.0,
-        );
-      }
-    }
-    return selectedIndex.toDouble();
-  }
-
   /// [label] in [style] as the tab draws it: one line, scaled down to
   /// [room] when wider.
-  static Size _drawnWord(
+  Size _drawnWord(
     BuildContext context,
     String label,
     TextStyle style,
     double room,
   ) {
-    final painter = TextPainter(
-      text: TextSpan(text: label, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    final size = painter.size;
-    painter.dispose();
+    final size = _measured.line(
+      label,
+      style,
+      direction: Directionality.of(context),
+      scaler: MediaQuery.textScalerOf(context),
+    );
     final scale = room > 0 && size.width > room ? room / size.width : 1.0;
     return size * scale;
   }
@@ -529,23 +599,23 @@ class ForYouPageTabs extends StatelessWidget {
         child: LayoutBuilder(
           builder: (context, constraints) {
             final slot = constraints.maxWidth / labels.length;
-            final painters = [
+            final bold = fullStyle.copyWith(fontWeight: FontWeight.w700);
+            final full = [
               for (final label in labels)
-                TextPainter(
-                  text: TextSpan(
-                    text: label,
-                    style: fullStyle.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  textDirection: Directionality.of(context),
-                  textScaler: MediaQuery.textScalerOf(context),
-                  maxLines: 1,
-                )..layout(),
+                _measured
+                    .line(
+                      label,
+                      bold,
+                      direction: Directionality.of(context),
+                      scaler: MediaQuery.textScalerOf(context),
+                    )
+                    .width,
             ];
             // One size for the whole row: when the longest label needs to
             // shrink to its slot, every label shrinks with it.
             var widest = 0.0;
-            for (final painter in painters) {
-              widest = math.max(widest, painter.width);
+            for (final width in full) {
+              widest = math.max(widest, width);
             }
             final shrink = widest > 0 && slot > 8
                 ? math.min(1.0, (slot - 8) / widest)
@@ -554,15 +624,11 @@ class ForYouPageTabs extends StatelessWidget {
                 ? fullStyle.copyWith(fontSize: fullStyle.fontSize! * shrink)
                 : fullStyle;
             final widths = [
-              for (final painter in painters)
-                math.min(painter.width * shrink, slot - 16) + 8,
+              for (final width in full) math.min(width * shrink, slot - 16) + 8,
             ];
-            for (final painter in painters) {
-              painter.dispose();
-            }
             // Each word as drawn (its own weight, scaled down to its slot),
             // for the dot on its shoulder.
-            final scope = dotScope;
+            final scope = widget.dotScope;
             final words = scope == null
                 ? const <Size>[]
                 : [
@@ -644,29 +710,24 @@ class ForYouPageTabs extends StatelessWidget {
                 ),
                 // The indicator: a short rounded bar under the selected
                 // title, as wide as its word, moving with the pages.
-                AnimatedBuilder(
-                  animation: pageController,
-                  builder: (context, _) {
-                    final at = _position();
-                    final from = at.floor().clamp(0, labels.length - 1);
-                    final to = at.ceil().clamp(0, labels.length - 1);
-                    final t = at - from;
-                    final width =
-                        widths[from] + (widths[to] - widths[from]) * t;
-                    final centre = slot * (at + 0.5);
-                    return Positioned(
-                      left: centre - width / 2,
-                      width: width,
-                      bottom: 0,
-                      height: _barHeight,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  height: _barHeight,
+                  child: IgnorePointer(
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _TabBarPainter(
+                          pages: pageController,
+                          selected: selectedIndex,
+                          slot: slot,
+                          widths: widths,
                           color: colors.accentText,
-                          borderRadius: BorderRadius.circular(_barHeight),
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
               ],
             );
@@ -675,6 +736,63 @@ class ForYouPageTabs extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The tabs' indicator, painted where the pages are: a swipe repaints this
+/// strip alone and lays nothing out.
+class _TabBarPainter extends CustomPainter {
+  _TabBarPainter({
+    required this.pages,
+    required this.selected,
+    required this.slot,
+    required this.widths,
+    required this.color,
+  }) : super(repaint: pages);
+
+  final PageController pages;
+  final int selected;
+  final double slot;
+  final List<double> widths;
+  final Color color;
+
+  /// Where the pages are, as a tab index: fractional mid-swipe.
+  double get _at {
+    if (pages.hasClients) {
+      final position = pages.position;
+      if (position.hasPixels &&
+          position.hasViewportDimension &&
+          position.viewportDimension > 0) {
+        return (position.pixels / position.viewportDimension).clamp(
+          0.0,
+          widths.length - 1.0,
+        );
+      }
+    }
+    return selected.toDouble();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = _at;
+    final from = at.floor().clamp(0, widths.length - 1);
+    final to = at.ceil().clamp(0, widths.length - 1);
+    final width = widths[from] + (widths[to] - widths[from]) * (at - from);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(slot * (at + 0.5) - width / 2, 0, width, size.height),
+        Radius.circular(size.height),
+      ),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_TabBarPainter old) =>
+      old.pages != pages ||
+      old.selected != selected ||
+      old.slot != slot ||
+      old.color != color ||
+      !listEquals(old.widths, widths);
 }
 
 /// Title-cases the query for the Search segment and trims it at a word

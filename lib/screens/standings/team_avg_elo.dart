@@ -9,6 +9,7 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provi
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen_provider.dart';
 import 'package:chessever2/utils/fide_time_control_pool.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Maps event / broadcast time-control labels to the FIDE rating bucket used
 /// by `chess_players` (`standard` | `rapid` | `blitz`).
@@ -76,15 +77,34 @@ int? teamAverageEloFromStandings(TeamStandingModel team) =>
 /// Formats an average Elo for compact UI (e.g. app bar): `"2654"` or `"—"`.
 String formatTeamAvgElo(int? avg) => avg == null ? '—' : avg.toString();
 
-int? _ratingFromChessPlayerRow(
-  Map<String, dynamic> row,
-  String timeControlBucket,
-) {
-  final raw = switch (timeControlBucket) {
-    'rapid' => row['rapid_rating'],
-    'blitz' => row['blitz_rating'],
-    _ => row['rating'],
+class _TeamFideRatings {
+  const _TeamFideRatings({this.standard, this.rapid, this.blitz});
+
+  final int? standard;
+  final int? rapid;
+  final int? blitz;
+
+  int? forBucket(String bucket) => switch (bucket) {
+    'rapid' => rapid,
+    'blitz' => blitz,
+    _ => standard,
   };
+}
+
+const int _maxCachedTeamFideRatings = 2000;
+final _teamFideRatingsCacheByClient = Expando<Map<int, _TeamFideRatings?>>(
+  '_teamAvgEloFideCache',
+);
+
+Map<int, _TeamFideRatings?> _teamFideRatingsCacheFor(SupabaseClient supabase) {
+  final existing = _teamFideRatingsCacheByClient[supabase];
+  if (existing != null) return existing;
+  final created = <int, _TeamFideRatings?>{};
+  _teamFideRatingsCacheByClient[supabase] = created;
+  return created;
+}
+
+int? _parsePositiveRating(Object? raw) {
   if (raw is int && raw > 0) return raw;
   if (raw is num && raw > 0) return raw.round();
   if (raw is String) {
@@ -98,7 +118,7 @@ int? _ratingFromChessPlayerRow(
 ///
 /// 1. Resolve the rating list of the team's section ([teamRatingPool])
 /// 2. Batch-load `chess_players` ratings (standard / rapid / blitz) by FIDE id
-/// 3. Per player: TC rating from FIDE → else standings score
+/// 3. Per player: TC rating from FIDE -> else standings score
 /// 4. Mean of positive ratings
 final teamAvgEloProvider = FutureProvider.autoDispose.family<int?, String>((
   ref,
@@ -109,16 +129,16 @@ final teamAvgEloProvider = FutureProvider.autoDispose.family<int?, String>((
 
   TeamStandingModel? team = ref.watch(selectedTeamStandingProvider);
   if (team == null || team.teamName != trimmed) {
-    final standings =
-        ref.watch(selectedTeamStandingsProvider).valueOrNull;
-    if (standings != null) {
-      for (final t in standings) {
-        if (t.teamName == trimmed) {
-          team = t;
-          break;
+    team = ref.watch(
+      selectedTeamStandingsProvider.select((async) {
+        final standings = async.valueOrNull;
+        if (standings == null) return null;
+        for (final t in standings) {
+          if (t.teamName == trimmed) return t;
         }
-      }
-    }
+        return null;
+      }),
+    );
   }
   if (team == null) return null;
 
@@ -160,44 +180,76 @@ final teamAvgEloProvider = FutureProvider.autoDispose.family<int?, String>((
 
   try {
     final supabase = ref.read(supabaseProvider);
-    // Same chunk/timeout policy as standings FIDE enrichment — a single large
-    // inFilter can stall release HTTP without throwing.
-    final byFide = <int, Map<String, dynamic>>{};
-    final unique = fideIds.toSet().toList(growable: false);
-    const chunkSize = kStandingsFideEloInFilterChunkSize;
-
-    Future<void> loadChunks() async {
-      for (var i = 0; i < unique.length; i += chunkSize) {
-        final end =
-            (i + chunkSize < unique.length) ? i + chunkSize : unique.length;
-        final chunk = unique.sublist(i, end);
-        final rows = await supabase
-            .from('chess_players')
-            .select('fideid, rating, rapid_rating, blitz_rating')
-            .inFilter('fideid', chunk);
-        for (final row in rows as List) {
-          final map = Map<String, dynamic>.from(row as Map);
-          final id = map['fideid'];
-          final fideId =
-              id is int
-                  ? id
-                  : id is num
-                  ? id.toInt()
-                  : int.tryParse('$id');
-          if (fideId == null) continue;
-          byFide[fideId] = map;
-        }
+    final cache = _teamFideRatingsCacheFor(supabase);
+    final byFide = <int, _TeamFideRatings>{};
+    final missing = <int>[];
+    final seen = <int>{};
+    for (final id in fideIds) {
+      if (!seen.add(id)) continue;
+      if (cache.containsKey(id)) {
+        final hit = cache[id];
+        if (hit != null) byFide[id] = hit;
+      } else {
+        missing.add(id);
       }
     }
 
-    await loadChunks().timeout(kStandingsFideEloFetchTimeout);
+    if (missing.isNotEmpty) {
+      // Same chunk/timeout policy as standings FIDE enrichment: a single large
+      // inFilter can stall release HTTP without throwing.
+      const chunkSize = kStandingsFideEloInFilterChunkSize;
+
+      Future<void> loadChunks() async {
+        for (var i = 0; i < missing.length; i += chunkSize) {
+          final end = (i + chunkSize < missing.length)
+              ? i + chunkSize
+              : missing.length;
+          final chunk = missing.sublist(i, end);
+          final rows = await supabase
+              .from('chess_players')
+              .select('fideid, rating, rapid_rating, blitz_rating')
+              .inFilter('fideid', chunk);
+          final found = <int>{};
+          for (final row in rows as List) {
+            final map = Map<String, dynamic>.from(row as Map);
+            final id = map['fideid'];
+            final fideId = id is int
+                ? id
+                : id is num
+                ? id.toInt()
+                : int.tryParse('$id');
+            if (fideId == null) continue;
+            final entry = _TeamFideRatings(
+              standard: _parsePositiveRating(map['rating']),
+              rapid: _parsePositiveRating(map['rapid_rating']),
+              blitz: _parsePositiveRating(map['blitz_rating']),
+            );
+            found.add(fideId);
+            byFide[fideId] = entry;
+            cache.remove(fideId);
+            cache[fideId] = entry;
+          }
+          for (final id in chunk) {
+            if (!found.contains(id)) {
+              cache.remove(id);
+              cache[id] = null;
+            }
+          }
+          while (cache.length > _maxCachedTeamFideRatings) {
+            cache.remove(cache.keys.first);
+          }
+        }
+      }
+
+      await loadChunks().timeout(kStandingsFideEloFetchTimeout);
+    }
 
     final ratings = <int>[];
     for (final p in team.players) {
       int? elo;
       final fid = p.fideId;
       if (fid != null && byFide.containsKey(fid)) {
-        elo = _ratingFromChessPlayerRow(byFide[fid]!, bucket);
+        elo = byFide[fid]!.forBucket(bucket);
       }
       elo ??= p.score > 0 ? p.score : null;
       if (elo != null && elo > 0) ratings.add(elo);

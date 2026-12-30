@@ -76,18 +76,19 @@ class ChessUsernamePage extends HookConsumerWidget {
         ? null
         : ref.watch(chessUsernameProvider(owner));
     // Opening the page is a fresh try after one that failed in My Profile.
+    final hasUsernameError = username?.hasError ?? false;
     useEffect(() {
-      if (owner != null && (username?.hasError ?? false)) {
+      if (owner != null && hasUsernameError) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (context.mounted) ref.invalidate(chessUsernameProvider(owner));
         });
       }
       return null;
-    }, [owner]);
+    }, [owner, hasUsernameError]);
     final name = username?.valueOrNull?.username;
     final rewards = owner == null ? null : watchFriendDashboard(ref, owner);
-    final profile = Uri.https('chessever.com', '/@$name');
-    final invite = Uri.https('chessever.com', '/r/$name');
+    final profile = name == null ? null : Uri.https('chessever.com', '/@$name');
+    final invite = name == null ? null : Uri.https('chessever.com', '/r/$name');
 
     Future<void> copy(Uri link, String said) async {
       HapticFeedbackService.selection();
@@ -96,6 +97,7 @@ class ChessUsernamePage extends HookConsumerWidget {
     }
 
     Future<void> view() async {
+      if (profile == null) return;
       try {
         if (await launchUrl(profile, mode: LaunchMode.externalApplication)) {
           return;
@@ -167,7 +169,9 @@ class ChessUsernamePage extends HookConsumerWidget {
                       onRetry: () =>
                           ref.invalidate(chessUsernameProvider(owner)),
                       onView: view,
-                      onShare: (button) => share(button, '$profile'),
+                      onShare: (button) {
+                        if (profile != null) share(button, '$profile');
+                      },
                     ),
                     if (rewards != null) ...[
                       SizedBox(height: 14.h),
@@ -176,17 +180,17 @@ class ChessUsernamePage extends HookConsumerWidget {
                       InviteCard(
                         joined: rewards['joined'] as int,
                         points: rewards['balance'] as int,
-                        onInvite: name == null
+                        onInvite: invite == null
                             ? null
                             : (button) => share(
                                 button,
                                 'I use ChessEver to follow live chess '
                                 'tournaments. Join me here: $invite',
                               ),
-                        onCopy: name == null
+                        onCopy: invite == null
                             ? null
                             : () => copy(invite, 'Invite link copied'),
-                        onShowCode: name == null
+                        onShowCode: invite == null || name == null
                             ? null
                             : () => showInviteCode(
                                 context,
@@ -321,6 +325,9 @@ class _UsernameCard extends StatelessWidget {
 class _UsernameDialog extends HookConsumerWidget {
   const _UsernameDialog({required this.owner, required this.name});
 
+  static final _leadingAtRegex = RegExp(r'^@');
+  static final _usernameRegex = RegExp(r'^[a-z][a-z0-9_]{2,23}$');
+
   final String owner;
   final String name;
 
@@ -332,10 +339,10 @@ class _UsernameDialog extends HookConsumerWidget {
     final problem = useState<String?>(null);
     useListenable(input);
     final typed = input.text.trim().toLowerCase().replaceFirst(
-      RegExp(r'^@'),
+      _leadingAtRegex,
       '',
     );
-    final wellFormed = RegExp(r'^[a-z][a-z0-9_]{2,23}$').hasMatch(typed);
+    final wellFormed = _usernameRegex.hasMatch(typed);
     final canSave = wellFormed && typed != name && !saving.value;
     final warning =
         problem.value ??

@@ -249,6 +249,15 @@ int? _integer(dynamic value) =>
     ? value.toInt()
     : null;
 
+final _chessResultsHostRegex = RegExp(
+  r'^(?:s[1-9]\.)?chess-results\.com$',
+  caseSensitive: false,
+);
+final _chessResultsPathRegex = RegExp(
+  r'^/tnr(\d+)\.aspx$',
+  caseSensitive: false,
+);
+
 String? _eventId(dynamic value, {dynamic source = 'chess-results'}) {
   if (source == 'info64') return info64EventUrl(value, team: true);
   if (value is! String) return null;
@@ -257,14 +266,8 @@ String? _eventId(dynamic value, {dynamic source = 'chess-results'}) {
       !['http', 'https'].contains(uri.scheme) ||
       uri.userInfo.isNotEmpty ||
       uri.hasPort ||
-      !RegExp(
-        r'^(?:s[1-9]\.)?chess-results\.com$',
-        caseSensitive: false,
-      ).hasMatch(uri.host)) {
+      !_chessResultsHostRegex.hasMatch(uri.host)) {
     return null;
   }
-  return RegExp(
-    r'^/tnr(\d+)\.aspx$',
-    caseSensitive: false,
-  ).firstMatch(uri.path)?.group(1);
+  return _chessResultsPathRegex.firstMatch(uri.path)?.group(1);
 }

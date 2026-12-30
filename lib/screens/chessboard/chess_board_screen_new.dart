@@ -943,11 +943,18 @@ BoardMoveBadge resolveBoardMoveBadge({
   return BoardMoveBadge(glyphNag: nag);
 }
 
+final _moveSanCheckRegex = RegExp(r'[+#]');
+final _lichessIdRegex = RegExp(r'^[a-zA-Z0-9]{8}$');
+final _lichessUrlRegex = RegExp(r'lichess\.org/([a-zA-Z0-9]{8})(?:[/?#]|$)');
+final _lichessBroadcastRegex = RegExp(
+  r'lichess\.org/broadcast/[^/]+/[^/]+/[a-zA-Z0-9]{8}/([a-zA-Z0-9]{8})',
+);
+
 String _moveSansSignature(List<String> moveSans) {
   // Normalize: strip check indicators (+, #) for consistent signature matching
   // Different PGN parsers may or may not include these symbols
   final normalized = moveSans
-      .map((san) => san.replaceAll(RegExp(r'[+#]'), ''))
+      .map((san) => san.replaceAll(_moveSanCheckRegex, ''))
       .toList();
   return '${normalized.length}:${normalized.join('|')}';
 }
@@ -982,36 +989,27 @@ String? _extractLichessGameId(ChessGame game) {
     game.metadata['Source']?.toString(),
   ];
 
-  // Lichess game IDs are exactly 8 characters. (See /game/export/{gameId})
-  final idRegex = RegExp(r'^[a-zA-Z0-9]{8}$');
-  // Match direct game URLs like https://lichess.org/abcdefgh or /abcdefgh/white
-  final urlRegex = RegExp(r'lichess\.org/([a-zA-Z0-9]{8})(?:[/?#]|$)');
-  // Match broadcast URLs: lichess.org/broadcast/{slug}/{roundSlug}/{roundId}/{gameId}
-  final broadcastRegex = RegExp(
-    r'lichess\.org/broadcast/[^/]+/[^/]+/[a-zA-Z0-9]{8}/([a-zA-Z0-9]{8})',
-  );
-
   for (final candidate in candidates) {
     if (candidate == null || candidate.isEmpty) continue;
     final trimmed = candidate.trim();
 
     // Check broadcast URL first (more specific pattern)
-    final broadcastMatch = broadcastRegex.firstMatch(trimmed);
+    final broadcastMatch = _lichessBroadcastRegex.firstMatch(trimmed);
     if (broadcastMatch != null) {
       return broadcastMatch.group(1);
     }
 
-    if (idRegex.hasMatch(trimmed)) {
+    if (_lichessIdRegex.hasMatch(trimmed)) {
       return trimmed;
     }
-    final match = urlRegex.firstMatch(trimmed);
+    final match = _lichessUrlRegex.firstMatch(trimmed);
     if (match != null) {
       return match.group(1);
     }
   }
 
   final fallbackId = game.gameId.trim();
-  if (idRegex.hasMatch(fallbackId)) {
+  if (_lichessIdRegex.hasMatch(fallbackId)) {
     return fallbackId;
   }
 
@@ -1696,8 +1694,10 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     }
     final visit = widget.swipeCoachingVisit;
     if (visit?.eligible != true || visit?.active != true) {
-      // Not a swipe-lesson visit: board open hands off to the once-only pinch
-      // lesson, which self-gates on its own preferences.
+      // Not a swipe-lesson visit: mark checked so subsequent rebuilds stop
+      // scheduling post-frame walkthrough callbacks, and hand off to the
+      // once-only pinch lesson.
+      _didShowWalkthrough = true;
       if (_walkthroughCheckPending) _requestPinchTutorial();
       _walkthroughCheckPending = false;
       return;
@@ -3881,17 +3881,31 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     final visibleEnd = (_currentPageIndex + 1).clamp(0, liveGames.length - 1);
     final visibleUpdates = <int, GamesTourModel>{};
 
-    // Watch only `game`, so eval and PV updates do not rebuild the whole PageView.
+    // Watch only structural identity fields of `game`, so live clock ticks
+    // on +-1 games never rebuild the root board shell / PageView / VideoHost.
     for (int i = visibleStart; i <= visibleEnd; i++) {
       final game = liveGames[i];
       final params = _createParams(game, i);
 
-      // Only watch game changes - this rarely changes compared to eval/PV updates
-      final gameFromProvider = ref.watch(
-        chessBoardScreenProviderNew(
-          params,
-        ).select((state) => state.valueOrNull?.game),
+      ref.watch(
+        chessBoardScreenProviderNew(params).select((state) {
+          final g = state.valueOrNull?.game;
+          if (g == null) return null;
+          return (
+            g.gameId,
+            g.tourId,
+            g.roundId,
+            g.gameStatus,
+            g.whitePlayer.name,
+            g.blackPlayer.name,
+            g.source,
+          );
+        }),
       );
+      final gameFromProvider = ref
+          .read(chessBoardScreenProviderNew(params))
+          .valueOrNull
+          ?.game;
       if (gameFromProvider != null) {
         visibleUpdates[i] = gameFromProvider;
       }
@@ -7093,10 +7107,44 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
   // dispose (Riverpod forbids `ref` in dispose).
   bool? _prevShouldStream;
   StateController<bool>? _streamNotifier;
+  final ValueNotifier<int> _activeRoundNotifier = ValueNotifier<int>(0);
+  List<_RoundGroup> _currentRoundGroups = const <_RoundGroup>[];
+
+  int _computeActiveRoundIndex(List<_RoundGroup> groups) {
+    if (groups.isEmpty || widget.games.isEmpty) return 0;
+    final position = _scrollController.hasClients
+        ? _scrollController.position
+        : null;
+    final ready =
+        position != null && position.hasPixels && position.hasContentDimensions;
+    final stride = _gameSelectorCardWidth.w + _cardSpacing.w;
+    final leadingPad = _gameStripLeadingPad.w;
+    final lastIndex = widget.games.length - 1;
+
+    final int focusedIndex;
+    if (ready) {
+      final centerX = position.pixels + position.viewportDimension / 2;
+      focusedIndex = stride <= 0
+          ? 0
+          : ((centerX - leadingPad) / stride).floor().clamp(0, lastIndex);
+    } else {
+      focusedIndex = widget.currentGameIndex.clamp(0, lastIndex);
+    }
+    return _activeRoundIndex(groups, focusedIndex);
+  }
+
+  void _onStripScroll() {
+    if (!mounted || _currentRoundGroups.length <= 1) return;
+    final next = _computeActiveRoundIndex(_currentRoundGroups);
+    if (_activeRoundNotifier.value != next) {
+      _activeRoundNotifier.value = next;
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(_onStripScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final notifier = ref.read(shouldStreamProvider.notifier);
@@ -7106,6 +7154,7 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
         notifier.state = true;
       }
       _scrollToCurrent(animate: false);
+      _onStripScroll();
     });
   }
 
@@ -7115,12 +7164,17 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
     if (widget.games.isEmpty) return;
     if (oldWidget.currentGameIndex != widget.currentGameIndex ||
         oldWidget.games.length != widget.games.length) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToCurrent());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToCurrent();
+        _onStripScroll();
+      });
     }
   }
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onStripScroll);
+    _activeRoundNotifier.dispose();
     // Restore the streaming flag to whatever it was before the dropdown opened
     // (false inside the board), pausing the mini-boards again on close. Use the
     // captured notifier (NOT `ref`, which is illegal in dispose) and defer the
@@ -7240,7 +7294,14 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
       widget.games,
       categoryLabels: _categoryLabels,
     );
+    _currentRoundGroups = roundGroups;
     final showTimeline = roundGroups.length > 1;
+    if (showTimeline) {
+      final initialActive = _computeActiveRoundIndex(roundGroups);
+      if (_activeRoundNotifier.value != initialActive) {
+        _activeRoundNotifier.value = initialActive;
+      }
+    }
 
     // Live-game batching — byte-for-byte the Games tab's scheme
     // (`_buildLiveBatchKeys` in games_list_view.dart): group by round, then one
@@ -7356,55 +7417,13 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
                 SizedBox(
                   height: timelineExtent(context),
                   width: widget.dropdownWidth,
-                  child: ListenableBuilder(
-                    listenable: _scrollController,
-                    builder: (context, _) {
-                      // `hasClients` only means a ScrollPosition is attached — it
-                      // can still be pre-layout (no pixels/viewport measured yet),
-                      // where those getters null-check-crash. Guard first.
-                      final position = _scrollController.hasClients
-                          ? _scrollController.position
-                          : null;
-                      final ready =
-                          position != null &&
-                          position.hasPixels &&
-                          position.hasContentDimensions;
-                      final stride = _gameSelectorCardWidth.w + _cardSpacing.w;
-                      final leadingPad = _gameStripLeadingPad.w;
-                      final lastIndex = widget.games.length - 1;
-
-                      // Focused game = the card whose stride-wide region contains
-                      // the viewport center. A floor (region) mapping — not a
-                      // round-to-nearest — so the index changes monotonically and
-                      // flips only once, when the center crosses into the next
-                      // card's region (no boundary oscillation).
-                      final int focusedIndex;
-                      if (ready) {
-                        final centerX =
-                            position.pixels + position.viewportDimension / 2;
-                        focusedIndex = stride <= 0
-                            ? 0
-                            : ((centerX - leadingPad) / stride).floor().clamp(
-                                0,
-                                lastIndex,
-                              );
-                      } else {
-                        focusedIndex = widget.currentGameIndex.clamp(
-                          0,
-                          lastIndex,
-                        );
-                      }
-                      final activeIndex = _activeRoundIndex(
-                        roundGroups,
-                        focusedIndex,
-                      );
-
-                      return _StickyRoundTimeline(
-                        groups: roundGroups,
-                        activeIndex: activeIndex,
-                        onTapRound: _scrollToRoundStart,
-                      );
-                    },
+                  child: ValueListenableBuilder<int>(
+                    valueListenable: _activeRoundNotifier,
+                    builder: (context, activeIndex, _) => _StickyRoundTimeline(
+                      groups: roundGroups,
+                      activeIndex: activeIndex,
+                      onTapRound: _scrollToRoundStart,
+                    ),
                   ),
                 ),
               ],
@@ -12422,6 +12441,35 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
   DateTime? _lastCommentTapTime;
   String? _lastCommentTapId;
 
+  // Cached per-game notation metadata keyed by identical(ChessGame) so stepping
+  // forward/backward across plies skips O(N) string/regex recomputation.
+  ChessGame? _cachedMetaGame;
+  String _cachedSignature = '';
+  List<String> _cachedMainlineSans = const <String>[];
+  String _cachedMoveSansSignature = '';
+  String? _cachedLichessGameId;
+  String? _cachedLichessSiteUrl;
+  String _cachedBoardFingerprint = '';
+  Map<int, LichessMoveAnnotation> _cachedPgnAnnotations =
+      const <int, LichessMoveAnnotation>{};
+
+  ChessGame? _lastConfiguredGame;
+  bool? _lastConfiguredActive;
+  bool? _lastConfiguredFinished;
+
+  void _ensureGameMetadataCached(ChessGame game) {
+    if (identical(_cachedMetaGame, game)) return;
+    _cachedMetaGame = game;
+    _cachedSignature = notationGameSignature(game);
+    final sans = game.mainline.map((move) => move.san).toList(growable: false);
+    _cachedMainlineSans = sans;
+    _cachedMoveSansSignature = _moveSansSignature(sans);
+    _cachedLichessGameId = _extractLichessGameId(game);
+    _cachedLichessSiteUrl = _extractLichessSiteUrl(game);
+    _cachedBoardFingerprint = gameReportFingerprint(game);
+    _cachedPgnAnnotations = pgnClassificationAnnotations(game);
+  }
+
   @override
   void dispose() {
     _scrollController.dispose();
@@ -12465,27 +12513,30 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
       navigatorState.game,
       board: widget.state.game,
     );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      reviewController.configure(
-        game: navigatorState.game,
-        active: isActivePage,
-        // Game Review stays off while the game is live.
-        finished: !liveGame && widget.game.effectiveGameStatus.isFinished,
-        whiteRating: widget.game.whitePlayer.rating,
-        blackRating: widget.game.blackPlayer.rating,
-      );
-    });
-    final signature = notationGameSignature(navigatorState.game);
-    final mainlineSans = navigatorState.game.mainline
-        .map((move) => move.san)
-        .toList();
-    final lichessGameId = _extractLichessGameId(navigatorState.game);
-    final lichessSiteUrl = _extractLichessSiteUrl(navigatorState.game);
-    // Debug: Log extracted Lichess identifiers (silenced — per-frame spam)
-    // debugPrint(
-    //   '🎯 [Notation] Extracted: gameId=$lichessGameId, siteUrl=$lichessSiteUrl, isLive=${navigatorState.game.isLiveGame}, moves=${mainlineSans.length}',
-    // );
+    final finished = !liveGame && widget.game.effectiveGameStatus.isFinished;
+    if (!identical(_lastConfiguredGame, navigatorState.game) ||
+        _lastConfiguredActive != isActivePage ||
+        _lastConfiguredFinished != finished) {
+      _lastConfiguredGame = navigatorState.game;
+      _lastConfiguredActive = isActivePage;
+      _lastConfiguredFinished = finished;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        reviewController.configure(
+          game: navigatorState.game,
+          active: isActivePage,
+          // Game Review stays off while the game is live.
+          finished: finished,
+          whiteRating: widget.game.whitePlayer.rating,
+          blackRating: widget.game.blackPlayer.rating,
+        );
+      });
+    }
+    _ensureGameMetadataCached(navigatorState.game);
+    final signature = _cachedSignature;
+    final mainlineSans = _cachedMainlineSans;
+    final lichessGameId = _cachedLichessGameId;
+    final lichessSiteUrl = _cachedLichessSiteUrl;
     // Lichess's analysis is not even watched on a broadcast game: on a live
     // one each move is a new provider key, and its loading frame rebuilt the
     // notation once more per move for an answer it never uses.
@@ -12496,7 +12547,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
               LichessMoveAnnotationsParams(
                 lichessGameId: lichessGameId,
                 siteUrl: lichessSiteUrl,
-                signature: _moveSansSignature(mainlineSans),
+                signature: _cachedMoveSansSignature,
                 moveSans: mainlineSans,
                 isLiveGame: navigatorState.game.isLiveGame,
               ),
@@ -12505,8 +12556,8 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     final lichessAnnotations =
         lichessAnnotationsAsync?.valueOrNull ??
         const <int, LichessMoveAnnotation>{};
-    // Completed report → classification icons on notation chips without sheet.
-    final boardFingerprint = gameReportFingerprint(navigatorState.game);
+    // Completed report -> classification icons on notation chips without sheet.
+    final boardFingerprint = _cachedBoardFingerprint;
     final reportClassifications = serverVerdictsOnly
         ? const <int, GameMoveClassification>{}
         : reportClassificationsForNotationAttach(
@@ -12516,7 +12567,7 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
     final reportAnnotations = <int, LichessMoveAnnotation>{
       // PGN-carried classifications first: a live report on the same plies is
       // fresher and overwrites them.
-      ...pgnClassificationAnnotations(navigatorState.game),
+      ..._cachedPgnAnnotations,
       for (final entry in reportClassifications.entries)
         entry.key: LichessMoveAnnotation(
           type: _annotationTypeForGameReport(entry.value),

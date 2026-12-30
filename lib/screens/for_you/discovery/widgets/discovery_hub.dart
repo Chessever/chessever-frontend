@@ -313,6 +313,12 @@ class _Portrait extends ConsumerWidget {
           ? flag
           : CachedNetworkImage(
               imageUrl: photo,
+              memCacheWidth:
+                  (MediaQuery.sizeOf(context).width *
+                          0.5 *
+                          MediaQuery.devicePixelRatioOf(context))
+                      .ceil()
+                      .clamp(64, 512),
               fit: BoxFit.cover,
               alignment: const Alignment(0, -0.7),
               fadeInDuration: const Duration(milliseconds: 180),

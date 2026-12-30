@@ -85,7 +85,11 @@ class BoardSettingsBody extends ConsumerWidget {
                 selectedIndex: boardSettings.gamesListViewModeIndex,
                 onModeSelected: (index) {
                   trackPersist(
-                    settingChanged('games_list_view_mode_index', index, boardNotifier.setGamesListViewModeIndex(index)),
+                    settingChanged(
+                      'games_list_view_mode_index',
+                      index,
+                      boardNotifier.setGamesListViewModeIndex(index),
+                    ),
                   );
                 },
               ),
@@ -97,7 +101,13 @@ class BoardSettingsBody extends ConsumerWidget {
         _BoardThemePickerCard(
           currentIndex: boardSettings.boardThemeIndex,
           onThemeSelected: (index) {
-            trackPersist(settingChanged('board_theme_index', index, boardNotifier.setBoardThemeIndex(index)));
+            trackPersist(
+              settingChanged(
+                'board_theme_index',
+                index,
+                boardNotifier.setBoardThemeIndex(index),
+              ),
+            );
           },
         ),
         SizedBox(height: 18.h),
@@ -105,7 +115,13 @@ class BoardSettingsBody extends ConsumerWidget {
         _PieceSetPickerCard(
           currentIndex: boardSettings.pieceStyleIndex,
           onPieceSetSelected: (index) {
-            trackPersist(settingChanged('piece_set_index', index, boardNotifier.setPieceSetIndex(index)));
+            trackPersist(
+              settingChanged(
+                'piece_set_index',
+                index,
+                boardNotifier.setPieceSetIndex(index),
+              ),
+            );
           },
         ),
         SizedBox(height: 18.h),
@@ -140,7 +156,13 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(settingChanged('sound', value, boardNotifier.toggleSound(value)));
+                  trackPersist(
+                    settingChanged(
+                      'sound',
+                      value,
+                      boardNotifier.toggleSound(value),
+                    ),
+                  );
                 },
               ),
             ],
@@ -203,7 +225,13 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(settingChanged('figurine', value, boardNotifier.toggleFigurine(value)));
+                  trackPersist(
+                    settingChanged(
+                      'figurine',
+                      value,
+                      boardNotifier.toggleFigurine(value),
+                    ),
+                  );
                 },
               ),
             ],
@@ -241,7 +269,13 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(settingChanged('show_coordinates', value, boardNotifier.toggleShowCoordinates(value)));
+                  trackPersist(
+                    settingChanged(
+                      'show_coordinates',
+                      value,
+                      boardNotifier.toggleShowCoordinates(value),
+                    ),
+                  );
                 },
               ),
             ],
@@ -279,7 +313,13 @@ class BoardSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(settingChanged('raw_pgn_mode', value, boardNotifier.toggleRawPgnMode(value)));
+                  trackPersist(
+                    settingChanged(
+                      'raw_pgn_mode',
+                      value,
+                      boardNotifier.toggleRawPgnMode(value),
+                    ),
+                  );
                 },
               ),
             ],
@@ -334,7 +374,13 @@ class AutoPinSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(settingChanged('favorite_players_auto_pin', value, notifier.setFavoritePlayersAutoPin(value)));
+                  trackPersist(
+                    settingChanged(
+                      'favorite_players_auto_pin',
+                      value,
+                      notifier.setFavoritePlayersAutoPin(value),
+                    ),
+                  );
                 },
               ),
             ],
@@ -371,7 +417,13 @@ class AutoPinSettingsBody extends ConsumerWidget {
                 thumbColor: settingsSwitchThumb(context),
                 trackColor: settingsSwitchTrack(context),
                 onChanged: (value) {
-                  trackPersist(settingChanged('countrymen_auto_pin', value, notifier.setCountrymenAutoPin(value)));
+                  trackPersist(
+                    settingChanged(
+                      'countrymen_auto_pin',
+                      value,
+                      notifier.setCountrymenAutoPin(value),
+                    ),
+                  );
                 },
               ),
             ],
@@ -556,12 +608,20 @@ class _BoardThemeGallerySheet extends StatefulWidget {
 }
 
 class _BoardThemeGallerySheetState extends State<_BoardThemeGallerySheet> {
+  late final ScrollController _scrollController;
   late int _selectedIndex;
 
   @override
   void initState() {
     super.initState();
+    _scrollController = ScrollController();
     _selectedIndex = widget.currentIndex;
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   @override
@@ -628,9 +688,11 @@ class _BoardThemeGallerySheetState extends State<_BoardThemeGallerySheet> {
           ),
           Expanded(
             child: Scrollbar(
+              controller: _scrollController,
               thumbVisibility: true,
               radius: Radius.circular(4.br),
               child: GridView.builder(
+                controller: _scrollController,
                 padding: EdgeInsets.only(
                   left: 16.sp,
                   right: 16.sp,
@@ -650,10 +712,7 @@ class _BoardThemeGallerySheetState extends State<_BoardThemeGallerySheet> {
                   return _BoardThemeGridItem(
                     theme: theme,
                     isSelected: isSelected,
-                    onTap: () {
-                      setState(() => _selectedIndex = index);
-                      widget.onThemeSelected(index);
-                    },
+                    onTap: () => widget.onThemeSelected(index),
                   );
                 },
               ),
@@ -704,37 +763,29 @@ class _BoardThemeGridItem extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: EdgeInsets.all(4.sp),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    return Container(
-                      width: constraints.maxWidth,
-                      height: constraints.maxHeight,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8.br),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.2),
-                            blurRadius: 4,
-                            offset: const Offset(0, 2),
-                          ),
-                        ],
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8.br),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.2),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
                       ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8.br),
-                        child: CustomPaint(
-                          size: Size(
-                            constraints.maxWidth,
-                            constraints.maxHeight,
-                          ),
-                          painter: _BoardThemePreviewPainter(
-                            lightColor: theme.colorScheme.lightSquare,
-                            darkColor: theme.colorScheme.darkSquare,
-                            gridSize: 4,
-                          ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8.br),
+                    child: SizedBox.expand(
+                      child: CustomPaint(
+                        painter: _BoardThemePreviewPainter(
+                          lightColor: theme.colorScheme.lightSquare,
+                          darkColor: theme.colorScheme.darkSquare,
+                          gridSize: 4,
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -743,8 +794,9 @@ class _BoardThemeGridItem extends StatelessWidget {
               child: Text(
                 theme.name,
                 style: AppTypography.textXsRegular.copyWith(
-                  color:
-                      isSelected ? context.colors.accentText : context.colors.textPrimary,
+                  color: isSelected
+                      ? context.colors.accentText
+                      : context.colors.textPrimary,
                   fontSize: 10.f,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                 ),
@@ -779,19 +831,20 @@ class _BoardThemePreviewPainter extends CustomPainter {
     final lightPaint = Paint()..color = lightColor;
     final darkPaint = Paint()..color = darkColor;
 
+    canvas.drawRect(Offset.zero & size, lightPaint);
     for (int row = 0; row < gridSize; row++) {
       for (int col = 0; col < gridSize; col++) {
-        final isLight = (row + col) % 2 == 0;
-        final paint = isLight ? lightPaint : darkPaint;
-        canvas.drawRect(
-          Rect.fromLTWH(
-            col * cellWidth,
-            row * cellHeight,
-            cellWidth,
-            cellHeight,
-          ),
-          paint,
-        );
+        if ((row + col).isOdd) {
+          canvas.drawRect(
+            Rect.fromLTWH(
+              col * cellWidth,
+              row * cellHeight,
+              cellWidth,
+              cellHeight,
+            ),
+            darkPaint,
+          );
+        }
       }
     }
   }
@@ -901,8 +954,13 @@ class _PieceSetPickerCard extends StatelessWidget {
                           child: Padding(
                             padding: EdgeInsets.all(4.sp),
                             child: Image(
-                              image:
-                                  currentPieceSet.assets[PieceKind.whiteKing]!,
+                              image: ResizeImage.resizeIfNeeded(
+                                (28.w * MediaQuery.devicePixelRatioOf(context))
+                                    .ceil()
+                                    .clamp(1, 256),
+                                null,
+                                currentPieceSet.assets[PieceKind.whiteKing]!,
+                              ),
                               fit: BoxFit.contain,
                             ),
                           ),
@@ -911,8 +969,13 @@ class _PieceSetPickerCard extends StatelessWidget {
                           child: Padding(
                             padding: EdgeInsets.all(4.sp),
                             child: Image(
-                              image:
-                                  currentPieceSet.assets[PieceKind.blackQueen]!,
+                              image: ResizeImage.resizeIfNeeded(
+                                (28.w * MediaQuery.devicePixelRatioOf(context))
+                                    .ceil()
+                                    .clamp(1, 256),
+                                null,
+                                currentPieceSet.assets[PieceKind.blackQueen]!,
+                              ),
                               fit: BoxFit.contain,
                             ),
                           ),
@@ -990,17 +1053,42 @@ class _PieceSetGallerySheet extends StatefulWidget {
 }
 
 class _PieceSetGallerySheetState extends State<_PieceSetGallerySheet> {
+  late final ScrollController _scrollController;
   late int _selectedIndex;
 
   @override
   void initState() {
     super.initState();
+    _scrollController = ScrollController();
     _selectedIndex = widget.currentIndex;
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final sheetWidth =
+        ResponsiveHelper.bottomSheetConstraints?.maxWidth ??
+        MediaQuery.sizeOf(context).width;
+    final effectiveWidth = sheetWidth.clamp(
+      0.0,
+      MediaQuery.sizeOf(context).width,
+    );
+    final cellInnerWidth = ((effectiveWidth - 32.sp - 36.sp) / 4 - 12.sp).clamp(
+      24.0,
+      256.0,
+    );
+    final kingCacheWidth = (cellInnerWidth * dpr).ceil().clamp(1, 512);
+    final smallPieceCacheWidth = (cellInnerWidth * dpr / 2).ceil().clamp(
+      1,
+      256,
+    );
 
     // Frosted glass toned to the surface it used to be painted on.
     return GlassSheet(
@@ -1062,9 +1150,11 @@ class _PieceSetGallerySheetState extends State<_PieceSetGallerySheet> {
           ),
           Expanded(
             child: Scrollbar(
+              controller: _scrollController,
               thumbVisibility: true,
               radius: Radius.circular(4.br),
               child: GridView.builder(
+                controller: _scrollController,
                 padding: EdgeInsets.only(
                   left: 16.sp,
                   right: 16.sp,
@@ -1084,10 +1174,9 @@ class _PieceSetGallerySheetState extends State<_PieceSetGallerySheet> {
                   return _PieceSetGridItem(
                     pieceSet: pieceSet,
                     isSelected: isSelected,
-                    onTap: () {
-                      setState(() => _selectedIndex = index);
-                      widget.onPieceSetSelected(index);
-                    },
+                    kingCacheWidth: kingCacheWidth,
+                    smallPieceCacheWidth: smallPieceCacheWidth,
+                    onTap: () => widget.onPieceSetSelected(index),
                   );
                 },
               ),
@@ -1103,11 +1192,15 @@ class _PieceSetGridItem extends StatelessWidget {
   const _PieceSetGridItem({
     required this.pieceSet,
     required this.isSelected,
+    required this.kingCacheWidth,
+    required this.smallPieceCacheWidth,
     required this.onTap,
   });
 
   final PieceSet pieceSet;
   final bool isSelected;
+  final int kingCacheWidth;
+  final int smallPieceCacheWidth;
   final VoidCallback onTap;
 
   @override
@@ -1139,64 +1232,48 @@ class _PieceSetGridItem extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: EdgeInsets.all(6.sp),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final dpr = MediaQuery.devicePixelRatioOf(context);
-                    final kingCacheWidth =
-                        (constraints.maxWidth * dpr)
-                            .ceil()
-                            .clamp(1, 512)
-                            .toInt();
-                    final smallPieceCacheWidth =
-                        (constraints.maxWidth * dpr / 2)
-                            .ceil()
-                            .clamp(1, 256)
-                            .toInt();
-
-                    return Column(
-                      children: [
-                        Expanded(
-                          flex: 3,
-                          child: Image(
-                            image: ResizeImage.resizeIfNeeded(
-                              kingCacheWidth,
-                              null,
-                              pieceSet.assets[PieceKind.whiteKing]!,
+                child: Column(
+                  children: [
+                    Expanded(
+                      flex: 3,
+                      child: Image(
+                        image: ResizeImage.resizeIfNeeded(
+                          kingCacheWidth,
+                          null,
+                          pieceSet.assets[PieceKind.whiteKing]!,
+                        ),
+                        fit: BoxFit.contain,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Expanded(
+                      flex: 2,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Image(
+                              image: ResizeImage.resizeIfNeeded(
+                                smallPieceCacheWidth,
+                                null,
+                                pieceSet.assets[PieceKind.blackQueen]!,
+                              ),
+                              fit: BoxFit.contain,
                             ),
-                            fit: BoxFit.contain,
                           ),
-                        ),
-                        SizedBox(height: 2.h),
-                        Expanded(
-                          flex: 2,
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Image(
-                                  image: ResizeImage.resizeIfNeeded(
-                                    smallPieceCacheWidth,
-                                    null,
-                                    pieceSet.assets[PieceKind.blackQueen]!,
-                                  ),
-                                  fit: BoxFit.contain,
-                                ),
+                          Expanded(
+                            child: Image(
+                              image: ResizeImage.resizeIfNeeded(
+                                smallPieceCacheWidth,
+                                null,
+                                pieceSet.assets[PieceKind.whiteKnight]!,
                               ),
-                              Expanded(
-                                child: Image(
-                                  image: ResizeImage.resizeIfNeeded(
-                                    smallPieceCacheWidth,
-                                    null,
-                                    pieceSet.assets[PieceKind.whiteKnight]!,
-                                  ),
-                                  fit: BoxFit.contain,
-                                ),
-                              ),
-                            ],
+                              fit: BoxFit.contain,
+                            ),
                           ),
-                        ),
-                      ],
-                    );
-                  },
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -1214,8 +1291,9 @@ class _PieceSetGridItem extends StatelessWidget {
               child: Text(
                 pieceSet.label,
                 style: AppTypography.textXsRegular.copyWith(
-                  color:
-                      isSelected ? context.colors.accentText : context.colors.textPrimary,
+                  color: isSelected
+                      ? context.colors.accentText
+                      : context.colors.textPrimary,
                   fontSize: 9.f,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                 ),
@@ -1294,8 +1372,9 @@ class _ViewModeSelector extends StatelessWidget {
                 : Colors.transparent,
             borderRadius: BorderRadius.circular(8.br),
             border: Border.all(
-              color:
-                  isSelected ? context.colors.accentText : Colors.transparent,
+              color: isSelected
+                  ? context.colors.accentText
+                  : Colors.transparent,
               width: isSelected ? 1.5 : 1.0,
             ),
             boxShadow: isSelected && !context.isLightTheme
@@ -1337,7 +1416,6 @@ class _ViewModeSelector extends StatelessWidget {
 
 /// Quiet ink for copy sitting on a recessed well. Dark keeps tertiary; on
 /// paper tertiary reads 3.8:1 against the well, so it steps up to secondary.
-Color _wellInk(BuildContext context) =>
-    context.isLightTheme
-        ? context.colors.textSecondary
-        : context.colors.textTertiary;
+Color _wellInk(BuildContext context) => context.isLightTheme
+    ? context.colors.textSecondary
+    : context.colors.textTertiary;

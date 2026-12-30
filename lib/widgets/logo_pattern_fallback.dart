@@ -29,7 +29,21 @@ class LogoPatternFallback extends StatelessWidget {
       color: Colors.black,
       child: Opacity(
         opacity: opacity,
-        child: Image.asset(PngAsset.newAppLogo, fit: BoxFit.cover),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+            final logicalWidth =
+                constraints.hasBoundedWidth && constraints.maxWidth > 0
+                    ? constraints.maxWidth
+                    : MediaQuery.sizeOf(context).width;
+            final cacheWidth = (logicalWidth * dpr).ceil().clamp(1, 1024);
+            return Image.asset(
+              PngAsset.newAppLogo,
+              fit: BoxFit.cover,
+              cacheWidth: cacheWidth,
+            );
+          },
+        ),
       ),
     );
 

@@ -16,9 +16,11 @@ import 'package:flutter/material.dart';
   String stage = '',
 }) {
   GamesTourModel? game;
-  for (final row in match.games) {
+  // The last one that can be read, looked for from the end.
+  for (final row in match.games.reversed) {
     try {
       game = GamesTourModel.fromGameIndex(row);
+      break;
     } catch (_) {
       // A game without its two players yet.
     }

@@ -600,7 +600,9 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
 
   /// Refresh favorites from Supabase
   Future<void> refresh() async {
-    state = const AsyncValue.loading();
+    state = const AsyncValue<List<FavoriteEvent>>.loading().copyWithPrevious(
+      state,
+    );
     state = await AsyncValue.guard(() => _loadFavorites());
   }
 

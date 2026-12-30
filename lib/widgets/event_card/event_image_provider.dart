@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
@@ -35,11 +36,61 @@ void _lookUpAgainLater(Ref<Object?> ref) {
   ref.onDispose(retry.cancel);
 }
 
+const int _maxEventImageCacheEntries = 250;
+const Duration _eventImageCacheKeepAlive = Duration(minutes: 10);
+
+class _BoundedLruCache<V> {
+  final LinkedHashMap<String, V> _entries = LinkedHashMap<String, V>();
+
+  V? get(String key) {
+    final value = _entries.remove(key);
+    if (value != null) _entries[key] = value;
+    return value;
+  }
+
+  void put(String key, V value) {
+    _entries.remove(key);
+    _entries[key] = value;
+    while (_entries.length > _maxEventImageCacheEntries) {
+      _entries.remove(_entries.keys.first);
+    }
+  }
+}
+
+final _eventImageLruProvider = Provider<_BoundedLruCache<EventImageData>>(
+  (_) => _BoundedLruCache<EventImageData>(),
+);
+final _onlineCoverLruProvider = Provider<_BoundedLruCache<String>>(
+  (_) => _BoundedLruCache<String>(),
+);
+
+void _keepAliveWithExpiry(Ref<Object?> ref) {
+  final link = ref.keepAlive();
+  Timer? expiry;
+  ref.onCancel(() {
+    expiry?.cancel();
+    expiry = Timer(_eventImageCacheKeepAlive, link.close);
+  });
+  ref.onResume(() {
+    expiry?.cancel();
+    expiry = null;
+  });
+  ref.onDispose(() {
+    expiry?.cancel();
+  });
+}
+
 /// Fetches the image URL and fallback country for a group broadcast event
 /// Returns the first tour's image from the tours table, or a country code
 /// derived from location or dominant player federation if no image exists
 final eventImageProvider = FutureProvider.autoDispose
     .family<EventImageData, String>((ref, groupBroadcastId) async {
+      final cache = ref.read(_eventImageLruProvider);
+      final cached = cache.get(groupBroadcastId);
+      if (cached != null) {
+        _keepAliveWithExpiry(ref);
+        return cached;
+      }
       try {
         final tourRepo = ref.read(tourRepositoryProvider);
         final tours = await tourRepo
@@ -54,8 +105,10 @@ final eventImageProvider = FutureProvider.autoDispose
 
         // If any sibling tour has an image, use it for the whole event.
         if (imageUrl != null) {
-          ref.keepAlive();
-          return EventImageData(imageUrl: imageUrl);
+          final data = EventImageData(imageUrl: imageUrl);
+          cache.put(groupBroadcastId, data);
+          _keepAliveWithExpiry(ref);
+          return data;
         }
 
         final fallback = EventImageData(
@@ -65,7 +118,8 @@ final eventImageProvider = FutureProvider.autoDispose
           ),
         );
         if (fallback.hasVisual) {
-          ref.keepAlive();
+          cache.put(groupBroadcastId, fallback);
+          _keepAliveWithExpiry(ref);
         }
         return fallback;
       } catch (e) {
@@ -83,13 +137,22 @@ final eventImageProvider = FutureProvider.autoDispose
 /// card then draws its neutral artwork, never a flag.
 final onlineEventCoverProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, tourSlug) async {
+      final cache = ref.read(_onlineCoverLruProvider);
+      final cached = cache.get(tourSlug);
+      if (cached != null) {
+        _keepAliveWithExpiry(ref);
+        return cached;
+      }
       try {
         final tours = await ref
             .read(tourRepositoryProvider)
             .getToursBySlugs([tourSlug])
             .timeout(_lookupTimeout);
         final image = _firstImageUrl(tours);
-        if (image != null) ref.keepAlive();
+        if (image != null) {
+          cache.put(tourSlug, image);
+          _keepAliveWithExpiry(ref);
+        }
         return image;
       } catch (e) {
         debugPrint('[EventImageProvider] No cover for $tourSlug: $e');

@@ -70,13 +70,28 @@ EventPlayAhead resolveEventPlayAhead({
   );
 }
 
+/// The same answer from [event]'s own dates, for the moment before its page
+/// has loaded: "not known yet" must never read as "nothing more is played",
+/// or the bar opens on one mark and swaps it for another.
+EventPlayAhead _seedEventPlayAhead(GroupBroadcast? event, DateTime now) =>
+    resolveEventPlayAhead(
+      rounds: const [],
+      lastDays: [?event?.dateStart, ?event?.dateEnd],
+      now: now,
+    );
+
 /// How often the clock is looked at again: a round's start passes with
 /// nothing else to say so.
 const Duration _clockCheckInterval = Duration(minutes: 1);
 
 final eventPlayAheadProvider = Provider.autoDispose<EventPlayAhead>((ref) {
   final detail = ref.watch(tourDetailScreenProvider).valueOrNull;
-  if (detail == null) return (more: false, round: null, startsAt: null);
+  if (detail == null) {
+    return _seedEventPlayAhead(
+      ref.watch(selectedBroadcastModelProvider),
+      DateTime.now(),
+    );
+  }
   final combined = ref.watch(combinedCategorySelectedProvider);
   final tourIds = combined
       ? ref.watch(combinedCategoriesProvider).tourIds.toSet()

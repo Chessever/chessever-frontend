@@ -10,6 +10,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
@@ -29,45 +30,111 @@ double Function(int place) performanceLane(
 }
 
 /// The Place tab: the place after every round, first on the left, with that
-/// round's game beside it.
+/// round's game beside it. A sliver so the opponent lanes below mount rows
+/// lazily as the reader scrolls.
 class PerformancePath extends StatelessWidget {
   const PerformancePath({
     super.key,
     required this.story,
     required this.actions,
     required this.now,
+    this.availableWidth,
   });
 
   final PerformanceStory story;
   final PerformanceActions actions;
   final DateTime now;
+  final double? availableWidth;
+
+  static List<PerformanceGame> _laneGames(
+    PerformanceStory story,
+    double score,
+  ) {
+    final seen = <String>{};
+    return [
+      for (final game in story.games)
+        if (game.counts &&
+            game.score == score &&
+            game.opponentEntry != null &&
+            seen.add(performancePlainName(game.opponent.name)))
+          game,
+    ]..sort((a, b) => a.opponentEntry!.place.compareTo(b.opponentEntry!.place));
+  }
 
   @override
-  Widget build(BuildContext context) => CappedTextScale(
-    maxScale: 1.15,
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: performanceColumn),
-        child: LayoutBuilder(
-          builder: (context, box) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(height: 4.sp),
-              _Map(
-                story: story,
-                actions: actions,
-                now: now,
-                width: box.maxWidth,
+  Widget build(BuildContext context) {
+    final lanes = [
+      ('Beat', _laneGames(story, 1)),
+      ('Drew with', _laneGames(story, .5)),
+      ('Lost to', _laneGames(story, 0)),
+    ];
+    final hasLanes = lanes.any((lane) => lane.$2.isNotEmpty);
+    final maxLaneRows = hasLanes
+        ? lanes.fold(0, (most, lane) => math.max(most, lane.$2.length))
+        : 0;
+
+    final width = math.min(
+      availableWidth ?? MediaQuery.sizeOf(context).width,
+      performanceColumn,
+    );
+    return CappedTextScale(
+      maxScale: 1.15,
+      child: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Center(
+              child: SizedBox(
+                width: width,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(height: 4.sp),
+                    _Map(
+                      story: story,
+                      actions: actions,
+                      now: now,
+                      width: width,
+                    ),
+                    _End(story: story),
+                    if (hasLanes) _LanesHeader(lanes: lanes),
+                  ],
+                ),
               ),
-              _End(story: story),
-              _Lanes(story: story, actions: actions),
-              PerformanceLinks(actions: actions),
-            ],
+            ),
           ),
-        ),
+          if (maxLaneRows > 0)
+            SliverList.builder(
+              itemCount: maxLaneRows,
+              itemBuilder: (context, rowIndex) => Center(
+                child: SizedBox(
+                  width: width,
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20.sp),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (final (colIndex, (_, games)) in lanes.indexed) ...[
+                          if (colIndex > 0) SizedBox(width: 12.sp),
+                          Expanded(
+                            child: rowIndex < games.length
+                                ? _LanePerson(
+                                    game: games[rowIndex],
+                                    actions: actions,
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          SliverToBoxAdapter(child: PerformanceLinks(actions: actions)),
+        ],
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _Map extends StatelessWidget {
@@ -152,14 +219,18 @@ class _Map extends StatelessWidget {
       child: Stack(
         children: [
           Positioned.fill(
-            child: CustomPaint(
-              painter: PerformancePathPainter(
-                points: points,
-                color: line,
-                stroke: 2.5 * u,
-                turns: [for (var i = 0; i < steps.length; i++) start + row * i],
-                bend: 10 * u,
-                tail: showsNext ? 18 * u : 0,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: PerformancePathPainter(
+                  points: points,
+                  color: line,
+                  stroke: 2.5 * u,
+                  turns: [
+                    for (var i = 0; i < steps.length; i++) start + row * i,
+                  ],
+                  bend: 10 * u,
+                  tail: showsNext ? 18 * u : 0,
+                ),
               ),
             ),
           ),
@@ -456,6 +527,9 @@ class _Next extends StatelessWidget {
   }
 }
 
+final _weekdayFormat = DateFormat('EEEE');
+final _monthDayFormat = DateFormat('MMMM d');
+
 /// "Today at 3:00 PM", "Tomorrow at 15:00", "Friday at 3:00 PM".
 String performanceWhen(BuildContext context, DateTime at, DateTime now) {
   final here = now.toLocal();
@@ -468,8 +542,8 @@ String performanceWhen(BuildContext context, DateTime at, DateTime now) {
   return switch (days) {
     0 => 'Today at $clock',
     1 => 'Tomorrow at $clock',
-    < 7 => '${DateFormat('EEEE').format(at)} at $clock',
-    _ => '${DateFormat('MMMM d').format(at)} at $clock',
+    < 7 => '${_weekdayFormat.format(at)} at $clock',
+    _ => '${_monthDayFormat.format(at)} at $clock',
   };
 }
 
@@ -532,11 +606,12 @@ class PerformancePathPainter extends CustomPainter {
     canvas.drawPath(path, paint);
     if (tail <= 0) return;
     final from = points.last;
+    final dotPaint = Paint()..color = color;
     for (var d = 0.0; d <= tail; d += stroke * 3) {
       canvas.drawCircle(
         Offset(from.dx, from.dy + 26 * stroke / 2.5 + d),
         stroke / 2,
-        Paint()..color = color,
+        dotPaint,
       );
     }
   }
@@ -547,10 +622,8 @@ class PerformancePathPainter extends CustomPainter {
       old.stroke != stroke ||
       old.tail != tail ||
       old.bend != bend ||
-      old.points.length != points.length ||
-      [
-        for (var i = 0; i < points.length; i++) old.points[i] != points[i],
-      ].any((changed) => changed);
+      !listEquals(old.points, points) ||
+      !listEquals(old.turns, turns);
 }
 
 class _End extends StatelessWidget {
@@ -609,31 +682,15 @@ class _End extends StatelessWidget {
   }
 }
 
-/// Who was beaten, who was not: the strongest finishers first.
-class _Lanes extends StatelessWidget {
-  const _Lanes({required this.story, required this.actions});
+/// Column headers for who was beaten, drawn, or lost to; rows render lazily
+/// below via [SliverList.builder].
+class _LanesHeader extends StatelessWidget {
+  const _LanesHeader({required this.lanes});
 
-  final PerformanceStory story;
-  final PerformanceActions actions;
+  final List<(String, List<PerformanceGame>)> lanes;
 
   @override
   Widget build(BuildContext context) {
-    List<PerformanceGame> of(double score) {
-      final seen = <String>{};
-      return [
-        for (final game in story.games)
-          if (game.counts &&
-              game.score == score &&
-              game.opponentEntry != null &&
-              seen.add(performancePlainName(game.opponent.name)))
-            game,
-      ]..sort(
-        (a, b) => a.opponentEntry!.place.compareTo(b.opponentEntry!.place),
-      );
-    }
-
-    final lanes = [('Beat', of(1)), ('Drew with', of(.5)), ('Lost to', of(0))];
-    if (lanes.every((lane) => lane.$2.isEmpty)) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(20.sp, 28.sp, 20.sp, 0),
       child: Row(
@@ -664,7 +721,6 @@ class _Lanes extends StatelessWidget {
                     thickness: .7,
                     color: context.colors.divider,
                   ),
-                  for (final game in games) _person(context, game),
                 ],
               ),
             ),
@@ -673,8 +729,16 @@ class _Lanes extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _person(BuildContext context, PerformanceGame game) => Semantics(
+class _LanePerson extends StatelessWidget {
+  const _LanePerson({required this.game, required this.actions});
+
+  final PerformanceGame game;
+  final PerformanceActions actions;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
     button: true,
     label: '${game.opponent.name}, ${storyPlace(game.opponentEntry!.place)}',
     excludeSemantics: true,

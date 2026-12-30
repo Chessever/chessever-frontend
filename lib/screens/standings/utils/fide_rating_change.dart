@@ -81,10 +81,12 @@ String? scorecardFormatForGame(
 /// board that was simply not relayed looks the same otherwise. The
 /// tournament list loads the PGN of both kinds of row (`tourIndexNeedsPgn`),
 /// which also catches a played game whose stored position never left move 1.
+final _fenSpacesRegex = RegExp(r'\s+');
+
 bool isUnplayedGame(GamesTourModel game) {
   if (game.isDoubleForfeit) return true;
   if (!game.gameStatus.isFinished) return false;
-  final fen = game.fen?.trim().split(RegExp(r'\s+'));
+  final fen = game.fen?.trim().split(_fenSpacesRegex);
   final fullMove = fen != null && fen.length >= 6 ? int.tryParse(fen[5]) : null;
   // Both sides have moved: rated, whatever word the termination carries.
   if (fullMove != null && fullMove >= 2) return false;

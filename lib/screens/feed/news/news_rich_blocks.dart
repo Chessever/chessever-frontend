@@ -336,6 +336,10 @@ class NewsYoutubeCard extends StatelessWidget {
                   child: CachedNetworkImage(
                     imageUrl: 'https://i.ytimg.com/vi/$videoId/hqdefault.jpg',
                     fit: BoxFit.cover,
+                    memCacheWidth:
+                        (MediaQuery.sizeOf(context).width *
+                                MediaQuery.devicePixelRatioOf(context))
+                            .ceil(),
                     placeholder: (context, _) =>
                         ColoredBox(color: colors.surface),
                     errorWidget: (context, _, _) =>

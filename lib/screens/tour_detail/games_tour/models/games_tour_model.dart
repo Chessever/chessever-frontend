@@ -601,15 +601,30 @@ class GamesTourModel {
   bool get hasStarted => lastMove != null && lastMove!.isNotEmpty;
 
   Side? get activePlayer {
-    if (fen == null || fen!.isEmpty) return Side.white; // Default to white
+    final raw = fen;
+    if (raw == null || raw.isEmpty) return Side.white; // Default to white
 
-    try {
-      final setup = Setup.parseFen(fen!);
-      return setup.turn;
-    } catch (e) {
-      // Fallback if FEN is invalid
-      return null;
+    final len = raw.length;
+    var i = 0;
+    while (i < len && raw.codeUnitAt(i) <= 0x20) {
+      i++;
     }
+    final space = raw.indexOf(' ', i);
+    if (space < 0) return null;
+
+    var turnIndex = space + 1;
+    while (turnIndex < len && raw.codeUnitAt(turnIndex) == 0x20) {
+      turnIndex++;
+    }
+    if (turnIndex >= len) return null;
+
+    final nextIndex = turnIndex + 1;
+    if (nextIndex < len && raw.codeUnitAt(nextIndex) > 0x20) return null;
+
+    final ch = raw.codeUnitAt(turnIndex);
+    if (ch == 0x77) return Side.white; // 'w'
+    if (ch == 0x62) return Side.black; // 'b'
+    return null;
   }
 
   /// The entered result, or before there is one, what the board itself

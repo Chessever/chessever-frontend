@@ -117,12 +117,10 @@ class ScrollChromeController extends ChangeNotifier
     if (quicker != null) {
       _quicker = null;
       if (_motion.isAnimating) {
-        _tune(quicker);
         final kick = _momentum(_quickerSpeed, _aim, quicker);
         final now = _motion.velocity;
-        if (kick > 0 ? kick > now : kick < now) {
-          _motion.animateTo(_aim, withVelocity: kick);
-        }
+        final ahead = kick > 0 ? kick > now : kick < now;
+        _springTo(_aim, quicker, velocity: ahead ? kick : now);
       }
     }
   }
@@ -274,10 +272,20 @@ class ScrollChromeController extends ChangeNotifier
     return gap.abs() <= _insetSlack;
   }
 
+  /// The strip's side is settled for the current scroll ([_decideInset]).
+  bool _insetDecided = false;
+
   /// Settles, with the bars home, whether the strip leaves with them over
-  /// [list].
+  /// [list]: once as a scroll starts down, and again when the bars have been
+  /// away and back within it. Between the two nothing it reads moves, and a
+  /// list that never hides the bars would ask on every step.
   void _decideInset(ScrollPosition? list) {
-    if (value < 1 || _motion.isAnimating) return;
+    if (value < 1 || _motion.isAnimating) {
+      _insetDecided = false;
+      return;
+    }
+    if (_insetDecided) return;
+    _insetDecided = true;
     _foldsInset =
         _mayFoldInset &&
         _statusInset > 0 &&
@@ -285,14 +293,15 @@ class ScrollChromeController extends ChangeNotifier
         _meetsBar(list!.context.notificationContext?.findRenderObject());
   }
 
-  /// Gives the strip back when a row lands between the bar and [region]
+  /// Gives the strip back when a row lands between the bar and [page]
   /// while they are away (a download's panel): it would stand under the
   /// clock. A region holding the bar itself (the home shell's) has no such
   /// row.
-  void _checkInset(RenderObject? region) {
+  void _checkInset(BuildContext page) {
     if (!_foldsInset || value > 0) return;
     final bar = _bar;
     if (bar == null || !bar.attached || !bar.hasSize) return;
+    final region = page.findRenderObject();
     if (region is! RenderBox || !region.attached || !region.hasSize) return;
     final gap =
         region.localToGlobal(Offset.zero).dy -
@@ -459,14 +468,24 @@ class ScrollChromeController extends ChangeNotifier
   /// The settle of the spring the chrome is on now (or last moved on).
   Duration _tuned = scrollChromeMotion.duration;
 
-  /// Puts the chrome's spring on [settle], redirecting a spring in flight
-  /// (motor keeps its velocity).
-  void _tune(Duration settle) {
-    if (settle == _tuned) return;
-    _tuned = settle;
-    _motion.motion = settle == scrollChromeMotion.duration
-        ? scrollChromeMotion
-        : CupertinoMotion.smooth(duration: settle, snapToEnd: true);
+  /// Springs to [target] on a spring of [settle], starting at [velocity], or
+  /// at the spring's own when it is null.
+  ///
+  /// A spring in flight is redirected once: motor restarts it whenever its
+  /// motion is set, so it is stopped (its velocity in hand) before that.
+  void _springTo(double target, Duration settle, {double? velocity}) {
+    var from = velocity;
+    if (settle != _tuned) {
+      _tuned = settle;
+      if (_motion.isAnimating) {
+        from ??= _motion.velocity;
+        _motion.stop(canceled: true);
+      }
+      _motion.motion = settle == scrollChromeMotion.duration
+          ? scrollChromeMotion
+          : CupertinoMotion.smooth(duration: settle, snapToEnd: true);
+    }
+    _motion.animateTo(target, withVelocity: from);
   }
 
   /// The velocity, in [value] a second toward [target], a reader's scroll
@@ -652,10 +671,10 @@ class ScrollChromeController extends ChangeNotifier
     _carried = carry;
     _quicker = null;
     final settle = settleForSpeed(speed);
-    _tune(settle);
-    _motion.animateTo(
+    _springTo(
       target,
-      withVelocity: speed > 0 ? _momentum(speed, target, settle) : null,
+      settle,
+      velocity: speed > 0 ? _momentum(speed, target, settle) : null,
     );
   }
 
@@ -704,19 +723,19 @@ class ScrollChromeController extends ChangeNotifier
     animate ? _settleTo(0) : _setNow(0);
   }
 
-  /// Springs the chrome to [target] over the list [notification] came from,
+  /// Springs the chrome to [target] over [list], the one the reader scrolls,
   /// carrying that list with it, unless it is already there or on its way:
   /// asked frame after frame as the reader scrolls, it never restarts the
   /// spring, only quickens it as the reader speeds up ([_quicken]). The
   /// spring and its start follow the reader's own speed ([speed]).
-  void _settleOver(ScrollNotification notification, double target) {
+  void _settleOver(ScrollPosition? list, double target) {
     if (target < 1 && (!_enabled || _holding)) return;
     final speed = _mover == _Mover.app ? 0.0 : _speed;
     if (_aim == target && (_motion.isAnimating || value == target)) {
       _quicken(speed);
       return;
     }
-    _settleTo(target, carry: _positionOf(notification), speed: speed);
+    _settleTo(target, carry: list, speed: speed);
   }
 
   bool _movable(ScrollMetrics metrics) {
@@ -919,9 +938,9 @@ class ScrollChromeController extends ChangeNotifier
       case OverscrollNotification():
         _onOverscroll(notification, metrics, list);
       case ScrollEndNotification():
-        _end(notification, metrics);
+        _end(list, metrics);
       case UserScrollNotification(direction: ScrollDirection.idle):
-        _end(notification, metrics);
+        _end(list, metrics);
       default:
         break;
     }
@@ -938,6 +957,7 @@ class ScrollChromeController extends ChangeNotifier
     _fingerWay = 0;
     _fingerBack = 0;
     _appTravel = 0;
+    _insetDecided = false;
     _resetSpeed();
   }
 
@@ -987,7 +1007,7 @@ class ScrollChromeController extends ChangeNotifier
     if (_atTop(m)) {
       // At the top, or pulled past it, the bars are home: a coast arriving
       // there brings them on its first arrival.
-      _settleOver(notification, 1);
+      _settleOver(list, 1);
       return;
     }
     // A coast's first step can be pure rounding (1e-13 either way): no
@@ -1010,7 +1030,7 @@ class ScrollChromeController extends ChangeNotifier
       // out of the end bounce is the reader heading up.
       return;
     }
-    _track(notification, m, delta);
+    _track(list, m, delta);
   }
 
   /// The list pushed against an end it does not bounce at: by a finger, or
@@ -1027,12 +1047,12 @@ class ScrollChromeController extends ChangeNotifier
     if (finger) _noteFinger(overscroll);
     if (overscroll < 0) {
       // Against the top: home.
-      _settleOver(notification, 1);
+      _settleOver(list, 1);
     } else if (overscroll > 0) {
       // Against the end: a finger pushing for more heads on; a coast
       // stopping there is its bounce.
       if (finger) {
-        _track(notification, m, overscroll);
+        _track(list, m, overscroll);
       } else {
         _bounced = true;
       }
@@ -1053,7 +1073,7 @@ class ScrollChromeController extends ChangeNotifier
   /// the list it carries is never put back at its top, where the bars would
   /// be home again, and a reader turning straight back never finds the
   /// content sliding under the returning bar).
-  void _track(ScrollNotification notification, ScrollMetrics m, double d) {
+  void _track(ScrollPosition? list, ScrollMetrics m, double d) {
     final way = d > 0 ? 1 : -1;
     if (way != _runWay) {
       _runWay = way;
@@ -1062,19 +1082,19 @@ class ScrollChromeController extends ChangeNotifier
     _run += d.abs();
     if (_run < listTravel) return;
     if (way < 0) {
-      _settleOver(notification, 1);
+      _settleOver(list, 1);
       return;
     }
-    _decideInset(_positionOf(notification));
+    _decideInset(list);
     if (_movable(m) &&
         m.pixels - m.minScrollExtent > _topExtent + 2 * topSlack + listTravel) {
-      _settleOver(notification, 0);
+      _settleOver(list, 0);
     }
   }
 
   /// A scroll ended: the finger let go without a fling, a coast came to
   /// rest, or the app's own scroll is done.
-  void _end(ScrollNotification notification, ScrollMetrics m) {
+  void _end(ScrollPosition? list, ScrollMetrics m) {
     final mover = _mover;
     _mover = _Mover.none;
     _moving = null;
@@ -1083,7 +1103,7 @@ class ScrollChromeController extends ChangeNotifier
       case _Mover.fling:
         // The reader came to rest at the top: home.
         if (m.hasPixels && m.hasContentDimensions && _atTop(m)) {
-          _settleOver(notification, 1);
+          _settleOver(list, 1);
         }
       case _Mover.app:
         // The app's own scroll: home when it ends at the top, or when it
@@ -1104,7 +1124,7 @@ class ScrollChromeController extends ChangeNotifier
     // Never left part-way.
     final v = value;
     if (v > 0 && v < 1 && !_motion.isAnimating) {
-      _settleOver(notification, v >= 0.5 ? 1 : 0);
+      _settleOver(list, v >= 0.5 ? 1 : 0);
     }
   }
 
@@ -1225,6 +1245,11 @@ class ScrollChromeController extends ChangeNotifier
     return context?.findAncestorStateOfType<ScrollableState>()?.position;
   }
 
+  /// The viewport each list scrolls in, once found ([_anchorOf]).
+  static final Expando<RenderObject> _viewports = Expando<RenderObject>(
+    'scrollChromeViewport',
+  );
+
   /// Whether [list] still belongs to a mounted scrollable.
   static bool _live(ScrollPosition? list) =>
       list != null &&
@@ -1234,8 +1259,14 @@ class ScrollChromeController extends ChangeNotifier
   /// Where [list]'s viewport anchors its scroll offset, as a share of its
   /// height from the top: 0 for every ordinary list, the item alignment for
   /// a ScrollablePositionedList. Found by walking down from the scrollable
-  /// to its viewport (a handful of single-child boxes).
+  /// to its viewport (a handful of single-child boxes), which is kept per
+  /// list: a spring asks on each of its steps. The anchor itself is read
+  /// afresh, because a jump moves it.
   static double _anchorOf(ScrollPosition list) {
+    final known = _viewports[list];
+    if (known != null && known.attached) {
+      return known is RenderViewport ? known.anchor : 0;
+    }
     final context = list.context.notificationContext;
     if (context == null) return 0;
     // A list taken out of the tree earlier in this frame (its page rebuilt
@@ -1249,8 +1280,10 @@ class ScrollChromeController extends ChangeNotifier
     if (!active) return 0;
     RenderObject? node = context.findRenderObject();
     for (var depth = 0; node != null && depth < 16; depth++) {
-      if (node is RenderViewport) return node.anchor;
-      if (node is RenderAbstractViewport) return 0;
+      if (node is RenderAbstractViewport) {
+        _viewports[list] = node;
+        return node is RenderViewport ? node.anchor : 0;
+      }
       RenderObject? only;
       var children = 0;
       node.visitChildren((child) {
@@ -1462,7 +1495,7 @@ class _ScrollChromeRegionState extends State<ScrollChromeRegion> {
       child: NotificationListener<ScrollMetricsNotification>(
         onNotification: (notification) {
           if (_isNested(notification.context)) return false;
-          controller._checkInset(context.findRenderObject());
+          controller._checkInset(context);
           return controller.handleMetrics(notification);
         },
         child: NotificationListener<ScrollNotification>(
@@ -1652,30 +1685,33 @@ class SlidingFabs extends StatelessWidget {
     // opacity over a backdrop filter): [GlassFade] reaches each button's
     // [GlassSurface], and a stack's own fades multiply with it.
     final faded = ride == null
-        ? GlassFade(opacity: _ChromeShown(chrome), child: child)
+        ? GlassFade(opacity: ChromeFade(chrome), child: child)
         : child;
-    return AnimatedBuilder(
-      animation: chrome,
-      child: faded,
-      builder: (context, child) {
-        final shown = chrome.value;
-        // One shape either way, so the buttons keep their state when a
-        // screen starts or stops riding.
-        return IgnorePointer(
-          ignoring: ride == null && shown < 0.5,
-          child: ExcludeSemantics(
-            excluding: ride == null && shown <= 0,
-            child: _SlideDown(
-              fraction: 1 - shown,
-              window: window,
-              ride: ride,
-              child: child!,
-            ),
-          ),
-        );
-      },
-    );
+    // The slide follows the chrome where it is composited: nothing here is
+    // built again as it moves.
+    return _SlideDown(shown: chrome, window: window, ride: ride, child: faded);
   }
+}
+
+/// Something that stands over the dock and never leaves: it rides down by
+/// [ride] as the chrome goes and back up as it comes, as [SlidingFabs.ride]
+/// buttons do, moved by its layer alone. Its box is [ride] taller than
+/// [child], reaching down to where it stands with the chrome gone.
+class ChromeRide extends StatelessWidget {
+  const ChromeRide({
+    super.key,
+    required this.controller,
+    required this.ride,
+    required this.child,
+  });
+
+  final ScrollChromeController controller;
+  final double ride;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      _SlideDown(shown: controller, window: 0, ride: ride, child: child);
 }
 
 /// Reports its child's laid-out height to the controller as the [edge]
@@ -1829,21 +1865,143 @@ class RidingFabLocation extends StandardFabLocation
   String toString() => 'RidingFabLocation($ride)';
 }
 
-/// Moves [child] down by [fraction] of the way from where it sits to just
-/// past the bottom of the window, without changing its layout. Fully away,
-/// the buttons and their one-light shadow are wholly off the screen.
+/// A bar or a set of buttons that slides down with the chrome ([shown]: 1 in
+/// place, 0 away) without being built, laid out or painted again: its layer
+/// alone is moved. Taps and the semantics tree follow it to where it is
+/// drawn.
 ///
-/// With [ride], [child] moves down [fraction] of [ride] instead, inside a
-/// box [ride] taller than it, so it takes taps at every point of the ride.
+/// One that [leaves] paints nothing once away and is out of the semantics
+/// tree, and takes no taps under [tapFloor].
+abstract class RenderChromeSlide extends RenderProxyBox {
+  RenderChromeSlide(this._shown);
+
+  /// Under this much of the chrome what leaves takes no taps: it is mostly
+  /// past the screen's edge, on its way out or only just arriving.
+  static const double tapFloor = 0.5;
+
+  ValueListenable<double> _shown;
+  set shown(ValueListenable<double> value) {
+    if (identical(value, _shown)) return;
+    if (attached) {
+      _shown.removeListener(moved);
+      value.addListener(moved);
+    }
+    _shown = value;
+    moved();
+  }
+
+  /// How much of the chrome is shown.
+  @protected
+  double get at => _shown.value.clamp(0.0, 1.0);
+
+  /// How far down the child stands now.
+  @protected
+  double get dy;
+
+  /// Whether the child is gone with the chrome away.
+  @protected
+  bool get leaves => true;
+
+  /// The child has left: no layer, no paint, no semantics.
+  bool _gone = false;
+
+  /// The child takes no taps.
+  @protected
+  bool get inert => _inert;
+  bool _inert = false;
+
+  /// The end the chrome last rested at. What the semantics tree knows of
+  /// where the child stands is taken again there.
+  double _rest = 1;
+
+  /// The chrome moved.
+  @protected
+  @mustCallSuper
+  void moved() {
+    final at = this.at;
+    final gone = leaves && at <= 0;
+    final inert = leaves && at < tapFloor;
+    final rested = (at <= 0 || at >= 1) && at != _rest;
+    if (rested) _rest = at;
+    final turned = gone != _gone;
+    if (turned || inert != _inert || rested) markNeedsSemanticsUpdate();
+    _gone = gone;
+    _inert = inert;
+    if (turned && child != null) markNeedsCompositingBitsUpdate();
+    markNeedsCompositedLayerUpdate();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _shown.addListener(moved);
+    // In case it moved while nothing listened.
+    moved();
+  }
+
+  @override
+  void detach() {
+    _shown.removeListener(moved);
+    super.detach();
+  }
+
+  @override
+  bool get isRepaintBoundary => child != null && !_gone;
+
+  @override
+  OffsetLayer updateCompositedLayer({
+    required covariant TransformLayer? oldLayer,
+  }) =>
+      (oldLayer ?? TransformLayer())
+        ..transform = Matrix4.translationValues(0, dy, 0);
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (!_gone) super.paint(context, offset);
+  }
+
+  @override
+  bool paintsChild(RenderBox child) => !_gone;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      !_inert && super.hitTest(result, position: position);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      result.addWithPaintOffset(
+        offset: Offset(0, dy),
+        position: position,
+        hitTest: (result, transformed) =>
+            child?.hitTest(result, position: transformed) ?? false,
+      );
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    transform.translateByDouble(0, dy, 0, 1);
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (!_gone) super.visitChildrenForSemantics(visitor);
+  }
+}
+
+/// Moves [child] down, as [shown] goes from 1 to 0, from where it sits to
+/// just past the bottom of the window, without changing its layout. Fully
+/// away, the buttons and their one-light shadow are wholly off the screen.
+///
+/// With [ride], [child] moves down by [ride] instead, inside a box [ride]
+/// taller than it, so it takes taps at every point of the ride.
 class _SlideDown extends SingleChildRenderObjectWidget {
   const _SlideDown({
-    required this.fraction,
+    required this.shown,
     required this.window,
     this.ride,
     required Widget super.child,
   });
 
-  final double fraction;
+  final ValueListenable<double> shown;
 
   /// The window's height, in the same logical pixels as the layout.
   final double window;
@@ -1852,40 +2010,30 @@ class _SlideDown extends SingleChildRenderObjectWidget {
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderSlideDown(fraction: fraction, window: window, ride: ride);
+      _RenderSlideDown(shown, window: window, ride: ride);
 
   @override
   void updateRenderObject(BuildContext context, _RenderSlideDown renderObject) {
     renderObject
-      ..fraction = fraction
       ..window = window
-      ..ride = ride;
+      ..ride = ride
+      ..shown = shown;
   }
 }
 
-class _RenderSlideDown extends RenderProxyBox {
-  _RenderSlideDown({
-    required this._fraction,
-    required this._window,
-    this._ride,
-  });
+class _RenderSlideDown extends RenderChromeSlide {
+  _RenderSlideDown(super.shown, {required this._window, this._ride});
 
   /// Past the window's edge by the buttons' one-light glass shadow (at most
   /// 6 blur, 2 down) with room to spare, so no smear is left behind.
   static const double _shadowReach = 16;
 
-  double _fraction;
-  set fraction(double value) {
-    if (value == _fraction) return;
-    _fraction = value;
-    markNeedsPaint();
-  }
-
   double _window;
   set window(double value) {
     if (value == _window) return;
     _window = value;
-    markNeedsPaint();
+    _travel = null;
+    markNeedsCompositedLayerUpdate();
   }
 
   double? _ride;
@@ -1893,19 +2041,47 @@ class _RenderSlideDown extends RenderProxyBox {
     if (value == _ride) return;
     _ride = value;
     markNeedsLayout();
+    // Leaving or riding: whether it is gone may change with it.
+    moved();
   }
 
-  double get _dy {
-    if (_fraction <= 0 || !attached || !hasSize) return 0;
-    final ride = _ride;
-    if (ride != null) return _fraction * ride;
-    final top = localToGlobal(Offset.zero).dy;
-    final travel = math.max(0.0, _window - top + _shadowReach);
-    return _fraction * travel;
+  @override
+  bool get leaves => _ride == null;
+
+  /// From where the child sits to past the window's edge. Measured once for
+  /// a move (a walk up to the window) and kept until the bars are home
+  /// again, or the window or the child changes size.
+  double? _travel;
+
+  @override
+  double get dy {
+    final at = this.at;
+    if (at >= 1 || !attached || !hasSize) return 0;
+    final travel =
+        _ride ??
+        (_travel ??= math.max(
+          0.0,
+          _window - localToGlobal(Offset.zero).dy + _shadowReach,
+        ));
+    return (1 - at) * travel;
+  }
+
+  @override
+  void moved() {
+    if (at >= 1) _travel = null;
+    super.moved();
+  }
+
+  // Mostly away, its buttons are not offered to a screen reader either.
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config.isBlockingUserActions = inert;
   }
 
   @override
   void performLayout() {
+    _travel = null;
     final ride = _ride;
     final child = this.child;
     if (ride == null || child == null) {
@@ -1936,42 +2112,19 @@ class _RenderSlideDown extends RenderProxyBox {
   @override
   double computeMaxIntrinsicHeight(double width) =>
       super.computeMaxIntrinsicHeight(width) + (_ride ?? 0);
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    final child = this.child;
-    if (child == null) return;
-    // Fully away (not riding): nothing to draw, and no backdrop read for
-    // glass that is off the screen anyway.
-    if (_ride == null && _fraction >= 1) return;
-    context.paintChild(child, offset.translate(0, _dy));
-  }
-
-  @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    return result.addWithPaintOffset(
-      offset: Offset(0, _dy),
-      position: position,
-      hitTest: (result, transformed) =>
-          child?.hitTest(result, position: transformed) ?? false,
-    );
-  }
-
-  @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    transform.translateByDouble(0, _dy, 0, 1);
-  }
 }
 
 /// The chrome's shown value (1 shown, 0 away) as an [Animation], for
-/// [GlassFade].
-class _ChromeShown extends Animation<double> {
-  _ChromeShown(this._chrome);
+/// [GlassFade] and [FadeTransition], which then follow the chrome with no
+/// rebuild. Equal for one chrome, so what is built again hands its glass and
+/// marks the same fade.
+class ChromeFade extends Animation<double> {
+  ChromeFade(this.shown);
 
-  final ScrollChromeController _chrome;
+  final ValueListenable<double> shown;
 
   @override
-  double get value => _chrome.value.clamp(0.0, 1.0);
+  double get value => shown.value.clamp(0.0, 1.0);
 
   @override
   AnimationStatus get status => value >= 1
@@ -1981,12 +2134,12 @@ class _ChromeShown extends Animation<double> {
       : AnimationStatus.forward;
 
   @override
-  void addListener(VoidCallback listener) => _chrome.addListener(listener);
+  void addListener(VoidCallback listener) => shown.addListener(listener);
 
   @override
-  void removeListener(VoidCallback listener) =>
-      _chrome.removeListener(listener);
+  void removeListener(VoidCallback listener) => shown.removeListener(listener);
 
+  // Nothing reads the fade's status changes: what fades follows its value.
   @override
   void addStatusListener(AnimationStatusListener listener) {}
 
@@ -1995,8 +2148,8 @@ class _ChromeShown extends Animation<double> {
 
   @override
   bool operator ==(Object other) =>
-      other is _ChromeShown && identical(other._chrome, _chrome);
+      other is ChromeFade && identical(other.shown, shown);
 
   @override
-  int get hashCode => identityHashCode(_chrome);
+  int get hashCode => identityHashCode(shown);
 }

@@ -165,6 +165,19 @@ OfficialTeamFeedLink? _linkByMembers(
   List<({String? team, int? fideId, String name})> feedPlayers,
 ) {
   if (members.isEmpty) return null;
+  final memberFideIds = <int>{};
+  final memberNameKeys = <String>{};
+  final memberNameKeysWithoutFideId = <String>{};
+  for (final member in members) {
+    if (member.fideId != null) {
+      memberFideIds.add(member.fideId!);
+    }
+    final nameKeys = feedPlayerKeys(name: member.name ?? '');
+    memberNameKeys.addAll(nameKeys);
+    if (member.fideId == null) {
+      memberNameKeysWithoutFideId.addAll(nameKeys);
+    }
+  }
   final labels = <String, String>{};
   final keys = <String>{};
   final idsByName = <String, int>{};
@@ -172,17 +185,22 @@ OfficialTeamFeedLink? _linkByMembers(
     final team = p.team;
     if (team == null || team.trim().isEmpty) continue;
     final own = feedPlayerKeys(fideId: p.fideId, name: p.name, team: team);
-    final hit = members.any((member) {
-      if (member.fideId != null && p.fideId != null && p.fideId! > 0) {
-        return member.fideId == p.fideId;
-      }
-      return feedPlayerKeys(name: member.name ?? '').any(own.contains);
-    });
+    final hasPositiveFide = p.fideId != null && p.fideId! > 0;
+    final bool hit;
+    if (hasPositiveFide) {
+      hit =
+          memberFideIds.contains(p.fideId) ||
+          (memberNameKeysWithoutFideId.isNotEmpty &&
+              own.any(memberNameKeysWithoutFideId.contains));
+    } else {
+      hit = own.any(memberNameKeys.contains);
+    }
     if (!hit) continue;
     labels.putIfAbsent(foldTeamLabel(team), () => team.trim());
     keys.addAll(own);
-    if (p.fideId != null && p.fideId! > 0) {
-      for (final key in own.where((key) => key.startsWith('name:'))) {
+    if (hasPositiveFide) {
+      for (final key in own) {
+        if (!key.startsWith('name:')) continue;
         idsByName.update(
           key,
           (id) => id == p.fideId ? id : 0,
@@ -252,18 +270,19 @@ bool _sameWordSet(List<String> a, List<String> b) =>
     a.toSet().length == b.toSet().length &&
     a.toSet().containsAll(b);
 
+final _squadSuffixRegex = RegExp(r'^(?:[a-h]|[1-9])$');
+final _unicodeWordRegex = RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true);
+
 /// "University of Texas at Dallas-A" -> base [...dallas], suffix "a".
 ({List<String> base, String suffix})? _squadSplit(List<String> words) {
   if (words.length < 2) return null;
   final last = words.last;
-  if (!RegExp(r'^(?:[a-h]|[1-9])$').hasMatch(last)) return null;
+  if (!_squadSuffixRegex.hasMatch(last)) return null;
   return (base: words.sublist(0, words.length - 1), suffix: last);
 }
 
-List<String> _words(String value) => RegExp(
-  r'[\p{L}\p{M}\p{N}]+',
-  unicode: true,
-).allMatches(_fold(value)).map((m) => m[0]!).toList();
+List<String> _words(String value) =>
+    _unicodeWordRegex.allMatches(_fold(value)).map((m) => m[0]!).toList();
 
 String _fold(String value) {
   const accents = {

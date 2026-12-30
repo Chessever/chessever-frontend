@@ -18,7 +18,7 @@ String eventPlayerKey(PlayerCard player) {
 
 /// One game of one player: the game, seen from their side.
 class EventRound {
-  const EventRound({
+  EventRound({
     required this.game,
     required this.meWhite,
     this.number,
@@ -50,7 +50,8 @@ class EventRound {
           _ => null,
         };
 
-  bool get live => !hidden && KnockoutMatchDetector.isMatchPlayGameLive(game);
+  late final bool live =
+      !hidden && KnockoutMatchDetector.isMatchPlayGameLive(game);
 
   /// Decided without a game: a forfeit or a no-show.
   bool get unplayed => !hidden && isUnplayedGame(game);
@@ -75,8 +76,14 @@ class HeadToHeadEvent {
        _hides = hides ?? ((_) => false),
        _games = {},
        players = {} {
+    // Read once for each round's name, not for every game and comparison.
+    final numbers = <String?, int?>{};
+    final natural = <String?, String>{};
     for (final game in games) {
-      for (final white in [true, false]) {
+      final slug = game.roundSlug;
+      final number = numbers.putIfAbsent(slug, () => _roundNumber(slug));
+      natural.putIfAbsent(slug, () => _natural(slug));
+      for (final white in const [true, false]) {
         final me = white ? game.whitePlayer : game.blackPlayer;
         final key = eventPlayerKey(me);
         if (key.isEmpty) continue;
@@ -85,7 +92,7 @@ class HeadToHeadEvent {
           EventRound(
             game: game,
             meWhite: white,
-            number: _roundNumber(game.roundSlug),
+            number: number,
             startsAt: _starts[game.roundId],
             hidden: game.effectiveGameStatus.isFinished && _hides(game),
           ),
@@ -98,7 +105,7 @@ class HeadToHeadEvent {
       final timed = rounds.every((round) => round.startsAt != null);
       rounds.sort((a, b) {
         final byStart = timed ? a.startsAt!.compareTo(b.startsAt!) : 0;
-        return byStart != 0 ? byStart : _inOrder(a, b);
+        return byStart != 0 ? byStart : _inOrder(a, b, natural);
       });
     }
     final surnames = <String, int>{};
@@ -193,7 +200,12 @@ class HeadToHeadEvent {
   List<EventRound> roundsOf(String key) => _games[key] ?? const [];
 
   /// The games [a] and [b] play against each other here, first game first.
-  List<EventRound> between(String a, String b) {
+  List<EventRound> between(String a, String b) =>
+      _between[(a, b)] ??= _findBetween(a, b);
+
+  final _between = <(String, String), List<EventRound>>{};
+
+  List<EventRound> _findBetween(String a, String b) {
     final rounds = [
       for (final round in roundsOf(a))
         if (eventPlayerKey(round.opponent) == b) round,
@@ -249,7 +261,11 @@ class HeadToHeadEvent {
     return sum;
   }
 
-  static int _inOrder(EventRound a, EventRound b) {
+  static int _inOrder(
+    EventRound a,
+    EventRound b,
+    Map<String?, String> natural,
+  ) {
     if (a.number != b.number) {
       return (a.number ?? 9999).compareTo(b.number ?? 9999);
     }
@@ -258,9 +274,9 @@ class HeadToHeadEvent {
     if (aDay != null && bDay != null && aDay != bDay) {
       return aDay.compareTo(bDay);
     }
-    String natural(EventRound round) => (round.game.roundSlug ?? '')
-        .replaceAllMapped(_digits, (m) => m[0]!.padLeft(4, '0'));
-    final bySlug = natural(a).compareTo(natural(b));
+    final bySlug = natural[a.game.roundSlug]!.compareTo(
+      natural[b.game.roundSlug]!,
+    );
     if (bySlug != 0) return bySlug;
     final byBoard = (a.game.boardNr ?? 9999).compareTo(b.game.boardNr ?? 9999);
     return byBoard != 0 ? byBoard : a.game.gameId.compareTo(b.game.gameId);
@@ -268,6 +284,10 @@ class HeadToHeadEvent {
 
   static final _digits = RegExp(r'\d+');
   static final _round = RegExp(r'\bround[-_\s]*(\d+)\b', caseSensitive: false);
+
+  /// A round's name with its numbers written so that they sort as numbers.
+  static String _natural(String? slug) =>
+      (slug ?? '').replaceAllMapped(_digits, (m) => m[0]!.padLeft(4, '0'));
 
   static int? _roundNumber(String? slug) =>
       int.tryParse(_round.firstMatch(slug ?? '')?.group(1) ?? '');
@@ -326,7 +346,8 @@ class HeadToHeadHistory {
           final aWhite = pair.a.holds(round.game.whitePlayer);
           final drawn = round.game.gameStatus == GameStatus.draw;
           final aWon =
-              !drawn && (round.game.gameStatus == GameStatus.whiteWins) == aWhite;
+              !drawn &&
+              (round.game.gameStatus == GameStatus.whiteWins) == aWhite;
           final format = versusBroadcastFormat(round.game);
           final at = archiveRows.indexWhere((row) {
             final rowPlayed = row.lastMoveTime ?? versusPlayedOn(row);
@@ -424,7 +445,8 @@ const _low = [
 String _count(int n, String one, String many) =>
     '${n < _low.length ? _low[n] : n} ${n == 1 ? one : many}';
 
-String _capital(String text) => text[0].toUpperCase() + text.substring(1);
+String _capital(String text) =>
+    text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
 /// The two lines above the photos for one round of a tournament.
 (String, String) roundWords(
@@ -591,7 +613,8 @@ String _capital(String text) => text[0].toUpperCase() + text.substring(1);
   );
 }
 
-String _lower(String text) => text[0].toLowerCase() + text.substring(1);
+String _lower(String text) =>
+    text.isEmpty ? text : text[0].toLowerCase() + text.substring(1);
 
 /// The line over the score bar: how often they played.
 String metText(HeadToHeadHistory history) {

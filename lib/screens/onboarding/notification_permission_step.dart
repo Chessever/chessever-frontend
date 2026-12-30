@@ -305,7 +305,12 @@ class _SampleAlert extends StatelessWidget {
       children: [
         ClipRRect(
           borderRadius: BorderRadius.circular(9.5),
-          child: Image.asset('assets/app_icon.png', width: 40, height: 40),
+          child: Image.asset(
+            'assets/app_icon.png',
+            width: 40,
+            height: 40,
+            cacheWidth: (40 * MediaQuery.devicePixelRatioOf(context)).ceil(),
+          ),
         ),
         const SizedBox(width: 11),
         Expanded(

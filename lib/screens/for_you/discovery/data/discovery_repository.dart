@@ -16,9 +16,11 @@ import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/library/miniatures/miniatures_access.dart';
 import 'package:chessever2/screens/library/utils/gamebase_game_to_games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/time_control_bonus.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -348,59 +350,12 @@ class DiscoveryRepository {
       rethrow;
     }
 
-    final finished = <GamesTourModel>[];
-    final storyPlies = <String, int>{};
-    for (final raw in rows) {
-      try {
-        if (!_kFinalStatuses.contains(raw['status']) ||
-            !hasSavedGameReport(raw['pgn']) ||
-            (gameType != null &&
-                !reportClassificationBinds(
-                  raw['report_game_classification'],
-                  gameType,
-                  pgn: raw['pgn'],
-                  status: raw['status'],
-                ))) {
-          continue;
-        }
-        final game = _normalizeUndatedReportDay(
-          GamesTourModel.fromGame(
-            Games.fromJson(Map<String, dynamic>.from(raw)),
-          ),
-          raw,
-        );
-        if (!game.gameStatus.isFinished) continue;
-        // Topic presentation only: preserve normal reports, stored stories and
-        // every other tab. A later useful miss can replace an excluded first.
-        final miss = gameType == ReportGameType.missedChance
-            ? missedChanceTopicSelection(
-                raw['report_game_classification'],
-                game.pgn!,
-                timeControlText: game.timeControlText,
-              )
-            : null;
-        if (miss != null && !miss.include) continue;
-        finished.add(game);
-        final ply = gameType == ReportGameType.missedChance
-            ? miss!.ply
-            : gameType == null
-            ? null
-            : reportStoryPly(raw['report_game_classification'], gameType);
-        if (ply != null) storyPlies[game.gameId] = ply;
-      } catch (e) {
-        talker.debug('[Discovery] skipped unreadable analyzed game: $e');
-      }
-    }
-    return AnalyzedGamesPage(
-      items: finished,
-      storyPlies: storyPlies,
-      nextCursor: rows.length < pageSize
-          ? null
-          : (
-              lastMoveTime: rows.last['last_move_time'] as String?,
-              gameId: rows.last['id'] as String,
-            ),
-    );
+    return _readPage(_mapAnalyzedRows, (
+      rows: rows,
+      pageSize: pageSize,
+      selectedTypes: const {},
+      gameType: gameType,
+    ));
   }
 
   /// One Reports page from the database-wide `search_report_games` RPC
@@ -469,12 +424,12 @@ class DiscoveryRepository {
       );
       rethrow;
     }
-    return _mapReportRows(
-      rows,
+    return _readPage(_mapReportRows, (
+      rows: rows,
       pageSize: pageSize,
       selectedTypes: query.types,
-      searchAvailable: true,
-    );
+      gameType: null,
+    ));
   }
 
   /// White-side engine evaluation after every annotated move of [gameId],
@@ -661,16 +616,120 @@ GamesTourModel _normalizeUndatedReportDay(
   return day == null ? game : game.copyWith(lastMoveTime: day);
 }
 
+/// One page of rows as the isolate that reads them gets it.
+typedef _ReportRows = ({
+  List<Map<String, dynamic>> rows,
+  int pageSize,
+  Set<ReportGameType> selectedTypes,
+  ReportGameType? gameType,
+});
+
+/// A page read from its rows, with why any of them was left out: the log
+/// belongs to the main isolate.
+typedef _ReadPage = ({AnalyzedGamesPage page, List<String> skipped});
+
+/// Reads a page away from the main isolate: every row's PGN is parsed and
+/// played through, which for one page is several frames of work. The names of
+/// consultation pairs are known to the main isolate alone, so they are put on
+/// the games here.
+Future<AnalyzedGamesPage> _readPage(
+  _ReadPage Function(_ReportRows) read,
+  _ReportRows rows,
+) async {
+  final result = rows.rows.isEmpty
+      ? read(rows)
+      : await compute(read, rows, debugLabel: 'readReportRows');
+  for (final reason in result.skipped) {
+    talker.debug('[Discovery] skipped unreadable analyzed game: $reason');
+  }
+  final page = result.page;
+  if (ConsultationPairRegistry.instance.isEmpty) return page;
+  return AnalyzedGamesPage(
+    items: [for (final game in page.items) _withConsultationPairs(game)],
+    storyPlies: page.storyPlies,
+    nextCursor: page.nextCursor,
+    searchAvailable: page.searchAvailable,
+  );
+}
+
+GamesTourModel _withConsultationPairs(GamesTourModel game) {
+  final registry = ConsultationPairRegistry.instance;
+  final white = registry.lookup(game.tourId, game.whitePlayer.name);
+  final black = registry.lookup(game.tourId, game.blackPlayer.name);
+  if (white == null && black == null) return game;
+  return game.copyWith(
+    whitePlayer: white == null ? null : game.whitePlayer.copyWith(pair: white),
+    blackPlayer: black == null ? null : game.blackPlayer.copyWith(pair: black),
+  );
+}
+
+/// Rows of the plain table read, for one type or for every report.
+_ReadPage _mapAnalyzedRows(_ReportRows input) {
+  final (:rows, :pageSize, selectedTypes: _, :gameType) = input;
+  final finished = <GamesTourModel>[];
+  final storyPlies = <String, int>{};
+  final skipped = <String>[];
+  for (final raw in rows) {
+    try {
+      if (!_kFinalStatuses.contains(raw['status']) ||
+          !hasSavedGameReport(raw['pgn']) ||
+          (gameType != null &&
+              !reportClassificationBinds(
+                raw['report_game_classification'],
+                gameType,
+                pgn: raw['pgn'],
+                status: raw['status'],
+              ))) {
+        continue;
+      }
+      final game = _normalizeUndatedReportDay(
+        GamesTourModel.fromGame(Games.fromJson(Map<String, dynamic>.from(raw))),
+        raw,
+      );
+      if (!game.gameStatus.isFinished) continue;
+      // Topic presentation only: preserve normal reports, stored stories and
+      // every other tab. A later useful miss can replace an excluded first.
+      final miss = gameType == ReportGameType.missedChance
+          ? missedChanceTopicSelection(
+              raw['report_game_classification'],
+              game.pgn!,
+              timeControlText: game.timeControlText,
+            )
+          : null;
+      if (miss != null && !miss.include) continue;
+      finished.add(game);
+      final ply = gameType == ReportGameType.missedChance
+          ? miss!.ply
+          : gameType == null
+          ? null
+          : reportStoryPly(raw['report_game_classification'], gameType);
+      if (ply != null) storyPlies[game.gameId] = ply;
+    } catch (e) {
+      skipped.add('$e');
+    }
+  }
+  return (
+    page: AnalyzedGamesPage(
+      items: finished,
+      storyPlies: storyPlies,
+      nextCursor: rows.length < pageSize
+          ? null
+          : (
+              lastMoveTime: rows.last['last_move_time'] as String?,
+              gameId: rows.last['id'] as String,
+            ),
+    ),
+    skipped: skipped,
+  );
+}
+
 /// Rows of one RPC page: every row the server returns is a report that
 /// matches the query. The client keeps only the `hasSavedGameReport`
 /// assertion (skip and keep paging), the Missed Chance time-scramble rule
 /// per selected tag, and the story ply of the first selected type.
-AnalyzedGamesPage _mapReportRows(
-  List<Map<String, dynamic>> rows, {
-  required int pageSize,
-  required Set<ReportGameType> selectedTypes,
-  required bool searchAvailable,
-}) {
+_ReadPage _mapReportRows(_ReportRows input) {
+  final (:rows, :pageSize, :selectedTypes, gameType: _) = input;
+  final skipped = <String>[];
   final finished = <GamesTourModel>[];
   final storyPlies = <String, int>{};
   for (final raw in rows) {
@@ -700,8 +759,7 @@ AnalyzedGamesPage _mapReportRows(
           );
         }
         final onlyMissed =
-            carried.length == 1 &&
-            carried.first == ReportGameType.missedChance;
+            carried.length == 1 && carried.first == ReportGameType.missedChance;
         if (onlyMissed) {
           if (miss != null && !miss.include) continue;
           storyPly =
@@ -711,8 +769,7 @@ AnalyzedGamesPage _mapReportRows(
           for (final type in carried) {
             if (type == ReportGameType.missedChance) {
               if (miss != null && !miss.include) continue;
-              storyPly =
-                  miss?.ply ?? reportStoryPly(classification, type);
+              storyPly = miss?.ply ?? reportStoryPly(classification, type);
               break;
             }
             storyPly = reportStoryPly(classification, type);
@@ -723,22 +780,24 @@ AnalyzedGamesPage _mapReportRows(
       finished.add(game);
       if (storyPly != null) storyPlies[game.gameId] = storyPly;
     } catch (e) {
-      talker.debug('[Discovery] skipped unreadable analyzed game: $e');
+      skipped.add('$e');
     }
   }
   final last = rows.isEmpty ? null : rows.last;
-  return AnalyzedGamesPage(
-    items: finished,
-    storyPlies: storyPlies,
-    nextCursor: rows.length < pageSize || last == null
-        ? null
-        : (
-            // The raw JSON string, never parsed: a millisecond cursor skips
-            // the 34,937 reports with sub-millisecond times (contract §4).
-            lastMoveTime: last['last_move_time'] as String?,
-            gameId: last['id'] as String,
-          ),
-    searchAvailable: searchAvailable,
+  return (
+    page: AnalyzedGamesPage(
+      items: finished,
+      storyPlies: storyPlies,
+      nextCursor: rows.length < pageSize || last == null
+          ? null
+          : (
+              // The raw JSON string, never parsed: a millisecond cursor skips
+              // the 34,937 reports with sub-millisecond times (contract §4).
+              lastMoveTime: last['last_move_time'] as String?,
+              gameId: last['id'] as String,
+            ),
+    ),
+    skipped: skipped,
   );
 }
 
@@ -746,7 +805,10 @@ Set<String> _classificationTags(Object? classification) {
   if (classification is! Map) return const {};
   final tags = classification['tags'];
   if (tags is! List) return const {};
-  return {for (final tag in tags) if (tag is String) tag};
+  return {
+    for (final tag in tags)
+      if (tag is String) tag,
+  };
 }
 
 bool _isMissingReportSearchRpc(PostgrestException error) {
@@ -834,4 +896,5 @@ const String _analyzedGameColumns = '''
 /// Columns of one `search_report_games` row. `report_game_classification`
 /// is always read for the story ply of a selected report type; the embed
 /// keeps the card's event and time control identical to the table read.
-const String _reportGameColumns = '$_analyzedGameColumns, report_game_classification';
+const String _reportGameColumns =
+    '$_analyzedGameColumns, report_game_classification';

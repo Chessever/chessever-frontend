@@ -10,16 +10,18 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const String kKnockoutStagePrefix = 'knockout-stage';
 
+@immutable
 class KnockoutTournamentState {
   final bool isKnockout;
 
   /// True when this tour is a team event. Primary signal is the explicit
   /// lichess `tours.info.teamTable` flag; when absent, format-token and
-  /// roster/game heuristics decide — see [resolveIsTeamEvent]. Drives the
+  /// roster/game heuristics decide. See [resolveIsTeamEvent]. Drives the
   /// 4-tab layout.
   final bool isTeamEvent;
   final bool isDetectionPending;
@@ -40,150 +42,149 @@ class KnockoutTournamentState {
       isDetectionPending = false,
       stageName = null,
       allGames = const <GamesTourModel>[];
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is KnockoutTournamentState &&
+          other.isKnockout == isKnockout &&
+          other.isTeamEvent == isTeamEvent &&
+          other.isDetectionPending == isDetectionPending &&
+          other.stageName == stageName &&
+          listEquals(other.allGames, allGames);
+
+  @override
+  int get hashCode => Object.hash(
+    isKnockout,
+    isTeamEvent,
+    isDetectionPending,
+    stageName,
+    Object.hashAll(allGames),
+  );
 }
 
-final knockoutTournamentStateProvider = Provider.autoDispose.family<
-  KnockoutTournamentState,
-  String?
->((ref, tourId) {
-  if (tourId == null || tourId.isEmpty) {
-    return const KnockoutTournamentState.empty();
-  }
+final knockoutTournamentStateProvider = Provider.autoDispose
+    .family<KnockoutTournamentState, String?>((ref, tourId) {
+      if (tourId == null || tourId.isEmpty) {
+        return const KnockoutTournamentState.empty();
+      }
 
-  final tourDetailAsync = ref.watch(tourDetailScreenProvider);
-  final tourDetail = tourDetailAsync.valueOrNull;
-  final Tour? tourMetadata = _findTourById(tourDetail, tourId);
-  final formatString = tourMetadata?.info.format;
-  final metadataRequest = resolveKnockoutRoundMetadataRequest(
-    tourDetail: tourDetail,
-    tourId: tourId,
-  );
-  final tourName = metadataRequest.tourName;
-  final roundEvidenceAsync = ref.watch(
-    knockoutRoundMetadataEvidenceProvider(metadataRequest),
-  );
-  final hasExplicitNonKnockoutFormat = formatRulesOutKnockout(formatString);
-  final hasTourNameStageEvidence = hasTrustworthyKnockoutStageMetadata(
-    rounds: const <Round>[],
-    tourName: tourName,
-  );
-  final hasRoundMetadataEvidence =
-      !hasExplicitNonKnockoutFormat &&
-      (hasTourNameStageEvidence || (roundEvidenceAsync.valueOrNull ?? false));
+      final tourDetailAsync = ref.watch(tourDetailScreenProvider);
+      final tourDetail = tourDetailAsync.valueOrNull;
+      final Tour? tourMetadata = _findTourById(tourDetail, tourId);
+      final formatString = tourMetadata?.info.format;
+      final metadataRequest = resolveKnockoutRoundMetadataRequest(
+        tourDetail: tourDetail,
+        tourId: tourId,
+      );
+      final tourName = metadataRequest.tourName;
+      final roundEvidenceAsync = ref.watch(
+        knockoutRoundMetadataEvidenceProvider(metadataRequest),
+      );
+      final hasExplicitNonKnockoutFormat = formatRulesOutKnockout(formatString);
+      final hasTourNameStageEvidence = hasTrustworthyKnockoutStageMetadata(
+        rounds: const <Round>[],
+        tourName: tourName,
+      );
+      final hasRoundMetadataEvidence =
+          !hasExplicitNonKnockoutFormat &&
+          (hasTourNameStageEvidence ||
+              (roundEvidenceAsync.valueOrNull ?? false));
 
-  final gamesAsync = ref.watch(gamesTourProvider(tourId));
-  final rawGames = gamesAsync.valueOrNull ?? const <Games>[];
+      final gamesAsync = ref.watch(gamesTourProvider(tourId));
+      final rawGames = gamesAsync.valueOrNull ?? const <Games>[];
 
-  final models = <GamesTourModel>[];
-  for (final game in rawGames) {
-    try {
-      models.add(GamesTourModel.fromGameIndex(game));
-    } catch (_) {
-      // Ignore games that fail to parse into display models
-    }
-  }
-
-  // Team brackets (e.g. "16-team Knockout") must NEVER use the player
-  // knockout view: that view groups games by 1v1 player matchups, which
-  // shatters a team-vs-team round (many boards) into meaningless
-  // single-game "matches". Route these to the group-event (team) view.
-  //
-  // The primary discriminator is the explicit lichess `teamTable` flag
-  // (`tours.info.teamTable`); when it is absent (older ingests) we fall back
-  // to the curated FORMAT token plus heuristics — NOT a bare "every player
-  // has a team" test. Two look-alikes prove why:
-  //  - A 16-team double-leg knockout has repeated pairs + "game-1/2" slugs,
-  //    so the structural detector ALSO flags it as knockout — gating must
-  //    cover the inferred path too, not just the format string.
-  //  - Individual events like the FIDE World Cup ("206-player ... Knockout")
-  //    tag every player with a club/team, so an "all players have a team"
-  //    test would wrongly demote them out of the (correct) knockout view.
-  // Hence: "N-team" => team event; an explicit "N-player" format always
-  // stays a player knockout even when team metadata is present; a bare
-  // "Knockout" with the roster teamed (e.g. corporate brackets) is team.
-  // See [resolveIsTeamEvent] for the full precedence.
-  final teamPlayers =
-      (tourMetadata?.players.isNotEmpty ?? false)
+      // Team brackets (e.g. "16-team Knockout") must NEVER use the player
+      // knockout view: that view groups games by 1v1 player matchups, which
+      // shatters a team-vs-team round (many boards) into meaningless
+      // single-game "matches". Route these to the group-event (team) view.
+      //
+      // Evaluate team signals directly on raw [Games] rows so non-knockout events
+      // skip O(G) [GamesTourModel.fromGameIndex] parsing on every live poll.
+      final teamPlayers = (tourMetadata?.players.isNotEmpty ?? false)
           ? tourMetadata!.players
           : (tourDetail?.aboutTourModel.players ?? const <TournamentPlayer>[]);
-  final isTeamEvent = resolveIsTeamEvent(
-    teamTable: tourMetadata?.info.teamTable,
-    formatString: formatString,
-    players: teamPlayers,
-    games: models,
-    hasOfficialTeamTable:
-        buildOfficialTeamStandings(
-          info: tourMetadata?.info,
-          players: const <PlayerStandingModel>[],
-        ) !=
-        null,
-  );
+      final isTeamEvent = _resolveIsTeamEventFromRawGames(
+        teamTable: tourMetadata?.info.teamTable,
+        formatString: formatString,
+        players: teamPlayers,
+        rawGames: rawGames,
+        hasOfficialTeamTable:
+            buildOfficialTeamStandings(
+              info: tourMetadata?.info,
+              players: const <PlayerStandingModel>[],
+            ) !=
+            null,
+      );
 
-  // Check format string first (fast), only analyze games if inconclusive
-  final explicitKnockout =
-      !isTeamEvent && _formatSuggestsKnockout(formatString);
-  final inferredKnockout =
-      !isTeamEvent &&
-      !explicitKnockout &&
-      !hasExplicitNonKnockoutFormat &&
-      !hasRoundMetadataEvidence &&
-      models.isNotEmpty &&
-      KnockoutMatchDetector.isKnockoutMatchFormat(models);
-  final isKnockout = isIndividualKnockoutFromEvidence(
-    isTeamEvent: isTeamEvent,
-    explicitFormat: explicitKnockout,
-    explicitNonKnockoutFormat: hasExplicitNonKnockoutFormat,
-    roundMetadata: hasRoundMetadataEvidence,
-    inferredFromGames: inferredKnockout,
-  );
-  final metadataDetectionIsLoading =
-      !hasTourNameStageEvidence && roundEvidenceAsync.isLoading;
-  final gamesDetectionIsLoading = !gamesAsync.hasValue && !gamesAsync.hasError;
-  // A team verdict reached before the games load can still be overturned by
-  // them ([gamesOnlyPairTeammates]: a Combined section flagged teamTable).
-  // Keep it pending until then so the layout tracker does not lock it in.
-  final isDetectionPending =
-      (isTeamEvent && gamesDetectionIsLoading) ||
-      (!isTeamEvent &&
+      // Check format string first (fast), only parse display models when knockout
+      // is known or still possible to infer from games.
+      final explicitKnockout =
+          !isTeamEvent && _formatSuggestsKnockout(formatString);
+      final needsParsedModels =
+          !isTeamEvent && !hasExplicitNonKnockoutFormat && rawGames.isNotEmpty;
+      final models = <GamesTourModel>[];
+      if (needsParsedModels) {
+        for (final game in rawGames) {
+          try {
+            models.add(GamesTourModel.fromGameIndex(game));
+          } catch (_) {
+            // Ignore games that fail to parse into display models
+          }
+        }
+      }
+
+      final inferredKnockout =
+          !isTeamEvent &&
+          !explicitKnockout &&
           !hasExplicitNonKnockoutFormat &&
-          !isKnockout &&
-          (metadataDetectionIsLoading || gamesDetectionIsLoading));
+          !hasRoundMetadataEvidence &&
+          models.isNotEmpty &&
+          KnockoutMatchDetector.isKnockoutMatchFormat(models);
+      final isKnockout = isIndividualKnockoutFromEvidence(
+        isTeamEvent: isTeamEvent,
+        explicitFormat: explicitKnockout,
+        explicitNonKnockoutFormat: hasExplicitNonKnockoutFormat,
+        roundMetadata: hasRoundMetadataEvidence,
+        inferredFromGames: inferredKnockout,
+      );
+      final metadataDetectionIsLoading =
+          !hasTourNameStageEvidence && roundEvidenceAsync.isLoading;
+      final gamesDetectionIsLoading =
+          !gamesAsync.hasValue && !gamesAsync.hasError;
+      // A team verdict reached before the games load can still be overturned by
+      // them ([gamesOnlyPairTeammates]: a Combined section flagged teamTable).
+      // Keep it pending until then so the layout tracker does not lock it in.
+      final isDetectionPending =
+          (isTeamEvent && gamesDetectionIsLoading) ||
+          (!isTeamEvent &&
+              !hasExplicitNonKnockoutFormat &&
+              !isKnockout &&
+              (metadataDetectionIsLoading || gamesDetectionIsLoading));
 
-  if (models.isEmpty && !isKnockout) {
-    // Team detection keys off the format string, so it is known even
-    // before games load — surface it so the 4-tab layout appears eagerly.
-    return KnockoutTournamentState(
-      isKnockout: false,
-      isTeamEvent: isTeamEvent,
-      isDetectionPending: isDetectionPending,
-      stageName: null,
-      allGames: models,
-    );
-  }
+      if (!isKnockout) {
+        return KnockoutTournamentState(
+          isKnockout: false,
+          isTeamEvent: isTeamEvent,
+          isDetectionPending: isDetectionPending,
+          stageName: null,
+          allGames: const <GamesTourModel>[],
+        );
+      }
 
-  if (!isKnockout) {
-    return KnockoutTournamentState(
-      isKnockout: false,
-      isTeamEvent: isTeamEvent,
-      isDetectionPending: isDetectionPending,
-      stageName: null,
-      allGames: models,
-    );
-  }
+      final stageName = _resolveStageName(
+        tourName: tourName,
+        formatString: formatString,
+      );
 
-  final stageName = _resolveStageName(
-    tourName: tourName,
-    formatString: formatString,
-  );
-
-  return KnockoutTournamentState(
-    isKnockout: true,
-    isTeamEvent: false,
-    isDetectionPending: false,
-    stageName: stageName,
-    allGames: models,
-  );
-});
+      return KnockoutTournamentState(
+        isKnockout: true,
+        isTeamEvent: false,
+        isDetectionPending: false,
+        stageName: stageName,
+        allGames: models,
+      );
+    });
 
 typedef KnockoutRoundMetadataRequest = ({String tourId, String tourName});
 
@@ -265,11 +266,8 @@ bool hasTrustworthyKnockoutStageMetadata({
     );
     if (resolved == null) continue;
 
-    if (RegExp(r'^round\s+\d+[._]\d+', caseSensitive: false).hasMatch(name) ||
-        RegExp(
-          r'\b(?:tie[ -]?breaks?|rapid|blitz|armageddon)\b',
-          caseSensitive: false,
-        ).hasMatch(name) ||
+    if (_decimalRoundRe.hasMatch(name) ||
+        _tiebreakRoundRe.hasMatch(name) ||
         _containsNamedEliminationStage(name) ||
         slug.contains('--') ||
         slug.startsWith('stage-') ||
@@ -281,21 +279,43 @@ bool hasTrustworthyKnockoutStageMetadata({
   return false;
 }
 
-bool _containsNamedEliminationStage(String value) => RegExp(
+final RegExp _decimalRoundRe = RegExp(
+  r'^round\s+\d+[._]\d+',
+  caseSensitive: false,
+);
+final RegExp _tiebreakRoundRe = RegExp(
+  r'\b(?:tie[ -]?breaks?|rapid|blitz|armageddon)\b',
+  caseSensitive: false,
+);
+final RegExp _namedEliminationStageRe = RegExp(
   r'\b(?:round\s+of\s+\d+|last\s+\d+|quarter[ -]?finals?|semi[ -]?finals?|finals?|third[ -]?place|bronze)\b',
   caseSensitive: false,
-).hasMatch(value);
+);
+final RegExp _genericKnockoutLegNameRe = RegExp(
+  r'^(?:game|leg|tie[ -]?breaks?|rapid|blitz|armageddon)\b',
+  caseSensitive: false,
+);
+final RegExp _genericKnockoutLegSlugRe = RegExp(
+  r'^(?:game|leg|tie-?breaks?|rapid|blitz|armageddon)(?:-|$)',
+);
+final RegExp _arenaFormatRe = RegExp(r'\barenas?\b');
+final RegExp _teamFormatRe = RegExp(r'\bteams?\b');
+final RegExp _playerFormatRe = RegExp(r'\bplayers?\b');
+final List<RegExp> _stageNamePatterns = <RegExp>[
+  RegExp(r'(quarterfinals?)'),
+  RegExp(r'(semifinals?)'),
+  RegExp(r'(finals?)'),
+  RegExp(r'(round\s+\d+)'),
+];
+
+bool _containsNamedEliminationStage(String value) =>
+    _namedEliminationStageRe.hasMatch(value);
 
 bool _isGenericKnockoutLeg(String name, String slug) {
   final normalizedName = name.trim().toLowerCase();
   final normalizedSlug = slug.replaceAll('_', '-');
-  return RegExp(
-        r'^(?:game|leg|tie[ -]?breaks?|rapid|blitz|armageddon)\b',
-        caseSensitive: false,
-      ).hasMatch(normalizedName) ||
-      RegExp(
-        r'^(?:game|leg|tie-?breaks?|rapid|blitz|armageddon)(?:-|$)',
-      ).hasMatch(normalizedSlug);
+  return _genericKnockoutLegNameRe.hasMatch(normalizedName) ||
+      _genericKnockoutLegSlugRe.hasMatch(normalizedSlug);
 }
 
 /// Decides whether a tour is a board-vs-board team event.
@@ -346,17 +366,78 @@ bool resolveIsTeamEvent({
       .replaceAll('_', ' ')
       .replaceAll('-', ' ');
   final isTeamBattle =
-      normalized.contains('team battle') ||
-      RegExp(r'\barenas?\b').hasMatch(normalized);
+      normalized.contains('team battle') || _arenaFormatRe.hasMatch(normalized);
   if (isTeamBattle) return false;
 
-  final formatSaysTeam = RegExp(r'\bteams?\b').hasMatch(normalized);
+  final formatSaysTeam = _teamFormatRe.hasMatch(normalized);
   if (teamTable == false) return formatSaysTeam;
 
-  final formatSaysPlayer = RegExp(r'\bplayers?\b').hasMatch(normalized);
+  final formatSaysPlayer = _playerFormatRe.hasMatch(normalized);
   return formatSaysTeam ||
       (!formatSaysPlayer &&
           (gamesShowTeamMatches(games) || _mostPlayersHaveTeam(players)));
+}
+
+bool _resolveIsTeamEventFromRawGames({
+  required bool? teamTable,
+  required String? formatString,
+  required List<TournamentPlayer> players,
+  required List<Games> rawGames,
+  bool hasOfficialTeamTable = false,
+}) {
+  if (_rawGamesOnlyPairTeammates(rawGames)) return false;
+  if (teamTable == true || hasOfficialTeamTable) return true;
+
+  final normalized = (formatString ?? '')
+      .toLowerCase()
+      .replaceAll('_', ' ')
+      .replaceAll('-', ' ');
+  final isTeamBattle =
+      normalized.contains('team battle') || _arenaFormatRe.hasMatch(normalized);
+  if (isTeamBattle) return false;
+
+  final formatSaysTeam = _teamFormatRe.hasMatch(normalized);
+  if (teamTable == false) return formatSaysTeam;
+
+  final formatSaysPlayer = _playerFormatRe.hasMatch(normalized);
+  return formatSaysTeam ||
+      (!formatSaysPlayer &&
+          (_rawGamesShowTeamMatches(rawGames) ||
+              _mostPlayersHaveTeam(players)));
+}
+
+bool _rawGamesShowTeamMatches(List<Games> rawGames) {
+  final boardsPerMatch = <String, int>{};
+  for (final g in rawGames) {
+    final players = g.players;
+    if (players == null || players.length < 2) continue;
+    final wTeam = players[0].team.trim();
+    final bTeam = players[1].team.trim();
+    if (wTeam.isEmpty || bTeam.isEmpty) continue;
+    if (wTeam == bTeam) continue;
+    final pair = wTeam.compareTo(bTeam) <= 0
+        ? '$wTeam\u0001$bTeam'
+        : '$bTeam\u0001$wTeam';
+    final key = '${g.roundId}\u0001$pair';
+    final boards = (boardsPerMatch[key] ?? 0) + 1;
+    if (boards >= 2) return true;
+    boardsPerMatch[key] = boards;
+  }
+  return false;
+}
+
+bool _rawGamesOnlyPairTeammates(List<Games> rawGames) {
+  var teammateBoards = 0;
+  for (final g in rawGames) {
+    final players = g.players;
+    if (players == null || players.length < 2) continue;
+    final wTeam = players[0].team.trim();
+    final bTeam = players[1].team.trim();
+    if (wTeam.isEmpty || bTeam.isEmpty) continue;
+    if (wTeam != bTeam) return false;
+    teammateBoards++;
+  }
+  return teammateBoards >= 2;
 }
 
 /// True when at least 80% of a non-empty roster carries a non-empty
@@ -364,8 +445,9 @@ bool resolveIsTeamEvent({
 /// a single untagged substitute; a handful of gaps must not flip the layout.
 bool _mostPlayersHaveTeam(List<TournamentPlayer> players) {
   if (players.isEmpty) return false;
-  final teamed =
-      players.where((p) => p.team?.trim().isNotEmpty ?? false).length;
+  final teamed = players
+      .where((p) => p.team?.trim().isNotEmpty ?? false)
+      .length;
   return teamed * 5 >= players.length * 4;
 }
 
@@ -469,14 +551,7 @@ String? _resolveStageName({
   }
 
   final lower = formatString.toLowerCase();
-  final stagePatterns = <RegExp>[
-    RegExp(r'(quarterfinals?)'),
-    RegExp(r'(semifinals?)'),
-    RegExp(r'(finals?)'),
-    RegExp(r'(round\s+\d+)'),
-  ];
-
-  for (final pattern in stagePatterns) {
+  for (final pattern in _stageNamePatterns) {
     final match = pattern.firstMatch(lower);
     if (match != null) {
       final value = match.group(0);
@@ -484,10 +559,9 @@ String? _resolveStageName({
         return value
             .split(' ')
             .map(
-              (word) =>
-                  word.isEmpty
-                      ? word
-                      : word[0].toUpperCase() + word.substring(1),
+              (word) => word.isEmpty
+                  ? word
+                  : word[0].toUpperCase() + word.substring(1),
             )
             .join(' ');
       }

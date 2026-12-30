@@ -1923,12 +1923,19 @@ class _LibraryBookScreenState extends ConsumerState<LibraryBookScreen> {
     final url = _coverUri(_coverUrl);
     final hasCover = _coverPreview != null || url != null;
     final enabled = !_anyBusy && _publication?.status != 'archived';
+    final thumbCacheWidth =
+        (64.w * MediaQuery.devicePixelRatioOf(context)).ceil();
     final thumb = _coverPreview != null
-        ? Image.memory(_coverPreview!, fit: BoxFit.cover)
+        ? Image.memory(
+            _coverPreview!,
+            fit: BoxFit.cover,
+            cacheWidth: thumbCacheWidth,
+          )
         : url != null
         ? CachedNetworkImage(
             imageUrl: url.toString(),
             fit: BoxFit.cover,
+            memCacheWidth: thumbCacheWidth,
             placeholder: (_, __) => const CollectionBookPlate(),
             errorWidget: (_, __, ___) => const CollectionBookPlate(),
           )
@@ -2445,6 +2452,7 @@ class _AuthorAvatar extends StatelessWidget {
         color: context.textInk(0.35),
       ),
     );
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).ceil();
     return SizedBox.square(
       dimension: size,
       child: ClipOval(
@@ -2452,11 +2460,12 @@ class _AuthorAvatar extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             if (bytes != null)
-              Image.memory(bytes!, fit: BoxFit.cover)
+              Image.memory(bytes!, fit: BoxFit.cover, cacheWidth: cacheSize)
             else if (uri != null)
               CachedNetworkImage(
                 imageUrl: uri.toString(),
                 fit: BoxFit.cover,
+                memCacheWidth: cacheSize,
                 placeholder: (_, __) => placeholder,
                 errorWidget: (_, __, ___) => placeholder,
               )
@@ -2516,15 +2525,24 @@ class _BookPreview extends StatelessWidget {
   final int gameCount;
   final _Field? focused;
 
-  Widget _plate(BoxFit fit) {
+  Widget _plate(
+    BuildContext context,
+    BoxFit fit, {
+    required double displayWidth,
+  }) {
     final url = cover;
     const plate = CollectionBookPlate();
+    final cacheWidth =
+        (displayWidth * MediaQuery.devicePixelRatioOf(context)).ceil();
     // A just-picked cover shows at once, before its upload completes.
-    if (coverBytes != null) return Image.memory(coverBytes!, fit: fit);
+    if (coverBytes != null) {
+      return Image.memory(coverBytes!, fit: fit, cacheWidth: cacheWidth);
+    }
     if (url == null) return plate;
     return CachedNetworkImage(
       imageUrl: url.toString(),
       fit: fit,
+      memCacheWidth: cacheWidth,
       placeholder: (_, __) => plate,
       errorWidget: (_, __, ___) => plate,
     );
@@ -2571,7 +2589,11 @@ class _BookPreview extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         CollectionPlateRow(
-          plate: _plate(BoxFit.cover),
+          plate: _plate(
+            context,
+            BoxFit.cover,
+            displayWidth: CollectionPlateRow.eventPlate.width,
+          ),
           plateSize: CollectionPlateRow.eventPlate,
           compactDetails: true,
           title: shownTitle,
@@ -2633,7 +2655,7 @@ class _BookPreview extends StatelessWidget {
                   child: SizedBox(
                     width: 64.w,
                     height: 96.w,
-                    child: _plate(BoxFit.contain),
+                    child: _plate(context, BoxFit.contain, displayWidth: 64.w),
                   ),
                 ),
               ),

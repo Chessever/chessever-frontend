@@ -164,13 +164,38 @@ class MostLikedDateControl extends StatelessWidget {
 /// the player's profile; a long press lifts the row into its focus menu (profile,
 /// My Space, share, favourites).
 class MostLikedPlayersList extends StatelessWidget {
-  const MostLikedPlayersList({super.key, required this.players, this.onPick});
+  const MostLikedPlayersList({
+    super.key,
+    required this.players,
+    this.onPick,
+    this.sliver = false,
+  });
 
   final List<MostLikedPlayer> players;
 
   /// When set, tapping a row picks them (the page narrows Games to them)
   /// instead of opening their profile.
   final ValueChanged<MostLikedPlayer>? onPick;
+
+  /// Inside a scroll view's own slivers: only the rows near the screen are
+  /// built.
+  final bool sliver;
+
+  /// Who a row is, whatever their rank: a page that loads more can move them.
+  static Key _keyOf(MostLikedPlayer row) {
+    final p = row.player;
+    final fide = p.fideId;
+    final gamebase = p.gamebasePlayerId?.trim() ?? '';
+    final id = fide != null && fide > 0
+        ? 'fide:$fide'
+        : gamebase.isNotEmpty
+        ? 'gamebase:$gamebase'
+        : 'name:${p.name.trim().toLowerCase()}';
+    return ValueKey('most_liked_player_$id');
+  }
+
+  Widget _row(MostLikedPlayer row) =>
+      _PlayerRow(key: _keyOf(row), row: row, onPick: onPick);
 
   /// A row's height at the default text size.
   static double get rowHeight => 80.w;
@@ -183,19 +208,24 @@ class MostLikedPlayersList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final padding = EdgeInsets.symmetric(horizontal: discoveryGutter);
+    if (sliver) {
+      final at = {for (final (i, row) in players.indexed) _keyOf(row): i};
+      return SliverPadding(
+        padding: padding,
+        sliver: SliverList.builder(
+          itemCount: players.length,
+          findChildIndexCallback: (key) => at[key],
+          itemBuilder: (context, index) => _row(players[index]),
+        ),
+      );
+    }
     return Padding(
-      padding: EdgeInsets.symmetric(horizontal: discoveryGutter),
+      padding: padding,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final row in players)
-            _PlayerRow(
-              key: ValueKey('most_liked_player_${row.rank}'),
-              row: row,
-              onPick: onPick,
-            ),
-        ],
+        children: [for (final row in players) _row(row)],
       ),
     );
   }
@@ -246,16 +276,20 @@ class _PlayerRow extends ConsumerWidget {
     final flag = p.countryCode.trim();
     final games = row.games == 1 ? '1 game' : '${row.games} games';
     final detail = [if (p.rating > 0) '${p.rating}', games].join(' · ');
-    final favorites = ref.watch(favoritePlayersProviderNew).valueOrNull;
-    final favorite = favorites
-        ?.where(
-          (f) => favoritePlayerMatchesIdentity(
-            f,
-            fideId: p.fideId?.toString(),
-            playerName: p.name,
-          ),
-        )
-        .firstOrNull;
+    // Only this player's own star: another one's leaves the row alone.
+    final favorite = ref.watch(
+      favoritePlayersProviderNew.select(
+        (favorites) => favorites.valueOrNull
+            ?.where(
+              (f) => favoritePlayerMatchesIdentity(
+                f,
+                fideId: p.fideId?.toString(),
+                playerName: p.name,
+              ),
+            )
+            .firstOrNull,
+      ),
+    );
     final isFavorite = favorite != null;
 
     Future<void> toggleFavorite() async {

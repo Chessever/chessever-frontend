@@ -405,12 +405,23 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
     return null;
   }
 
+  void _resetScrollOffset() {
+    if (_scrollController.hasClients && _scrollController.offset > 0) {
+      _scrollController.jumpTo(0);
+    }
+  }
+
   void _toggleCategory(String category) {
+    var collapsing = false;
     setState(() {
       if (!_expandedCategories.add(category)) {
         _expandedCategories.remove(category);
+        collapsing = true;
       }
     });
+    if (collapsing) {
+      _resetScrollOffset();
+    }
   }
 
   void _toggleBrowseNode(String id) {
@@ -622,7 +633,10 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
         focusNode: _searchFocusNode,
         autofocus: false,
         onTapOutside: (_) => _searchFocusNode.unfocus(),
-        onChanged: (value) => setState(() => _searchQuery = value),
+        onChanged: (value) {
+          setState(() => _searchQuery = value);
+          _resetScrollOffset();
+        },
         style: AppTypography.textSmMedium.copyWith(
           color: context.colors.textPrimary,
         ),
@@ -708,48 +722,61 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
         if (availableCategories.contains(category)) category,
     ];
 
+    final rows = <_EcoOptionRow>[
+      if (isBrowsing) const _EcoAllOpeningsRow(),
+      if (isBrowsing)
+        // Families and exact-code summaries share one parent-first
+        // sequence inside each ECO category.
+        for (final category in categories) ...[
+          _EcoCategoryHeaderRow(
+            category: category,
+            isExpanded: _expandedCategories.contains(category),
+          ),
+          if (_expandedCategories.contains(category))
+            for (final node in _visibleBrowseNodes(category))
+              _EcoBrowseNodeRow(node),
+        ]
+      else
+        // Search order is global relevance plus ancestry. Regrouping it
+        // alphabetically by A-E would bury a strong E-family hit below
+        // incidental A-code aliases.
+        for (final suggestion in suggestions) _EcoSuggestionRow(suggestion),
+    ];
+
+    final shrinkWrap = rows.length <= 6;
     return Scrollbar(
       controller: _scrollController,
       thumbVisibility: true,
       radius: Radius.circular(4.br),
-      child: SingleChildScrollView(
-        controller: _scrollController,
-        padding: EdgeInsets.zero,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // "All Openings" option at top
-            if (isBrowsing) _buildAllOpeningsOption(),
-
-            if (isBrowsing)
-              // Families and exact-code summaries share one parent-first
-              // sequence inside each ECO category.
-              for (final category in categories) ...[
-                _buildCategoryHeader(
-                  category,
-                  isExpanded: _expandedCategories.contains(category),
-                ),
-                if (_expandedCategories.contains(category))
-                  for (final node in _visibleBrowseNodes(category))
-                    _buildSuggestionItem(
-                      node.suggestion,
-                      treeDepth: node.depth,
-                      hasChildren: node.children.isNotEmpty,
-                      isExpanded: _expandedBrowseNodes.contains(
-                        node.suggestion.id,
-                      ),
-                      onToggle:
-                          node.children.isEmpty
-                              ? null
-                              : () => _toggleBrowseNode(node.suggestion.id),
-                    ),
-              ]
-            else
-              // Search order is global relevance plus ancestry. Regrouping it
-              // alphabetically by A-E would bury a strong E-family hit below
-              // incidental A-code aliases.
-              ...suggestions.map(_buildSuggestionItem),
-          ],
+      child: ScrollConfiguration(
+        behavior: ScrollConfiguration.of(
+          context,
+        ).copyWith(overscroll: false, scrollbars: false),
+        child: ListView.builder(
+          controller: _scrollController,
+          padding: EdgeInsets.zero,
+          shrinkWrap: shrinkWrap,
+          itemCount: rows.length,
+          itemBuilder: (context, index) {
+            final row = rows[index];
+            return switch (row) {
+              _EcoAllOpeningsRow() => _buildAllOpeningsOption(),
+              _EcoCategoryHeaderRow(:final category, :final isExpanded) =>
+                _buildCategoryHeader(category, isExpanded: isExpanded),
+              _EcoBrowseNodeRow(:final node) => _buildSuggestionItem(
+                node.suggestion,
+                treeDepth: node.depth,
+                hasChildren: node.children.isNotEmpty,
+                isExpanded: _expandedBrowseNodes.contains(node.suggestion.id),
+                onToggle:
+                    node.children.isEmpty
+                        ? null
+                        : () => _toggleBrowseNode(node.suggestion.id),
+              ),
+              _EcoSuggestionRow(:final suggestion) =>
+                _buildSuggestionItem(suggestion),
+            };
+          },
         ),
       ),
     );
@@ -1079,4 +1106,34 @@ class _EcoFilterDropdownState extends State<EcoFilterDropdown>
       ),
     );
   }
+}
+
+sealed class _EcoOptionRow {
+  const _EcoOptionRow();
+}
+
+final class _EcoAllOpeningsRow extends _EcoOptionRow {
+  const _EcoAllOpeningsRow();
+}
+
+final class _EcoCategoryHeaderRow extends _EcoOptionRow {
+  const _EcoCategoryHeaderRow({
+    required this.category,
+    required this.isExpanded,
+  });
+
+  final String category;
+  final bool isExpanded;
+}
+
+final class _EcoBrowseNodeRow extends _EcoOptionRow {
+  const _EcoBrowseNodeRow(this.node);
+
+  final EcoBrowseNode node;
+}
+
+final class _EcoSuggestionRow extends _EcoOptionRow {
+  const _EcoSuggestionRow(this.suggestion);
+
+  final OpeningSearchSuggestion suggestion;
 }

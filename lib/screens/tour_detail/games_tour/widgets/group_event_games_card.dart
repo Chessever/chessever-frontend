@@ -1,4 +1,5 @@
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/chessboard/utils/game_list_snapshot.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
@@ -33,31 +34,29 @@ class GroupEventGamesCard extends StatelessWidget {
     // Use the games list from widget data to maintain correct order for group events
     final gameIndexMap = gamesData.gameIndexById;
 
-    return ListView.separated(
-      padding: EdgeInsets.zero,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: games.length,
-      separatorBuilder: (context, _) => SizedBox(height: 12.sp),
-      itemBuilder: (context, index) {
-        final match = games[index];
-        return _GroupEventGameCardTile(
-          key: ValueKey('group_event_game_${match.game.gameId}'),
-          match: match,
-          gamesData: gamesData,
-          gameIndex: gameIndexMap[match.game.gameId] ?? -1,
-          liveBatchKey: liveBatchKeyByGameId[match.game.gameId],
-          allowStockfishFallback: allowStockfishFallback,
-          streamEnabled: streamEnabled,
-          onReturnFromChessboard: onReturnFromChessboard,
-        );
-      },
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var index = 0; index < games.length; index++) ...[
+          if (index > 0) SizedBox(height: 12.sp),
+          GroupEventGameCardTile(
+            key: ValueKey('group_event_game_${games[index].game.gameId}'),
+            match: games[index],
+            gamesData: gamesData,
+            gameIndex: gameIndexMap[games[index].game.gameId] ?? -1,
+            liveBatchKey: liveBatchKeyByGameId[games[index].game.gameId],
+            allowStockfishFallback: allowStockfishFallback,
+            streamEnabled: streamEnabled,
+            onReturnFromChessboard: onReturnFromChessboard,
+          ),
+        ],
+      ],
     );
   }
 }
 
-class _GroupEventGameCardTile extends ConsumerWidget {
-  const _GroupEventGameCardTile({
+class GroupEventGameCardTile extends ConsumerWidget {
+  const GroupEventGameCardTile({
     required this.match,
     required this.gamesData,
     required this.gameIndex,
@@ -103,40 +102,44 @@ class _GroupEventGameCardTile extends ConsumerWidget {
     );
 
     List<GamesTourModel> buildUpdatedGamesList() {
-      final updatedGames = List<GamesTourModel>.from(gamesData.gamesTourModels);
-      if (gameIndex >= 0 && gameIndex < updatedGames.length) {
-        updatedGames[gameIndex] = liveGame;
-      }
-      return updatedGames;
+      return GameListSnapshot(
+        gamesData.gamesTourModels,
+        updates: {
+          if (gameIndex >= 0 && gameIndex < gamesData.gamesTourModels.length)
+            gameIndex: liveGame,
+        },
+      );
     }
 
-    return GameCard(
-      // Use actual comparison to maintain team positions.
-      matchComparison: liveMatch,
-      liveRoundRow: liveRoundRow,
-      onPinToggle: (game) async {
-        await ref
-            .read(gamesTourScreenProvider.notifier)
-            .togglePinGame(game.gameId, sourceTourId: game.tourId);
-      },
-      pinnedIds: gamesData.pinnedGamedIs,
-      allowStockfishFallback: allowStockfishFallback,
-      onTap: () async {
-        final allowed = await ensureEventGameAccess(
-          context,
-          tourId: liveGame.tourId,
-        );
-        if (!allowed || !context.mounted) return;
-        ref
-            .read(gameCardWrapperProvider)
-            .navigateToChessBoard(
-              context: context,
-              orderedGames: buildUpdatedGamesList(),
-              gameIndex: gameIndex,
-              onReturnFromChessboard: onReturnFromChessboard,
-              listPolicy: boardNavigationListPolicyForGamesData(gamesData),
-            );
-      },
+    return RepaintBoundary(
+      child: GameCard(
+        // Use actual comparison to maintain team positions.
+        matchComparison: liveMatch,
+        liveRoundRow: liveRoundRow,
+        onPinToggle: (game) async {
+          await ref
+              .read(gamesTourScreenProvider.notifier)
+              .togglePinGame(game.gameId, sourceTourId: game.tourId);
+        },
+        pinnedIds: gamesData.pinnedGamedIs,
+        allowStockfishFallback: allowStockfishFallback,
+        onTap: () async {
+          final allowed = await ensureEventGameAccess(
+            context,
+            tourId: liveGame.tourId,
+          );
+          if (!allowed || !context.mounted) return;
+          ref
+              .read(gameCardWrapperProvider)
+              .navigateToChessBoard(
+                context: context,
+                orderedGames: buildUpdatedGamesList(),
+                gameIndex: gameIndex,
+                onReturnFromChessboard: onReturnFromChessboard,
+                listPolicy: boardNavigationListPolicyForGamesData(gamesData),
+              );
+        },
+      ),
     );
   }
 }

@@ -17,6 +17,7 @@ import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provi
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/device_graphics_tier.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
@@ -594,19 +595,28 @@ class _StadiumChipButton extends HookWidget {
     final shimmerController = useAnimationController(
       duration: const Duration(milliseconds: 3000),
     );
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final animateShimmer =
+        !isOpen && !disableAnimations && !DeviceGraphicsTier.isLow;
 
     useEffect(() {
-      if (!isOpen) {
+      if (animateShimmer) {
         shimmerController.repeat();
       } else {
         shimmerController.stop();
       }
       return null;
-    }, [isOpen]);
+    }, [animateShimmer]);
 
     final labelStyle = AppTypography.textXsMedium.copyWith(
       color: isOpen ? context.colors.accentText : context.colors.textPrimary,
       letterSpacing: 0.3,
+    );
+    final chipBg = Color.alphaBlend(
+      isOpen
+          ? kPrimaryColor.withValues(alpha: 0.15)
+          : context.colors.textPrimary.withValues(alpha: 0.06),
+      context.colors.background,
     );
 
     // The shimmer never rests while the menu is closed, so it must cost a
@@ -616,13 +626,13 @@ class _StadiumChipButton extends HookWidget {
     // re-recording the app bar around the chip.
     final button = RepaintBoundary(
       child: CustomPaint(
-        painter: isOpen
-            ? null
-            : _FluidShimmerPainter(
+        painter: animateShimmer
+            ? _FluidShimmerPainter(
                 progress: shimmerController,
                 shimmerColor: kPrimaryColor.withValues(alpha: 0.4),
                 borderRadius: 12.br,
-              ),
+              )
+            : null,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOutCubic,
@@ -658,6 +668,7 @@ class _StadiumChipButton extends HookWidget {
                         text: label,
                         style: labelStyle,
                         continuous: false, // Single cycle for chip button
+                        fadeColor: chipBg,
                       ),
               ),
               if (showChevron) ...[
@@ -753,11 +764,13 @@ class _MarqueeText extends HookWidget {
   final String text;
   final TextStyle style;
   final bool continuous;
+  final Color? fadeColor;
 
   const _MarqueeText({
     required this.text,
     required this.style,
     this.continuous = false,
+    this.fadeColor,
   });
 
   @override
@@ -765,6 +778,7 @@ class _MarqueeText extends HookWidget {
     final scrollController = useScrollController();
     final hasCompletedCycle = useRef(false);
     final isDisposed = useRef(false);
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
 
     // Cleanup on dispose
     useEffect(() {
@@ -865,6 +879,7 @@ class _MarqueeText extends HookWidget {
 
     // Start animation after layout
     useEffect(() {
+      if (disableAnimations) return null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (isDisposed.value) return;
         if (!scrollController.hasClients) return;
@@ -875,7 +890,7 @@ class _MarqueeText extends HookWidget {
         }
       });
       return null;
-    }, [text, continuous]);
+    }, [text, continuous, disableAnimations]);
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -890,8 +905,8 @@ class _MarqueeText extends HookWidget {
         final needsScroll = textPainter.width > constraints.maxWidth;
         textPainter.dispose();
 
-        if (!needsScroll) {
-          // Text fits - show normally, no animation needed
+        if (!needsScroll || disableAnimations) {
+          // Text fits or reduced motion is active: show normally with ellipsis.
           return Text(
             text,
             style: style,
@@ -900,29 +915,56 @@ class _MarqueeText extends HookWidget {
           );
         }
 
-        // Text overflows - show scrolling marquee
-        return ShaderMask(
-          shaderCallback: (Rect bounds) {
-            return LinearGradient(
-              colors: [
-                Colors.transparent,
-                Colors.white,
-                Colors.white,
-                Colors.transparent,
-              ],
-              stops: const [0.0, 0.03, 0.97, 1.0],
-            ).createShader(bounds);
-          },
-          blendMode: BlendMode.dstIn,
-          child: SingleChildScrollView(
-            controller: scrollController,
-            scrollDirection: Axis.horizontal,
-            physics: const NeverScrollableScrollPhysics(),
-            child: Padding(
-              padding: EdgeInsets.only(left: 2.sp, right: 6.sp),
-              child: Text(text, style: style, maxLines: 1),
+        // Text overflows: use solid-background LinearGradient edge overlays
+        // instead of ShaderMask to avoid offscreen saveLayer allocations.
+        final edgeColor = fadeColor ?? context.colors.surface;
+        final fadeWidth = math.max(8.0, math.min(14.0, constraints.maxWidth * 0.08));
+        return Stack(
+          children: [
+            SingleChildScrollView(
+              controller: scrollController,
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              child: Padding(
+                padding: EdgeInsets.only(left: 2.sp, right: 6.sp),
+                child: Text(text, style: style, maxLines: 1),
+              ),
             ),
-          ),
+            Positioned(
+              left: 0,
+              top: 0,
+              bottom: 0,
+              width: fadeWidth,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [edgeColor, edgeColor.withValues(alpha: 0)],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: fadeWidth,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [edgeColor.withValues(alpha: 0), edgeColor],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -936,11 +978,28 @@ class _LiveDot extends HookWidget {
     final controller = useAnimationController(
       duration: const Duration(milliseconds: 1200),
     );
+    final staticDot =
+        MediaQuery.disableAnimationsOf(context) || DeviceGraphicsTier.isLow;
 
     useEffect(() {
-      controller.repeat();
+      if (!staticDot) {
+        controller.repeat();
+      } else {
+        controller.stop();
+      }
       return controller.stop;
-    }, [controller]);
+    }, [controller, staticDot]);
+
+    if (staticDot) {
+      return Container(
+        width: 8.sp,
+        height: 8.sp,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: context.colors.accentText,
+        ),
+      );
+    }
 
     // Own layer: the pulse repaints an 8 px dot, not the chip or row around it.
     return RepaintBoundary(

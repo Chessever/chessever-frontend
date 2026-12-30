@@ -117,7 +117,10 @@ class TeamStandingModel {
   double? get averageBoardPoints =>
       boardsPlayed > 0 ? gamePoints / boardsPlayed : null;
 
-  /// Compact average for app bars, e.g. "0.65" or "1" / "—".
+  static final _trailingZerosRegex = RegExp(r'0+$');
+  static final _trailingDotRegex = RegExp(r'\.$');
+
+  /// Compact average for app bars, e.g. "0.65" or "1" / "-".
   String get averageBoardPointsLabel {
     final avg = averageBoardPoints;
     if (avg == null) return '—';
@@ -125,7 +128,7 @@ class TeamStandingModel {
     // Two decimals is enough for half-point board averages without noise.
     final fixed = avg.toStringAsFixed(2);
     return fixed
-        .replaceFirst(RegExp(r'0+$'), '')
-        .replaceFirst(RegExp(r'\.$'), '');
+        .replaceFirst(_trailingZerosRegex, '')
+        .replaceFirst(_trailingDotRegex, '');
   }
 }

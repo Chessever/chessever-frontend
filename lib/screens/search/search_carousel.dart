@@ -759,6 +759,7 @@ class SearchPagedRows<T> extends StatefulWidget {
     this.failed = false,
     this.onLoadMore,
     this.onRetry,
+    this.availableWidth,
   });
 
   /// Names the rows' own slots: `search-<section>-rows-pending`,
@@ -784,6 +785,7 @@ class SearchPagedRows<T> extends StatefulWidget {
   final bool failed;
   final VoidCallback? onLoadMore;
   final VoidCallback? onRetry;
+  final double? availableWidth;
 
   @override
   State<SearchPagedRows<T>> createState() => _SearchPagedRowsState<T>();
@@ -848,22 +850,27 @@ class _SearchPagedRowsState<T> extends State<SearchPagedRows<T>> {
   @override
   Widget build(BuildContext context) {
     final items = widget.items;
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.crossAxisExtent;
-        final columns = math.max(1, widget.columns(width));
-        final rows = (items.length + columns - 1) ~/ columns;
-        return SliverList.builder(
-          itemCount: rows + 1,
-          itemBuilder: (context, index) {
-            if (index == rows) return _footer(context);
-            if (index >= rows - 2) _nearEnd();
-            final start = index * columns;
-            return Padding(
-              padding: EdgeInsets.only(top: index == 0 ? 0 : searchCardGap),
-              child: widget.row(context, items, start, columns, width),
-            );
-          },
+    final width =
+        widget.availableWidth ??
+        math.max(
+          0.0,
+          math.min(
+                MediaQuery.sizeOf(context).width,
+                ResponsiveHelper.contentMaxWidth,
+              ) -
+              searchPageGutter * 2,
+        );
+    final columns = math.max(1, widget.columns(width));
+    final rows = (items.length + columns - 1) ~/ columns;
+    return SliverList.builder(
+      itemCount: rows + 1,
+      itemBuilder: (context, index) {
+        if (index == rows) return _footer(context);
+        if (index >= rows - 2) _nearEnd();
+        final start = index * columns;
+        return Padding(
+          padding: EdgeInsets.only(top: index == 0 ? 0 : searchCardGap),
+          child: widget.row(context, items, start, columns, width),
         );
       },
     );

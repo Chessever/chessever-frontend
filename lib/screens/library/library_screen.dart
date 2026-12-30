@@ -460,36 +460,38 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       },
       color: context.colors.textPrimary,
       backgroundColor: context.colors.surface,
-      child: CustomScrollView(
-        controller: _scrollController,
-        physics: const AlwaysScrollableScrollPhysics(
-          parent: BouncingScrollPhysics(),
-        ),
-        slivers: [
-          SliverToBoxAdapter(
-            child: widget.embedded
-                ? _buildEmbeddedHeader()
-                : SizedBox(height: 4.h),
+      child: LayoutBuilder(
+        builder: (context, constraints) => CustomScrollView(
+          controller: _scrollController,
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
           ),
-          if (contentState.isLoading)
-            _buildLoadingSliver()
-          else if (contentState.hasError)
-            _buildErrorSliver(userFacingError(contentState.error))
-          else
-            _buildFoldersSliver(contentState.folders),
-          SliverToBoxAdapter(child: SizedBox(height: 24.h)),
-          // The ghosted decoration lives BELOW the last card, in whatever
-          // space the list leaves free. It used to be a Positioned.fill layer
-          // behind the list, where the 8dp gaps between cards sliced its
-          // headline into glyph fragments. It never extends the scroll: when
-          // the free space is shorter than the decoration it is not drawn.
-          if (contentState.hasFolders)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              fillOverscroll: false,
-              child: _FitOrHide(child: _LibraryBackgroundDecoration()),
+          slivers: [
+            SliverToBoxAdapter(
+              child: widget.embedded
+                  ? _buildEmbeddedHeader()
+                  : SizedBox(height: 4.h),
             ),
-        ],
+            if (contentState.isLoading)
+              _buildLoadingSliver()
+            else if (contentState.hasError)
+              _buildErrorSliver(userFacingError(contentState.error))
+            else
+              _buildFoldersSliver(contentState.folders, constraints.maxWidth),
+            SliverToBoxAdapter(child: SizedBox(height: 24.h)),
+            // The ghosted decoration lives BELOW the last card, in whatever
+            // space the list leaves free. It used to be a Positioned.fill layer
+            // behind the list, where the 8dp gaps between cards sliced its
+            // headline into glyph fragments. It never extends the scroll: when
+            // the free space is shorter than the decoration it is not drawn.
+            if (contentState.hasFolders)
+              const SliverFillRemaining(
+                hasScrollBody: false,
+                fillOverscroll: false,
+                child: _FitOrHide(child: _LibraryBackgroundDecoration()),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -623,7 +625,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  Widget _buildFoldersSliver(List<LibraryFolder> folders) {
+  Widget _buildFoldersSliver(List<LibraryFolder> folders, double maxWidth) {
     final prepCount = ref.watch(prepLibraryProfilesProvider).length;
     final allFolders = _inLibraryOrder(folders, prepCount);
 
@@ -632,39 +634,35 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       tablet: 24.w,
     );
 
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final columns = ResponsiveHelper.columnsForWidth(
-          constraints.crossAxisExtent - horizontalPadding * 2,
-          minItemWidth: 300,
-          spacing: 16.sp,
-        );
-        return SliverPadding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          sliver: SliverList.builder(
-            itemCount: (allFolders.length / columns).ceil(),
-            itemBuilder: (context, row) => Padding(
-              padding: EdgeInsets.only(bottom: columns == 1 ? 8.h : 16.sp),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (var column = 0; column < columns; column++) ...[
-                    if (column > 0) SizedBox(width: 16.sp),
-                    Expanded(
-                      child: row * columns + column < allFolders.length
-                          ? _folderCard(
-                              allFolders[row * columns + column],
-                              prepCount: prepCount,
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+    final columns = ResponsiveHelper.columnsForWidth(
+      maxWidth - horizontalPadding * 2,
+      minItemWidth: 300,
+      spacing: 16.sp,
+    );
+    return SliverPadding(
+      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+      sliver: SliverList.builder(
+        itemCount: (allFolders.length / columns).ceil(),
+        itemBuilder: (context, row) => Padding(
+          padding: EdgeInsets.only(bottom: columns == 1 ? 8.h : 16.sp),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var column = 0; column < columns; column++) ...[
+                if (column > 0) SizedBox(width: 16.sp),
+                Expanded(
+                  child: row * columns + column < allFolders.length
+                      ? _folderCard(
+                          allFolders[row * columns + column],
+                          prepCount: prepCount,
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 

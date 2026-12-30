@@ -1,6 +1,8 @@
 import 'dart:ui' as ui;
 
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/device_graphics_tier.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -43,11 +45,20 @@ class GlassStyle {
   /// How far the backdrop is blurred, in logical pixels of sigma.
   static const double blurSigma = 14;
 
+  /// Effective blur sigma scaled for the device's graphics tier so budget
+  /// Android hardware skips live backdrop blurs altogether.
+  static double get effectiveBlurSigma => switch (DeviceGraphicsTier.current) {
+    DeviceGraphicsTier.low => 0.0,
+    DeviceGraphicsTier.mid => 8.0,
+    DeviceGraphicsTier.high => blurSigma,
+  };
+
   static GlassStyle of(BuildContext context) {
     final colors = context.colors;
+    final isLow = DeviceGraphicsTier.isLow;
     if (context.isLightTheme) {
       return GlassStyle(
-        plate: Colors.white.withValues(alpha: 0.62),
+        plate: Colors.white.withValues(alpha: isLow ? 0.90 : 0.62),
         rimTop: Colors.white.withValues(alpha: 0.9),
         rimBottom: colors.textPrimary.withValues(alpha: 0.08),
         // Short and soft enough that no crescent of a second disc shows
@@ -67,7 +78,7 @@ class GlassStyle {
         colors.background,
         colors.surface,
         0.5,
-      )!.withValues(alpha: 0.58),
+      )!.withValues(alpha: isLow ? 0.90 : 0.58),
       rimTop: Colors.white.withValues(alpha: 0.16),
       rimBottom: Colors.white.withValues(alpha: 0.04),
       shadow: const [
@@ -85,9 +96,9 @@ class GlassStyle {
 
 /// One [GlassStyle] resolved for a moment: the plate with its tint and press
 /// folded in, everything scaled by a fade, and an optional solid fill laid
-/// over the plate. [GlassSurface] draws it as widgets, [GlassPainter] at
-/// paint time; both go through [GlassLook.resolve], so the two can never
-/// disagree by a shade.
+/// over the plate. [GlassSurface] draws it in its own box ([RenderGlass]),
+/// [GlassPainter] in any shape; both go through [GlassLook.resolve], so the
+/// two can never disagree by a shade.
 @immutable
 class GlassLook {
   const GlassLook({
@@ -135,7 +146,7 @@ class GlassLook {
                   blurStyle: s.blurStyle,
                 ),
             ],
-      sigma: GlassStyle.blurSigma * f,
+      sigma: GlassStyle.effectiveBlurSigma * f,
       fill: fill?.withValues(alpha: fill.a * amount),
     );
   }
@@ -152,6 +163,26 @@ class GlassLook {
   final Color? fill;
 
   bool get blurs => sigma > 0.01;
+
+  @override
+  bool operator ==(Object other) =>
+      other is GlassLook &&
+      other.plate == plate &&
+      other.rimTop == rimTop &&
+      other.rimBottom == rimBottom &&
+      other.sigma == sigma &&
+      other.fill == fill &&
+      listEquals(other.shadow, shadow);
+
+  @override
+  int get hashCode => Object.hash(
+    plate,
+    rimTop,
+    rimBottom,
+    sigma,
+    fill,
+    Object.hashAll(shadow),
+  );
 }
 
 /// A [GlassStyle] surface of [shape]: the blurred backdrop, the plate, the
@@ -163,6 +194,10 @@ class GlassLook {
 /// (and drops the filter at 0). [fill] is a solid laid over the plate at
 /// [fillAmount], so a fade with a rising fill turns the glass into that
 /// surface.
+///
+/// One render object ([RenderGlass]) draws it all. It listens to a
+/// [GlassFade] above it by itself, so glass that fades (a dock leaving, a
+/// button stepping back) is only painted again: nothing is built or laid out.
 class GlassSurface extends StatelessWidget {
   const GlassSurface({
     super.key,
@@ -195,57 +230,299 @@ class GlassSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final inherited = GlassFade.maybeOf(context);
-    if (inherited == null) return _surface(context, fade, child);
-    // The content fades in its own layer, inside the backdrop filter: the
-    // filter itself is never under an opacity.
-    final content = FadeTransition(opacity: inherited, child: child);
-    return AnimatedBuilder(
-      animation: inherited,
-      builder: (context, _) =>
-          _surface(context, fade * inherited.value.clamp(0.0, 1.0), content),
+    return _Glass(
+      look: GlassLook.resolve(
+        GlassStyle.of(context),
+        tint: tint,
+        lift: lift,
+        fill: fill,
+        fillAmount: fillAmount,
+      ),
+      borderRadius: borderRadius,
+      fade: fade,
+      opacity: inherited,
+      // The content fades in its own layer, inside the backdrop filter: the
+      // filter itself is never under an opacity.
+      child: inherited == null
+          ? child
+          : FadeTransition(opacity: inherited, child: child),
     );
   }
+}
 
-  Widget _surface(BuildContext context, double fade, Widget child) {
-    final look = GlassLook.resolve(
-      GlassStyle.of(context),
-      tint: tint,
-      lift: lift,
-      fade: fade,
-      fill: fill,
-      fillAmount: fillAmount,
-    );
-    final radius = borderRadius;
-    // The fill's box is there whenever a fill is asked for, at any amount,
-    // so a fill coming in never rebuilds the child.
-    final filled = fill == null
-        ? child
-        : ColoredBox(color: look.fill!, child: child);
-    final frost = BackdropFilter(
-      enabled: look.blurs,
-      filter: ui.ImageFilter.blur(sigmaX: look.sigma, sigmaY: look.sigma),
-      child: ColoredBox(color: look.plate, child: filled),
-    );
-    final clip = radius == null
-        ? ClipOval(child: frost)
-        : ClipRRect(borderRadius: radius, child: frost);
-    return DecoratedBox(
-      // The contact shadow sits outside the clip, so it is drawn from the
-      // shape, not from a box behind it.
-      decoration: BoxDecoration(
-        shape: radius == null ? BoxShape.circle : BoxShape.rectangle,
-        borderRadius: radius,
-        boxShadow: look.shadow,
-      ),
-      child: CustomPaint(
-        foregroundPainter: _RimPainter(
-          top: look.rimTop,
-          bottom: look.rimBottom,
-          borderRadius: radius,
-        ),
-        child: clip,
-      ),
-    );
+class _Glass extends SingleChildRenderObjectWidget {
+  const _Glass({
+    required this.look,
+    required this.borderRadius,
+    required this.fade,
+    required this.opacity,
+    required Widget super.child,
+  });
+
+  final GlassLook look;
+  final BorderRadius? borderRadius;
+  final double fade;
+  final Animation<double>? opacity;
+
+  @override
+  RenderGlass createRenderObject(BuildContext context) => RenderGlass(
+    look: look,
+    borderRadius: borderRadius,
+    fade: fade,
+    opacity: opacity,
+  );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderGlass renderObject) {
+    renderObject
+      ..look = look
+      ..borderRadius = borderRadius
+      ..fade = fade
+      ..opacity = opacity;
+  }
+}
+
+/// [GlassSurface]'s material in its own box: the contact shadow, the blurred
+/// backdrop, the plate, the fill, the child and the lit rim, in that order.
+///
+/// It is handed the whole material ([look], unfaded) and scales it by [fade]
+/// times [opacity] where it paints, exactly as [GlassLook.resolve] would. A
+/// step of [opacity] therefore costs a repaint and nothing else, and what
+/// does not change with it is kept between paints: the clip's and the
+/// backdrop's layers, and the rim's gradient, which fades by its paint's
+/// alpha.
+class RenderGlass extends RenderProxyBox {
+  RenderGlass({
+    required this._look,
+    this._borderRadius,
+    this._fade = 1,
+    this._opacity,
+  });
+
+  GlassLook _look;
+  set look(GlassLook value) {
+    if (value == _look) return;
+    _look = value;
+    markNeedsPaint();
+  }
+
+  /// Null for a circle (an oval in a box that is not square).
+  BorderRadius? _borderRadius;
+  set borderRadius(BorderRadius? value) {
+    if (value == _borderRadius) return;
+    _borderRadius = value;
+    markNeedsPaint();
+  }
+
+  double _fade;
+  set fade(double value) {
+    if (value == _fade) return;
+    _fade = value;
+    _onFade();
+  }
+
+  Animation<double>? _opacity;
+  set opacity(Animation<double>? value) {
+    // An equal animation reads the same source: the one listened to stays.
+    if (value == _opacity) return;
+    if (attached) {
+      _opacity?.removeListener(_onFade);
+      value?.addListener(_onFade);
+    }
+    _opacity = value;
+    _onFade();
+  }
+
+  /// How much of the material is there now.
+  double get _shown {
+    final inherited = _opacity?.value.clamp(0.0, 1.0) ?? 1.0;
+    return (_fade * inherited).clamp(0.0, 1.0);
+  }
+
+  /// [_shown] at the last paint.
+  double? _painted;
+
+  void _onFade() {
+    if (_shown != _painted) markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _opacity?.addListener(_onFade);
+    // In case it moved while nothing listened.
+    _onFade();
+  }
+
+  @override
+  void detach() {
+    _opacity?.removeListener(_onFade);
+    super.detach();
+  }
+
+  final LayerHandle<ContainerLayer> _clip = LayerHandle<ContainerLayer>();
+  final LayerHandle<BackdropFilterLayer> _frost =
+      LayerHandle<BackdropFilterLayer>();
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    _frost.layer = null;
+    super.dispose();
+  }
+
+  // Also with the blur gone, as a BackdropFilter does, so a fade reaching 0
+  // changes no compositing above it.
+  @override
+  bool get alwaysNeedsCompositing => child != null;
+
+  // The plate takes every touch in the box, and a circle's those inside it.
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (_borderRadius == null) {
+      if (size.isEmpty) return false;
+      final dx = position.dx / size.width - 0.5;
+      final dy = position.dy / size.height - 0.5;
+      if (dx * dx + dy * dy > 0.25) return false;
+    }
+    return super.hitTest(result, position: position);
+  }
+
+  @override
+  bool hitTestSelf(Offset position) => true;
+
+  @override
+  Rect? describeApproximatePaintClip(RenderObject child) => Offset.zero & size;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (child == null) return;
+    final shown = _painted = _shown;
+    _paintShadow(context.canvas, offset & size, shown);
+    final box = Offset.zero & size;
+    final radius = _borderRadius;
+    final old = _clip.layer;
+    if (radius == null) {
+      _clip.layer = context.pushClipPath(
+        needsCompositing,
+        offset,
+        box,
+        _ovalFor(box),
+        _paintFrost,
+        oldLayer: old is ClipPathLayer ? old : null,
+      );
+    } else {
+      final shape = _rounded(radius, box);
+      _clip.layer = context.pushClipRRect(
+        needsCompositing,
+        offset,
+        box,
+        shape,
+        _paintFrost,
+        oldLayer: old is ClipRRectLayer ? old : null,
+      );
+    }
+    _paintRim(context.canvas, offset, shown);
+  }
+
+  Path? _oval;
+  Rect? _ovalBox;
+  Path _ovalFor(Rect box) {
+    if (box != _ovalBox) {
+      _ovalBox = box;
+      _oval = Path()..addOval(box);
+    }
+    return _oval!;
+  }
+
+  /// [box] with its corners rounded, by no more than it has room for: a
+  /// capsule that changes height keeps its round ends on one radius.
+  static RRect _rounded(BorderRadius radius, Rect box) =>
+      radius.toRRect(box).scaleRadii();
+
+  static Color _scaled(Color color, double f) =>
+      f >= 1 ? color : color.withValues(alpha: color.a * f);
+
+  /// The contact shadow sits outside the clip, drawn from the shape itself.
+  void _paintShadow(Canvas canvas, Rect rect, double shown) {
+    if (shown <= 0) return;
+    for (final shadow in _look.shadow) {
+      final paint = shadow.toPaint()..color = _scaled(shadow.color, shown);
+      final bounds = rect.shift(shadow.offset).inflate(shadow.spreadRadius);
+      final radius = _borderRadius;
+      if (radius == null) {
+        canvas.drawCircle(bounds.center, bounds.shortestSide / 2, paint);
+      } else {
+        canvas.drawRRect(_rounded(radius, bounds), paint);
+      }
+    }
+  }
+
+  void _paintFrost(PaintingContext context, Offset offset) {
+    final sigma = _look.sigma * _painted!;
+    if (sigma <= 0.01) {
+      _frost.layer = null;
+      _paintPlate(context, offset);
+      return;
+    }
+    final layer = _frost.layer ??= BackdropFilterLayer();
+    layer.filter = ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma);
+    context.pushLayer(layer, _paintPlate, offset);
+  }
+
+  void _paintPlate(PaintingContext context, Offset offset) {
+    if (size > Size.zero) {
+      final rect = offset & size;
+      context.canvas.drawRect(
+        rect,
+        Paint()..color = _scaled(_look.plate, _painted!),
+      );
+      // At its own strength, whatever the fade: the glass turning solid.
+      final fill = _look.fill;
+      if (fill != null) context.canvas.drawRect(rect, Paint()..color = fill);
+    }
+    super.paint(context, offset);
+  }
+
+  ui.Shader? _rim;
+  (Size, Color, Color)? _rimOf;
+
+  void _paintRim(Canvas canvas, Offset offset, double shown) {
+    final top = _look.rimTop;
+    final bottom = _look.rimBottom;
+    if (shown <= 0 || size.isEmpty || (top.a <= 0 && bottom.a <= 0)) return;
+    final box = Offset.zero & size;
+    final key = (size, top, bottom);
+    if (key != _rimOf) {
+      _rimOf = key;
+      _rim = _rimGradient(top, bottom).createShader(box);
+    }
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1
+      ..shader = _rim
+      // Only the alpha counts over a shader.
+      ..color = Color.fromRGBO(0, 0, 0, shown);
+    // The gradient is made for the box itself, so it outlives a move of it.
+    canvas
+      ..save()
+      ..translate(offset.dx, offset.dy);
+    final radius = _borderRadius;
+    if (radius == null) {
+      canvas.drawCircle(box.center, size.shortestSide / 2 - 0.5, paint);
+    } else {
+      canvas.drawRRect(_rounded(radius, box).deflate(0.5), paint);
+    }
+    canvas.restore();
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties
+      ..add(DiagnosticsProperty<BorderRadius>('borderRadius', _borderRadius))
+      ..add(DoubleProperty('fade', _fade))
+      ..add(DiagnosticsProperty<Animation<double>>('opacity', _opacity));
   }
 }
 
@@ -384,48 +661,12 @@ void paintGlassRim(Canvas canvas, RRect shape, Color top, Color bottom) {
   final paint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeWidth = 1
-    ..shader = LinearGradient(
-      begin: Alignment.topCenter,
-      end: Alignment.bottomCenter,
-      colors: [top, bottom],
-    ).createShader(rect);
+    ..shader = _rimGradient(top, bottom).createShader(rect);
   canvas.drawRRect(shape.deflate(0.5), paint);
 }
 
-class _RimPainter extends CustomPainter {
-  const _RimPainter({
-    required this.top,
-    required this.bottom,
-    required this.borderRadius,
-  });
-
-  final Color top;
-  final Color bottom;
-  final BorderRadius? borderRadius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final radius = borderRadius;
-    if (radius == null) {
-      if (top.a <= 0 && bottom.a <= 0) return;
-      final paint = Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [top, bottom],
-        ).createShader(rect);
-      canvas.drawCircle(rect.center, size.shortestSide / 2 - 0.5, paint);
-    } else {
-      paintGlassRim(canvas, radius.toRRect(rect), top, bottom);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_RimPainter old) =>
-      old.top != top ||
-      old.bottom != bottom ||
-      old.borderRadius != borderRadius;
-}
+LinearGradient _rimGradient(Color top, Color bottom) => LinearGradient(
+  begin: Alignment.topCenter,
+  end: Alignment.bottomCenter,
+  colors: [top, bottom],
+);

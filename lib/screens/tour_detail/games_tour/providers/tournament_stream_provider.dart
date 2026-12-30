@@ -15,6 +15,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_s
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 // The event's stream at the top of its Games tab: off until the reader taps
@@ -34,10 +35,23 @@ typedef TournamentStreamPlace = ({
 });
 
 /// The real rounds the stream button stands for.
-typedef TournamentStreamScope = ({
-  TournamentStreamPlace place,
-  List<EventVideoKey> rounds,
-});
+@immutable
+class TournamentStreamScope {
+  const TournamentStreamScope({required this.place, required this.rounds});
+
+  final TournamentStreamPlace place;
+  final List<EventVideoKey> rounds;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TournamentStreamScope &&
+          other.place == place &&
+          listEquals(other.rounds, rounds);
+
+  @override
+  int get hashCode => Object.hash(place, Object.hashAll(rounds));
+}
 
 /// Where the streams the reader added to a round are kept in
 /// [localGameVideosProvider], beside the games' own.
@@ -46,10 +60,23 @@ String tournamentStreamVideosKey(EventVideoKey round) =>
 
 /// The rounds of [TournamentStreamScope] that have a stream for this app,
 /// added ones included.
-typedef TournamentStreams = ({
-  TournamentStreamPlace place,
-  List<EventVideoKey> available,
-});
+@immutable
+class TournamentStreams {
+  const TournamentStreams({required this.place, required this.available});
+
+  final TournamentStreamPlace place;
+  final List<EventVideoKey> available;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TournamentStreams &&
+          other.place == place &&
+          listEquals(other.available, available);
+
+  @override
+  int get hashCode => Object.hash(place, Object.hashAll(available));
+}
 
 /// The real rounds behind the leading section of a Games list: the first one
 /// in play, or the top one. A knockout stage or a Combined card holds several;
@@ -86,7 +113,7 @@ final tournamentStreamScopeProvider =
       if (ref.watch(combinedCategorySelectedProvider)) {
         final list = ref.watch(combinedGamesPresentationProvider);
         if (list.isLoading || list.isSearchMode) return null;
-        return (
+        return TournamentStreamScope(
           place: (combined: true, tourId: null, roundId: null),
           rounds: leadingRoundKeys(
             list.gamesByRound.values,
@@ -95,7 +122,15 @@ final tournamentStreamScopeProvider =
         );
       }
       final grouped = ref.watch(gamesTourGroupedProvider);
-      final appBar = ref.watch(gamesAppBarProvider).valueOrNull;
+      final appBarSelection = ref.watch(
+        gamesAppBarProvider.select((state) {
+          final vm = state.valueOrNull;
+          if (vm == null) return null;
+          // Only an explicit round pick changes the stream scope; silent scroll
+          // updates leave the leading section untouched.
+          return (pickedRoundId: vm.userSelectedId ? vm.selectedId : null);
+        }),
+      );
       final tourId = ref.watch(
         tourDetailScreenProvider.select(
           (detail) => detail.valueOrNull?.aboutTourModel.id,
@@ -106,18 +141,22 @@ final tournamentStreamScopeProvider =
           (screen) => screen.valueOrNull?.isSearchMode ?? false,
         ),
       );
-      if (grouped.isLoading || appBar == null || tourId == null || searching) {
+      if (grouped.isLoading ||
+          appBarSelection == null ||
+          tourId == null ||
+          searching) {
         return null;
       }
-      final picked = appBar.userSelectedId
-          ? grouped.gamesByRound[appBar.selectedId]
+      final pickedRoundId = appBarSelection.pickedRoundId;
+      final picked = pickedRoundId != null
+          ? grouped.gamesByRound[pickedRoundId]
           : null;
       final hasPick = picked != null && picked.isNotEmpty;
-      return (
+      return TournamentStreamScope(
         place: (
           combined: false,
           tourId: tourId,
-          roundId: hasPick ? appBar.selectedId : null,
+          roundId: hasPick ? pickedRoundId : null,
         ),
         rounds: leadingRoundKeys(
           hasPick
@@ -149,7 +188,7 @@ final tournamentStreamsProvider = Provider.autoDispose<TournamentStreams?>((
       scope.rounds.any((key) => cache.peek(key) == null)) {
     return null;
   }
-  return (place: scope.place, available: available);
+  return TournamentStreams(place: scope.place, available: available);
 });
 
 bool _hasStream(
@@ -234,7 +273,17 @@ class TournamentStreamNotifier extends StateNotifier<EventVideoKey?> {
     }
     _subscriptions.clear();
     _place = null;
-    state = null;
+    if (mounted) state = null;
+  }
+
+  @override
+  void dispose() {
+    for (final subscription in _subscriptions) {
+      subscription.close();
+    }
+    _subscriptions.clear();
+    _place = null;
+    super.dispose();
   }
 
   /// Only the reader's own move to another section or round changes what

@@ -133,39 +133,9 @@ class EventCard extends ConsumerWidget {
   }
 
   Widget _buildCard(BuildContext context, WidgetRef ref) {
-    // Card renders shimmer until the next-round data is resolved, so the
-    // layout lands in its final shape in one pass (no two-stage grow/shrink).
-    // Completed, live, and calendar events don't render the countdown line,
-    // so they skip the fetch entirely.
-    final needsRound =
-        hasBroadcastActions(tourEventCardModel) &&
-        tourEventCardModel.tourEventCategory != TourEventCategory.completed &&
-        tourEventCardModel.tourEventCategory != TourEventCategory.live;
-    // Shimmer only while the FIRST resolve is in flight. Invalidations (the
-    // For You feed re-resolves the round line on its refresh paths) keep the
-    // previous value via AsyncValue.copyWithPrevious, so a refresh must not
-    // flip an already-rendered card back to its skeleton.
-    final nextRoundAsync = needsRound
-        ? ref.watch(eventNextRoundProvider(tourEventCardModel.id))
-        : null;
-    final nextRoundLoading =
-        nextRoundAsync != null &&
-        nextRoundAsync.isLoading &&
-        !nextRoundAsync.hasValue;
-
-    final body = (ResponsiveHelper.isTablet && !forceCompactLayout && !stacked)
+    return (ResponsiveHelper.isTablet && !forceCompactLayout && !stacked)
         ? _buildTabletGridCard(context, ref)
         : _buildPhoneCard(context, ref);
-
-    return Skeletonizer(
-      enabled: nextRoundLoading,
-      effect: ShimmerEffect(
-        baseColor: context.colors.surfaceRecessed,
-        highlightColor: context.colors.divider,
-        duration: Duration(seconds: 1),
-      ),
-      child: body,
-    );
   }
 
   /// Tablet grid layout: the picture whole on top, the words under it.
@@ -422,8 +392,7 @@ class EventMenuTrigger extends ConsumerStatefulWidget {
   final Widget child;
 
   @override
-  ConsumerState<EventMenuTrigger> createState() =>
-      EventMenuTriggerState();
+  ConsumerState<EventMenuTrigger> createState() => EventMenuTriggerState();
 }
 
 /// How long a finger must rest before the tour lookup starts: past any
@@ -851,39 +820,42 @@ class _FlagEventImage extends StatelessWidget {
     final coverWidth = (imageWidth * MediaQuery.devicePixelRatioOf(context))
         .toInt();
 
-    return SizedBox(
-      width: imageWidth,
-      height: imageHeight,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(6.br),
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Container(
-              decoration: BoxDecoration(gradient: _thumbnailGround(context)),
-            ),
-            if (countryCode != null)
-              CountryFlag.fromCountryCode(
-                countryCode!,
-                theme: ImageTheme(
-                  height: double.infinity,
-                  width: double.infinity,
+    return RepaintBoundary(
+      child: SizedBox(
+        width: imageWidth,
+        height: imageHeight,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(6.br),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              Container(
+                decoration: BoxDecoration(gradient: _thumbnailGround(context)),
+              ),
+              if (countryCode != null)
+                CountryFlag.fromCountryCode(
+                  countryCode!,
+                  theme: ImageTheme(
+                    height: double.infinity,
+                    width: double.infinity,
+                  ),
+                ),
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(gradient: _thumbnailScrim(context)),
                 ),
               ),
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(gradient: _thumbnailScrim(context)),
-              ),
-            ),
-            if (countryCode == null) EventFallbackArtwork(title: fallbackTitle),
-            if (cover != null)
-              RetryingNetworkImage(
-                imageUrl: cover,
-                memCacheWidth: coverWidth,
-                imageBuilder: WholeNarrowPicture.builder(coverWidth),
-                errorWidget: (context) => const SizedBox.shrink(),
-              ),
-          ],
+              if (countryCode == null)
+                EventFallbackArtwork(title: fallbackTitle),
+              if (cover != null)
+                RetryingNetworkImage(
+                  imageUrl: cover,
+                  memCacheWidth: coverWidth,
+                  imageBuilder: WholeNarrowPicture.builder(coverWidth),
+                  errorWidget: (context) => const SizedBox.shrink(),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -942,25 +914,27 @@ class EventPlaceholderArtwork extends StatelessWidget {
   Widget build(BuildContext context) {
     final code = countryCode ?? '';
     if (code.isEmpty) return EventFallbackArtwork(title: title);
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(gradient: _thumbnailGround(context)),
-        ),
-        CountryFlag.fromCountryCode(
-          code,
-          theme: const ImageTheme(
-            height: double.infinity,
-            width: double.infinity,
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(gradient: _thumbnailGround(context)),
           ),
-        ),
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(gradient: _thumbnailScrim(context)),
+          CountryFlag.fromCountryCode(
+            code,
+            theme: const ImageTheme(
+              height: double.infinity,
+              width: double.infinity,
+            ),
           ),
-        ),
-      ],
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(gradient: _thumbnailScrim(context)),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1014,12 +988,15 @@ class EventFallbackArtwork extends StatelessWidget {
     );
   }
 
+  static final _nonAlnumRegex = RegExp(r'[^A-Za-z0-9]+');
+  static final _whitespaceRegex = RegExp(r'\s+');
+
   static String _eventInitials(String title) {
     final tokens = title
         .split('|')
         .first
-        .replaceAll(RegExp(r'[^A-Za-z0-9]+'), ' ')
-        .split(RegExp(r'\s+'))
+        .replaceAll(_nonAlnumRegex, ' ')
+        .split(_whitespaceRegex)
         .map((token) => token.trim())
         .where((token) => token.isNotEmpty && int.tryParse(token) == null)
         .toList(growable: false);
@@ -1038,6 +1015,13 @@ class _TabletEventBackground extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isCommunity = event.eventSource == EventSource.communityEvent;
+    final columnFraction = ResponsiveHelper.isTablet ? 0.5 : 1.0;
+    final cacheWidth =
+        (MediaQuery.sizeOf(context).width *
+                columnFraction *
+                MediaQuery.devicePixelRatioOf(context))
+            .ceil()
+            .clamp(1, 1600);
 
     if (isCommunity) {
       final countryCode = _extractCountryCode(ref, event.location);
@@ -1056,7 +1040,8 @@ class _TabletEventBackground extends ConsumerWidget {
           flag,
           RetryingNetworkImage(
             imageUrl: cover,
-            imageBuilder: WholeNarrowPicture.builder(),
+            memCacheWidth: cacheWidth,
+            imageBuilder: WholeNarrowPicture.builder(cacheWidth),
             errorWidget: (context) => const SizedBox.shrink(),
           ),
         ],
@@ -1068,10 +1053,6 @@ class _TabletEventBackground extends ConsumerWidget {
     return imageAsync.when(
       data: (imageData) {
         if (imageData.hasImage) {
-          final cacheWidth =
-              (MediaQuery.sizeOf(context).width *
-                      MediaQuery.devicePixelRatioOf(context))
-                  .toInt();
           return RetryingNetworkImage(
             imageUrl: imageData.imageUrl!,
             memCacheWidth: cacheWidth,
@@ -1118,26 +1099,31 @@ class _TabletEventBackground extends ConsumerWidget {
     String? countryCode, {
     required String fallbackTitle,
   }) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              colors: _kDarkFlagGround,
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
+    return RepaintBoundary(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                colors: _kDarkFlagGround,
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
             ),
           ),
-        ),
-        if (countryCode != null && countryCode.isNotEmpty)
-          CountryFlag.fromCountryCode(
-            countryCode,
-            theme: ImageTheme(height: double.infinity, width: double.infinity),
-          ),
-        if (countryCode == null || countryCode.isEmpty)
-          EventFallbackArtwork(title: fallbackTitle, overImage: true),
-      ],
+          if (countryCode != null && countryCode.isNotEmpty)
+            CountryFlag.fromCountryCode(
+              countryCode,
+              theme: ImageTheme(
+                height: double.infinity,
+                width: double.infinity,
+              ),
+            ),
+          if (countryCode == null || countryCode.isEmpty)
+            EventFallbackArtwork(title: fallbackTitle, overImage: true),
+        ],
+      ),
     );
   }
 
@@ -1165,15 +1151,17 @@ class _StarWidget extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Use new unified favorites system with Supabase + local cache
-    // skipLoadingOnRefresh prevents flickering when refreshing from Supabase
-    final favoritesAsync = ref.watch(favoriteEventsProvider);
-
-    final isStarred = favoritesAsync.maybeWhen(
-      data: (events) => eventIsFavorited(events, tourEventCardModel),
-      orElse: () => false,
-      skipLoadingOnRefresh: true,
-      skipLoadingOnReload: true,
+    // Select only this card's starred state so starring another event never
+    // rebuilds every visible EventCard star.
+    final isStarred = ref.watch(
+      favoriteEventsProvider.select(
+        (favoritesAsync) => favoritesAsync.maybeWhen(
+          data: (events) => eventIsFavorited(events, tourEventCardModel),
+          orElse: () => false,
+          skipLoadingOnRefresh: true,
+          skipLoadingOnReload: true,
+        ),
+      ),
     );
 
     final shouldResolveFavoritePlayers =
@@ -1239,17 +1227,20 @@ class _StarWidget extends ConsumerWidget {
     final eventFavoritePlayersAsync = ref.watch(
       eventFavoritePlayersProvider(tourEventCardModel.id),
     );
-
-    return eventFavoritePlayersAsync.maybeWhen(
-      data: (data) {
-        Future.microtask(() {
-          if (!context.mounted) return;
+    ref.listen<AsyncValue<EventFavoritePlayers>>(
+      eventFavoritePlayersProvider(tourEventCardModel.id),
+      (_, next) {
+        final data = next.valueOrNull;
+        if (data != null && context.mounted) {
           ref
               .read(eventFavoritePlayersCacheProvider.notifier)
               .updateCache(tourEventCardModel.id, data);
-        });
-        return data;
+        }
       },
+    );
+
+    return eventFavoritePlayersAsync.maybeWhen(
+      data: (data) => data,
       orElse: () => const EventFavoritePlayers.empty(),
     );
   }
@@ -1301,16 +1292,27 @@ class _HeartIconWithCount extends StatelessWidget {
   }
 }
 
-/// Shared 1Hz ticker that drives sub-24h round countdowns. Using a single
-/// periodic stream across every visible card avoids spawning N timers in a
-/// long event list.
-final _eventCountdownTickProvider = StreamProvider.autoDispose<DateTime>((ref) {
-  // The first tick is a second away, so a list scrolled or closed within that
-  // second disposes this while loading; see [ownedStream].
+/// Shared 1Hz ticker for sub-1h round countdowns (which display seconds).
+final _eventCountdownSecondTickProvider = StreamProvider.autoDispose<DateTime>((
+  ref,
+) {
   return ownedStream(
     ref,
     Stream<DateTime>.periodic(
       const Duration(seconds: 1),
+      (_) => DateTime.now(),
+    ),
+  );
+});
+
+/// Shared 1-minute ticker for 1h-24h round countdowns (which display Xh Ym).
+final _eventCountdownMinuteTickProvider = StreamProvider.autoDispose<DateTime>((
+  ref,
+) {
+  return ownedStream(
+    ref,
+    Stream<DateTime>.periodic(
+      const Duration(minutes: 1),
       (_) => DateTime.now(),
     ),
   );
@@ -1321,15 +1323,13 @@ final _eventCountdownTickProvider = StreamProvider.autoDispose<DateTime>((ref) {
 /// Hidden for completed events, community/calendar events, and when there is
 /// no next round with a known `starts_at`.
 class _NextRoundLine extends ConsumerWidget {
-  const _NextRoundLine({
-    required this.eventId,
-    required this.category,
-  });
+  const _NextRoundLine({required this.eventId, required this.category});
 
   final String eventId;
   final TourEventCategory category;
 
   static const Duration _countdownThreshold = Duration(hours: 24);
+  static const Duration _secondCountdownThreshold = Duration(hours: 1);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1343,7 +1343,7 @@ class _NextRoundLine extends ConsumerWidget {
     // The category prop only re-derives on feed refreshes, so it can lag
     // right as a round starts; the strict live-ids stream is the authority.
     // Never render a stale "starts in X" countdown for an event that is
-    // actually live — prefer the LIVE label.
+    // actually live - prefer the LIVE label.
     final isLiveNow =
         category == TourEventCategory.live ||
         ref.watch(
@@ -1379,11 +1379,14 @@ class _NextRoundLine extends ConsumerWidget {
     final isLate = nextRound?.isLate(now) ?? false;
     final isCountdown = !isLate && remaining < _countdownThreshold;
 
-    // Only subscribe to the 1Hz ticker when we're actually rendering a real
-    // live countdown — far-out rounds and placeholder/shimmer states don't
-    // need per-second rebuilds.
+    // Subscribe to the 1-second ticker only when seconds are shown (<1h);
+    // 1h-24h countdowns display Xh Ym and only need 1-minute ticks.
     if (isCountdown && nextRound != null) {
-      ref.watch(_eventCountdownTickProvider);
+      if (remaining < _secondCountdownThreshold) {
+        ref.watch(_eventCountdownSecondTickProvider);
+      } else {
+        ref.watch(_eventCountdownMinuteTickProvider);
+      }
     }
 
     final label = isLate
@@ -1398,7 +1401,7 @@ class _NextRoundLine extends ConsumerWidget {
       letterSpacing: 0.1,
     );
 
-    return Padding(
+    final line = Padding(
       padding: EdgeInsets.only(top: 3.h),
       // One line of words: the round, then when it is played.
       child: Text.rich(
@@ -1419,6 +1422,17 @@ class _NextRoundLine extends ConsumerWidget {
         softWrap: false,
         overflow: TextOverflow.ellipsis,
       ),
+    );
+
+    if (!isInitialLoading) return line;
+    return Skeletonizer(
+      enabled: true,
+      effect: ShimmerEffect(
+        baseColor: context.colors.surfaceRecessed,
+        highlightColor: context.colors.divider,
+        duration: const Duration(seconds: 1),
+      ),
+      child: line,
     );
   }
 

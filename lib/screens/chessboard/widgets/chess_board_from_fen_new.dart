@@ -24,11 +24,11 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrap
     show withLiveRoundRow;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/device_graphics_tier.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart' show movesOnlyPgn;
 import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/utils/string_utils.dart';
 import 'package:chessever2/widgets/board_like_heart.dart';
 import 'package:chessground/chessground.dart';
@@ -71,6 +71,10 @@ String? _finalFenFromPgn(String? pgn) {
   return resolveFinalPositionFromPgn(pgn)?.fen;
 }
 
+String? _finalFenFromPgnWorker(String pgn) {
+  return resolveFinalPositionFromPgn(pgn)?.fen;
+}
+
 final _gamebaseFinalFenProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, gameId) async {
       final normalizedGameId = gameId.trim();
@@ -84,7 +88,10 @@ final _gamebaseFinalFenProvider = FutureProvider.autoDispose
           (gameWithPgn.pgn?.trim().isNotEmpty ?? false)
               ? gameWithPgn.pgn!.trim()
               : buildPgnFromGamebaseData(gameWithPgn.data);
-      final resolvedFen = _finalFenFromPgn(pgn);
+      if (pgn == null || pgn.isEmpty) return null;
+      final resolvedFen = kIsWeb
+          ? _finalFenFromPgn(pgn)
+          : await compute(_finalFenFromPgnWorker, pgn);
       if (resolvedFen == null) return null;
       return _tryParseFen(resolvedFen) != null ? resolvedFen : null;
     });
@@ -1266,17 +1273,30 @@ class GameCardChessboard extends ConsumerWidget {
       }
     }
 
+    final isLowTier = DeviceGraphicsTier.isLow;
     final chessboard = RepaintBoundary(
       child: Container(
         height: boardSize,
         width: boardSize,
         decoration: BoxDecoration(
           // Light theme: layered drop shadow grounds the board on the
-          // light-grey scaffold (Principle 3 — shadows over borders). Dark
-          // theme keeps the original soft kBoardLightGrey shadow.
+          // light-grey scaffold (Principle 3: shadows over borders). Dark
+          // theme keeps the soft kBoardLightGrey shadow. Low-tier Android
+          // tightens the blur radius to cut fragment fill-rate during scroll.
           boxShadow:
               !grounded
                   ? null
+                  : isLowTier
+                  ? [
+                    BoxShadow(
+                      color:
+                          context.isLightTheme
+                              ? Colors.black.withValues(alpha: 0.08)
+                              : kBoardLightGrey.withValues(alpha: 0.35),
+                      blurRadius: context.isLightTheme ? 2 : 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
                   : context.isLightTheme
                   ? [
                     BoxShadow(
@@ -1659,23 +1679,54 @@ class _SmallPeaceIconState extends State<_SmallPeaceIcon>
             ],
           ),
           child: Center(
-            child: ColorFiltered(
-              colorFilter: const ColorFilter.mode(
-                Colors.black,
-                BlendMode.srcIn,
-              ),
-              // Sized to the square, so it never follows the text size.
-              child: CappedTextScale(
-                maxScale: 1.0,
-                child: Text(
-                  '🕊️',
-                  style: TextStyle(fontSize: containerSize * 0.6),
-                ),
-              ),
+            child: CustomPaint(
+              size: Size.square(containerSize * 0.68),
+              painter: const _MonochromeDovePainter(),
             ),
           ),
         ),
       ),
     );
   }
+}
+
+/// Crisp monochrome peace-dove silhouette painted directly on the canvas so
+/// drawn board cards avoid the two offscreen `saveLayer`s previously caused by
+/// `ColorFiltered` around a dove emoji.
+class _MonochromeDovePainter extends CustomPainter {
+  const _MonochromeDovePainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint =
+        Paint()
+          ..color = Colors.black
+          ..style = PaintingStyle.fill
+          ..isAntiAlias = true;
+
+    final path =
+        Path()
+          // Beak tip on the upper right.
+          ..moveTo(w * 0.94, h * 0.34)
+          ..lineTo(w * 0.80, h * 0.28)
+          // Head crown curving down to the neck.
+          ..quadraticBezierTo(w * 0.72, h * 0.16, w * 0.62, h * 0.26)
+          // Raised rear wing sweeping up and left.
+          ..quadraticBezierTo(w * 0.52, h * 0.06, w * 0.24, h * 0.10)
+          ..quadraticBezierTo(w * 0.34, h * 0.30, w * 0.44, h * 0.44)
+          // Tail fanning out to the lower left.
+          ..lineTo(w * 0.08, h * 0.60)
+          ..lineTo(w * 0.18, h * 0.74)
+          ..lineTo(w * 0.40, h * 0.68)
+          // Rounded chest curving back up to the throat and beak.
+          ..quadraticBezierTo(w * 0.68, h * 0.82, w * 0.80, h * 0.44)
+          ..close();
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MonochromeDovePainter oldDelegate) => false;
 }

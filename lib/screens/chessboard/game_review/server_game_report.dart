@@ -425,7 +425,7 @@ class ServerGameReportClient {
     if (response.statusCode != 200 && response.statusCode != 202) {
       throw _errorFor(response);
     }
-    return _ReportJob.fromJson(_decode(response));
+    return _ReportJob.fromJson(await _decode(response));
   }
 
   Future<_ReportJob> _pollJob(String token, String id) async {
@@ -437,7 +437,7 @@ class ServerGameReportClient {
       pollTimeout,
     );
     if (response.statusCode != 200) throw _errorFor(response);
-    return _ReportJob.fromJson(_decode(response));
+    return _ReportJob.fromJson(await _decode(response));
   }
 
   Future<Map<String, dynamic>> _fetchResult(String token, String id) async {
@@ -452,9 +452,19 @@ class ServerGameReportClient {
     return _decode(response);
   }
 
-  Map<String, dynamic> _decode(http.Response response) {
+  static const int _isolateDecodeThresholdBytes = 32 * 1024;
+
+  Future<Map<String, dynamic>> _decode(http.Response response) async {
     try {
-      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      final bytes = response.bodyBytes;
+      final decoded =
+          !kIsWeb && bytes.length > _isolateDecodeThresholdBytes
+              ? await compute(
+                _decodeUtf8JsonBytes,
+                bytes,
+                debugLabel: 'ServerGameReport.decode',
+              )
+              : _decodeUtf8JsonBytes(bytes);
       if (decoded is Map<String, dynamic>) return decoded;
     } catch (_) {
       // Fall through to the shared error below.
@@ -506,6 +516,10 @@ class ServerGameReportClient {
 
   void close() => _http.close();
 }
+
+/// Top-level UTF-8 JSON decoder used with [compute] for large report payloads.
+Object? _decodeUtf8JsonBytes(Uint8List bytes) =>
+    jsonDecode(utf8.decode(bytes));
 
 /// The controller-facing form of [ServerGameReportClient].
 ///

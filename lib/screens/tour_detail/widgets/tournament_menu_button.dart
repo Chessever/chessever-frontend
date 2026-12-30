@@ -139,12 +139,13 @@ class TournamentMenuButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Watch mute state here to keep the provider alive while on this screen
-    // and ensure ref.read in the menu gets a synchronous value.
+    // Kept alive while on this screen, so ref.read in the menu gets a value
+    // at once. Listened to, not watched: the button shows none of it.
     final groupBroadcastId = tourData.aboutTourModel.groupBroadcastId;
     if (groupBroadcastId != null && groupBroadcastId.isNotEmpty) {
-      ref.watch(eventMuteProvider(groupBroadcastId));
-      ref.watch(notificationPreferencesProvider);
+      ref
+        ..listen(eventMuteProvider(groupBroadcastId), (_, _) {})
+        ..listen(notificationPreferencesProvider, (_, _) {});
     }
     // The shared focus menu, anchored to this button: the same menu, rows
     // and motion as every long-press in the app. Rows are built when it
@@ -342,7 +343,6 @@ class TournamentMenuButton extends ConsumerWidget {
               return;
             }
             if (!context.mounted) return;
-            ScaffoldMessenger.of(context).hideCurrentSnackBar();
             showAppSnack(
               context,
               off
@@ -508,96 +508,40 @@ class TournamentMenuButton extends ConsumerWidget {
 
   /// Renders the tournament standings to a branded share image and opens the
   /// preview sheet (Share Image / Share Link). Mirrors the player scorecard
-  /// share: off-screen [captureCardPng] + [showShareImagePreview]. The link is
-  /// the event page (`/broadcast/<slug>/<id>`), which carries its own OG tags.
+  /// share. The link is the event page (`/broadcast/<slug>/<id>`), which
+  /// carries its own OG tags.
   Future<void> _shareStandings(
     WidgetRef ref,
     BuildContext context,
     String eventName,
     String? shareUrl,
-  ) async {
-    try {
+  ) => _shareTable(
+    context,
+    eventName: eventName,
+    shareUrl: shareUrl,
+    what: 'standings',
+    telemetryObject: 'standings',
+    failure: 'Could not share standings. Please try again.',
+    failureTone: AppSnackTone.danger,
+    draw: (width) async {
       final standings = await ref.read(playerTourScreenProvider.future);
-      if (!context.mounted) return;
+      if (!context.mounted) return null;
       if (standings.isEmpty) {
         showAppSnack(
           context,
           'Standings are still loading. Try again in a moment.',
         );
-        return;
+        return null;
       }
-
       final photos = await loadStandingsPhotos(context, standings);
-      if (!context.mounted) return;
-      final width = math.min(MediaQuery.of(context).size.width, 430.0);
-      final imageBytes = await captureCardPng(
-        context,
+      return StandingsShareImageCard(
         width: width,
-        pixelRatio: 3.0,
-        child: StandingsShareImageCard(
-          width: width,
-          eventName: eventName,
-          standings: standings,
-          photos: photos,
-        ),
+        eventName: eventName,
+        standings: standings,
+        photos: photos,
       );
-      if (imageBytes == null) {
-        throw StateError('Standings share render produced no image');
-      }
-      if (!context.mounted) return;
-
-      final tempDir = await getTemporaryDirectory();
-      final safeName = eventName
-          .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
-          .replaceAll(RegExp(r'^-+|-+$'), '')
-          .toLowerCase();
-      final file = File(
-        '${tempDir.path}/${safeName.isEmpty ? 'chessever-event' : safeName}-standings.png',
-      );
-      await file.writeAsBytes(imageBytes);
-      if (!context.mounted) return;
-
-      final subject = eventName.trim().isNotEmpty
-          ? '$eventName standings'
-          : 'ChessEver standings';
-      await showShareImagePreview(
-        context,
-        imageBytes: imageBytes,
-        onShareImage: () async {
-          await shareFilesWithText(
-            [XFile(file.path, mimeType: 'image/png')],
-            text: shareUrl,
-            subject: subject,
-            sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: 'standings',
-          );
-        },
-        onShareLink: shareUrl == null
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  shareUrl,
-                  subject: subject,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: 'standings',
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
-      );
-    } catch (e) {
-      debugPrint('Failed to share standings: $e');
-      if (!context.mounted) return;
-      showAppSnack(
-        context,
-        'Could not share standings. Please try again.',
-        tone: AppSnackTone.danger,
-      );
-    }
-  }
+    },
+  );
 
   /// Renders the team-event team standings (teams ranked by match points) to a
   /// branded share image. Mirrors [_shareStandings] but with the team table.
@@ -606,85 +550,33 @@ class TournamentMenuButton extends ConsumerWidget {
     BuildContext context,
     String eventName,
     String? shareUrl,
-  ) async {
-    try {
+  ) => _shareTable(
+    context,
+    eventName: eventName,
+    shareUrl: shareUrl,
+    what: 'team standings',
+    telemetryObject: 'team_standings',
+    failure: 'Could not share team standings. Please try again.',
+    draw: (width) async {
       // The team standings derive from the individual standings; awaiting the
       // latter guarantees the team AsyncValue has resolved before we read it.
       await ref.read(playerTourScreenProvider.future);
-      if (!context.mounted) return;
+      if (!context.mounted) return null;
       final teams = ref.read(teamStandingsProvider).valueOrNull ?? const [];
       if (teams.isEmpty) {
         showAppSnack(
           context,
           'Team standings are still loading. Try again in a moment.',
         );
-        return;
+        return null;
       }
-
-      final width = math.min(MediaQuery.of(context).size.width, 430.0);
-      final imageBytes = await captureCardPng(
-        context,
+      return TeamStandingsShareImageCard(
         width: width,
-        pixelRatio: 3.0,
-        child: TeamStandingsShareImageCard(
-          width: width,
-          eventName: eventName,
-          standings: teams,
-        ),
+        eventName: eventName,
+        standings: teams,
       );
-      if (imageBytes == null) {
-        throw StateError('Team standings share render produced no image');
-      }
-      if (!context.mounted) return;
-
-      final tempDir = await getTemporaryDirectory();
-      final safeName = _safeFileName(eventName);
-      final file = File(
-        '${tempDir.path}/${safeName.isEmpty ? 'chessever-event' : safeName}-team-standings.png',
-      );
-      await file.writeAsBytes(imageBytes);
-      if (!context.mounted) return;
-
-      final subject = eventName.trim().isNotEmpty
-          ? '$eventName team standings'
-          : 'ChessEver team standings';
-      await showShareImagePreview(
-        context,
-        imageBytes: imageBytes,
-        onShareImage: () async {
-          await shareFilesWithText(
-            [XFile(file.path, mimeType: 'image/png')],
-            text: shareUrl,
-            subject: subject,
-            sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: 'team_standings',
-          );
-        },
-        onShareLink: shareUrl == null
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  shareUrl,
-                  subject: subject,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: 'team_standings',
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
-      );
-    } catch (e) {
-      debugPrint('Failed to share team standings: $e');
-      if (!context.mounted) return;
-      showAppSnack(
-        context,
-        'Could not share team standings. Please try again.',
-      );
-    }
-  }
+    },
+  );
 
   /// Snapshots the currently-framed bracket canvas (the live pan/zoom viewport)
   /// and wraps it in branded chrome for sharing. The snapshot target is the
@@ -695,62 +587,94 @@ class TournamentMenuButton extends ConsumerWidget {
     BuildContext context,
     String eventName,
     String? shareUrl,
-  ) async {
-    try {
-      final key = ref.read(bracketShareBoundaryKeyProvider);
-      final boundary =
-          key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
-      if (boundary == null || !boundary.hasSize) {
-        showAppSnack(context, 'Open the Bracket tab, then try sharing.');
-        return;
-      }
-      final size = boundary.size;
-      final aspect = size.height > 0 ? size.width / size.height : 3 / 4;
-
-      // The bracket is pannable/zoomable, so a zoomed-out frame packs tiny
-      // text. Snapshot the live viewport at a high pixel ratio, and re-render
-      // the branded card at the same ratio, so the double capture
-      // (viewport -> embedded image -> card) keeps that text sharp when the
-      // recipient zooms into the shared PNG. 4x keeps a phone viewport well
-      // under any decode limit while roughly doubling legible detail vs 3x.
-      const bracketPixelRatio = 4.0;
-      final snapshot = await captureBoundaryPng(
-        key,
-        pixelRatio: bracketPixelRatio,
-      );
-      if (snapshot == null) {
-        throw StateError('Bracket snapshot produced no image');
-      }
-      if (!context.mounted) return;
-
-      final width = math.min(MediaQuery.of(context).size.width, 430.0);
-      final imageBytes = await captureCardPng(
-        context,
-        width: width,
-        pixelRatio: bracketPixelRatio,
-        child: BracketShareImageCard(
+  ) {
+    // The bracket is pannable/zoomable, so a zoomed-out frame packs tiny
+    // text. Snapshot the live viewport at a high pixel ratio, and re-render
+    // the branded card at the same ratio, so the double capture
+    // (viewport -> embedded image -> card) keeps that text sharp when the
+    // recipient zooms into the shared PNG. 4x keeps a phone viewport well
+    // under any decode limit while roughly doubling legible detail vs 3x.
+    const bracketPixelRatio = 4.0;
+    return _shareTable(
+      context,
+      eventName: eventName,
+      shareUrl: shareUrl,
+      what: 'bracket',
+      telemetryObject: 'bracket',
+      failure: 'Could not share the bracket. Please try again.',
+      failureTone: AppSnackTone.danger,
+      pixelRatio: bracketPixelRatio,
+      draw: (width) async {
+        final key = ref.read(bracketShareBoundaryKeyProvider);
+        final boundary =
+            key.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+        if (boundary == null || !boundary.hasSize) {
+          showAppSnack(context, 'Open the Bracket tab, then try sharing.');
+          return null;
+        }
+        final size = boundary.size;
+        final aspect = size.height > 0 ? size.width / size.height : 3 / 4;
+        final snapshot = await captureBoundaryPng(
+          key,
+          pixelRatio: bracketPixelRatio,
+        );
+        if (snapshot == null) {
+          throw StateError('Bracket snapshot produced no image');
+        }
+        return BracketShareImageCard(
           width: width,
           eventName: eventName,
           snapshot: snapshot,
           snapshotAspectRatio: aspect,
-        ),
+        );
+      },
+    );
+  }
+
+  /// The one way a table of the event leaves as a picture: the card [draw]
+  /// answers with is captured off screen, saved, and shown in the preview
+  /// sheet (Share Image / Share Link). [draw] is handed the card's width and
+  /// answers null once it has told the reader there is nothing to share yet.
+  ///
+  /// [what] names the table in the subject and, hyphenated, in the file.
+  Future<void> _shareTable(
+    BuildContext context, {
+    required String eventName,
+    required String? shareUrl,
+    required String what,
+    required String telemetryObject,
+    required String failure,
+    required Future<Widget?> Function(double width) draw,
+    AppSnackTone failureTone = AppSnackTone.neutral,
+    double pixelRatio = 3.0,
+  }) async {
+    try {
+      final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
+      final card = await draw(width);
+      if (card == null || !context.mounted) return;
+      final imageBytes = await captureCardPng(
+        context,
+        width: width,
+        pixelRatio: pixelRatio,
+        child: card,
       );
       if (imageBytes == null) {
-        throw StateError('Bracket share render produced no image');
+        throw StateError('The $what share render produced no image');
       }
       if (!context.mounted) return;
 
       final tempDir = await getTemporaryDirectory();
       final safeName = _safeFileName(eventName);
       final file = File(
-        '${tempDir.path}/${safeName.isEmpty ? 'chessever-event' : safeName}-bracket.png',
+        '${tempDir.path}/${safeName.isEmpty ? 'chessever-event' : safeName}'
+        '-${what.replaceAll(' ', '-')}.png',
       );
       await file.writeAsBytes(imageBytes);
       if (!context.mounted) return;
 
       final subject = eventName.trim().isNotEmpty
-          ? '$eventName bracket'
-          : 'ChessEver bracket';
+          ? '$eventName $what'
+          : 'ChessEver $what';
       await showShareImagePreview(
         context,
         imageBytes: imageBytes,
@@ -760,7 +684,7 @@ class TournamentMenuButton extends ConsumerWidget {
             text: shareUrl,
             subject: subject,
             sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: 'bracket',
+            telemetryObject: telemetryObject,
           );
         },
         onShareLink: shareUrl == null
@@ -772,7 +696,7 @@ class TournamentMenuButton extends ConsumerWidget {
                   sharePositionOrigin: sharePreviewOrigin(),
                 );
                 logContentShared(
-                  object: 'bracket',
+                  object: telemetryObject,
                   method: 'system_sheet',
                   contentKind: 'link',
                   status: shared.status,
@@ -780,13 +704,9 @@ class TournamentMenuButton extends ConsumerWidget {
               },
       );
     } catch (e) {
-      debugPrint('Failed to share bracket: $e');
+      debugPrint('Failed to share $what: $e');
       if (!context.mounted) return;
-      showAppSnack(
-        context,
-        'Could not share the bracket. Please try again.',
-        tone: AppSnackTone.danger,
-      );
+      showAppSnack(context, failure, tone: failureTone);
     }
   }
 

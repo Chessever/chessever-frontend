@@ -23,6 +23,7 @@ class PerformanceRatings extends ConsumerWidget {
     required this.selected,
     required this.onSelect,
     this.onTap,
+    this.expectFilter = false,
   });
 
   static const names = [
@@ -44,16 +45,23 @@ class PerformanceRatings extends ConsumerWidget {
   /// Where there is nothing to filter, the ratings open the profile.
   final VoidCallback? onTap;
 
+  /// Reserves filter padding and caption height on Combined events before all
+  /// time-control catalogs finish loading so the row does not jump.
+  final bool expectFilter;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ratings = ref.watch(allRatingsProvider(request));
     final colors = context.colors;
     final filter = pools.isNotEmpty;
+    final reserveCaption = filter || expectFilter;
     return CappedTextScale(
       maxScale: 1.15,
       child: Builder(
         builder: (context) => Padding(
-          padding: EdgeInsets.symmetric(horizontal: (filter ? 16 : 20).sp),
+          padding: EdgeInsets.symmetric(
+            horizontal: (reserveCaption ? 16 : 20).sp,
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -139,17 +147,19 @@ class PerformanceRatings extends ConsumerWidget {
                   ],
                 ),
               ),
-              if (filter)
+              if (reserveCaption)
                 Padding(
                   padding: EdgeInsets.fromLTRB(4.sp, 4.sp, 4.sp, 12.sp),
                   child: Text(
-                    selected == null
-                        ? '≈ is an estimate over all games. Tap one to see it alone.'
-                        : 'Tap it again to see all games.',
+                    filter
+                        ? (selected == null
+                              ? '≈ is an estimate over all games. Tap one to see it alone.'
+                              : 'Tap it again to see all games.')
+                        : ' ',
                     style: AppTypography.textXsMedium.copyWith(
                       fontSize: 13.f,
                       height: 1.3,
-                      color: colors.textSecondary,
+                      color: filter ? colors.textSecondary : Colors.transparent,
                     ),
                   ),
                 ),
@@ -160,6 +170,8 @@ class PerformanceRatings extends ConsumerWidget {
     );
   }
 }
+
+final _nameFormsWhitespaceRegex = RegExp(r'\s+');
 
 /// The ways to say a name that is too long for its row, longest first:
 /// "Shogdzhiev, Roman", "Shogdzhiev, R.", "Shogdzhiev".
@@ -172,7 +184,7 @@ List<String> performanceNameForms(PerformanceGame game) {
   final first = name.substring(comma + 1).trim();
   if (first.isEmpty) return [last];
   final short = [
-    for (final part in first.split(RegExp(r'\s+')))
+    for (final part in first.split(_nameFormsWhitespaceRegex))
       part.length > 2 ? '${part[0]}.' : part,
   ].join(' ');
   return ['$last, $first', '$last, $short', last];
@@ -259,26 +271,16 @@ class PerformanceGameRow extends StatelessWidget {
                           height: double.infinity,
                           child: Align(
                             alignment: Alignment.centerLeft,
-                            child: LayoutBuilder(
-                              builder: (context, box) {
-                                final forms = performanceNameForms(game);
-                                return PerformanceName(
-                                  title: title,
-                                  name: forms.firstWhere(
-                                    (name) =>
-                                        performanceTextWidth(
-                                          context,
-                                          title.isEmpty ? name : '$title $name',
-                                          style,
-                                        ) <=
-                                        box.maxWidth,
-                                    orElse: () => forms.last,
-                                  ),
-                                  minScale: .72,
-                                  style: style,
-                                );
-                              },
-                            ),
+                            child: () {
+                              final forms = performanceNameForms(game);
+                              return PerformanceName(
+                                title: title,
+                                name: forms.first,
+                                candidates: forms,
+                                minScale: .72,
+                                style: style,
+                              );
+                            }(),
                           ),
                         ),
                       ),
@@ -376,18 +378,25 @@ class PerformanceList extends StatelessWidget {
       for (final game in rest)
         if (stages.isNotEmpty && game.index > start) game,
     ];
-    String? head(int index) =>
-        stages[games[index]]?.$1 ?? stageOf(games[index]);
-    Object? group(int index) => story.isKnockout
-        ? (head(index), games[index].opponent.name)
-        : head(index);
+    final heads = List<String?>.generate(
+      games.length,
+      (index) => stages[games[index]]?.$1 ?? stageOf(games[index]),
+      growable: false,
+    );
+    final groups = List<Object?>.generate(
+      games.length,
+      (index) => story.isKnockout
+          ? (heads[index], games[index].opponent.name)
+          : heads[index],
+      growable: false,
+    );
     return SliverList.builder(
       itemCount: games.length,
       itemBuilder: (context, index) {
         final game = games[index];
-        final first = index == 0 || group(index) != group(index - 1);
+        final first = index == 0 || groups[index] != groups[index - 1];
         final last =
-            index == games.length - 1 || group(index) != group(index + 1);
+            index == games.length - 1 || groups[index] != groups[index + 1];
         final number =
             '${stages[game]?.$2 ?? (story.isTeams || !story.allGames ? null : game.round) ?? index + 1}';
         Widget row({bool whole = false}) => PerformanceGameRow(
@@ -397,7 +406,7 @@ class PerformanceList extends StatelessWidget {
           first: whole || first,
           last: whole || last,
         );
-        final title = first ? head(index) : null;
+        final title = first ? heads[index] : null;
         return Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: performanceColumn),

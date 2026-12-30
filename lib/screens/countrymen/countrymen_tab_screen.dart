@@ -325,31 +325,35 @@ class _CountrymenTabScreenState extends ConsumerState<CountrymenTabScreen>
                       // tab it opened on.
                       child: ListenableBuilder(
                         listenable: _search,
-                        builder: (context, _) => PageView.builder(
-                          controller: _pageController,
-                          physics: _search.pagePhysics(),
-                          itemCount: 3,
-                          onPageChanged: _handlePageChanged,
-                          itemBuilder: (context, index) {
-                            switch (index) {
-                              case 0:
-                                return const CountrymenEventsTab();
-                              case 1:
-                                return const CountrymenGamesTab();
-                              case 2:
-                                return const CountrymenPlayersTab();
-                              default:
-                                return Center(
+                        builder: (context, _) {
+                          final currentIndex =
+                              CountrymenScreenMode.values.indexOf(selectedMode);
+                          return PageView.builder(
+                            controller: _pageController,
+                            physics: _search.pagePhysics(),
+                            itemCount: 3,
+                            onPageChanged: _handlePageChanged,
+                            itemBuilder: (context, index) {
+                              final Widget page = switch (index) {
+                                0 => const CountrymenEventsTab(),
+                                1 => const CountrymenGamesTab(),
+                                2 => const CountrymenPlayersTab(),
+                                _ => Center(
                                   child: Text(
                                     'Invalid page index: $index',
                                     style: TextStyle(
                                       color: context.colors.textPrimary,
                                     ),
                                   ),
-                                );
-                            }
-                          },
-                        ),
+                                ),
+                              };
+                              return TickerMode(
+                                enabled: index == currentIndex,
+                                child: page,
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
                   ),

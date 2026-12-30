@@ -99,6 +99,8 @@ class PrepSourceMark extends StatelessWidget {
             'assets/pngs/chesscom_pawn.png',
             width: size,
             height: size,
+            cacheWidth:
+                (size * MediaQuery.devicePixelRatioOf(context)).ceil(),
             fit: BoxFit.contain,
             filterQuality: FilterQuality.medium,
           ),
@@ -115,6 +117,12 @@ class PrepSourceMark extends StatelessWidget {
                   height: size * 624 / 528,
                   child: Image.asset(
                     'assets/pngs/chessever.png',
+                    cacheWidth:
+                        (size *
+                                1180 /
+                                528 *
+                                MediaQuery.devicePixelRatioOf(context))
+                            .ceil(),
                     fit: BoxFit.contain,
                     filterQuality: FilterQuality.medium,
                   ),

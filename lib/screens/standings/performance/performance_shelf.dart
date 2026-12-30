@@ -25,38 +25,68 @@ class PerformanceShelf extends StatefulWidget {
     super.key,
     required this.story,
     required this.actions,
-    required this.shown,
-    required this.onShow,
+    this.initialShown,
+    this.onShow,
   });
 
   final PerformanceStory story;
   final PerformanceActions actions;
 
-  /// The game on the big board, by ID; null for the strongest one.
-  final String? shown;
-  final ValueChanged<String> onShow;
+  /// Initial game on the big board, by ID; null for the strongest one.
+  final String? initialShown;
+
+  /// Notifies the owner of the currently shown game ID (e.g. for sharing)
+  /// without forcing the parent card to rebuild on every swipe.
+  final ValueChanged<String>? onShow;
 
   @override
   State<PerformanceShelf> createState() => _PerformanceShelfState();
 }
 
 class _PerformanceShelfState extends State<PerformanceShelf> {
+  late String? _shown = widget.initialShown;
+  PerformanceStory? _cachedStory;
+  int _cachedAt = -1;
+  List<List<(PerformanceGame, _Kind)>> _cachedRows = const [];
+
   @override
-  Widget build(BuildContext context) {
-    final shelf = widget.story.shelf;
-    if (shelf.isEmpty) return const SliverToBoxAdapter();
-    final at = math.max(
-      0,
-      shelf.indexWhere((g) => g.game.gameId == widget.shown),
-    );
+  void didUpdateWidget(PerformanceShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.story, widget.story)) {
+      _cachedStory = null;
+      _cachedAt = -1;
+    }
+  }
+
+  List<List<(PerformanceGame, _Kind)>> _rowsFor(
+    List<PerformanceGame> shelf,
+    int at,
+  ) {
+    if (identical(_cachedStory, widget.story) && _cachedAt == at) {
+      return _cachedRows;
+    }
     final rest = [
       for (final (index, game) in shelf.indexed)
         if (index != at) game,
     ];
-    final rows = _rows(rest);
+    _cachedStory = widget.story;
+    _cachedAt = at;
+    _cachedRows = _rows(rest);
+    return _cachedRows;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shelf = widget.story.shelf;
+    if (shelf.isEmpty) return const SliverToBoxAdapter();
+    final at = math.max(0, shelf.indexWhere((g) => g.game.gameId == _shown));
+    final rows = _rowsFor(shelf, at);
     void show(int index) {
       HapticFeedbackService.selection();
-      widget.onShow(shelf[index % shelf.length].game.gameId);
+      final nextId = shelf[index % shelf.length].game.gameId;
+      if (_shown == nextId) return;
+      setState(() => _shown = nextId);
+      widget.onShow?.call(nextId);
     }
 
     return SliverList.builder(

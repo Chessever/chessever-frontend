@@ -38,18 +38,17 @@ class _GamesTabWithStreamState extends State<GamesTabWithStream> {
   BuildContext? _list;
   Drag? _drag;
 
-  bool _note(Notification notification) {
-    final (metrics, depth, context) = switch (notification) {
-      ScrollNotification(:final metrics, :final depth, :final context) => (
-        metrics,
-        depth,
-        context,
-      ),
-      ScrollMetricsNotification(:final metrics, :final depth, :final context) =>
-        (metrics, depth, context),
-      _ => (null, 0, null),
-    };
-    if (depth == 0 && metrics?.axis == Axis.vertical) _list = context;
+  bool _noteScroll(ScrollNotification notification) {
+    if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
+      _list = notification.context;
+    }
+    return false;
+  }
+
+  bool _noteMetrics(ScrollMetricsNotification notification) {
+    if (notification.depth == 0 && notification.metrics.axis == Axis.vertical) {
+      _list = notification.context;
+    }
     return false;
   }
 
@@ -82,9 +81,14 @@ class _GamesTabWithStreamState extends State<GamesTabWithStream> {
         child: const _StreamSlot(),
       ),
       Expanded(
-        child: NotificationListener<Notification>(
-          onNotification: _note,
-          child: widget.list,
+        child: RepaintBoundary(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _noteScroll,
+            child: NotificationListener<ScrollMetricsNotification>(
+              onNotification: _noteMetrics,
+              child: widget.list,
+            ),
+          ),
         ),
       ),
     ],
@@ -95,6 +99,8 @@ class _GamesTabWithStreamState extends State<GamesTabWithStream> {
 /// the stream is turned off; only its room eases away.
 class _StreamSlot extends ConsumerWidget {
   const _StreamSlot();
+
+  static final SpringCurve _spring = SpringCurve.of(PageSpring.motion);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -109,10 +115,9 @@ class _StreamSlot extends ConsumerWidget {
             onHidden: () => ref.read(stream.notifier).close(),
           );
     if (MediaQuery.disableAnimationsOf(context)) return panel;
-    final spring = SpringCurve.of(PageSpring.motion);
     return AnimatedSize(
-      duration: spring.duration,
-      curve: spring,
+      duration: _spring.duration,
+      curve: _spring,
       alignment: Alignment.topCenter,
       child: panel,
     );
@@ -155,6 +160,23 @@ class _StreamPanelState extends ConsumerState<_StreamPanel> {
   /// The round shown, and the stream added to it last.
   EventVideoKey? _round;
   String? _newest;
+  List<LocalGameVideo>? _cachedRawAdded;
+  EventVideoKey? _cachedAddedRound;
+  List<EventVideoStream> _cachedAdded = const [];
+
+  List<EventVideoStream> _readAdded(
+    EventVideoKey round,
+    List<LocalGameVideo>? raw,
+  ) {
+    if (_cachedAddedRound == round && identical(_cachedRawAdded, raw)) {
+      return _cachedAdded;
+    }
+    _cachedAddedRound = round;
+    _cachedRawAdded = raw;
+    return _cachedAdded = EventVideoStream.readList(
+      withLocalGameVideos(const [], raw),
+    );
+  }
 
   /// A stream just added plays, and so does the added one a round opens on
   /// when it has no other, as a tap on its flag would.
@@ -185,16 +207,12 @@ class _StreamPanelState extends ConsumerState<_StreamPanel> {
             detail.valueOrNull?.tours.map((tour) => tour.tour.id).join(','),
       ),
     );
-    final added = EventVideoStream.readList(
-      withLocalGameVideos(
-        const [],
-        ref.watch(
-          localGameVideosProvider.select(
-            (videos) => videos[tournamentStreamVideosKey(round)],
-          ),
-        ),
+    final rawAdded = ref.watch(
+      localGameVideosProvider.select(
+        (videos) => videos[tournamentStreamVideosKey(round)],
       ),
     );
+    final added = _readAdded(round, rawAdded);
     _playAdded(added);
     return EventVideoHost(
       key: _host,

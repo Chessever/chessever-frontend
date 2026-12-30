@@ -1006,6 +1006,13 @@ class _ExplorerGameCardState extends ConsumerState<ExplorerGameCard> {
     // Light: same white GameCard treatment.
     final topSurface =
         isLight ? context.colors.surface : context.colors.surface;
+    final bodySurface =
+        isFocused
+            ? Color.alphaBlend(
+              kPrimaryColor.withValues(alpha: isLight ? 0.06 : 0.10),
+              topSurface,
+            )
+            : topSurface;
     final bottomSurface =
         isLight
             ? context.colors.surfaceRecessed
@@ -1045,15 +1052,7 @@ class _ExplorerGameCardState extends ConsumerState<ExplorerGameCard> {
             onLongPress: _handleBodyLongPress,
             child: Container(
               decoration: BoxDecoration(
-                color:
-                    isFocused
-                        ? Color.alphaBlend(
-                          kPrimaryColor.withValues(
-                            alpha: isLight ? 0.06 : 0.10,
-                          ),
-                          topSurface,
-                        )
-                        : topSurface,
+                color: bodySurface,
                 borderRadius: BorderRadius.only(
                   topLeft: Radius.circular(12.br),
                   topRight: Radius.circular(12.br),
@@ -1131,16 +1130,19 @@ class _ExplorerGameCardState extends ConsumerState<ExplorerGameCard> {
                                 _ExplorerCardPlayerRow(
                                   game: widget.game,
                                   isWhite: false,
+                                  fadeColor: bodySurface,
                                 ),
                                 Expanded(
                                   child: _ExplorerCardMetaSlot(
                                     event: _eventLine,
                                     year: _yearLine,
+                                    fadeColor: bodySurface,
                                   ),
                                 ),
                                 _ExplorerCardPlayerRow(
                                   game: widget.game,
                                   isWhite: true,
+                                  fadeColor: bodySurface,
                                 ),
                               ],
                             ),
@@ -1335,10 +1337,15 @@ class _ExplorerGameCardState extends ConsumerState<ExplorerGameCard> {
 /// size is capped for these two dense lines only, and the year is dropped
 /// outright when the slot cannot hold both. Neither line is ever cropped.
 class _ExplorerCardMetaSlot extends StatelessWidget {
-  const _ExplorerCardMetaSlot({required this.event, required this.year});
+  const _ExplorerCardMetaSlot({
+    required this.event,
+    required this.year,
+    required this.fadeColor,
+  });
 
   final String event;
   final String year;
+  final Color fadeColor;
 
   static const double _maxTextScale = 1.2;
 
@@ -1382,6 +1389,7 @@ class _ExplorerCardMetaSlot extends StatelessWidget {
                       text: event,
                       textAlign: TextAlign.center,
                       style: eventStyle,
+                      fadeColor: fadeColor,
                     ),
                   if (showYear)
                     Text(
@@ -1551,10 +1559,15 @@ class _ExplorerCardEvalBarState extends State<_ExplorerCardEvalBar> {
 }
 
 class _ExplorerCardPlayerRow extends StatelessWidget {
-  const _ExplorerCardPlayerRow({required this.game, required this.isWhite});
+  const _ExplorerCardPlayerRow({
+    required this.game,
+    required this.isWhite,
+    required this.fadeColor,
+  });
 
   final GamesTourModel game;
   final bool isWhite;
+  final Color fadeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1613,6 +1626,7 @@ class _ExplorerCardPlayerRow extends StatelessWidget {
         SizedBox(width: 6.w),
         Expanded(
           child: _FadingOverflowRichText(
+            fadeColor: fadeColor,
             span: TextSpan(
               children: [
                 if (title.isNotEmpty)
@@ -1641,16 +1655,20 @@ class _ExplorerCardPlayerRow extends StatelessWidget {
   }
 }
 
-/// Soft trailing fade when text is wider than the slot — never "…".
+/// Soft trailing fade when text is wider than the slot, never ellipsis.
+/// Uses a solid-background gradient overlay instead of ShaderMask to avoid
+/// offscreen saveLayer allocations during scroll.
 class _FadingOverflowText extends StatelessWidget {
   const _FadingOverflowText({
     required this.text,
     required this.style,
+    required this.fadeColor,
     this.textAlign = TextAlign.start,
   });
 
   final String text;
   final TextStyle style;
+  final Color fadeColor;
   final TextAlign textAlign;
 
   @override
@@ -1670,7 +1688,7 @@ class _FadingOverflowText extends StatelessWidget {
         if (!maxW.isFinite || maxW <= 0) return child;
 
         // Full-width box so TextAlign.center actually centers in the meta slot.
-        Widget sized = SizedBox(width: maxW, child: child);
+        final Widget sized = SizedBox(width: maxW, child: child);
 
         final painter = TextPainter(
           text: TextSpan(text: text, style: style),
@@ -1681,20 +1699,30 @@ class _FadingOverflowText extends StatelessWidget {
 
         final overflows =
             painter.didExceedMaxLines || painter.width > maxW + 0.5;
+        painter.dispose();
         if (!overflows) return sized;
 
-        return ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) {
-            return const LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-              // Soft dissolve over the last ~28% of the line.
-              stops: [0.0, 0.72, 1.0],
-            ).createShader(bounds);
-          },
-          child: sized,
+        return Stack(
+          children: [
+            sized,
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: maxW * 0.28,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [fadeColor.withValues(alpha: 0), fadeColor],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );
@@ -1703,9 +1731,10 @@ class _FadingOverflowText extends StatelessWidget {
 
 /// Same overflow fade for title + name + rating RichText.
 class _FadingOverflowRichText extends StatelessWidget {
-  const _FadingOverflowRichText({required this.span});
+  const _FadingOverflowRichText({required this.span, required this.fadeColor});
 
   final InlineSpan span;
+  final Color fadeColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1730,19 +1759,30 @@ class _FadingOverflowRichText extends StatelessWidget {
 
         final overflows =
             painter.didExceedMaxLines || painter.width > maxW + 0.5;
+        painter.dispose();
         if (!overflows) return child;
 
-        return ShaderMask(
-          blendMode: BlendMode.dstIn,
-          shaderCallback: (bounds) {
-            return const LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0x00FFFFFF)],
-              stops: [0.0, 0.72, 1.0],
-            ).createShader(bounds);
-          },
-          child: child,
+        return Stack(
+          children: [
+            child,
+            Positioned(
+              top: 0,
+              bottom: 0,
+              right: 0,
+              width: maxW * 0.28,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [fadeColor.withValues(alpha: 0), fadeColor],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         );
       },
     );

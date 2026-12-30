@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:chessever2/screens/feed/news/feed_news.dart';
@@ -9,6 +10,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/ink_fab.dart' show InkFabStack;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart' show Priority, SchedulerBinding;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Discovery shows what each of its sections has inside ([DiscoveryHub]).
@@ -34,7 +36,12 @@ class _DiscoveryViewState extends ConsumerState<DiscoveryView>
     WidgetsBinding.instance.addObserver(this);
     // Read without listening: warm one page, but allow its cache to expire
     // while Discovery is mounted. Reports reuses this same in-flight read.
-    ref.read(reportsFirstPageProvider);
+    // It waits for the page to finish sliding in.
+    unawaited(
+      SchedulerBinding.instance.scheduleTask(() {
+        if (mounted) ref.read(reportsFirstPageProvider);
+      }, Priority.idle),
+    );
   }
 
   @override

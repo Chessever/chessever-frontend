@@ -147,9 +147,8 @@ final eventGamesLiveCountProvider = Provider.autoDispose<int?>(
   (ref) => ref.watch(eventGamesLiveIdsProvider)?.length,
 );
 
-bool _anyLive(Iterable<List<GamesTourModel>> rounds) => rounds.any(
-  (games) => games.any((game) => GameFilterHelper.isInPlay(game)),
-);
+bool _anyLive(Iterable<List<GamesTourModel>> rounds) =>
+    rounds.any((games) => games.any((game) => GameFilterHelper.isInPlay(game)));
 
 /// The event Games list's live-game polls that are running (the floating
 /// buttons' count keeps them alive): only what already runs, nothing is
@@ -299,9 +298,14 @@ final eventGamesSectionsProvider = Provider.autoDispose<EventGamesSections>((
   final roundIds = [
     for (final round in ref.watch(gamesTourDisplayRoundsProvider)) round.id,
   ];
-  // The app bar's helpers read the games and the round list; watching both
-  // recomputes the sections whenever either changes.
-  ref.watch(gamesAppBarProvider);
+  // Only watch round list identities so silent scroll round-selection updates
+  // do not recompute sections or rebuild the bottom bar mid-scroll.
+  ref.watch(
+    gamesAppBarProvider.select(
+      (state) =>
+          state.valueOrNull?.gamesAppBarModels.map((r) => r.id).join('\u0000'),
+    ),
+  );
   final appBar = ref.watch(gamesAppBarProvider.notifier);
   // Every round with games, and every round on screen: a Lichess pairings
   // card (the next round's boards while the backend sync lags) is shown

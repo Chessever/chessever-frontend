@@ -41,16 +41,14 @@ class SvgWidget extends StatelessWidget {
                 BlendMode.srcIn,
               )
             : null);
-    return RepaintBoundary(
-      child: SvgPicture.asset(
-        path,
-        semanticsLabel: semanticsLabel,
-        height: height,
-        width: width,
-        colorFilter: effectiveFilter,
-        errorBuilder:
-            (context, obj, _) => fallback ?? AnalysisBoardIcon(size: height),
-      ),
+    return SvgPicture.asset(
+      path,
+      semanticsLabel: semanticsLabel,
+      height: height,
+      width: width,
+      colorFilter: effectiveFilter,
+      errorBuilder:
+          (context, obj, _) => fallback ?? AnalysisBoardIcon(size: height),
     );
   }
 }

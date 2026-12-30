@@ -221,6 +221,59 @@ class NotificationPreferences {
     seBlitz: true,
     headsUpLeadMinutes: 30,
   );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is NotificationPreferences &&
+          favoriteEventAlerts == other.favoriteEventAlerts &&
+          favoritePlayerAlerts == other.favoritePlayerAlerts &&
+          favoritePlayerNewsAlerts == other.favoritePlayerNewsAlerts &&
+          headsUpAlerts == other.headsUpAlerts &&
+          dailyDigest == other.dailyDigest &&
+          callToActionAlerts == other.callToActionAlerts &&
+          bookUpdateAlerts == other.bookUpdateAlerts &&
+          repertoireAlerts == other.repertoireAlerts &&
+          fpClassical == other.fpClassical &&
+          fpRapid == other.fpRapid &&
+          fpBlitz == other.fpBlitz &&
+          seClassical == other.seClassical &&
+          seRapid == other.seRapid &&
+          seBlitz == other.seBlitz &&
+          headsUpLeadMinutes == other.headsUpLeadMinutes &&
+          fpResult == other.fpResult &&
+          fpEveryGame == other.fpEveryGame &&
+          fpReminderMinutes == other.fpReminderMinutes &&
+          seStart == other.seStart &&
+          seResult == other.seResult &&
+          seReminderMinutes == other.seReminderMinutes &&
+          eventChoices == other.eventChoices;
+
+  @override
+  int get hashCode => Object.hashAll([
+    favoriteEventAlerts,
+    favoritePlayerAlerts,
+    favoritePlayerNewsAlerts,
+    headsUpAlerts,
+    dailyDigest,
+    callToActionAlerts,
+    bookUpdateAlerts,
+    repertoireAlerts,
+    fpClassical,
+    fpRapid,
+    fpBlitz,
+    seClassical,
+    seRapid,
+    seBlitz,
+    headsUpLeadMinutes,
+    fpResult,
+    fpEveryGame,
+    fpReminderMinutes,
+    seStart,
+    seResult,
+    seReminderMinutes,
+    eventChoices,
+  ]);
 }
 
 final notificationPreferencesClientProvider = Provider<SupabaseClient>(
@@ -262,29 +315,63 @@ class NotificationPreferencesNotifier
   /// The account whose choices the state shows, read from the server or this
   /// phone's cache. While it is not the reader, the state is only defaults.
   String? _knownOwner;
+  static const Duration _resumeRefreshCooldown = Duration(minutes: 2);
+  DateTime? _lastFetchAt;
+  bool _refreshingSilently = false;
+  bool _disposed = false;
 
   @override
   Future<NotificationPreferences> build() async {
     // Rebuild on account replacement so an older account's in-flight fetch
     // cannot become the new account's displayed preference.
     ref.watch(currentUserProvider.select((user) => user?.id));
+    _disposed = false;
     WidgetsBinding.instance.addObserver(this);
-    ref.onDispose(() => WidgetsBinding.instance.removeObserver(this));
+    ref.onDispose(() {
+      _disposed = true;
+      WidgetsBinding.instance.removeObserver(this);
+    });
     return _fetchPreferences();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) ref.invalidateSelf();
+    if (state != AppLifecycleState.resumed) return;
+    final last = _lastFetchAt;
+    if (_refreshingSilently ||
+        (last != null &&
+            DateTime.now().difference(last) < _resumeRefreshCooldown)) {
+      return;
+    }
+    unawaited(_refreshSilently());
+  }
+
+  Future<void> _refreshSilently() async {
+    if (_disposed || _refreshingSilently) return;
+    final owner = _currentUserId();
+    if (owner == null) return;
+    _refreshingSilently = true;
+    try {
+      final next = await _fetchPreferences(writeCacheIfUnchanged: false);
+      if (_disposed || _currentUserId() != owner) return;
+      if (state.valueOrNull != next) {
+        state = AsyncData(next);
+      }
+    } finally {
+      _refreshingSilently = false;
+    }
   }
 
   String? _currentUserId() => ref.read(currentUserProvider)?.id;
 
-  Future<NotificationPreferences> _fetchPreferences() async {
+  Future<NotificationPreferences> _fetchPreferences({
+    bool writeCacheIfUnchanged = true,
+  }) async {
     final userId = _currentUserId();
     if (userId == null) {
       return NotificationPreferences.defaults;
     }
+    _lastFetchAt = DateTime.now();
 
     try {
       final row = await _read(userId);
@@ -358,7 +445,9 @@ class NotificationPreferencesNotifier
         eventChoices: _hasEventChoices,
       );
 
-      unawaited(_cachePreferences(prefs, userId));
+      if (writeCacheIfUnchanged || state.valueOrNull != prefs) {
+        unawaited(_cachePreferences(prefs, userId));
+      }
       return prefs;
     } catch (e, st) {
       debugPrint('[NotificationPreferences] Error: $e');

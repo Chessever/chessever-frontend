@@ -755,28 +755,12 @@ class _CountrymenTile extends StatelessWidget {
                 top: 0,
                 width: width,
                 height: flagHeight,
-                // The flag dissolves into the plate over a long, many-stop
-                // fade so there is no seam where the image stops.
-                child: Opacity(
-                  opacity: 0.55,
-                  child: ShaderMask(
-                    blendMode: BlendMode.dstIn,
-                    shaderCallback: (rect) => const LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      stops: [0, 0.45, 0.58, 0.7, 0.8, 0.88, 0.95, 1],
-                      colors: [
-                        Color(0xFF000000),
-                        Color(0xFF000000),
-                        Color(0xCC000000),
-                        Color(0x99000000),
-                        Color(0x59000000),
-                        Color(0x33000000),
-                        Color(0x14000000),
-                        Color(0x00000000),
-                      ],
-                    ).createShader(rect),
-                    child: FittedBox(
+                // Dissolve the flag into the solid tile surface using a
+                // gradient overlay instead of Opacity + ShaderMask saveLayers.
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    FittedBox(
                       fit: BoxFit.cover,
                       clipBehavior: Clip.hardEdge,
                       child: FederationFlag(
@@ -786,7 +770,37 @@ class _CountrymenTile extends StatelessWidget {
                         borderRadius: BorderRadius.zero,
                       ),
                     ),
-                  ),
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            stops: const [
+                              0,
+                              0.45,
+                              0.58,
+                              0.7,
+                              0.8,
+                              0.88,
+                              0.95,
+                              1,
+                            ],
+                            colors: [
+                              context.colors.surface.withValues(alpha: 0.45),
+                              context.colors.surface.withValues(alpha: 0.45),
+                              context.colors.surface.withValues(alpha: 0.56),
+                              context.colors.surface.withValues(alpha: 0.67),
+                              context.colors.surface.withValues(alpha: 0.81),
+                              context.colors.surface.withValues(alpha: 0.89),
+                              context.colors.surface.withValues(alpha: 0.96),
+                              context.colors.surface,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             Positioned(

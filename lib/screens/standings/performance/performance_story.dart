@@ -64,6 +64,29 @@ String performanceGap(double points) => switch (points) {
 String _cap(String text) =>
     text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
+final _fenWhitespaceRegex = RegExp(r'\s+');
+final _fenLetterRegex = RegExp('[a-zA-Z]');
+final _stageQuarterSemiRegex = RegExp(
+  r'^(quarter|semi)[\s-]*finals?\b',
+  caseSensitive: false,
+);
+final _roundOfRegex = RegExp(r'round of (\d+)');
+final _finalStageRegex = RegExp(r'^(grand )?finals?$', caseSensitive: false);
+final _placementStageRegex = RegExp(
+  r'third|3rd|consolation|place',
+  caseSensitive: false,
+);
+final _lowerBracketRegex = RegExp(r'\b(losers?|lower)\b', caseSensitive: false);
+final _thirdWordRegex = RegExp('third', caseSensitive: false);
+final _ordinalPlaceRegex = RegExp(
+  r'\b(\d{1,2})(?:st|nd|rd|th)\b',
+  caseSensitive: false,
+);
+final _numberedStageRegex = RegExp(r'^(round|leg|stage) \d');
+final _factsLeadOutcomeRegex = RegExp('^(Won|Drew|Lost|Beat)');
+final _factsRoundRegex = RegExp(r'round \d');
+final _blitzMinutesRegex = RegExp(r'\d+');
+
 /// One game of the event, from the player's side.
 class PerformanceGame {
   PerformanceGame({
@@ -139,7 +162,7 @@ class PerformanceGame {
 
   /// Full moves, read from the final position.
   late final int? moves = () {
-    final parts = game.fen?.trim().split(RegExp(r'\s+'));
+    final parts = game.fen?.trim().split(_fenWhitespaceRegex);
     if (parts == null || parts.length < 6) return null;
     final number = int.tryParse(parts[5]);
     if (number == null) return null;
@@ -148,9 +171,9 @@ class PerformanceGame {
     return played > 2 ? played : null;
   }();
 
-  late final int pieces = RegExp(
-    '[a-zA-Z]',
-  ).allMatches(game.fen?.split(' ').first ?? '').length;
+  late final int pieces = _fenLetterRegex
+      .allMatches(game.fen?.split(' ').first ?? '')
+      .length;
 
   late final bool mate = () {
     if (score == null || score == .5 || game.fen == null) return false;
@@ -553,12 +576,21 @@ class PerformanceStory {
 
   // ---- the tabs -------------------------------------------------------
 
-  List<PerformanceTab> get tabs => [
+  bool get _hasShelfGames => games.any(
+    (game) =>
+        (game.counts && game.moves != null && game.game.hasStarted) ||
+        (game.isPlaying && (game.game.fen ?? '').isNotEmpty),
+  );
+
+  bool get _hasTowerGames =>
+      games.any((g) => g.score != null && !g.isDecider && g.expected != null);
+
+  late final List<PerformanceTab> tabs = [
     if (isKnockout) PerformanceTab.stage,
     PerformanceTab.rating,
     if (steps.isNotEmpty) PerformanceTab.place,
-    if (shelf.isNotEmpty) PerformanceTab.games,
-    if (performance != null && tower.games > 0) PerformanceTab.performance,
+    if (_hasShelfGames) PerformanceTab.games,
+    if (performance != null && _hasTowerGames) PerformanceTab.performance,
   ];
 
   String tabValue(PerformanceTab tab, {bool estimate = false}) {
@@ -697,10 +729,7 @@ class PerformanceStory {
 
   /// "Semifinal 2" is one of the semifinals.
   static String _stageName(String stage) {
-    final match = RegExp(
-      r'^(quarter|semi)[\s-]*finals?\b',
-      caseSensitive: false,
-    ).firstMatch(stage.trim());
+    final match = _stageQuarterSemiRegex.firstMatch(stage.trim());
     return match == null ? stage : '${_cap(match[1]!.toLowerCase())}finals';
   }
 
@@ -711,32 +740,23 @@ class PerformanceStory {
     if (_isFinal(stage)) return 2;
     if (s.startsWith('semi')) return 4;
     if (s.startsWith('quarter')) return 8;
-    final of = RegExp(r'round of (\d+)').firstMatch(s);
+    final of = _roundOfRegex.firstMatch(s);
     return of == null ? null : int.parse(of[1]!);
   }
 
-  static bool _isFinal(String stage) => RegExp(
-    r'^(grand )?finals?$',
-    caseSensitive: false,
-  ).hasMatch(stage.trim());
+  static bool _isFinal(String stage) => _finalStageRegex.hasMatch(stage.trim());
 
-  static bool _isPlacement(String stage) => RegExp(
-    r'third|3rd|consolation|place',
-    caseSensitive: false,
-  ).hasMatch(stage);
+  static bool _isPlacement(String stage) =>
+      _placementStageRegex.hasMatch(stage);
 
-  static bool _isLower(String stage) =>
-      RegExp(r'\b(losers?|lower)\b', caseSensitive: false).hasMatch(stage);
+  static bool _isLower(String stage) => _lowerBracketRegex.hasMatch(stage);
 
   /// "Third Place" → 3, "5th Place Match" → 5, "7th/8th place" → 7. A longer
   /// range ("5th-8th place") is a stage on the way, not the match for 5th.
   static int? _playsFor(String stage) {
-    if (RegExp('third', caseSensitive: false).hasMatch(stage)) return 3;
+    if (_thirdWordRegex.hasMatch(stage)) return 3;
     final places = [
-      for (final match in RegExp(
-        r'\b(\d{1,2})(?:st|nd|rd|th)\b',
-        caseSensitive: false,
-      ).allMatches(stage))
+      for (final match in _ordinalPlaceRegex.allMatches(stage))
         int.parse(match[1]!),
     ];
     return switch (places) {
@@ -775,7 +795,7 @@ class PerformanceStory {
     if (_isFinal(stage)) return 'Final';
     if (s.contains('semi')) return 'Last 4';
     if (s.contains('quarter')) return 'Last 8';
-    final of = RegExp(r'round of (\d+)').firstMatch(s);
+    final of = _roundOfRegex.firstMatch(s);
     return of == null ? stage : 'Last ${of[1]}';
   }
 
@@ -783,7 +803,7 @@ class PerformanceStory {
     final s = stage.toLowerCase();
     if (_isFinal(stage)) return 'the final';
     if (s == 'semifinal' || s == 'quarterfinal') return 'the ${s}s';
-    return RegExp(r'^(round|leg|stage) \d').hasMatch(s) ? s : 'the $s';
+    return _numberedStageRegex.hasMatch(s) ? s : 'the $s';
   }
 
   String get _stageValue {
@@ -1376,30 +1396,81 @@ class PerformanceStory {
     // Strongest first. A kind of reason counts for less each time it has been
     // used, so the shelf does not repeat itself.
     final used = <String, int>{};
-    double worth(PerformanceReason r) =>
-        r.weight * math.pow(_again, used[r.kind] ?? 0);
-    double value(PerformanceGame g) {
-      final weights = [for (final r in g.reasons) worth(r)]
-        ..sort((a, b) => b.compareTo(a));
-      final others = weights.skip(1).fold<double>(0, (a, b) => a + b);
-      return (weights.firstOrNull ?? 0) +
-          .3 * others +
-          (g.score ?? 0) * 8 +
-          g.gap / 60;
+    final decay = <double>[1.0];
+    double decayFor(int count) {
+      while (decay.length <= count) {
+        decay.add(decay.last * _again);
+      }
+      return decay[count];
     }
 
-    final rest = list.toList();
+    double worth(PerformanceReason r) => r.weight * decayFor(used[r.kind] ?? 0);
+
+    final baseValues = List<double>.generate(
+      list.length,
+      (i) => (list[i].score ?? 0) * 8 + list[i].gap / 60,
+      growable: false,
+    );
+    final byKind = <String, List<int>>{};
+    for (var i = 0; i < list.length; i++) {
+      for (final r in list[i].reasons) {
+        (byKind[r.kind] ??= <int>[]).add(i);
+      }
+    }
+
+    double computeValue(int index) {
+      final reasons = list[index].reasons;
+      if (reasons.isEmpty) return baseValues[index];
+      var maxWeight = 0.0;
+      var totalWeight = 0.0;
+      for (final r in reasons) {
+        final w = worth(r);
+        if (w > maxWeight) maxWeight = w;
+        totalWeight += w;
+      }
+      // Equivalent to maxWeight + 0.3 * (totalWeight - maxWeight).
+      return 0.7 * maxWeight + 0.3 * totalWeight + baseValues[index];
+    }
+
+    final cachedValues = List<double>.generate(
+      list.length,
+      computeValue,
+      growable: false,
+    );
+    final picked = List<bool>.filled(list.length, false, growable: false);
     final best = <PerformanceGame>[];
-    while (rest.isNotEmpty) {
-      final g = rest.reduce((a, b) => value(b) > value(a) ? b : a);
-      rest.remove(g);
-      final pick = g.reasons.isEmpty
-          ? null
-          : g.reasons.reduce((a, b) => worth(b) > worth(a) ? b : a);
+    for (var step = 0; step < list.length; step++) {
+      var bestIndex = -1;
+      var bestValue = double.negativeInfinity;
+      for (var i = 0; i < list.length; i++) {
+        if (picked[i]) continue;
+        final v = cachedValues[i];
+        if (bestIndex < 0 || v > bestValue) {
+          bestIndex = i;
+          bestValue = v;
+        }
+      }
+      picked[bestIndex] = true;
+      final g = list[bestIndex];
+      PerformanceReason? pick;
+      var pickWorth = double.negativeInfinity;
+      for (final r in g.reasons) {
+        final w = worth(r);
+        if (pick == null || w > pickWorth) {
+          pick = r;
+          pickWorth = w;
+        }
+      }
       g.pick = pick;
       if (pick != null) {
-        g.faint = worth(pick) < 13;
+        g.faint = pickWorth < 13;
         used[pick.kind] = (used[pick.kind] ?? 0) + 1;
+        final affected = byKind[pick.kind];
+        if (affected != null) {
+          for (final idx in affected) {
+            if (!picked[idx]) cachedValues[idx] = computeValue(idx);
+          }
+        }
       }
       best.add(g);
     }
@@ -1435,7 +1506,7 @@ class PerformanceStory {
   static String facts(PerformanceGame g, {bool lead = false}) {
     if (g.isPlaying) return '${g.title}, against ${g.surname}';
     final said = says(g);
-    final told = RegExp('^(Won|Drew|Lost|Beat)').hasMatch(said);
+    final told = _factsLeadOutcomeRegex.hasMatch(said);
     final counted = said.contains('${g.moves} move');
     final what = g.mate && !said.contains('checkmate')
         ? '${g.score == 1 ? 'Won by' : 'Lost to'} checkmate'
@@ -1445,7 +1516,7 @@ class PerformanceStory {
         : counted
         ? inMoves(g).split(' ').first
         : inMoves(g);
-    final round = said.toLowerCase().contains(RegExp(r'round \d'))
+    final round = said.toLowerCase().contains(_factsRoundRegex)
         ? ''
         : g.title.toLowerCase();
     final line = _cap([what, round].where((t) => t.isNotEmpty).join(', '));
@@ -1516,21 +1587,16 @@ class PerformanceStory {
         ),
       );
     }
-    final tower = PerformanceTower(
-      rungs: rungs,
-      scored: scored,
-      expected: expected,
-      games: count,
-      rating: ratings.length == 1 ? ratings.single : null,
-      standing: '',
-    );
+    final difference =
+        ((scored - double.parse(expected.toStringAsFixed(1))) * 10).round() /
+        10;
     return PerformanceTower(
       rungs: rungs,
       scored: scored,
       expected: expected,
       games: count,
-      rating: tower.rating,
-      standing: _standing(cum, tower.difference),
+      rating: ratings.length == 1 ? ratings.single : null,
+      standing: _standing(cum, difference),
     );
   }
 
@@ -1616,7 +1682,7 @@ class PerformanceStory {
 
 extension on GamesTourModel {
   bool get isBlitzGame {
-    final minutes = RegExp(r'\d+').firstMatch(timeControlText ?? '')?[0];
+    final minutes = _blitzMinutesRegex.firstMatch(timeControlText ?? '')?[0];
     if (minutes != null && minutes.length < 3) return int.parse(minutes) < 10;
     return (fideTimeControl ?? timeControl ?? '').toLowerCase().contains(
       'blitz',

@@ -10,7 +10,9 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:heroine/heroine.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:lottie/lottie.dart';
@@ -23,10 +25,15 @@ class PlayerTrophyShelfCard extends ConsumerStatefulWidget {
     super.key,
     required this.fideId,
     this.padding = EdgeInsets.zero,
+    this.animateOnFirstMount = false,
   });
 
   final int fideId;
   final EdgeInsetsGeometry padding;
+
+  /// Forces a smooth [SizeTransition] when mounted post-first-frame (for
+  /// example after biography resolution), even if trophies were already warm.
+  final bool animateOnFirstMount;
 
   @override
   ConsumerState<PlayerTrophyShelfCard> createState() =>
@@ -42,7 +49,7 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
 
   Timer? _glintTimer;
   Timer? _glintClearTimer;
-  int? _glintIndex;
+  final ValueNotifier<int?> _glintIndex = ValueNotifier<int?>(null);
   int _glintCursor = 0;
   int _animatedCount = 0;
   ScrollPosition? _scrollPosition;
@@ -55,7 +62,7 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
       motion: const CupertinoMotion.snappy(),
       initialValue: 0,
     );
-    if (widget.fideId > 0) {
+    if (!widget.animateOnFirstMount && widget.fideId > 0) {
       final existing = ref.read(playerTrophiesProvider(widget.fideId));
       _showImmediately = existing.valueOrNull?.trophies.isNotEmpty == true;
     }
@@ -73,9 +80,9 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
   }
 
   void _onScroll() {
-    if (_glintIndex != null && !_isVisible()) {
+    if (_glintIndex.value != null && !_isVisible()) {
       _glintClearTimer?.cancel();
-      if (mounted) setState(() => _glintIndex = null);
+      _glintIndex.value = null;
     }
   }
 
@@ -125,10 +132,10 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
         _isVisible()) {
       final index = _glintCursor % _animatedCount;
       _glintCursor++;
-      setState(() => _glintIndex = index);
+      _glintIndex.value = index;
       _glintClearTimer?.cancel();
       _glintClearTimer = Timer(const Duration(milliseconds: 1300), () {
-        if (mounted) setState(() => _glintIndex = null);
+        if (mounted) _glintIndex.value = null;
       });
     }
     _scheduleGlint(reduceMotion: reduceMotion, animatedCount: _animatedCount);
@@ -139,7 +146,7 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
     _glintTimer = null;
     _glintClearTimer?.cancel();
     _glintClearTimer = null;
-    _glintIndex = null;
+    _glintIndex.value = null;
   }
 
   @override
@@ -147,6 +154,7 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
     _scrollPosition?.removeListener(_onScroll);
     _glintTimer?.cancel();
     _glintClearTimer?.cancel();
+    _glintIndex.dispose();
     _reveal.dispose();
     super.dispose();
   }
@@ -214,7 +222,7 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
             _ShelfBoard(
               trophies: shown,
               animatedCount: _animatedCount,
-              glintingIndex: reduceMotion ? null : _glintIndex,
+              glintListenable: _glintIndex,
               reduceMotion: reduceMotion,
               itemWidth: itemWidth,
               artHeight: artHeight,
@@ -360,7 +368,10 @@ class _TrophyTierSummary extends StatelessWidget {
                   ),
                 ),
                 SizedBox(width: 4.w),
-                Text('${counts.countForTier(tier)} ${tier.label}', style: textStyle),
+                Text(
+                  '${counts.countForTier(tier)} ${tier.label}',
+                  style: textStyle,
+                ),
               ],
             ),
         ],
@@ -373,7 +384,7 @@ class _ShelfBoard extends StatefulWidget {
   const _ShelfBoard({
     required this.trophies,
     required this.animatedCount,
-    required this.glintingIndex,
+    required this.glintListenable,
     required this.reduceMotion,
     required this.itemWidth,
     required this.artHeight,
@@ -388,7 +399,7 @@ class _ShelfBoard extends StatefulWidget {
 
   final List<PlayerTrophy> trophies;
   final int animatedCount;
-  final int? glintingIndex;
+  final ValueListenable<int?> glintListenable;
   final bool reduceMotion;
   final double itemWidth;
   final double artHeight;
@@ -406,8 +417,8 @@ class _ShelfBoard extends StatefulWidget {
 
 class _ShelfBoardState extends State<_ShelfBoard> {
   final ScrollController _controller = ScrollController();
-  bool _canLeft = false;
-  bool _canRight = false;
+  final ValueNotifier<({bool left, bool right})> _edges =
+      ValueNotifier<({bool left, bool right})>((left: false, right: false));
 
   @override
   void initState() {
@@ -427,6 +438,7 @@ class _ShelfBoardState extends State<_ShelfBoard> {
   void dispose() {
     _controller.removeListener(_syncEdges);
     _controller.dispose();
+    _edges.dispose();
     super.dispose();
   }
 
@@ -434,11 +446,8 @@ class _ShelfBoardState extends State<_ShelfBoard> {
       widget.trophies.length * widget.itemWidth +
       math.max(0, widget.trophies.length - 1) * widget.spacing;
 
-  ({bool left, bool right}) _edgesFor(
-    ScrollPosition position,
-    double viewWidth,
-  ) {
-    final pixels = position.pixels;
+  ({bool left, bool right}) _edgesFor(ScrollMetrics metrics, double viewWidth) {
+    final pixels = metrics.pixels;
     final canLeft = pixels > 0.5;
     final canRight = pixels + viewWidth < _contentWidth - 0.5;
     return (left: canLeft, right: canRight);
@@ -448,13 +457,52 @@ class _ShelfBoardState extends State<_ShelfBoard> {
 
   void _syncEdges() {
     if (!mounted || !_controller.hasClients) return;
-    final edges = _edgesFor(_controller.position, _viewportWidth);
-    if (edges.left != _canLeft || edges.right != _canRight) {
-      setState(() {
-        _canLeft = edges.left;
-        _canRight = edges.right;
-      });
+    _updateEdges(_edgesFor(_controller.position, _viewportWidth));
+  }
+
+  void _updateEdges(({bool left, bool right}) next) {
+    final current = _edges.value;
+    if (next.left != current.left || next.right != current.right) {
+      _edges.value = next;
     }
+  }
+
+  Widget _buildItem(int index) {
+    final trophy = widget.trophies[index];
+    final heroTag = 'trophy_shelf_${widget.fideId}_${trophy.id}';
+    final key = ValueKey(
+      '${trophy.id}|${trophy.assetPath}|${trophy.artUrl ?? ''}',
+    );
+    final animate = index < widget.animatedCount;
+    if (!animate || widget.reduceMotion) {
+      return TrophyShelfItem(
+        key: key,
+        trophy: trophy,
+        width: widget.itemWidth,
+        artHeight: widget.artHeight,
+        plankHeight: widget.plankHeight,
+        animate: animate,
+        glint: false,
+        reduceMotion: widget.reduceMotion,
+        heroTag: heroTag,
+        onOpen: () => widget.onOpen(trophy, heroTag, 'shelf'),
+      );
+    }
+    return ValueListenableBuilder<int?>(
+      key: key,
+      valueListenable: widget.glintListenable,
+      builder: (context, glintingIndex, _) => TrophyShelfItem(
+        trophy: trophy,
+        width: widget.itemWidth,
+        artHeight: widget.artHeight,
+        plankHeight: widget.plankHeight,
+        animate: true,
+        glint: glintingIndex == index,
+        reduceMotion: widget.reduceMotion,
+        heroTag: heroTag,
+        onOpen: () => widget.onOpen(trophy, heroTag, 'shelf'),
+      ),
+    );
   }
 
   @override
@@ -462,41 +510,24 @@ class _ShelfBoardState extends State<_ShelfBoard> {
     final trophies = widget.trophies;
     final contentWidth = _contentWidth;
     final overlap = widget.artHeight * TrophyPlankPainter.artBaseInsetFraction;
+    final surface = context.colors.surface;
+    final plank = Positioned(
+      left: 0,
+      right: 0,
+      top: widget.artHeight - overlap,
+      height: widget.plankHeight,
+      child: RepaintBoundary(
+        child: CustomPaint(
+          painter: TrophyPlankPainter(isLight: widget.isLight),
+        ),
+      ),
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
         final viewWidth = math.max(0.0, maxWidth - widget.sidePadding * 2);
         _viewportWidth = viewWidth;
         final fits = contentWidth <= viewWidth - 2;
-        final row = Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            for (var i = 0; i < trophies.length; i++) ...[
-              if (i > 0) SizedBox(width: widget.spacing),
-              Builder(
-                builder: (context) {
-                  final trophy = trophies[i];
-                  final heroTag = 'trophy_shelf_${widget.fideId}_${trophy.id}';
-                  return TrophyShelfItem(
-                    key: ValueKey(
-                      '${trophy.id}|${trophy.assetPath}|${trophy.artUrl ?? ''}',
-                    ),
-                    trophy: trophy,
-                    width: widget.itemWidth,
-                    artHeight: widget.artHeight,
-                    plankHeight: widget.plankHeight,
-                    animate: i < widget.animatedCount,
-                    glint: widget.glintingIndex == i,
-                    reduceMotion: widget.reduceMotion,
-                    heroTag: heroTag,
-                    onOpen: () => widget.onOpen(trophy, heroTag, 'shelf'),
-                  );
-                },
-              ),
-            ],
-          ],
-        );
         if (fits) {
           return Padding(
             padding: EdgeInsets.fromLTRB(
@@ -507,85 +538,126 @@ class _ShelfBoardState extends State<_ShelfBoard> {
             ),
             child: Stack(
               children: [
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: widget.artHeight - overlap,
-                  height: widget.plankHeight,
-                  child: CustomPaint(
-                    painter: TrophyPlankPainter(isLight: widget.isLight),
+                plank,
+                Center(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < trophies.length; i++) ...[
+                        if (i > 0) SizedBox(width: widget.spacing),
+                        _buildItem(i),
+                      ],
+                    ],
                   ),
                 ),
-                Center(child: row),
               ],
             ),
           );
         }
 
-        final edges = _controller.hasClients
+        final initialEdges = _controller.hasClients
             ? _edgesFor(_controller.position, viewWidth)
             : (left: false, right: contentWidth > viewWidth - 0.5);
-        final canLeft = edges.left;
-        final canRight = edges.right;
-        WidgetsBinding.instance.addPostFrameCallback((_) => _syncEdges());
+        _updateEdges(initialEdges);
+
+        final labelHeight = math.max(
+          22.0,
+          MediaQuery.textScalerOf(context).scale(16.0) + 6.0,
+        );
+        final listHeight =
+            widget.artHeight +
+            (widget.plankHeight - overlap) +
+            4.h +
+            labelHeight +
+            widget.bottomPadding;
+        final fadeWidth = math.min(30.0, viewWidth * 0.14);
 
         final board = Stack(
           children: [
-            Positioned(
-              left: 0,
-              right: 0,
-              top: widget.artHeight - overlap,
-              height: widget.plankHeight,
-              child: CustomPaint(
-                painter: TrophyPlankPainter(isLight: widget.isLight),
+            plank,
+            SizedBox(
+              height: listHeight,
+              child: NotificationListener<ScrollMetricsNotification>(
+                onNotification: (notification) {
+                  if (notification.depth == 0) {
+                    _updateEdges(_edgesFor(notification.metrics, viewWidth));
+                  }
+                  return false;
+                },
+                child: ListView.separated(
+                  controller: _controller,
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  scrollCacheExtent: ScrollCacheExtent.pixels(
+                    widget.itemWidth * 2,
+                  ),
+                  padding: EdgeInsets.only(bottom: widget.bottomPadding),
+                  itemCount: trophies.length,
+                  separatorBuilder: (_, _) => SizedBox(width: widget.spacing),
+                  itemBuilder: (_, i) => Align(
+                    alignment: Alignment.topCenter,
+                    child: _buildItem(i),
+                  ),
+                ),
               ),
             ),
-            SingleChildScrollView(
-              controller: _controller,
-              scrollDirection: Axis.horizontal,
-              physics: const BouncingScrollPhysics(),
-              clipBehavior: Clip.hardEdge,
-              padding: EdgeInsets.only(bottom: widget.bottomPadding),
-              child: row,
-            ),
+            if (fadeWidth > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ValueListenableBuilder<({bool left, bool right})>(
+                    valueListenable: _edges,
+                    builder: (context, edges, _) => Stack(
+                      children: [
+                        if (edges.left)
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: fadeWidth,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerLeft,
+                                  end: Alignment.centerRight,
+                                  colors: [
+                                    surface,
+                                    surface.withValues(alpha: 0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (edges.right)
+                          Positioned(
+                            right: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: fadeWidth,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.centerRight,
+                                  end: Alignment.centerLeft,
+                                  colors: [
+                                    surface,
+                                    surface.withValues(alpha: 0),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
 
-        if (viewWidth <= 0) return board;
-        final fade = math.min(30.0, viewWidth * 0.14);
-        final edge = (fade / viewWidth).clamp(0.0, 0.45);
-        final colors = <Color>[];
-        final stops = <double>[];
-        if (canLeft) {
-          colors.add(Colors.transparent);
-          stops.add(0);
-          colors.add(Colors.white);
-          stops.add(edge);
-        } else {
-          colors.add(Colors.white);
-          stops.add(0);
-        }
-        if (canRight) {
-          colors.add(Colors.white);
-          stops.add(1 - edge);
-          colors.add(Colors.transparent);
-          stops.add(1);
-        } else {
-          colors.add(Colors.white);
-          stops.add(1);
-        }
         return Padding(
           padding: EdgeInsets.symmetric(horizontal: widget.sidePadding),
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: (bounds) => LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: colors,
-              stops: stops,
-            ).createShader(bounds),
-            child: board,
-          ),
+          child: board,
         );
       },
     );
@@ -1310,7 +1382,9 @@ class _AllTrophiesRow extends StatelessWidget {
           right: 0,
           top: artHeight - overlap,
           height: plankHeight,
-          child: CustomPaint(painter: TrophyPlankPainter(isLight: isLight)),
+          child: RepaintBoundary(
+            child: CustomPaint(painter: TrophyPlankPainter(isLight: isLight)),
+          ),
         ),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,

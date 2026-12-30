@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever2/screens/collections/collections_data.dart'
     show Collection;
@@ -324,146 +325,171 @@ class _SearchPageResultsState extends ConsumerState<SearchPageResults> {
       );
     }
     final openPlayer = picks.player;
-    SearchSection eventSection({
-      required String title,
-      required String section,
-      required List<GroupEventCardModel> matches,
-      required int limit,
-      required VoidCallback onMore,
-    }) => SearchSection(
-      title: title,
-      count: matches.length,
-      body: SliverMainAxisGroup(
-        slivers: [
-          SearchEventCards(
-            events: matches.take(limit).toList(),
-            keyPrefix: 'search-event',
-            onOpen: picks.event,
+    final list = LayoutBuilder(
+      builder: (context, constraints) {
+        final pageWidth = constraints.maxWidth;
+        final contentWidth = math.max(0.0, pageWidth - searchPageGutter * 2);
+        SearchSection eventSection({
+          required String title,
+          required String section,
+          required List<GroupEventCardModel> matches,
+          required int limit,
+          required VoidCallback onMore,
+        }) => SearchSection(
+          title: title,
+          count: matches.length,
+          body: SliverMainAxisGroup(
+            slivers: [
+              SearchEventCards(
+                events: matches.take(limit).toList(),
+                keyPrefix: 'search-event',
+                onOpen: picks.event,
+                availableWidth: contentWidth,
+              ),
+              if (matches.length > limit)
+                _SearchShowMore(section: section, onTap: onMore),
+            ],
           ),
-          if (matches.length > limit)
-            _SearchShowMore(section: section, onTap: onMore),
-        ],
-      ),
-    );
-    final list = CustomScrollView(
-      key: const ValueKey('search_results'),
-      // The Search tab's controller: a re-tap of the tab takes it to its top.
-      primary: true,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      slivers: [
-        ?widget.lead,
-        if (players.isNotEmpty)
-          SearchSection(
-            title: 'Players',
-            count: players.length,
-            body: SliverMainAxisGroup(
-              slivers: [
-                SliverToBoxAdapter(
-                  child: PlayerSearchCards(
-                    players: cards,
-                    animateIn: false,
-                    bottomPadding: rows.isEmpty ? 0 : searchCardGap,
-                    onOpen: openPlayer,
+        );
+        return CustomScrollView(
+          key: const ValueKey('search_results'),
+          // The Search tab's controller: a re-tap of the tab takes it to its top.
+          primary: true,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          slivers: [
+            ?widget.lead,
+            if (players.isNotEmpty)
+              SearchSection(
+                title: 'Players',
+                count: players.length,
+                body: SliverMainAxisGroup(
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: PlayerSearchCards(
+                        players: cards,
+                        animateIn: false,
+                        bottomPadding: rows.isEmpty ? 0 : searchCardGap,
+                        onOpen: openPlayer,
+                      ),
+                    ),
+                    SliverList.builder(
+                      itemCount: rows.length,
+                      itemBuilder: (context, index) {
+                        final player = rows[index];
+                        return SearchPlayerRow(
+                          key: ValueKey(
+                            'search-player-${player.fideId ?? player.id}',
+                          ),
+                          player: player,
+                          onOpen: openPlayer ?? (_) {},
+                        );
+                      },
+                    ),
+                    if (players.length > _playerLimit)
+                      _SearchShowMore(
+                        section: 'players',
+                        onTap: () => setState(
+                          () => _playerLimit += _searchResultBatchSize,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            if (openings.isNotEmpty)
+              SearchOpeningResults(
+                openings: openings,
+                rows: besideOthers || snapshot.remoteLoading
+                    ? searchOpeningRowsBesideOthers
+                    : searchOpeningRows,
+                onOpening: picks.opening,
+                availableWidth: pageWidth,
+              ),
+            if (smartEvents.isNotEmpty)
+              SearchSection(
+                title: SearchSectionId.smartEvents.title,
+                count: smartEvents.length,
+                body: SliverToBoxAdapter(
+                  child: SearchSmartEventGrid(
+                    requests: smartEvents,
+                    leadFullWidth: true,
+                    keyFor: (index) => ValueKey(
+                      'search-result-smart-${smartEvents[index].tierLabel}',
+                    ),
+                    onTap: picks.smartEvent == null
+                        ? null
+                        : (index) =>
+                              () => picks.smartEvent!(smartEvents[index]),
                   ),
                 ),
-                SliverList.builder(
-                  itemCount: rows.length,
+              ),
+            if (events.upcoming.isNotEmpty)
+              eventSection(
+                title: SearchSectionId.comingUp.title,
+                section: 'upcoming',
+                matches: events.upcoming,
+                limit: _upcomingLimit,
+                onMore: () =>
+                    setState(() => _upcomingLimit += _searchResultBatchSize),
+              ),
+            if (events.events.isNotEmpty)
+              eventSection(
+                title: 'Events',
+                section: 'events',
+                matches: events.events,
+                limit: _eventLimit,
+                onMore: () =>
+                    setState(() => _eventLimit += _searchResultBatchSize),
+              ),
+            if (players.isEmpty && events.isEmpty && snapshot.remoteLoading)
+              const SliverToBoxAdapter(child: SearchPageSpinner(top: 0)),
+            if (players.isEmpty &&
+                events.isEmpty &&
+                snapshot.remoteMessage != null)
+              SliverToBoxAdapter(
+                child: _PageNote(text: snapshot.remoteMessage!),
+              ),
+            if (news.isNotEmpty)
+              _NewsResults(
+                stories: news,
+                onOpened: picks.news,
+                availableWidth: contentWidth,
+              ),
+            if (collections.isNotEmpty)
+              SearchSection(
+                title: SearchSectionId.collections.title,
+                count: collections.length,
+                body: SliverList.builder(
+                  itemCount: collections.length,
                   itemBuilder: (context, index) {
-                    final player = rows[index];
-                    return SearchPlayerRow(
-                      key: ValueKey(
-                        'search-player-${player.fideId ?? player.id}',
+                    final collection = collections[index];
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        bottom: index == collections.length - 1
+                            ? 0
+                            : searchCardGap,
                       ),
-                      player: player,
-                      onOpen: openPlayer ?? (_) {},
+                      child: CollectionCard(
+                        key: ValueKey(
+                          'search-result-collection-${collection.id}',
+                        ),
+                        collection: collection,
+                        onOpened: picks.collection == null
+                            ? null
+                            : () => picks.collection!(collection),
+                      ),
                     );
                   },
                 ),
-                if (players.length > _playerLimit)
-                  _SearchShowMore(
-                    section: 'players',
-                    onTap: () =>
-                        setState(() => _playerLimit += _searchResultBatchSize),
-                  ),
-              ],
-            ),
-          ),
-        if (openings.isNotEmpty)
-          SearchOpeningResults(
-            openings: openings,
-            rows: besideOthers || snapshot.remoteLoading
-                ? searchOpeningRowsBesideOthers
-                : searchOpeningRows,
-            onOpening: picks.opening,
-          ),
-        if (smartEvents.isNotEmpty)
-          SearchSection(
-            title: SearchSectionId.smartEvents.title,
-            count: smartEvents.length,
-            body: SliverToBoxAdapter(
-              child: SearchSmartEventGrid(
-                requests: smartEvents,
-                leadFullWidth: true,
-                keyFor: (index) => ValueKey(
-                  'search-result-smart-${smartEvents[index].tierLabel}',
-                ),
-                onTap: picks.smartEvent == null
-                    ? null
-                    : (index) =>
-                          () => picks.smartEvent!(smartEvents[index]),
+              ),
+            // Clear of the floating dock the page scrolls under.
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 24.h + MediaQuery.paddingOf(context).bottom,
               ),
             ),
-          ),
-        if (events.upcoming.isNotEmpty)
-          eventSection(
-            title: SearchSectionId.comingUp.title,
-            section: 'upcoming',
-            matches: events.upcoming,
-            limit: _upcomingLimit,
-            onMore: () =>
-                setState(() => _upcomingLimit += _searchResultBatchSize),
-          ),
-        if (events.events.isNotEmpty)
-          eventSection(
-            title: 'Events',
-            section: 'events',
-            matches: events.events,
-            limit: _eventLimit,
-            onMore: () => setState(() => _eventLimit += _searchResultBatchSize),
-          ),
-        if (players.isEmpty && events.isEmpty && snapshot.remoteLoading)
-          const SliverToBoxAdapter(child: SearchPageSpinner(top: 0)),
-        if (players.isEmpty && events.isEmpty && snapshot.remoteMessage != null)
-          SliverToBoxAdapter(child: _PageNote(text: snapshot.remoteMessage!)),
-        if (news.isNotEmpty) _NewsResults(stories: news, onOpened: picks.news),
-        if (collections.isNotEmpty)
-          SearchSection(
-            title: SearchSectionId.collections.title,
-            count: collections.length,
-            body: SliverList.builder(
-              itemCount: collections.length,
-              itemBuilder: (context, index) {
-                final collection = collections[index];
-                return Padding(
-                  padding: EdgeInsets.only(
-                    bottom: index == collections.length - 1 ? 0 : searchCardGap,
-                  ),
-                  child: CollectionCard(
-                    key: ValueKey('search-result-collection-${collection.id}'),
-                    collection: collection,
-                    onOpened: picks.collection == null
-                        ? null
-                        : () => picks.collection!(collection),
-                  ),
-                );
-              },
-            ),
-          ),
-        // Clear of the floating dock the page scrolls under.
-        SliverToBoxAdapter(
-          child: SizedBox(height: 24.h + MediaQuery.paddingOf(context).bottom),
-        ),
-      ],
+          ],
+        );
+      },
     );
     // A new search starts at its top; the last one's scroll is not its own.
     // A pull asks the same words again, as the 38.17 Search page's did.
@@ -522,10 +548,15 @@ final Object _searchResultNewsHeroes = Object();
 /// landing's News section sets them down the page. A tap opens the reader
 /// on it, paging through these stories; [onOpened] hears of the open.
 class _NewsResults extends StatelessWidget {
-  const _NewsResults({required this.stories, this.onOpened});
+  const _NewsResults({
+    required this.stories,
+    this.onOpened,
+    required this.availableWidth,
+  });
 
   final List<FeedNews> stories;
   final ValueChanged<FeedNews>? onOpened;
+  final double availableWidth;
 
   Future<void> _open(BuildContext context, int index) async {
     FocusScope.of(context).unfocus();
@@ -552,52 +583,47 @@ class _NewsResults extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scaler = MediaQuery.textScalerOf(context);
+    final grid = newsGridMetrics(availableWidth, scaler);
+    final columns = grid.columns;
+    final rowCount = (stories.length + columns - 1) ~/ columns;
     return SearchSection(
       title: SearchSectionId.news.title,
       count: stories.length,
-      body: SliverLayoutBuilder(
-        builder: (context, constraints) {
-          final scaler = MediaQuery.textScalerOf(context);
-          final grid = newsGridMetrics(constraints.crossAxisExtent, scaler);
-          final columns = grid.columns;
-          final rowCount = (stories.length + columns - 1) ~/ columns;
-          return SliverList.builder(
-            itemCount: rowCount,
-            itemBuilder: (context, row) => Padding(
-              padding: EdgeInsets.only(top: row == 0 ? 0 : searchCardGap),
-              child: SizedBox(
-                height: grid.height,
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var c = 0; c < columns; c++) ...[
-                      if (c > 0) SizedBox(width: searchCardGap),
-                      Expanded(
-                        child: row * columns + c < stories.length
-                            ? NewsArticleCard(
-                                key: ValueKey(
-                                  'search-result-news-'
-                                  '${stories[row * columns + c].key}',
-                                ),
-                                news: stories[row * columns + c],
-                                compact: grid.compact,
-                                heroTag: (
-                                  _searchResultNewsHeroes,
-                                  stories[row * columns + c].key,
-                                ),
-                                onTap: () => unawaited(
-                                  _open(context, row * columns + c),
-                                ),
-                              )
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+      body: SliverList.builder(
+        itemCount: rowCount,
+        itemBuilder: (context, row) => Padding(
+          padding: EdgeInsets.only(top: row == 0 ? 0 : searchCardGap),
+          child: SizedBox(
+            height: grid.height,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var c = 0; c < columns; c++) ...[
+                  if (c > 0) SizedBox(width: searchCardGap),
+                  Expanded(
+                    child: row * columns + c < stories.length
+                        ? NewsArticleCard(
+                            key: ValueKey(
+                              'search-result-news-'
+                              '${stories[row * columns + c].key}',
+                            ),
+                            news: stories[row * columns + c],
+                            compact: grid.compact,
+                            heroTag: (
+                              _searchResultNewsHeroes,
+                              stories[row * columns + c].key,
+                            ),
+                            onTap: () =>
+                                unawaited(_open(context, row * columns + c)),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }
@@ -613,6 +639,7 @@ class SearchOpeningResults extends StatefulWidget {
     required this.openings,
     required this.rows,
     this.onOpening,
+    this.availableWidth,
   });
 
   /// One per smart event, best first.
@@ -621,6 +648,7 @@ class SearchOpeningResults extends StatefulWidget {
 
   /// Opens a card in place of its own open (the tab remembers the pick).
   final ValueChanged<OpeningSearchSelection>? onOpening;
+  final double? availableWidth;
 
   @override
   State<SearchOpeningResults> createState() => _SearchOpeningResultsState();
@@ -633,41 +661,43 @@ class _SearchOpeningResultsState extends State<SearchOpeningResults> {
   Widget build(BuildContext context) {
     final openings = widget.openings;
     final onOpening = widget.onOpening;
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final columns = searchSmartEventColumns(
-          constraints.crossAxisExtent - searchPageGutter * 2,
+    final width =
+        widget.availableWidth ??
+        math.min(
+          MediaQuery.sizeOf(context).width,
+          ResponsiveHelper.contentMaxWidth,
         );
-        final folded = openings.length == 1 ? 1 : columns * widget.rows;
-        final more = openings.length > folded;
-        final shown = more && !_all ? openings.take(folded).toList() : openings;
-        return SearchSection(
-          title: 'Openings',
-          count: openings.length,
-          trailing: more
-              ? DiscoveryAction(
-                  key: const ValueKey('search-openings-more'),
-                  label: _all ? 'Show fewer' : 'Show all',
-                  semanticsLabel: _all
-                      ? 'Show fewer openings'
-                      : 'Show all ${openings.length} openings',
-                  onTap: () => setState(() => _all = !_all),
-                )
-              : null,
-          body: SearchSmartEventRows(
-            columns: columns,
-            requests: [
-              for (final opening in shown)
-                SmartEventRequest.forOpeningSelection(opening.selection),
-            ],
-            keyFor: (index) => ValueKey('opening-result-${shown[index].id}'),
-            onTap: onOpening == null
-                ? null
-                : (index) =>
-                      () => onOpening(shown[index].selection),
-          ),
-        );
-      },
+    final columns = searchSmartEventColumns(
+      math.max(0.0, width - searchPageGutter * 2),
+    );
+    final folded = openings.length == 1 ? 1 : columns * widget.rows;
+    final more = openings.length > folded;
+    final shown = more && !_all ? openings.take(folded).toList() : openings;
+    return SearchSection(
+      title: 'Openings',
+      count: openings.length,
+      trailing: more
+          ? DiscoveryAction(
+              key: const ValueKey('search-openings-more'),
+              label: _all ? 'Show fewer' : 'Show all',
+              semanticsLabel: _all
+                  ? 'Show fewer openings'
+                  : 'Show all ${openings.length} openings',
+              onTap: () => setState(() => _all = !_all),
+            )
+          : null,
+      body: SearchSmartEventRows(
+        columns: columns,
+        requests: [
+          for (final opening in shown)
+            SmartEventRequest.forOpeningSelection(opening.selection),
+        ],
+        keyFor: (index) => ValueKey('opening-result-${shown[index].id}'),
+        onTap: onOpening == null
+            ? null
+            : (index) =>
+                  () => onOpening(shown[index].selection),
+      ),
     );
   }
 }

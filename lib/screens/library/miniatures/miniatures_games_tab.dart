@@ -276,36 +276,36 @@ class _MiniaturesGamesTabState extends ConsumerState<MiniaturesGamesTab>
           }
           return false;
         },
-        child: CustomScrollView(
-          key: PageStorageKey<String>(
-            'miniatures_games_list_${viewMode.index}',
-          ),
-          controller: _scrollController,
-          scrollCacheExtent: kListScrollCacheExtent,
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          slivers: [
-            SliverToBoxAdapter(child: SizedBox(height: 4.h)),
-            SliverLayoutBuilder(
-              builder: (context, constraints) => shown == null
+        child: LayoutBuilder(
+          builder: (context, constraints) => CustomScrollView(
+            key: PageStorageKey<String>(
+              'miniatures_games_list_${viewMode.index}',
+            ),
+            controller: _scrollController,
+            scrollCacheExtent: kListScrollCacheExtent,
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            slivers: [
+              SliverToBoxAdapter(child: SizedBox(height: 4.h)),
+              shown == null
                   ? SliverToBoxAdapter(child: _buildSkeletonList())
                   : _buildContentSliver(
                       shown,
                       viewMode,
-                      constraints.crossAxisExtent,
+                      constraints.maxWidth,
                       held: held,
                     ),
-            ),
-            // Clear of the floating search button at the list's end (its
-            // square, and the margin that lifts it over the home indicator);
-            // the button's room gives way on the search's own timeline while
-            // nothing floats there.
-            SearchModeListEnd.sliver(
-              base: 24.h + MediaQuery.viewPaddingOf(context).bottom,
-              buttons: InkFabStack.extent(),
-            ),
-          ],
+              // Clear of the floating search button at the list's end (its
+              // square, and the margin that lifts it over the home indicator);
+              // the button's room gives way on the search's own timeline while
+              // nothing floats there.
+              SearchModeListEnd.sliver(
+                base: 24.h + MediaQuery.viewPaddingOf(context).bottom,
+                buttons: InkFabStack.extent(),
+              ),
+            ],
+          ),
         ),
       ),
     );

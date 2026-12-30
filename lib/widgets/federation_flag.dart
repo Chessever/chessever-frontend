@@ -5,7 +5,6 @@ import 'package:country_picker/country_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:flutter_country_flags/flutter_country_flags.dart' as fcf;
 // country_flags bundles its vector artwork as ScalableImage assets.
 // ignore: depend_on_referenced_packages
 import 'package:jovial_svg/jovial_svg.dart';
@@ -37,11 +36,11 @@ class FederationFlag extends StatelessWidget {
   final bool _contained;
 
   /// UK constituent countries that need special flag handling.
-  /// Maps FIDE codes to flutter_country_flags Country enum.
-  static const Map<String, fcf.Country> _ukSubdivisions = {
-    'ENG': fcf.Country.england,
-    'SCO': fcf.Country.scotland,
-    'WLS': fcf.Country.wales,
+  /// Maps FIDE codes to flutter_country_flags PNG asset names.
+  static const Map<String, String> _ukSubdivisions = {
+    'ENG': 'gb-eng',
+    'SCO': 'gb-sct',
+    'WLS': 'gb-wls',
   };
 
   /// Federation values from the Gamebase API that mean "no real federation
@@ -146,7 +145,7 @@ class FederationFlag extends StatelessWidget {
     // country (NON). Show the FIDE logo so the slot isn't blank when no
     // backfill resolved a real country.
     if (CountryUtils.isWithoutCountry(raw)) {
-      return _fideLogoFlag();
+      return _fideLogoFlag(context);
     }
 
     if (normalized == 'URS') {
@@ -193,12 +192,10 @@ class FederationFlag extends StatelessWidget {
               iso2,
               theme: ImageTheme(width: width, height: height),
             )
-          : fcf.FlutterCountryFlags(
-              country: iso2,
-              width: width,
-              height: height,
-              fit: _contained ? BoxFit.contain : BoxFit.cover,
-              borderRadius: 0,
+          : _packageFlagAsset(
+              context,
+              assetCode: iso2.toLowerCase(),
+              fallbackLabel: iso2.toUpperCase(),
             ),
     );
   }
@@ -210,22 +207,71 @@ class FederationFlag extends StatelessWidget {
   static const _kosovoIso2 = 'XK';
 
   Widget _ukSubdivisionFlag(BuildContext context, String fideCode) {
-    final country = _ukSubdivisions[fideCode];
-    if (country == null) return _noFlag();
+    final assetCode = _ukSubdivisions[fideCode];
+    if (assetCode == null) return _noFlag();
     if (_contained) {
       // The asset is named by ISO 3166-2, which calls Scotland SCT.
-      return _vectorFlag(
-        fideCode == 'SCO' ? 'gb-sct' : 'gb-${fideCode.toLowerCase()}',
-      );
+      return _vectorFlag(assetCode);
     }
 
     final radius = borderRadius ?? BorderRadius.circular(3);
     return ClipRRect(
       borderRadius: radius,
-      child: fcf.FlutterCountryFlags(
-        country: country,
-        width: width,
-        height: height,
+      child: _packageFlagAsset(
+        context,
+        assetCode: assetCode,
+        fallbackLabel: fideCode,
+      ),
+    );
+  }
+
+  int? _scaledCacheWidth(BuildContext context) {
+    final w = width;
+    if (w == null || !w.isFinite || w <= 0) return null;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    return (w * dpr).ceil();
+  }
+
+  int? _scaledCacheHeight(BuildContext context) {
+    final h = height;
+    if (h == null || !h.isFinite || h <= 0) return null;
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    return (h * dpr).ceil();
+  }
+
+  Widget _packageFlagAsset(
+    BuildContext context, {
+    required String assetCode,
+    required String fallbackLabel,
+  }) {
+    final cacheWidth = _scaledCacheWidth(context);
+    final cacheHeight = cacheWidth == null ? _scaledCacheHeight(context) : null;
+    return Image.asset(
+      'assets/$assetCode.png',
+      package: 'flutter_country_flags',
+      width: width,
+      height: height,
+      cacheWidth: cacheWidth,
+      cacheHeight: cacheHeight,
+      fit: _contained ? BoxFit.contain : BoxFit.cover,
+      errorBuilder: (_, _, _) => _flagFallback(fallbackLabel),
+    );
+  }
+
+  Widget _flagFallback(String label) {
+    return Container(
+      width: width,
+      height: height,
+      color: Colors.grey[300],
+      alignment: Alignment.center,
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: (width ?? 20) * 0.2,
+          fontWeight: FontWeight.bold,
+          color: Colors.grey[600],
+        ),
+        textAlign: TextAlign.center,
       ),
     );
   }
@@ -249,14 +295,18 @@ class FederationFlag extends StatelessWidget {
   /// Cards and player rows should only show a flag when we know the country.
   Widget _noFlag() => const SizedBox.shrink();
 
-  Widget _fideLogoFlag() {
+  Widget _fideLogoFlag(BuildContext context) {
     final radius = borderRadius ?? BorderRadius.circular(3);
+    final cacheWidth = _scaledCacheWidth(context);
+    final cacheHeight = cacheWidth == null ? _scaledCacheHeight(context) : null;
     return ClipRRect(
       borderRadius: radius,
       child: Image.asset(
         PngAsset.fideLogo,
         width: width,
         height: height,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
         fit: _contained ? BoxFit.contain : BoxFit.cover,
       ),
     );

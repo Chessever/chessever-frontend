@@ -261,17 +261,31 @@ class FaceSquare extends ConsumerWidget {
       ),
     );
     if (url == null || url.isEmpty) return initials;
-    return RetryingNetworkImage(
-      imageUrl: url,
-      memCacheWidth: 300,
-      placeholder: (_) => ColoredBox(color: ground),
-      errorWidget: (_) => initials,
-      imageBuilder: (context, provider) => Image(
-        image: provider,
-        fit: BoxFit.cover,
-        alignment: const Alignment(0, -.7),
-        filterQuality: FilterQuality.medium,
-      ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final logicalWidth = box.maxWidth.isFinite
+            ? box.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final physicalWidth =
+            logicalWidth * MediaQuery.devicePixelRatioOf(context);
+        final cacheWidth = physicalWidth <= 160
+            ? 160
+            : physicalWidth <= 320
+            ? 320
+            : 480;
+        return RetryingNetworkImage(
+          imageUrl: url,
+          memCacheWidth: cacheWidth,
+          placeholder: (_) => ColoredBox(color: ground),
+          errorWidget: (_) => initials,
+          imageBuilder: (context, provider) => Image(
+            image: provider,
+            fit: BoxFit.cover,
+            alignment: const Alignment(0, -.7),
+            filterQuality: FilterQuality.medium,
+          ),
+        );
+      },
     );
   }
 }
@@ -381,38 +395,19 @@ class EventRail extends StatelessWidget {
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  Positioned(
-                    left: inset,
-                    right: inset,
-                    top: 15,
-                    height: 2,
-                    child: ColoredBox(color: colors.dividerStrong),
-                  ),
-                  Positioned(
-                    left: inset,
-                    width: width * at / count,
-                    top: 15,
-                    height: 2,
-                    child: ColoredBox(color: colors.brand),
-                  ),
-                  for (var i = 0; i <= count; i++)
-                    if (count <= 30 || labelled(i))
-                      Positioned(
-                        left: x(i) - 3,
-                        top: 13,
-                        child: CircleAvatar(
-                          radius: 3,
-                          backgroundColor: i <= at + .02
-                              ? colors.textPrimary
-                              : colors.tabInactive,
-                        ),
+                  Positioned.fill(
+                    child: CustomPaint(
+                      painter: _EventRailPainter(
+                        inset: inset,
+                        count: count,
+                        at: at,
+                        now: now,
+                        every: every,
+                        trackColor: colors.dividerStrong,
+                        activeColor: colors.brand,
+                        passedDotColor: colors.textPrimary,
+                        upcomingDotColor: colors.tabInactive,
                       ),
-                  Positioned(
-                    left: x(at) - 9,
-                    top: 7,
-                    child: CircleAvatar(
-                      radius: 9,
-                      backgroundColor: colors.brand,
                     ),
                   ),
                   for (var i = 0; i <= count; i++)
@@ -453,6 +448,81 @@ class EventRail extends StatelessWidget {
       ),
     );
   }
+}
+
+class _EventRailPainter extends CustomPainter {
+  const _EventRailPainter({
+    required this.inset,
+    required this.count,
+    required this.at,
+    required this.now,
+    required this.every,
+    required this.trackColor,
+    required this.activeColor,
+    required this.passedDotColor,
+    required this.upcomingDotColor,
+  });
+
+  final double inset;
+  final int count;
+  final double at;
+  final int now;
+  final int every;
+  final Color trackColor;
+  final Color activeColor;
+  final Color passedDotColor;
+  final Color upcomingDotColor;
+
+  static final Paint _trackPaint = Paint();
+  static final Paint _activePaint = Paint();
+  static final Paint _passedDotPaint = Paint();
+  static final Paint _upcomingDotPaint = Paint();
+
+  bool _labelled(int i) =>
+      i == now || i == 0 || i == count || i % every == 0 && count - i >= every;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final width = size.width - inset * 2;
+    if (width <= 0 || count < 1) return;
+
+    double x(num stop) => inset + width * stop / count;
+
+    _trackPaint.color = trackColor;
+    canvas.drawRect(Rect.fromLTWH(inset, 15, width, 2), _trackPaint);
+
+    _activePaint.color = activeColor;
+    final activeWidth = width * at / count;
+    if (activeWidth > 0) {
+      canvas.drawRect(Rect.fromLTWH(inset, 15, activeWidth, 2), _activePaint);
+    }
+
+    _passedDotPaint.color = passedDotColor;
+    _upcomingDotPaint.color = upcomingDotColor;
+    for (var i = 0; i <= count; i++) {
+      if (count <= 30 || _labelled(i)) {
+        canvas.drawCircle(
+          Offset(x(i), 16),
+          3,
+          i <= at + .02 ? _passedDotPaint : _upcomingDotPaint,
+        );
+      }
+    }
+
+    canvas.drawCircle(Offset(x(at), 16), 9, _activePaint);
+  }
+
+  @override
+  bool shouldRepaint(_EventRailPainter old) =>
+      old.at != at ||
+      old.count != count ||
+      old.now != now ||
+      old.every != every ||
+      old.inset != inset ||
+      old.trackColor != trackColor ||
+      old.activeColor != activeColor ||
+      old.passedDotColor != passedDotColor ||
+      old.upcomingDotColor != upcomingDotColor;
 }
 
 /// What every moment of the event page has in common: the event's name, two

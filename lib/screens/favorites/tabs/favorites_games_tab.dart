@@ -6,7 +6,6 @@ import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/providers/game_list_live_first_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/live_game_ids_provider.dart';
-import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
 import 'package:chessever2/screens/favorites/widgets/collection_inks.dart';
@@ -56,13 +55,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
-import 'package:intl/intl.dart';
 
-/// Track animated game IDs for Favorites to prevent re-animation
+/// Track animated game IDs for Favorites to prevent re-animation (bounded).
+const int _kMaxAnimatedGameIds = 300;
 final Set<String> _favoritesAnimatedGameIds = {};
 
 /// Day key for games with no usable date; sorts after every real day.
 const String _unknownFavoriteDayKey = '0000-00-00';
+
+String _formatFavoriteDayKey(DateTime date) =>
+    '${date.year.toString().padLeft(4, '0')}-'
+    '${date.month.toString().padLeft(2, '0')}-'
+    '${date.day.toString().padLeft(2, '0')}';
 
 /// [games] bucketed into days (`yyyy-MM-dd`), newest day first, games with no
 /// date last. Inside a day the given order is kept. With [liveFirst]
@@ -82,7 +86,7 @@ Map<String, List<GamesTourModel>> groupFavoriteGamesByDay(
     // clobbered by sync refreshes and misreport old games as "today".
     final date = game.bucketDate;
     final dateKey = date != null
-        ? DateFormat('yyyy-MM-dd').format(date)
+        ? _formatFavoriteDayKey(date)
         : _unknownFavoriteDayKey;
     grouped.putIfAbsent(dateKey, () => []).add(game);
   }
@@ -92,7 +96,7 @@ Map<String, List<GamesTourModel>> groupFavoriteGamesByDay(
   if (!liveFirst) return byDay;
   return gatherLiveGamesFirst(
     byDay,
-    todayKey: DateFormat('yyyy-MM-dd').format(now ?? DateTime.now()),
+    todayKey: _formatFavoriteDayKey(now ?? DateTime.now()),
     unknownKey: _unknownFavoriteDayKey,
     liveIds: liveIds,
     now: now,
@@ -356,15 +360,26 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
 
   /// The live count's poll, paused while a board covers the list.
   final CoveredLiveGamesPoll _livePoll = CoveredLiveGamesPoll();
+  LiveGameIdsNotifier? _coveredPoll;
   bool _appIsResumed = true;
   bool _liveCardsPausedForScroll = false;
+
+  /// Defers the Games fetch until the user actually visits the Games tab, then
+  /// keeps the scroll view mounted across swipes and route cover so there is
+  /// never a mid-swipe blank flash.
+  bool _everVisitedGames = false;
+
+  /// Incremented whenever collapsed day sets change, invalidating [_memo].
+  int _foldsVersion = 0;
+  _MemoizedFavoritesGamesList? _memo;
+
   late final StateController<Set<String>> _liveGameCardsPauseReasons;
   static const Duration _scrollIdleDelay = Duration(milliseconds: 180);
 
   String get _liveCardsPauseReason => 'favorites_games_scroll_$hashCode';
   // Keep rendering while backgrounded so the OS app-switcher snapshot is not
-  // blank. Route coverage removes the expensive card tree while the provider
-  // watches stay alive long enough for modal results to update this tab.
+  // blank. TickerMode and streamEnabled pause live updates while off-screen or
+  // covered without tearing down the scroll view.
   bool get _isActiveOnScreen => _routeIsCurrent;
 
   /// Days folded on the plain list.
@@ -420,6 +435,10 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
   void dispose() {
     if (_routeSubscribed) {
       routeObserver.unsubscribe(this);
+    }
+    if (!_routeIsCurrent) {
+      _coveredPoll?.visible = true;
+      _coveredPoll = null;
     }
     WidgetsBinding.instance.removeObserver(this);
     ForegroundTaskScheduler.cancel('favorites_games_resume_$hashCode');
@@ -493,8 +512,10 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     // from it, the server is asked once.
     final poll = _favoritesLiveIdsPoll(ref);
     if (isActive) {
+      _coveredPoll = null;
       _livePoll.uncover(ref, poll, ask: backFromBoard);
     } else {
+      _coveredPoll = poll;
       _livePoll.cover(ref, poll);
     }
     if (!isActive) {
@@ -600,6 +621,7 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
         : _collapsedDates;
     setState(() {
       if (!folds.remove(dateKey)) folds.add(dateKey);
+      _foldsVersion++;
     });
     // After collapsing sections, check if we need to load more content
     // This handles the case where collapsing reduces content height
@@ -636,7 +658,10 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
               ? _scrollController.offset
               : null;
         }
-        _searchCollapsedDates.clear();
+        if (_searchCollapsedDates.isNotEmpty) {
+          _searchCollapsedDates.clear();
+          _foldsVersion++;
+        }
         _settleListAt(0);
       } else {
         // The plain list as it was left comes back to its place; one
@@ -759,23 +784,6 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     ref.read(favoritesCombinedGamesProvider.notifier).clearPlayerFilters();
   }
 
-  String? _extractFederation(FavoritePlayer player) {
-    final metadata = player.metadata;
-    if (metadata.containsKey('federation')) {
-      return metadata['federation']?.toString();
-    }
-    if (metadata.containsKey('fed')) {
-      return metadata['fed']?.toString();
-    }
-    if (metadata.containsKey('country')) {
-      return metadata['country']?.toString();
-    }
-    if (metadata.containsKey('countryCode')) {
-      return metadata['countryCode']?.toString();
-    }
-    return null;
-  }
-
   String _getDisplayName(String fullName) {
     final parts = fullName.split(',');
     if (parts.length > 1) {
@@ -799,15 +807,22 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     });
 
     final selectedMode = ref.watch(selectedFavoritesModeProvider);
-    if (selectedMode != FavoritesScreenMode.games) {
+    if (selectedMode == FavoritesScreenMode.games) {
+      _everVisitedGames = true;
+    }
+    if (!_everVisitedGames) {
       return const SizedBox.shrink();
     }
+    final isVisible =
+        selectedMode == FavoritesScreenMode.games && _isActiveOnScreen;
 
     // Nobody followed (or not known yet): the games provider is not watched,
     // so it is created only once there are players to ask about. Created
     // earlier it would answer "no games" and show that until its next fetch.
     final favoritesState = ref.watch(favoritePlayersNotifierProvider);
-    if (favoritesState.valueOrNull?.players.isEmpty ?? true) {
+    final playerModels =
+        favoritesState.valueOrNull?.players ?? const <PlayerStandingModel>[];
+    if (playerModels.isEmpty) {
       return NoFavoritePlayers(
         title: 'No favorite games yet',
         message: 'Add players to your favorites and their games show up here.',
@@ -815,12 +830,9 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
       );
     }
 
-    // A filter dialog is a route, so RouteAware marks this tab as covered while
-    // the modal is open. Keep both auto-dispose inputs watched during that
-    // interval: otherwise Apply writes to a short-lived replacement notifier
-    // and the visible tab rebuilds from the default filter (no results change,
-    // no badge). The expensive widget tree can still stay out of the covered
-    // route.
+    // Keep auto-dispose inputs watched across tab switches and modal routes;
+    // TickerMode and streamEnabled pause live updates while off-screen without
+    // unmounting the scroll view during swipes or iOS edge-swipe-back.
     final state = ref.watch(favoritesCombinedGamesProvider);
     ref.listen(favoritesCombinedGamesProvider, _onGamesChanged);
     // Live first brings the games in play to the top of the list; the list
@@ -846,32 +858,8 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
         (_, _) => _listLiveGames(),
       );
     }
-    if (!_isActiveOnScreen) {
-      return const SizedBox.shrink();
-    }
 
     final viewMode = ref.watch(gamesListViewModeProvider);
-    // Watch the notifier provider for optimistic updates when favorites change
-    final playerModels = favoritesState.valueOrNull?.players ?? [];
-
-    // Convert PlayerStandingModel to FavoritePlayer for chip display
-    final now = DateTime.now();
-    final favorites = playerModels
-        .map(
-          (p) => FavoritePlayer(
-            id: p.fideId?.toString() ?? p.name,
-            userId: '', // Not needed for display
-            playerName: p.name,
-            fideId: p.fideId?.toString(),
-            metadata: {
-              'countryCode': p.countryCode,
-              'federation': p.countryCode,
-            },
-            createdAt: now,
-            updatedAt: now,
-          ),
-        )
-        .toList();
 
     // Refresh games when favorites list changes
     ref.listen(favoritePlayersNotifierProvider, (prev, next) {
@@ -880,86 +868,100 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
       if (prevCount != nextCount) {
         // Favorites changed, refresh games
         Future.microtask(() {
+          if (!mounted) return;
           ref.read(favoritesCombinedGamesProvider.notifier).refreshGames();
         });
       }
     });
-
-    final content = RefreshIndicator(
-      onRefresh: () async {
-        HapticFeedbackService.medium();
-        // The count of games in play comes along with the list.
-        unawaited(_favoritesLiveIdsPoll(ref)?.refresh());
-        await ref.read(favoritesCombinedGamesProvider.notifier).refreshGames();
-      },
-      color: context.colors.textPrimary,
-      backgroundColor: context.colors.surface,
-      child: NotificationListener<ScrollMetricsNotification>(
-        onNotification: _onScrollMetrics,
-        child: NotificationListener<ScrollStartNotification>(
-          onNotification: _onScrollStart,
-          child: CustomScrollView(
-            key: PageStorageKey<String>(
-              'favorites_games_list_${viewMode.index}',
-            ),
-            controller: _scrollController,
-            scrollCacheExtent: kListScrollCacheExtent,
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            slivers: [
-              // Favorite-player chips. The search field lives in the screen's
-              // full-page search header (Trello #1420), above this same list.
-              // Player selection and text search are independent AND filters,
-              // so keep the player chips available while a search is active.
-              if (favorites.length > 1)
-                SliverToBoxAdapter(child: _buildFilterChips(state, favorites)),
-
-              // Content
-              SliverLayoutBuilder(
-                builder: (context, constraints) => _buildContentSliver(
-                  state,
-                  favorites,
-                  viewMode,
-                  constraints.crossAxisExtent,
-                  liveFirst: liveFirst,
-                  liveIds: liveIds,
-                ),
-              ),
-
-              // Bottom padding
-              SliverToBoxAdapter(child: SizedBox(height: 24.h)),
-            ],
-          ),
-        ),
-      ),
-    );
 
     // Cap the width on tablets (contentMaxWidth is unbounded on phones). The
     // wrapper is always present so folding or unfolding an iPhone Duo between
     // phone and tablet widths keeps the same tree, and the list keeps its
     // scroll position instead of remounting at the top.
     //
-    // No scroll-to-top button (Trello #1420): tapping the Games tab again
-    // already scrolls up, and the floating slot holds the search.
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
-        child: SizedBox.expand(
-          child: Stack(
-            children: [
-              Positioned.fill(child: content),
-              // A search, its close or a filter on its way: the list it
-              // replaces stays, with this quiet line over its top.
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: GamesListRefetchLine(
-                  active: state.isReplacing && !_showsFirstLoad(state),
-                ),
-              ),
-            ],
+    // LayoutBuilder sits OUTSIDE CustomScrollView so width changes only when
+    // the viewport resizes, never on scroll pixels (unlike SliverLayoutBuilder).
+    return TickerMode(
+      enabled: isVisible && _appIsResumed,
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: ResponsiveHelper.contentMaxWidth,
+          ),
+          child: SizedBox.expand(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final content = RefreshIndicator(
+                  onRefresh: () async {
+                    HapticFeedbackService.medium();
+                    // The count of games in play comes along with the list.
+                    unawaited(_favoritesLiveIdsPoll(ref)?.refresh());
+                    await ref
+                        .read(favoritesCombinedGamesProvider.notifier)
+                        .refreshGames();
+                  },
+                  color: context.colors.textPrimary,
+                  backgroundColor: context.colors.surface,
+                  child: NotificationListener<ScrollMetricsNotification>(
+                    onNotification: _onScrollMetrics,
+                    child: NotificationListener<ScrollStartNotification>(
+                      onNotification: _onScrollStart,
+                      child: CustomScrollView(
+                        key: PageStorageKey<String>(
+                          'favorites_games_list_${viewMode.index}',
+                        ),
+                        controller: _scrollController,
+                        scrollCacheExtent: kListScrollCacheExtent,
+                        physics: const AlwaysScrollableScrollPhysics(
+                          parent: BouncingScrollPhysics(),
+                        ),
+                        slivers: [
+                          // Favorite-player chips. The search field lives in
+                          // the screen's full-page search header (Trello #1420),
+                          // above this same list. Player selection and text
+                          // search are independent AND filters, so keep the
+                          // player chips available while a search is active.
+                          if (playerModels.length > 1)
+                            SliverToBoxAdapter(
+                              child: _buildFilterChips(state, playerModels),
+                            ),
+
+                          // Content
+                          _buildContentSliver(
+                            state,
+                            playerModels,
+                            viewMode,
+                            constraints.maxWidth,
+                            liveFirst: liveFirst,
+                            liveIds: liveIds,
+                            streamEnabled: isVisible,
+                          ),
+
+                          // Bottom padding
+                          SliverToBoxAdapter(child: SizedBox(height: 24.h)),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+
+                return Stack(
+                  children: [
+                    Positioned.fill(child: content),
+                    // A search, its close or a filter on its way: the list it
+                    // replaces stays, with this quiet line over its top.
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: GamesListRefetchLine(
+                        active: state.isReplacing && !_showsFirstLoad(state),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -974,66 +976,117 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
 
   Widget _buildFilterChips(
     FavoritesCombinedGamesState state,
-    List<FavoritePlayer> favorites,
+    List<PlayerStandingModel> favorites,
   ) {
     final hasSelection = state.selectedFideIds.isNotEmpty;
+    final bg = context.colors.background;
+    final bgTransparent = bg.withValues(alpha: 0);
 
     return SizedBox(
       height: 48.h * context.textGrowth,
-      child: ShaderMask(
-        shaderCallback: (Rect bounds) {
-          return LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: [
-              Colors.transparent,
-              Colors.white,
-              Colors.white,
-              Colors.transparent,
-            ],
-            stops: const [0.0, 0.03, 0.97, 1.0],
-          ).createShader(bounds);
-        },
-        blendMode: BlendMode.dstIn,
-        child: ListView.builder(
-          scrollDirection: Axis.horizontal,
-          physics: const BouncingScrollPhysics(),
-          padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 6.h),
-          itemCount: favorites.length + (hasSelection ? 1 : 0),
-          itemBuilder: (context, index) {
-            if (hasSelection && index == favorites.length) {
+      child: Stack(
+        children: [
+          ListView.builder(
+            scrollDirection: Axis.horizontal,
+            physics: const BouncingScrollPhysics(),
+            padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 6.h),
+            itemCount: favorites.length + (hasSelection ? 1 : 0),
+            itemBuilder: (context, index) {
+              if (hasSelection && index == favorites.length) {
+                return Padding(
+                  padding: EdgeInsets.only(right: 8.w),
+                  child: GestureDetector(
+                    onTap: _clearAllFilters,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12.w,
+                        vertical: 8.h,
+                      ),
+                      decoration: BoxDecoration(
+                        color: context.colors.surfaceRecessed,
+                        borderRadius: BorderRadius.circular(16.br),
+                        border: Border.all(
+                          color: context.colors.divider,
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.close_rounded,
+                            size: 14.sp,
+                            color: context.colors.textSecondary,
+                          ),
+                          SizedBox(width: 4.w),
+                          Text(
+                            'Clear',
+                            style: AppTypography.textXsMedium.copyWith(
+                              fontSize: 13.f,
+                              fontWeight: FontWeight.w500,
+                              color: context.colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              }
+
+              final player = favorites[index];
+              final fideId = player.fideId?.toString() ?? '';
+              final isSelected = state.selectedFideIds.contains(fideId);
+              final federation = player.countryCode.isNotEmpty
+                  ? player.countryCode
+                  : null;
+              final displayName = _getDisplayName(player.name);
+
+              // Skip players without FIDE ID (can't filter by them)
+              if (fideId.isEmpty) {
+                return const SizedBox.shrink();
+              }
+
               return Padding(
                 padding: EdgeInsets.only(right: 8.w),
                 child: GestureDetector(
-                  onTap: _clearAllFilters,
-                  child: Container(
+                  onTap: () => _togglePlayerFilter(fideId),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 150),
                     padding: EdgeInsets.symmetric(
-                      horizontal: 12.w,
+                      horizontal: 10.w,
                       vertical: 8.h,
                     ),
                     decoration: BoxDecoration(
-                      color: context.colors.surfaceRecessed,
+                      color: isSelected
+                          ? const Color(0xFFEF4444)
+                          : context.colors.surfaceRecessed,
                       borderRadius: BorderRadius.circular(16.br),
                       border: Border.all(
-                        color: context.colors.divider,
+                        color: isSelected
+                            ? const Color(0xFFEF4444)
+                            : context.colors.divider,
                         width: 1,
                       ),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.close_rounded,
-                          size: 14.sp,
-                          color: context.colors.textSecondary,
+                        FederationFlag(
+                          federation: federation,
+                          width: 16.w,
+                          height: 12.h,
+                          borderRadius: BorderRadius.circular(2.br),
                         ),
-                        SizedBox(width: 4.w),
+                        SizedBox(width: 6.w),
                         Text(
-                          'Clear',
-                          style: TextStyle(
-                            fontSize: 13.sp,
-                            fontWeight: FontWeight.w500,
-                            color: context.colors.textSecondary,
+                          displayName,
+                          style: AppTypography.textXsMedium.copyWith(
+                            fontSize: 13.f,
+                            fontWeight: isSelected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: context.colors.textPrimary,
                           ),
                         ),
                       ],
@@ -1041,123 +1094,71 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
                   ),
                 ),
               );
-            }
-
-            final player = favorites[index];
-            final fideId = player.fideId ?? '';
-            final isSelected = state.selectedFideIds.contains(fideId);
-            final federation = _extractFederation(player);
-            final displayName = _getDisplayName(player.playerName);
-
-            // Skip players without FIDE ID (can't filter by them)
-            if (fideId.isEmpty) {
-              return const SizedBox.shrink();
-            }
-
-            return Padding(
-              padding: EdgeInsets.only(right: 8.w),
-              child: GestureDetector(
-                onTap: () => _togglePlayerFilter(fideId),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 10.w,
-                    vertical: 8.h,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? const Color(0xFFEF4444)
-                        : context.colors.surfaceRecessed,
-                    borderRadius: BorderRadius.circular(16.br),
-                    border: Border.all(
-                      color: isSelected
-                          ? const Color(0xFFEF4444)
-                          : context.colors.divider,
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      FederationFlag(
-                        federation: federation,
-                        width: 16.w,
-                        height: 12.h,
-                        borderRadius: BorderRadius.circular(2.br),
-                      ),
-                      SizedBox(width: 6.w),
-                      Text(
-                        displayName,
-                        style: TextStyle(
-                          fontSize: 13.sp,
-                          fontWeight: isSelected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          color: context.colors.textPrimary,
-                        ),
-                      ),
-                    ],
+            },
+          ),
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: 14.w,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [bg, bgTransparent],
                   ),
                 ),
               ),
-            );
-          },
-        ),
+            ),
+          ),
+          Positioned(
+            right: 0,
+            top: 0,
+            bottom: 0,
+            width: 14.w,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.centerRight,
+                    end: Alignment.centerLeft,
+                    colors: [bg, bgTransparent],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildContentSliver(
-    FavoritesCombinedGamesState state,
-    List<FavoritePlayer> favorites,
-    GamesListViewMode viewMode,
-    double availableWidth, {
+  _MemoizedFavoritesGamesList _computeListEntries({
+    required List<GamesTourModel> listedGames,
+    required FavoritesCombinedGamesState state,
+    required GamesListViewMode viewMode,
+    required int gridColumns,
     required bool liveFirst,
-    Set<String>? liveIds,
+    required Set<String>? liveIds,
   }) {
-    if (_showsFirstLoad(state)) {
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: _buildLoadingState(),
-      );
-    }
-
-    if (state.error != null && state.games.isEmpty) {
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: _buildErrorState(state.error!),
-      );
-    }
-
-    if (state.games.isEmpty) {
-      if (state.filter.hasActiveFilters) {
-        return _buildNoFilterResultsSliver(state);
-      }
-      if (state.isSearching) {
-        // The Games search matched no game from a followed player. Offer the
-        // matching players themselves, so the search still leads somewhere.
-        return SliverToBoxAdapter(
-          child: FavoritePlayerSearchSuggestion(
-            query: state.searchQuery,
-            favorites: favorites.map(_asStandingModel).toList(growable: false),
-            surface: FavoritePlayerSearchSurface.games,
-            onAdd: _addFavoritePlayer,
-            onOpenPlayer: _openPlayer,
-          ),
-        );
-      }
-      return SliverFillRemaining(
-        hasScrollBody: false,
-        child: _buildEmptyState(),
-      );
-    }
-
-    // Use filtered games based on filter settings
-    final listedGames = state.filteredGames;
-
-    // Show empty state if filter excludes all games
-    if (listedGames.isEmpty && state.filter.hasActiveFilters) {
-      return _buildNoFilterResultsSliver(state);
+    final todayKey = liveFirst ? _formatFavoriteDayKey(DateTime.now()) : '';
+    final existing = _memo;
+    if (existing != null &&
+        identical(existing.listedGames, listedGames) &&
+        existing.liveFirst == liveFirst &&
+        setEquals(existing.liveIds, liveIds) &&
+        existing.viewMode == viewMode &&
+        existing.gridColumns == gridColumns &&
+        existing.isSearching == state.isSearching &&
+        existing.isLoading == state.isLoading &&
+        existing.isReplacing == state.isReplacing &&
+        existing.hasMore == state.hasMore &&
+        existing.hasGames == state.games.isNotEmpty &&
+        existing.foldsVersion == _foldsVersion &&
+        existing.todayKey == todayKey) {
+      return existing;
     }
 
     final gamesByDate = groupFavoriteGamesByDay(
@@ -1208,17 +1209,6 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
       // Games under this date (only if expanded)
       if (!isCollapsed) {
         if (isGrid) {
-          // Grid mode: dynamic columns based on device/orientation
-          // Tablet landscape: 4 columns, Tablet portrait: 2 columns, Phone: 2 columns
-          final int gridColumns = ResponsiveHelper.columnsForWidth(
-            availableWidth -
-                2 * ResponsiveHelper.adaptive(phone: 16.w, tablet: 24.w),
-            minItemWidth: 220,
-            spacing: 16.sp,
-            minColumns: 2,
-            maxColumns: 4,
-          );
-
           for (int i = 0; i < dateGames.length; i += gridColumns) {
             final isLast = i + gridColumns >= dateGames.length;
 
@@ -1291,6 +1281,100 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
       );
     }
 
+    return _memo = _MemoizedFavoritesGamesList(
+      listedGames: listedGames,
+      liveFirst: liveFirst,
+      liveIds: liveIds == null ? null : Set<String>.of(liveIds),
+      viewMode: viewMode,
+      gridColumns: gridColumns,
+      isSearching: state.isSearching,
+      isLoading: state.isLoading,
+      isReplacing: state.isReplacing,
+      hasMore: state.hasMore,
+      hasGames: state.games.isNotEmpty,
+      foldsVersion: _foldsVersion,
+      todayKey: todayKey,
+      games: games,
+      gamesData: gamesData,
+      gameIdToIndex: gameIdToIndex,
+      listEntries: listEntries,
+    );
+  }
+
+  Widget _buildContentSliver(
+    FavoritesCombinedGamesState state,
+    List<PlayerStandingModel> favorites,
+    GamesListViewMode viewMode,
+    double availableWidth, {
+    required bool liveFirst,
+    Set<String>? liveIds,
+    required bool streamEnabled,
+  }) {
+    if (_showsFirstLoad(state)) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _buildLoadingState(),
+      );
+    }
+
+    if (state.error != null && state.games.isEmpty) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _buildErrorState(state.error!),
+      );
+    }
+
+    if (state.games.isEmpty) {
+      if (state.filter.hasActiveFilters) {
+        return _buildNoFilterResultsSliver(state);
+      }
+      if (state.isSearching) {
+        // The Games search matched no game from a followed player. Offer the
+        // matching players themselves, so the search still leads somewhere.
+        return SliverToBoxAdapter(
+          child: FavoritePlayerSearchSuggestion(
+            query: state.searchQuery,
+            favorites: favorites,
+            surface: FavoritePlayerSearchSurface.games,
+            onAdd: _addFavoritePlayer,
+            onOpenPlayer: _openPlayer,
+          ),
+        );
+      }
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: _buildEmptyState(),
+      );
+    }
+
+    // Use filtered games based on filter settings
+    final listedGames = state.filteredGames;
+
+    // Show empty state if filter excludes all games
+    if (listedGames.isEmpty && state.filter.hasActiveFilters) {
+      return _buildNoFilterResultsSliver(state);
+    }
+
+    final int gridColumns = viewMode == GamesListViewMode.chessBoardGrid
+        ? ResponsiveHelper.columnsForWidth(
+            availableWidth -
+                2 * ResponsiveHelper.adaptive(phone: 16.w, tablet: 24.w),
+            minItemWidth: 220,
+            spacing: 16.sp,
+            minColumns: 2,
+            maxColumns: 4,
+          )
+        : 1;
+
+    final computed = _computeListEntries(
+      listedGames: listedGames,
+      state: state,
+      viewMode: viewMode,
+      gridColumns: gridColumns,
+      liveFirst: liveFirst,
+      liveIds: liveIds,
+    );
+
     return SliverMainAxisGroup(
       slivers: [
         SliverPadding(
@@ -1298,13 +1382,14 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
           sliver: SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) => _buildListEntry(
-                listEntries[index],
-                games: games,
-                gamesData: gamesData,
-                gameIdToIndex: gameIdToIndex,
+                computed.listEntries[index],
+                games: computed.games,
+                gamesData: computed.gamesData,
+                gameIdToIndex: computed.gameIdToIndex,
                 viewMode: viewMode,
+                streamEnabled: streamEnabled,
               ),
-              childCount: listEntries.length,
+              childCount: computed.listEntries.length,
               addAutomaticKeepAlives: false,
             ),
           ),
@@ -1326,6 +1411,7 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     required GamesScreenModel gamesData,
     required Map<String, int> gameIdToIndex,
     required GamesListViewMode viewMode,
+    required bool streamEnabled,
   }) {
     if (entry is _FavoritesDateHeaderEntry) {
       return Padding(
@@ -1353,6 +1439,7 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
                         gameIdToIndex[entry.games[j].gameId] ?? 0,
                         games,
                         entry.listIndex,
+                        streamEnabled: streamEnabled,
                       )
                     : const SizedBox.shrink(),
               ),
@@ -1372,7 +1459,7 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
         allGames: games,
         isChessBoardVisible: true,
         isLast: entry.isLast,
-        streamEnabled: true,
+        streamEnabled: streamEnabled,
         onNavigateToChessBoard: _navigateToChessBoard,
       );
     }
@@ -1388,7 +1475,7 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
           showRound: true,
           showSwipeHint: entry.showHint,
           showGamebaseButton: false,
-          streamEnabled: true,
+          streamEnabled: streamEnabled,
           viewSource: ChessboardView.favorites,
           onAdd: () => _showAddToFolderSheet(context, entry.game),
           onLiveAdd: (liveGame) => _showAddToFolderSheet(context, liveGame),
@@ -1433,15 +1520,16 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     GamesTourModel game,
     int gameIndex,
     List<GamesTourModel> allGames,
-    int listIndex,
-  ) {
+    int listIndex, {
+    required bool streamEnabled,
+  }) {
     return GridGameCardWrapperWidget(
       key: ValueKey('fav_grid_game_${game.gameId}'),
       game: game,
       orderedGames: allGames,
       gameIndex: gameIndex,
-      allowStockfishFallback: true,
-      streamEnabled: true,
+      allowStockfishFallback: streamEnabled,
+      streamEnabled: streamEnabled,
       // Carried for the player-name tap, which opens the score card straight
       // from the card without going through [_navigateToChessBoard].
       viewSource: ChessboardView.favorites,
@@ -1479,7 +1567,7 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
           ),
         ],
       ),
-    ).animate().fadeIn(duration: 300.ms);
+    );
   }
 
   Widget _buildErrorState(String error) {
@@ -1566,20 +1654,6 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
           ),
         ],
       ),
-    );
-  }
-
-  /// The followed players, in the shape the shared suggestion widget compares
-  /// against, so a player already followed is never offered again.
-  PlayerStandingModel _asStandingModel(FavoritePlayer player) {
-    return PlayerStandingModel(
-      countryCode: _extractFederation(player) ?? '',
-      title: player.metadata['title']?.toString(),
-      name: player.playerName,
-      score: (player.metadata['rating'] as num?)?.toInt() ?? 0,
-      scoreChange: 0,
-      matchScore: null,
-      fideId: int.tryParse(player.fideId ?? ''),
     );
   }
 
@@ -1679,6 +1753,44 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
           viewSource: ChessboardView.favorites,
         );
   }
+}
+
+class _MemoizedFavoritesGamesList {
+  const _MemoizedFavoritesGamesList({
+    required this.listedGames,
+    required this.liveFirst,
+    required this.liveIds,
+    required this.viewMode,
+    required this.gridColumns,
+    required this.isSearching,
+    required this.isLoading,
+    required this.isReplacing,
+    required this.hasMore,
+    required this.hasGames,
+    required this.foldsVersion,
+    required this.todayKey,
+    required this.games,
+    required this.gamesData,
+    required this.gameIdToIndex,
+    required this.listEntries,
+  });
+
+  final List<GamesTourModel> listedGames;
+  final bool liveFirst;
+  final Set<String>? liveIds;
+  final GamesListViewMode viewMode;
+  final int gridColumns;
+  final bool isSearching;
+  final bool isLoading;
+  final bool isReplacing;
+  final bool hasMore;
+  final bool hasGames;
+  final int foldsVersion;
+  final String todayKey;
+  final List<GamesTourModel> games;
+  final GamesScreenModel gamesData;
+  final Map<String, int> gameIdToIndex;
+  final List<_FavoritesGamesListEntry> listEntries;
 }
 
 abstract class _FavoritesGamesListEntry {
@@ -1824,8 +1936,11 @@ class _FavoritesLiveBoardGameCardState
       ),
     );
 
-    // Use global set to track animations - survives tab switches and rebuilds
+    // Use bounded set to track animations - survives tab switches and rebuilds
     if (!_favoritesAnimatedGameIds.contains(gameId)) {
+      if (_favoritesAnimatedGameIds.length >= _kMaxAnimatedGameIds) {
+        _favoritesAnimatedGameIds.remove(_favoritesAnimatedGameIds.first);
+      }
       _favoritesAnimatedGameIds.add(gameId);
       // It slides into place, drawn from its first frame: a card is never
       // hidden behind its entrance.

@@ -140,38 +140,65 @@ class _FeedMoveStripState extends State<FeedMoveStrip> {
         children: [
           if (widget.leading != null) widget.leading!,
           Expanded(
-            child: ShaderMask(
-              // Moves soften into the edges instead of being sliced by them.
-              shaderCallback: (rect) => LinearGradient(
-                colors: [
-                  bg.withValues(alpha: 0),
-                  bg,
-                  bg,
-                  bg.withValues(alpha: 0),
-                ],
-                stops: const [0, 0.06, 0.94, 1],
-              ).createShader(rect),
-              blendMode: BlendMode.dstIn,
-              child: SingleChildScrollView(
-                controller: _scroll,
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                // Clear of the edge fade, so the move at rest is never
-                // half-dissolved.
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                child: Row(
-                  children: [
-                    for (var i = 0; i < widget.tokens.length; i++)
-                      _Token(
-                        key: i == widget.current ? _currentKey : null,
-                        token: widget.tokens[i],
-                        isCurrent: i == widget.current,
-                        height: widget.height,
-                        onTap: () => widget.onTokenTap(i),
-                      ),
-                  ],
+            child: Stack(
+              children: [
+                SingleChildScrollView(
+                  controller: _scroll,
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  // Clear of the edge fade, so the move at rest is never
+                  // half-dissolved.
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < widget.tokens.length; i++)
+                        _Token(
+                          key: i == widget.current ? _currentKey : null,
+                          token: widget.tokens[i],
+                          isCurrent: i == widget.current,
+                          height: widget.height,
+                          onTap: () => widget.onTokenTap(i),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
+                // Solid-background edge fades avoid ShaderMask offscreen
+                // saveLayer allocations on every move tick.
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 14,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [bg, bg.withValues(alpha: 0)],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  right: 0,
+                  top: 0,
+                  bottom: 0,
+                  width: 14,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [bg.withValues(alpha: 0), bg],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
           ...widget.trailing,

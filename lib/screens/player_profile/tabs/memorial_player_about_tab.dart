@@ -68,8 +68,7 @@ class MemorialPlayerKnowledge extends StatelessWidget {
         value: formatMemorialProfileDate(player.deathDate),
         detail: [
           if (age != null) 'Aged $age',
-          if (about?.deathPlace?.trim() case final place?
-              when place.isNotEmpty)
+          if (about?.deathPlace?.trim() case final place? when place.isNotEmpty)
             place,
         ].join(' · '),
       ),
@@ -190,15 +189,18 @@ class _MemorialRatingsCardState extends State<MemorialRatingsCard> {
             child: SizedBox(
               height: 180,
               width: double.infinity,
-              child: CustomPaint(
-                painter: _RatingHistoryPainter(
-                  points: points,
-                  type: selected,
-                  lineColor: context.colors.titleAccent,
-                  guideColor: context.colors.textSecondary.withValues(
-                    alpha: 0.18,
+              child: RepaintBoundary(
+                child: CustomPaint(
+                  isComplex: true,
+                  painter: _RatingHistoryPainter(
+                    points: points,
+                    type: selected,
+                    lineColor: context.colors.titleAccent,
+                    guideColor: context.colors.textSecondary.withValues(
+                      alpha: 0.18,
+                    ),
+                    labelColor: context.colors.textSecondary,
                   ),
-                  labelColor: context.colors.textSecondary,
                 ),
               ),
             ),
@@ -383,7 +385,11 @@ class _RatingHistoryPainter extends CustomPainter {
       ),
       textDirection: TextDirection.ltr,
     )..layout();
-    painter.paint(canvas, offset);
+    try {
+      painter.paint(canvas, offset);
+    } finally {
+      painter.dispose();
+    }
   }
 
   @override
@@ -413,10 +419,30 @@ String memorialRatingHistorySemantics({
       'Peak $peak in ${formatMemorialPeriod(peakPeriod)}.';
 }
 
+final _memorialProfileDateRegex = RegExp(
+  r'^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$',
+);
+final _memorialPeriodRegex = RegExp(r'^(\d{4})-(\d{2})$');
+final _memorialDayRegex = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+final _leadingVowelRegex = RegExp(r'^[AEIOU]', caseSensitive: false);
+final _honoraryTitleRegex = RegExp(
+  r'honorary\s+Grandmaster|Grandmaster\s+honoris causa',
+  caseSensitive: false,
+);
+final _yearRegex = RegExp(r'\b(?:19|20)\d{2}\b');
+final _honoraryYearRegex = RegExp(
+  r'honorary\s+Grandmaster\s+title\s+in\s+((?:19|20)\d{2})',
+  caseSensitive: false,
+);
+final _peakRatingAchievementRegex = RegExp(
+  r'^(?:Peak\b.*\brating\b|Reached a peak\b.*\brating\b)',
+  caseSensitive: false,
+);
+
 String formatMemorialProfileDate(String? value) {
   final raw = value?.trim();
   if (raw == null || raw.isEmpty) return 'Unknown';
-  final match = RegExp(r'^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$').firstMatch(raw);
+  final match = _memorialProfileDateRegex.firstMatch(raw);
   if (match == null) return raw;
   final year = int.tryParse(match.group(1) ?? '');
   final month = int.tryParse(match.group(2) ?? '');
@@ -444,7 +470,7 @@ String formatMemorialProfileDate(String? value) {
 
 String formatMemorialPeriod(String value) {
   final raw = value.trim();
-  final match = RegExp(r'^(\d{4})-(\d{2})$').firstMatch(raw);
+  final match = _memorialPeriodRegex.firstMatch(raw);
   if (match == null) return raw;
   final month = int.tryParse(match.group(2) ?? '');
   if (month == null || month < 1 || month > 12) return raw;
@@ -467,8 +493,8 @@ String formatMemorialPeriod(String value) {
 
 /// The player's age at death, when both dates are known to the day.
 int? memorialAge(String? born, String? died) {
-  final day = RegExp(r'^\d{4}-\d{2}-\d{2}$');
-  if (!day.hasMatch(born?.trim() ?? '') || !day.hasMatch(died?.trim() ?? '')) {
+  if (!_memorialDayRegex.hasMatch(born?.trim() ?? '') ||
+      !_memorialDayRegex.hasMatch(died?.trim() ?? '')) {
     return null;
   }
   final from = DateTime.tryParse(born!.trim());
@@ -501,7 +527,7 @@ List<String> memorialGeneratedSummary({
       ? ''
       : CountryUtils.getCountryName(player.fed).trim();
   final first =
-      '$name was ${RegExp(r'^[AEIOU]', caseSensitive: false).hasMatch(title) ? 'an' : 'a'} '
+      '$name was ${_leadingVowelRegex.hasMatch(title) ? 'an' : 'a'} '
       '${title == 'Not recorded' ? 'titled chess player' : title}'
       '${federationName.isEmpty ? '' : ' who represented $federationName in FIDE-rated chess'}.';
   final history = overview.history;
@@ -562,13 +588,9 @@ String memorialExpandedTitle(String? code) {
   MemorialPlayerAbout? about,
 ) {
   if (about == null) return null;
-  final honoraryPattern = RegExp(
-    r'honorary\s+Grandmaster|Grandmaster\s+honoris causa',
-    caseSensitive: false,
-  );
   MemorialPlayerAchievement? matchedAchievement;
   for (final achievement in about.achievements) {
-    if (honoraryPattern.hasMatch(achievement.label)) {
+    if (_honoraryTitleRegex.hasMatch(achievement.label)) {
       matchedAchievement = achievement;
       break;
     }
@@ -577,17 +599,12 @@ String memorialExpandedTitle(String? code) {
     ...about.summary,
     ...about.achievements.map((item) => item.label),
   ].join(' ');
-  if (matchedAchievement == null && !honoraryPattern.hasMatch(text)) {
+  if (matchedAchievement == null && !_honoraryTitleRegex.hasMatch(text)) {
     return null;
   }
   final year =
-      RegExp(
-        r'\b(?:19|20)\d{2}\b',
-      ).firstMatch(matchedAchievement?.year ?? '')?.group(0) ??
-      RegExp(
-        r'honorary\s+Grandmaster\s+title\s+in\s+((?:19|20)\d{2})',
-        caseSensitive: false,
-      ).firstMatch(text)?.group(1);
+      _yearRegex.firstMatch(matchedAchievement?.year ?? '')?.group(0) ??
+      _honoraryYearRegex.firstMatch(text)?.group(1);
   return (label: 'Grandmaster (honorary)', year: year);
 }
 
@@ -604,8 +621,5 @@ String? memorialFideStatusLabel(String? value) {
 }
 
 bool isMemorialPeakRatingAchievement(String label) {
-  return RegExp(
-    r'^(?:Peak\b.*\brating\b|Reached a peak\b.*\brating\b)',
-    caseSensitive: false,
-  ).hasMatch(label);
+  return _peakRatingAchievementRegex.hasMatch(label);
 }

@@ -113,32 +113,64 @@ class PerformanceEvent {
 
   PerformanceEntry? get leader => table.firstOrNull;
 
-  PerformanceEntry? entryOf(String name, int? fideId) {
-    final id = (fideId ?? 0) > 0 ? 'f$fideId' : null;
-    if (id != null) {
-      for (final entry in table) {
-        if (entry.key == id) return entry;
+  static final _indexCache = Expando<_PerformanceEventIndex>(
+    '_performanceEventIndex',
+  );
+  static final _swissRoundsRegex = RegExp(r'(\d+)[\s-]*rounds?\b');
+  static final _roundRobinPlayersRegex = RegExp(
+    r'(\d+)[\s-]*player.*round[\s-]*robin',
+  );
+  static final _plainRoundNumberRegex = RegExp(r'^\d{1,2}$');
+  static final _namedRoundNumberRegex = RegExp(
+    r'\b(?:round|runde|ronda|ronde|rd|r)[\s._-]*(\d{1,2})\b',
+    caseSensitive: false,
+  );
+  static final _roundRobinRegex = RegExp(
+    r'round[\s-]*robin',
+    caseSensitive: false,
+  );
+  static final _groupSizeRegex = RegExp(
+    r'^(\d+)[\s-]*player',
+    caseSensitive: false,
+  );
+
+  _PerformanceEventIndex _index() {
+    var cached = _indexCache[this];
+    if (cached != null) return cached;
+    final byKey = <String, PerformanceEntry>{};
+    final byPlainName = <String, PerformanceEntry?>{};
+    for (final entry in table) {
+      byKey.putIfAbsent(entry.key, () => entry);
+      final plain = performancePlainName(entry.name);
+      if (byPlainName.containsKey(plain)) {
+        // Two people of the same name: the ID has to decide.
+        byPlainName[plain] = null;
+      } else {
+        byPlainName[plain] = entry;
       }
     }
-    final plain = performancePlainName(name);
-    PerformanceEntry? found;
-    for (final entry in table) {
-      if (performancePlainName(entry.name) != plain) continue;
-      // Two people of the same name: the ID has to decide.
-      if (found != null) return null;
-      found = entry;
+    cached = _PerformanceEventIndex(byKey, byPlainName);
+    _indexCache[this] = cached;
+    return cached;
+  }
+
+  PerformanceEntry? entryOf(String name, int? fideId) {
+    if (table.isEmpty) return null;
+    final idx = _index();
+    final id = (fideId ?? 0) > 0 ? 'f$fideId' : null;
+    if (id != null) {
+      final byId = idx.byKey[id];
+      if (byId != null) return byId;
     }
-    return found;
+    return idx.byPlainName[performancePlainName(name)];
   }
 
   /// How many rounds the event has, from its own words or its rounds.
   static int? roundsIn(String? format, {required int listed}) {
     final text = format?.toLowerCase() ?? '';
-    final swiss = RegExp(r'(\d+)[\s-]*rounds?\b').firstMatch(text);
+    final swiss = _swissRoundsRegex.firstMatch(text);
     if (swiss != null) return math.max(int.parse(swiss[1]!), listed);
-    final robin = RegExp(
-      r'(\d+)[\s-]*player.*round[\s-]*robin',
-    ).firstMatch(text);
+    final robin = _roundRobinPlayersRegex.firstMatch(text);
     if (robin != null) {
       final players = int.parse(robin[1]!);
       final once = players.isEven ? players - 1 : players;
@@ -157,11 +189,8 @@ class PerformanceEvent {
   /// "Round 7", "round-7", "Round 7 | Armageddon" → 7.
   static int? roundNumber(String? name) {
     final plain = name?.trim() ?? '';
-    if (RegExp(r'^\d{1,2}$').hasMatch(plain)) return int.parse(plain);
-    final match = RegExp(
-      r'\b(?:round|runde|ronda|ronde|rd|r)[\s._-]*(\d{1,2})\b',
-      caseSensitive: false,
-    ).firstMatch(name ?? '');
+    if (_plainRoundNumberRegex.hasMatch(plain)) return int.parse(plain);
+    final match = _namedRoundNumberRegex.firstMatch(name ?? '');
     return match == null ? null : int.parse(match[1]!);
   }
 
@@ -362,15 +391,12 @@ class PerformanceEvent {
   }
 
   static bool _isRoundRobin(String? format) =>
-      RegExp(r'round[\s-]*robin', caseSensitive: false).hasMatch(format ?? '');
+      _roundRobinRegex.hasMatch(format ?? '');
 
   /// Two groups on one page never meet, so nobody has a place among both:
   /// "6-player double round-robin" with twelve names.
   static bool _isTwoGroups(Map<String, _Sums> sums, String? format) {
-    final size = RegExp(
-      r'^(\d+)[\s-]*player',
-      caseSensitive: false,
-    ).firstMatch(format?.trim() ?? '');
+    final size = _groupSizeRegex.firstMatch(format?.trim() ?? '');
     if (size == null || int.parse(size[1]!) * 2 > sums.length) return false;
     final playing = {
       for (final MapEntry(:key, :value) in sums.entries)
@@ -559,13 +585,45 @@ class _Identities {
   }
 }
 
+class _PerformanceEventIndex {
+  const _PerformanceEventIndex(this.byKey, this.byPlainName);
+
+  final Map<String, PerformanceEntry> byKey;
+  final Map<String, PerformanceEntry?> byPlainName;
+}
+
+final _plainNamePunctuation = RegExp(r"[.,'’`-]+");
+final _plainNameSpaces = RegExp(r'\s+');
+final _womenSectionRegex = RegExp(
+  r'\b(women|girls?|female)\b',
+  caseSensitive: false,
+);
+final _decidingStagePatterns = <(RegExp, String)>[
+  (RegExp(r'knock-?out', caseSensitive: false), 'the knockout'),
+  (RegExp(r'play-?offs?', caseSensitive: false), 'the playoffs'),
+  (RegExp(r'\bfinals?\b', caseSensitive: false), 'the final'),
+  (RegExp(r'tie-?breaks?', caseSensitive: false), 'the tiebreak'),
+];
+final _performanceScoreRegex = RegExp(r'(\d+(?:\.\d+)?)\s*(?:/\s*(\d+))?');
+final _boardsSectionRegex = RegExp(r'^Boards?\s*\d', caseSensitive: false);
+final _worldsShortRegex = RegExp(
+  r'^(Women’s )?World (U\d+ (Girls )?)?(Rapid|Blitz)$',
+);
+final _eventYearRegex = RegExp(r'\b20\d\d\b');
+final _fidePrefixRegex = RegExp(r'^FIDE\s+');
+final _weeklyMonthDateRegex = RegExp(
+  r'\b(January|February|March|April|May|June|July|August|September|'
+  r'October|November|December) \d{1,2},? 20\d\d$',
+);
+final _trailingYearRegex = RegExp(r',? 20\d\d$');
+
 /// "Carlsen, Magnus" and "Magnus Carlsen" are one name.
 String performancePlainName(String name) {
   final words =
       name
           .toLowerCase()
-          .replaceAll(RegExp(r"[.,'’`-]+"), ' ')
-          .split(RegExp(r'\s+'))
+          .replaceAll(_plainNamePunctuation, ' ')
+          .split(_plainNameSpaces)
           .where((word) => word.isNotEmpty)
           .toList()
         ..sort();
@@ -576,21 +634,15 @@ String performancePlainName(String name) {
 /// [section] only leads to. Null when first place there is the title.
 String? performanceDecidedIn(String section, Iterable<String> sections) {
   // The women's playoffs settle nothing for the open groups beside them.
-  final women = RegExp(r"\b(women|girls?|female)\b", caseSensitive: false);
+  final isWomenSection = _womenSectionRegex.hasMatch(section);
   final stages = [
     for (final name in sections)
       if (name != section &&
-          women.hasMatch(name) == women.hasMatch(section) &&
+          _womenSectionRegex.hasMatch(name) == isWomenSection &&
           isDecidingStageOf(name, section))
         name.split('|').last,
   ];
-  for (final (pattern, words) in const [
-    (r'knock-?out', 'the knockout'),
-    (r'play-?offs?', 'the playoffs'),
-    (r'\bfinals?\b', 'the final'),
-    (r'tie-?breaks?', 'the tiebreak'),
-  ]) {
-    final said = RegExp(pattern, caseSensitive: false);
+  for (final (said, words) in _decidingStagePatterns) {
     if (stages.any(said.hasMatch)) return words;
   }
   return null;
@@ -598,9 +650,7 @@ String? performanceDecidedIn(String section, Iterable<String> sections) {
 
 /// "9.5 / 13" → (9.5, 13); "4.5" → (4.5, null).
 (double?, int?) performanceScore(String? text) {
-  final match = RegExp(
-    r'(\d+(?:\.\d+)?)\s*(?:/\s*(\d+))?',
-  ).firstMatch(text ?? '');
+  final match = _performanceScoreRegex.firstMatch(text ?? '');
   if (match == null) return (null, null);
   return (double.parse(match[1]!), int.tryParse(match[2] ?? ''));
 }
@@ -619,28 +669,22 @@ List<String> performanceEventForms(String name) {
     for (final part in name.split('|'))
       // Pages of one big open are not sections of it.
       if (part.trim() case final text
-          when text.isNotEmpty &&
-              !RegExp(r'^Boards?\s*\d', caseSensitive: false).hasMatch(text))
+          when text.isNotEmpty && !_boardsSectionRegex.hasMatch(text))
         text,
   ];
   if (parts.isEmpty) return const [];
   final full = parts.join(' | ');
   final short = shortEventName(full);
-  final worlds = RegExp(
-    r'^(Women’s )?World (U\d+ (Girls )?)?(Rapid|Blitz)$',
-  ).hasMatch(short);
+  final worlds = _worldsShortRegex.hasMatch(short);
   final title = worlds ? '$short Championship' : short;
-  final year = RegExp(r'\b20\d\d\b').firstMatch(parts.first)?.group(0);
+  final year = _eventYearRegex.firstMatch(parts.first)?.group(0);
   final sections = worlds ? '' : parts.skip(1).map((s) => ' | $s').join();
   return {
     full,
-    full.replaceFirst(RegExp(r'^FIDE\s+'), ''),
+    full.replaceFirst(_fidePrefixRegex, ''),
     // A weekly event is told apart by its day: "Titled Tuesday December 22".
-    if (RegExp(
-      r'\b(January|February|March|April|May|June|July|August|September|'
-      r'October|November|December) \d{1,2},? 20\d\d$',
-    ).hasMatch(full))
-      full.replaceFirst(RegExp(r',? 20\d\d$'), ''),
+    if (_weeklyMonthDateRegex.hasMatch(full))
+      full.replaceFirst(_trailingYearRegex, ''),
     if (year != null && !title.contains(year)) '$title $year$sections',
     '$title$sections',
     if (year != null && !title.contains(year)) '$title $year',

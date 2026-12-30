@@ -66,71 +66,37 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
   FavoritesCombinedGamesNotifier get _games =>
       ref.read(favoritesCombinedGamesProvider.notifier);
 
-  /// [FavoritesTabScreen.initialMode] until it reaches the mode provider after
-  /// the first frame. The title row reads it so a screen opened on another
-  /// page never mounts the Games controls, which would start a games fetch.
+  /// [FavoritesTabScreen.initialMode] (or the synchronously chosen opening
+  /// mode) until it reaches the mode provider after the first frame. The title
+  /// row reads it so a screen opened on another page never mounts the Games
+  /// controls, which would start a games fetch.
   FavoritesScreenMode? _pendingInitialMode;
 
-  /// Asking whether a favorite is playing, to open on their games. The
-  /// Favorites tab stays empty meanwhile, so nothing is read and then taken
-  /// away; any touch, or no answer in time, leaves the page where it is.
-  bool _choosing = false;
-  Timer? _choosingEnds;
-  ProviderSubscription<Set<String>?>? _liveAnswer;
-
-  void _chooseTab() {
-    if (!mounted || !_choosing) return;
-    _choosingEnds = Timer(const Duration(milliseconds: 900), _stopChoosing);
-    _liveAnswer = ref.listenManual(favoriteStoryLiveIdsProvider, (_, live) {
-      if (live == null || !_choosing) return;
-      // No players yet is no answer.
-      if (!ref.read(favoritePlayersNotifierProvider).hasValue) return;
-      if (live.isNotEmpty && _pageController.hasClients) {
-        ref
-            .read(selectedFavoritesModeProvider.notifier)
-            .update((_) => FavoritesScreenMode.games);
-        _pageController.jumpToPage(
-          FavoritesScreenMode.values.indexOf(FavoritesScreenMode.games),
-        );
-      }
-      _stopChoosing();
-    }, fireImmediately: true);
-    // Answered at once: there is nothing left to wait for.
-    if (!_choosing) _endWait();
-  }
-
-  void _stopChoosing() {
-    if (!_choosing) return;
-    _choosing = false;
-    _endWait();
-    if (mounted) setState(() {});
-  }
-
-  void _endWait() {
-    _choosingEnds?.cancel();
-    _choosingEnds = null;
-    _liveAnswer?.close();
-    _liveAnswer = null;
+  FavoritesScreenMode _resolveInitialMode() {
+    if (widget.initialMode case final explicit?) return explicit;
+    // Pick the opening tab synchronously before frame 1 from already-known
+    // live state so the screen never flashes tab 0 and jumps post-frame.
+    final hasKnownLive =
+        (ref.exists(favoriteStoryLiveIdsProvider) &&
+            (ref.read(favoriteStoryLiveIdsProvider)?.isNotEmpty ?? false)) ||
+        (ref.exists(favoriteStoryCacheProvider) &&
+            ref.read(favoriteStoryCacheProvider).live.isNotEmpty);
+    if (hasKnownLive) return FavoritesScreenMode.games;
+    return ref.read(selectedFavoritesModeProvider);
   }
 
   @override
   void initState() {
     super.initState();
-    final initialMode = widget.initialMode;
-    final FavoritesScreenMode mode =
-        initialMode ?? ref.read(selectedFavoritesModeProvider);
-    _pendingInitialMode = initialMode;
-    if (initialMode != null) {
+    final mode = _resolveInitialMode();
+    final currentMode = ref.read(selectedFavoritesModeProvider);
+    if (widget.initialMode != null || mode != currentMode) {
+      _pendingInitialMode = mode;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _pendingInitialMode = null;
-        ref
-            .read(selectedFavoritesModeProvider.notifier)
-            .update((_) => initialMode);
+        ref.read(selectedFavoritesModeProvider.notifier).update((_) => mode);
       });
-    } else {
-      _choosing = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) => _chooseTab());
     }
     _pageController = PageController(
       initialPage: FavoritesScreenMode.values.indexOf(mode),
@@ -139,8 +105,6 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
 
   @override
   void dispose() {
-    _choosing = false;
-    _endWait();
     _pageController.dispose();
     _scrollToTopBus.dispose();
     _search.dispose();
@@ -153,7 +117,6 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
   DateTime? _tabTappedAt;
 
   void _handleTabSelection(int index) {
-    _stopChoosing();
     try {
       final currentIndex = FavoritesScreenMode.values.indexOf(
         ref.read(selectedFavoritesModeProvider),
@@ -193,7 +156,6 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
         ref.read(selectedFavoritesModeProvider),
       );
       if (currentModeIndex != index) {
-        _stopChoosing();
         if (_tabTappedAt == null ||
             DateTime.now().difference(_tabTappedAt!) >
                 const Duration(milliseconds: 900)) {
@@ -282,7 +244,6 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
       chrome: _chrome,
       debounce: const Duration(milliseconds: 400),
       onOpen: () {
-        _stopChoosing();
         _searchedMode = _currentMode;
       },
       onChanged: _onSearchChanged,
@@ -304,75 +265,69 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
             constraints: BoxConstraints(
               maxWidth: ResponsiveHelper.contentMaxWidth,
             ),
-            child: Stack(
-              fit: StackFit.passthrough,
+            child: Column(
               children: [
-                Column(
-                  children: [
-                    // Folds up under the status bar as the list scrolls down,
-                    // comes back as it scrolls up.
-                    CollapsingChrome(
-                      controller: _chrome,
-                      statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
-                      child: SearchModeHeaderSlot(
-                        header: Column(
-                          children: [
-                            _buildAppBar(context, shownMode, hasFavorites),
-                            SizedBox(height: 8.h),
-                            _buildSegmentedSwitcher(shownMode),
-                            SizedBox(height: 4.h),
-                          ],
-                        ),
-                        // The chevron (and on Games, Classical and Filters) stay
-                        // where the title row has them; the title and the board
-                        // view give way to the field.
-                        search: _buildSearchHeader(shownMode),
-                      ),
+                // Folds up under the status bar as the list scrolls down,
+                // comes back as it scrolls up.
+                CollapsingChrome(
+                  controller: _chrome,
+                  statusInset: MediaQuery.viewPaddingOf(context).top + 4.h,
+                  child: SearchModeHeaderSlot(
+                    header: Column(
+                      children: [
+                        _buildAppBar(context, shownMode, hasFavorites),
+                        SizedBox(height: 8.h),
+                        _buildSegmentedSwitcher(shownMode),
+                        SizedBox(height: 4.h),
+                      ],
                     ),
-                    Expanded(
-                      child: ScrollChromeRegion(
-                        controller: _chrome,
-                        child: ScrollToTopScope(
-                          bus: _scrollToTopBus,
-                          // Searching holds the page: the search belongs to the
-                          // tab it opened on.
-                          child: ListenableBuilder(
-                            listenable: _search,
-                            builder: (context, _) => PageView.builder(
-                              controller: _pageController,
-                              physics: _search.pagePhysics(),
-                              itemCount: 3,
-                              onPageChanged: _handlePageChanged,
-                              itemBuilder: (context, index) {
-                                switch (index) {
-                                  case 0:
-                                    return FavoritesListTab(
-                                      waiting: _choosing,
-                                      onBrowsePlayers: _browsePlayers,
-                                    );
-                                  case 1:
-                                    return FavoritesGamesTab(
-                                      onBrowsePlayers: _browsePlayers,
-                                    );
-                                  case 2:
-                                    return const FavoritesPlayersTab();
-                                  default:
-                                    return Center(
-                                      child: Text(
-                                        'Invalid page index: $index',
-                                        style: TextStyle(
-                                          color: context.colors.textPrimary,
-                                        ),
-                                      ),
-                                    );
-                                }
-                              },
-                            ),
-                          ),
+                    // The chevron (and on Games, Classical and Filters) stay
+                    // where the title row has them; the title and the board
+                    // view give way to the field.
+                    search: _buildSearchHeader(shownMode),
+                  ),
+                ),
+                Expanded(
+                  child: ScrollChromeRegion(
+                    controller: _chrome,
+                    child: ScrollToTopScope(
+                      bus: _scrollToTopBus,
+                      // Searching holds the page: the search belongs to the
+                      // tab it opened on.
+                      child: ListenableBuilder(
+                        listenable: _search,
+                        builder: (context, _) => PageView.builder(
+                          controller: _pageController,
+                          physics: _search.pagePhysics(),
+                          itemCount: 3,
+                          onPageChanged: _handlePageChanged,
+                          itemBuilder: (context, index) {
+                            final isCurrent =
+                                index ==
+                                FavoritesScreenMode.values.indexOf(shownMode);
+                            final Widget page = switch (index) {
+                              0 => FavoritesListTab(
+                                onBrowsePlayers: _browsePlayers,
+                              ),
+                              1 => FavoritesGamesTab(
+                                onBrowsePlayers: _browsePlayers,
+                              ),
+                              2 => const FavoritesPlayersTab(),
+                              _ => Center(
+                                child: Text(
+                                  'Invalid page index: $index',
+                                  style: TextStyle(
+                                    color: context.colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                            };
+                            return TickerMode(enabled: isCurrent, child: page);
+                          },
                         ),
                       ),
                     ),
-                  ],
+                  ),
                 ),
               ],
             ),

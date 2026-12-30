@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/game_list_live_first_provider.dart';
+import 'package:chessever2/providers/live_game_ids_provider.dart'
+    show LiveGameIdsNotifier;
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/chessboard/widgets/chess_board_from_fen_new.dart';
@@ -26,7 +29,7 @@ import 'package:chessever2/widgets/paywall/past_game_access.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:intl/intl.dart';
+import 'package:intl/intl.dart' show DateFormat, Intl;
 
 /// One followed player up close: their last games on a board, one score per
 /// game. The other favorites are a swipe away.
@@ -104,8 +107,13 @@ class _FavoritePlayerCardsState extends ConsumerState<FavoritePlayerCards>
   PageController? _pages;
   double? _fraction;
   final CoveredLiveGamesPoll _poll = CoveredLiveGamesPoll();
+  LiveGameIdsNotifier? _coveredPoll;
   bool _covered = false;
   bool _subscribed = false;
+
+  /// Remembers each player's selected game across PageView recycling so
+  /// [_PlayerCard] does not need [AutomaticKeepAliveClientMixin].
+  final Map<Object, String> _selectedGameByPlayer = {};
 
   @override
   void didChangeDependencies() {
@@ -118,24 +126,34 @@ class _FavoritePlayerCardsState extends ConsumerState<FavoritePlayerCards>
   }
 
   @override
-  void didPush() => _poll.uncover(ref, favoriteStoryLivePoll(ref));
+  void didPush() {
+    _coveredPoll = null;
+    _poll.uncover(ref, favoriteStoryLivePoll(ref));
+  }
 
   @override
   void didPushNext() {
-    _poll.cover(ref, favoriteStoryLivePoll(ref));
+    final poll = favoriteStoryLivePoll(ref);
+    _coveredPoll = poll;
+    _poll.cover(ref, poll);
     if (mounted) setState(() => _covered = true);
   }
 
   @override
   void didPopNext() {
     // Back from a board: games may have started or ended meanwhile.
+    _coveredPoll = null;
     _poll.uncover(ref, favoriteStoryLivePoll(ref), ask: true);
     if (mounted) setState(() => _covered = false);
   }
 
   @override
   void dispose() {
-    routeObserver.unsubscribe(this);
+    if (_subscribed) routeObserver.unsubscribe(this);
+    if (_covered) {
+      _coveredPoll?.visible = true;
+      _coveredPoll = null;
+    }
     _pages?.dispose();
     super.dispose();
   }
@@ -159,15 +177,12 @@ class _FavoritePlayerCardsState extends ConsumerState<FavoritePlayerCards>
   @override
   Widget build(BuildContext context) {
     // What the page knows now, for each player shown.
+    final loaded = ref.watch(favoriteStoriesProvider).valueOrNull;
     final fresh = {
-      for (final story
-          in ref.watch(favoriteStoriesProvider).valueOrNull?.stories ??
-              const <FavoriteStory>[])
+      for (final story in loaded?.stories ?? const <FavoriteStory>[])
         if (story.games.isNotEmpty) story.player.fideId: story,
     };
-    final batch =
-        ref.watch(favoriteStoriesProvider).valueOrNull?.liveBatch ??
-        widget.liveBatch;
+    final batch = loaded?.liveBatch ?? widget.liveBatch;
     final width = MediaQuery.sizeOf(context).width;
     final cardWidth = math.min(width - 48.sp, 400.sp);
     final gap = 8.sp;
@@ -198,18 +213,24 @@ class _FavoritePlayerCardsState extends ConsumerState<FavoritePlayerCards>
                 itemBuilder: (context, index) {
                   final story =
                       fresh[_stories[index].player.fideId] ?? _stories[index];
+                  final Object playerKey =
+                      story.player.fideId ?? story.player.name;
                   return Padding(
                     padding: EdgeInsets.symmetric(horizontal: gap / 2),
                     child: LayoutBuilder(
                       builder: (context, box) => SingleChildScrollView(
                         padding: EdgeInsets.only(top: 4.sp, bottom: 12.sp),
                         child: _PlayerCard(
-                          key: ValueKey(story.player.fideId),
+                          key: ValueKey(playerKey),
                           story: story,
                           batch: batch,
                           paused: _covered,
                           width: box.maxWidth,
                           room: box.maxHeight - 16.sp,
+                          selectedGameId: _selectedGameByPlayer[playerKey],
+                          onSelectGame: (gameId) =>
+                              _selectedGameByPlayer[playerKey] = gameId,
+                          now: loaded?.generatedAt,
                           onOpenGame: widget.onOpenGame,
                           onProfile: () => widget.onProfile(context, story),
                           onRemove: () async {
@@ -241,6 +262,9 @@ class _PlayerCard extends ConsumerStatefulWidget {
     required this.paused,
     required this.width,
     required this.room,
+    required this.selectedGameId,
+    required this.onSelectGame,
+    required this.now,
     required this.onOpenGame,
     required this.onProfile,
     required this.onRemove,
@@ -251,6 +275,9 @@ class _PlayerCard extends ConsumerStatefulWidget {
   final bool paused;
   final double width;
   final double room;
+  final String? selectedGameId;
+  final ValueChanged<String> onSelectGame;
+  final DateTime? now;
   final void Function(BuildContext context, List<StoryGame> games, int index)
   onOpenGame;
   final VoidCallback onProfile;
@@ -260,17 +287,11 @@ class _PlayerCard extends ConsumerStatefulWidget {
   ConsumerState<_PlayerCard> createState() => _PlayerCardState();
 }
 
-class _PlayerCardState extends ConsumerState<_PlayerCard>
-    with AutomaticKeepAliveClientMixin {
+class _PlayerCardState extends ConsumerState<_PlayerCard> {
   /// The game on the board, by id: a new game joins the line meanwhile.
-  late String _shown = widget
-      .story
-      .games[widget.story.firstGame]
-      .game
-      .gameId;
-
-  @override
-  bool get wantKeepAlive => true;
+  late String _shown =
+      widget.selectedGameId ??
+      widget.story.games[widget.story.firstGame].game.gameId;
 
   @override
   void initState() {
@@ -279,10 +300,9 @@ class _PlayerCardState extends ConsumerState<_PlayerCard>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       unawaited(
-        warmPastGameAccess(
-          ProviderScope.containerOf(context, listen: false),
-          [for (final story in widget.story.games.reversed) story.game],
-        ),
+        warmPastGameAccess(ProviderScope.containerOf(context, listen: false), [
+          for (final story in widget.story.games.reversed) story.game,
+        ]),
       );
     });
   }
@@ -297,12 +317,12 @@ class _PlayerCardState extends ConsumerState<_PlayerCard>
         after.live!.game.gameId != before.live?.game.gameId &&
         _shown == before.games.last.game.gameId) {
       _shown = after.live!.game.gameId;
+      widget.onSelectGame(_shown);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final story = widget.story;
     final live = story.live;
     if (live == null) {
@@ -323,7 +343,14 @@ class _PlayerCardState extends ConsumerState<_PlayerCard>
     final colors = context.colors;
     final story = widget.story;
     final player = story.player;
-    final now = DateTime.now();
+    final rawNow = widget.now ?? DateTime.now();
+    final now = DateTime(
+      rawNow.year,
+      rawNow.month,
+      rawNow.day,
+      rawNow.hour,
+      rawNow.minute,
+    );
     final at = games.indexWhere((g) => g.game.gameId == _shown);
     final selected = at < 0 ? games.length - 1 : at;
     final game = games[selected];
@@ -359,14 +386,23 @@ class _PlayerCardState extends ConsumerState<_PlayerCard>
                   width: face,
                   child: GestureDetector(
                     onTap: widget.onProfile,
-                    child: StoryFace(name: player.name, fideId: player.fideId),
+                    child: StoryFace(
+                      name: player.name,
+                      fideId: player.fideId,
+                      player: player,
+                    ),
                   ),
                 ),
                 Expanded(
                   child: Stack(
                     children: [
                       Padding(
-                        padding: EdgeInsets.fromLTRB(14.sp, 10.sp, 12.sp, 12.sp),
+                        padding: EdgeInsets.fromLTRB(
+                          14.sp,
+                          10.sp,
+                          12.sp,
+                          12.sp,
+                        ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -378,9 +414,7 @@ class _PlayerCardState extends ConsumerState<_PlayerCard>
                                 behavior: HitTestBehavior.opaque,
                                 onTap: widget.onProfile,
                                 child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    minHeight: 44.sp,
-                                  ),
+                                  constraints: BoxConstraints(minHeight: 44.sp),
                                   child: Padding(
                                     padding: EdgeInsets.only(right: 44.sp),
                                     child: StoryName(
@@ -487,60 +521,80 @@ class _PlayerCardState extends ConsumerState<_PlayerCard>
             child: ScoreStrip(
               games: games,
               selected: selected,
-              onSelect: (index) =>
-                  setState(() => _shown = games[index].game.gameId),
+              onSelect: (index) {
+                final id = games[index].game.gameId;
+                widget.onSelectGame(id);
+                setState(() => _shown = id);
+              },
               onOpen: open,
             ),
           ),
-          _Foot(since: favorite?.createdAt, now: now, onRemove: widget.onRemove),
+          _Foot(
+            since: favorite?.createdAt,
+            now: now,
+            onRemove: widget.onRemove,
+          ),
         ],
       ),
     );
   }
 
   FavoritePlayer? _favorite() {
-    final player = widget.story.player;
-    return ref
-        .watch(favoritePlayersProviderNew)
-        .valueOrNull
-        ?.where((p) => int.tryParse(p.fideId ?? '') == player.fideId)
-        .firstOrNull;
-  }
-
-  Widget _clock(
-    BuildContext context,
-    StoryGame game, {
-    required bool isWhite,
-  }) {
-    final turn =
-        game.game.activePlayer == (isWhite ? Side.white : Side.black);
-    return StoryClock(
-      game: game,
-      isWhite: isWhite,
-      style: AppTypography.textMdMedium.copyWith(
-        fontSize: 17.f,
-        height: 22 / 17,
-        fontWeight: turn ? FontWeight.w700 : FontWeight.w500,
-        fontFeatures: const [FontFeature.tabularFigures()],
-        color: context.colors.textPrimary.withValues(alpha: turn ? 1 : .7),
+    final fideId = widget.story.player.fideId;
+    return ref.watch(
+      favoritePlayersProviderNew.select(
+        (s) => s.valueOrNull
+            ?.where((p) => int.tryParse(p.fideId ?? '') == fideId)
+            .firstOrNull,
       ),
     );
   }
 
+  Widget _clock(BuildContext context, StoryGame game, {required bool isWhite}) {
+    final turn = game.game.activePlayer == (isWhite ? Side.white : Side.black);
+    return RepaintBoundary(
+      child: StoryClock(
+        game: game,
+        isWhite: isWhite,
+        style: AppTypography.textMdMedium.copyWith(
+          fontSize: 17.f,
+          height: 22 / 17,
+          fontWeight: turn ? FontWeight.w700 : FontWeight.w500,
+          fontFeatures: const [FontFeature.tabularFigures()],
+          color: context.colors.textPrimary.withValues(alpha: turn ? 1 : .7),
+        ),
+      ),
+    );
+  }
+
+  static final RegExp _roundSlugRegex = RegExp(
+    r'^(?:round|r)[\s_-]*(\d+)$',
+    caseSensitive: false,
+  );
+
   /// The round while the line is one event's day, the date otherwise.
   static String _when(StoryGame game, List<StoryGame> games, DateTime now) {
-    final round = RegExp(
-      r'^(?:round|r)[\s_-]*(\d+)$',
-      caseSensitive: false,
-    ).firstMatch(game.game.roundSlug ?? '')?.group(1);
+    final round = _roundSlugRegex
+        .firstMatch(game.game.roundSlug ?? '')
+        ?.group(1);
     final oneDay = games.every(
       (g) => g.game.tourId == game.game.tourId && g.day == game.day,
     );
     if (round != null && oneDay) return 'Round $round';
     final day = game.day;
     if (day == null) return round == null ? '' : 'Round $round';
-    return DateFormat(day.year == now.year ? 'MMM d' : 'MMM d, y').format(day);
+    return _formatShortDate(day, now);
   }
+}
+
+final Map<String, DateFormat> _cardDateFormats = {};
+
+String _formatShortDate(DateTime day, DateTime now) {
+  final pattern = day.year == now.year ? 'MMM d' : 'MMM d, y';
+  final locale = Intl.defaultLocale ?? '';
+  return _cardDateFormats
+      .putIfAbsent('$locale|$pattern', () => DateFormat(pattern))
+      .format(day);
 }
 
 /// "e2e4" as a move; null for anything else.
@@ -655,16 +709,83 @@ class _SideLine extends StatelessWidget {
   }
 }
 
+const int _kFitsCacheMax = 128;
+final LinkedHashMap<_FitsKey, double> _fitsWidthCache = LinkedHashMap();
+
+@immutable
+class _FitsKey {
+  const _FitsKey({
+    required this.text,
+    required this.fontSize,
+    required this.fontWeight,
+    required this.fontFamily,
+    required this.letterSpacing,
+    required this.scaler,
+    required this.direction,
+  });
+
+  final String text;
+  final double? fontSize;
+  final FontWeight? fontWeight;
+  final String? fontFamily;
+  final double? letterSpacing;
+  final TextScaler scaler;
+  final TextDirection direction;
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is _FitsKey &&
+        other.text == text &&
+        other.fontSize == fontSize &&
+        other.fontWeight == fontWeight &&
+        other.fontFamily == fontFamily &&
+        other.letterSpacing == letterSpacing &&
+        other.scaler == scaler &&
+        other.direction == direction;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    text,
+    fontSize,
+    fontWeight,
+    fontFamily,
+    letterSpacing,
+    scaler,
+    direction,
+  );
+}
+
 bool _fits(BuildContext context, String text, TextStyle style, double width) {
-  final painter = TextPainter(
-    text: TextSpan(text: text, style: drawnTextStyle(context, style)),
-    textDirection: Directionality.of(context),
-    textScaler: MediaQuery.textScalerOf(context),
-    maxLines: 1,
-  )..layout();
-  final fits = painter.width <= width;
-  painter.dispose();
-  return fits;
+  final drawn = drawnTextStyle(context, style);
+  final direction = Directionality.of(context);
+  final scaler = MediaQuery.textScalerOf(context);
+  final key = _FitsKey(
+    text: text,
+    fontSize: drawn.fontSize,
+    fontWeight: drawn.fontWeight,
+    fontFamily: drawn.fontFamily,
+    letterSpacing: drawn.letterSpacing,
+    scaler: scaler,
+    direction: direction,
+  );
+  var measured = _fitsWidthCache.remove(key);
+  if (measured == null) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: drawn),
+      textDirection: direction,
+      textScaler: scaler,
+      maxLines: 1,
+    )..layout();
+    measured = painter.width;
+    painter.dispose();
+  }
+  _fitsWidthCache[key] = measured;
+  if (_fitsWidthCache.length > _kFitsCacheMax) {
+    _fitsWidthCache.remove(_fitsWidthCache.keys.first);
+  }
+  return measured <= width;
 }
 
 /// The event of the game on the board, and when its next round is.
@@ -748,7 +869,7 @@ class _Foot extends StatelessWidget {
                   ? 'Your favorite'
                   : today
                   ? 'With you since today'
-                  : 'With you since ${DateFormat(day.year == now.year ? 'MMM d' : 'MMM d, y').format(day)}',
+                  : 'With you since ${_formatShortDate(day, now)}',
               style: style,
             ),
           ),

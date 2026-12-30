@@ -189,92 +189,84 @@ class _NewsScreenState extends ConsumerState<NewsScreen> {
         color: colors.textPrimary,
         backgroundColor: colors.surface,
         onRefresh: _refresh,
-        child: CustomScrollView(
-          controller: _scroll,
-          physics: const AlwaysScrollableScrollPhysics(),
-          slivers: [
-            if (_items.isEmpty && !_loading)
-              SliverFillRemaining(
-                hasScrollBody: false,
-                child: _NewsMessage(
-                  title: _failed ? "Couldn't load news" : 'No news yet',
-                  detail: _failed
-                      ? 'Check your connection and try again.'
-                      : 'New stories will appear here. Pull down to refresh.',
-                  action: _failed ? _loadNext : null,
-                ),
-              )
-            else
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(hubGutter, 16, hubGutter, 0),
-                sliver: SliverLayoutBuilder(
-                  builder: (context, constraints) {
-                    final layout = _NewsGridLayout(
-                      constraints.crossAxisExtent,
-                      MediaQuery.textScalerOf(context),
-                    );
-                    _columns = layout.columns;
-                    _rowExtent = layout.height + layout.spacing;
-                    final side =
-                        (constraints.crossAxisExtent - layout.width) / 2;
-                    return SliverPadding(
-                      padding: EdgeInsets.symmetric(horizontal: side),
-                      sliver: SliverGrid.builder(
-                        // The first page loads into the same columns.
-                        itemCount: _items.isEmpty
-                            ? layout.columns * 2
-                            : _items.length,
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: layout.columns,
-                          crossAxisSpacing: layout.spacing,
-                          mainAxisSpacing: layout.spacing,
-                          mainAxisExtent: layout.height,
-                        ),
-                        itemBuilder: (context, index) => _items.isEmpty
-                            ? _NewsSkeleton(compact: layout.compact)
-                            : _NewsCard(
-                                key: ValueKey('news_card_${_items[index].key}'),
-                                news: _items[index],
-                                compact: layout.compact,
-                                heroTag: (_heroScope, _items[index].key),
-                                onTap: () => _open(index),
-                              ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-            if (_items.isNotEmpty)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    16,
-                    20,
-                    24 + MediaQuery.paddingOf(context).bottom,
-                  ),
-                  child: Center(
-                    child: _failed
-                        ? _NewsMessage(
-                            title: "Couldn't load more news",
-                            action: _loadNext,
-                          )
-                        : _hasMore
-                        ? TextButton(
-                            onPressed: _loading || _refreshing
-                                ? null
-                                : _loadNext,
-                            child: Text(
-                              _loading ? 'Loading news…' : 'More news',
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ),
-              ),
-          ],
+        // The columns depend on the width alone, so they are worked out here
+        // and not in a sliver, whose constraints change on every scroll frame.
+        child: LayoutBuilder(
+          builder: (context, box) => _grid(context, box.maxWidth),
         ),
       ),
+    );
+  }
+
+  Widget _grid(BuildContext context, double maxWidth) {
+    final extent = math.max(0.0, maxWidth - 2 * hubGutter);
+    final layout = _NewsGridLayout(extent, MediaQuery.textScalerOf(context));
+    _columns = layout.columns;
+    _rowExtent = layout.height + layout.spacing;
+    final side = hubGutter + (extent - layout.width) / 2;
+    return CustomScrollView(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        if (_items.isEmpty && !_loading)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _NewsMessage(
+              title: _failed ? "Couldn't load news" : 'No news yet',
+              detail: _failed
+                  ? 'Check your connection and try again.'
+                  : 'New stories will appear here. Pull down to refresh.',
+              action: _failed ? _loadNext : null,
+            ),
+          )
+        else
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(side, 16, side, 0),
+            sliver: SliverGrid.builder(
+              // The first page loads into the same columns.
+              itemCount: _items.isEmpty ? layout.columns * 2 : _items.length,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: layout.columns,
+                crossAxisSpacing: layout.spacing,
+                mainAxisSpacing: layout.spacing,
+                mainAxisExtent: layout.height,
+              ),
+              itemBuilder: (context, index) => _items.isEmpty
+                  ? _NewsSkeleton(compact: layout.compact)
+                  : _NewsCard(
+                      key: ValueKey('news_card_${_items[index].key}'),
+                      news: _items[index],
+                      compact: layout.compact,
+                      heroTag: (_heroScope, _items[index].key),
+                      onTap: () => _open(index),
+                    ),
+            ),
+          ),
+        if (_items.isNotEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                24 + MediaQuery.paddingOf(context).bottom,
+              ),
+              child: Center(
+                child: _failed
+                    ? _NewsMessage(
+                        title: "Couldn't load more news",
+                        action: _loadNext,
+                      )
+                    : _hasMore
+                    ? TextButton(
+                        onPressed: _loading || _refreshing ? null : _loadNext,
+                        child: Text(_loading ? 'Loading news…' : 'More news'),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

@@ -2618,15 +2618,21 @@ class _StoryCommentTextState extends State<_StoryCommentText> {
               }
               return false;
             },
-            child: SingleChildScrollView(
-              key: const ValueKey('story_annotation_scroll'),
-              controller: _scroll,
-              physics: const AlwaysScrollableScrollPhysics(
-                parent: ClampingScrollPhysics(),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: widget.children,
+            child: ScrollConfiguration(
+              behavior: ScrollConfiguration.of(
+                context,
+              ).copyWith(overscroll: false, scrollbars: false),
+              child: SingleChildScrollView(
+                key: const ValueKey('story_annotation_scroll'),
+                controller: _scroll,
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: ClampingScrollPhysics(),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: widget.children,
+                ),
               ),
             ),
           ),

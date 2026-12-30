@@ -1,17 +1,13 @@
-import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/group_event_match_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/round_header_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
+import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/widgets/positioned_list_scrollbar.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/group_event/widget/tour_loading_widget.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -45,45 +41,19 @@ class _GroupEventGamesTourContentBodyState
     extends ConsumerState<GroupEventGamesTourContentBody> {
   @override
   Widget build(BuildContext context) {
-    final groupedData = ref.watch(gamesTourGroupedProvider);
-    if (groupedData.isLoading) {
+    final layout = ref.watch(groupEventFlattenedLayoutProvider);
+    if (layout.isLoading) {
       return const TourLoadingWidget();
     }
-    final gamesByRound = groupedData.gamesByRound;
-    // Same rounds, same order as an individual event's Games list: a live
-    // round whose boards have no moves yet stays on screen.
-    final visibleRounds = ref.watch(gamesTourDisplayRoundsProvider);
-
-    if (visibleRounds.isEmpty) {
+    final entries = layout.entries;
+    if (entries.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    // Matchup grouping is this tab's visual order: boards render under their
-    // team-pair card, not interleaved by the flat Games-tab sort. The board
-    // switcher receives that same order so a swipe moves to the adjacent board
-    // of the same matchup instead of the next team's board (Trello #1158).
-    final groupedByRound = <String, Map<String, List<MatchWithComparison>>>{
-      for (final round in visibleRounds)
-        round.id: ref
-            .read(gamesTourContentProvider)
-            .getGroupHeader(
-              selectedRoundId: round.id,
-              gamesScreenModel: widget.gamesScreenModel.copyWith(
-                gamesTourModels:
-                    gamesByRound[round.id] ?? const <GamesTourModel>[],
-              ),
-              roundName: round.name,
-            ),
-    };
     final orderedGamesData = widget.gamesScreenModel.copyWith(
-      gamesTourModels: <GamesTourModel>[
-        for (final round in visibleRounds)
-          ...orderedGamesForTeamMatchups(groupedByRound[round.id]!),
-      ],
+      gamesTourModels: layout.orderedGames,
     );
-    final liveBatchKeyByGameId = buildGroupEventLiveBatchKeys(
-      orderedGamesData.gamesTourModels,
-    );
+    final isSearchMode = widget.gamesScreenModel.isSearchMode;
 
     // Get scroll controller and listener from provider
     final scopeId = ref.watch(gamesTourScrollScopeProvider);
@@ -94,98 +64,8 @@ class _GroupEventGamesTourContentBodyState
     final itemPositionsListener = ref
         .watch(gamesTourScrollProvider(scopeId).notifier)
         .itemPositionsListener;
-    final roundExpansionState = ref.watch(roundExpansionProvider);
 
-    return _buildAllRoundsView(
-      context,
-      visibleRounds,
-      gamesByRound,
-      groupedByRound,
-      orderedGamesData,
-      scrollController,
-      itemPositionsListener,
-      roundExpansionState,
-      liveBatchKeyByGameId,
-      allowStockfishFallback,
-      streamEnabled,
-      scopeId,
-    );
-  }
-
-  Widget _buildAllRoundsView(
-    BuildContext context,
-    List<GamesAppBarModel> visibleRounds,
-    Map<String, List<GamesTourModel>> gamesByRound,
-    Map<String, Map<String, List<MatchWithComparison>>> groupedByRound,
-    GamesScreenModel orderedGamesData,
-    ItemScrollController scrollController,
-    ItemPositionsListener itemPositionsListener,
-    Map<String, bool> roundExpansionState,
-    Map<String, LiveGamesBatchKey> liveBatchKeyByGameId,
-    bool allowStockfishFallback,
-    bool streamEnabled,
-    String scopeId,
-  ) {
-    // Build a flat list of all items with round tracking
-    final allItems = <_GroupEventItem>[];
-    // A search opens every round with a hit, as the board list does, so no
-    // hit hides in a folded round; the folds come back as it ends.
-    final isSearchMode = widget.gamesScreenModel.isSearchMode;
-
-    for (final round in visibleRounds) {
-      final roundGames = gamesByRound[round.id] ?? const <GamesTourModel>[];
-      final grouped = groupedByRound[round.id]!;
-
-      final isRoundExpanded =
-          isSearchMode || (roundExpansionState[round.id] ?? true);
-
-      // Add round header item
-      allItems.add(
-        _GroupEventItem(
-          roundId: round.id,
-          widget: RoundHeader(
-            round: round,
-            roundGames: roundGames,
-            isExpanded: isRoundExpanded,
-            onToggle: isSearchMode
-                ? null
-                : () {
-                    ref
-                        .read(roundExpansionProvider.notifier)
-                        .toggleRound(round.id);
-                  },
-          ),
-          isHeader: true,
-        ),
-      );
-
-      if (!isRoundExpanded) {
-        continue;
-      }
-
-      // Add all team matchup cards for this round
-      for (final header in grouped.keys) {
-        final gamesForTeam = grouped[header]!;
-        allItems.add(
-          _GroupEventItem(
-            roundId: round.id,
-            widget: GroupEventMatchCard(
-              roundTitle: header,
-              games: gamesForTeam,
-              gamesData: orderedGamesData,
-              gamesListViewMode: widget.gamesListViewMode,
-              onReturnFromChessboard: widget.onReturnFromChessboard,
-              liveBatchKeyByGameId: liveBatchKeyByGameId,
-              allowStockfishFallback: allowStockfishFallback,
-              streamEnabled: streamEnabled,
-            ),
-            isHeader: false,
-          ),
-        );
-      }
-    }
-
-    final listItemCount = allItems.length;
+    final listItemCount = entries.length;
     final start = listItemCount == 0
         ? null
         : widget.startAt?.clampedTo(listItemCount);
@@ -194,11 +74,12 @@ class _GroupEventGamesTourContentBodyState
       child: PositionedListScrollbar(
         itemPositionsListener: itemPositionsListener,
         itemScrollController: scrollController,
-        itemCount: listItemCount,
+        // Matches ScrollablePositionedList's trailing EventGamesListEnd spacer.
+        itemCount: listItemCount + 1,
         thumbWidth: 4.sp,
         padding: EdgeInsets.only(
           top: 0,
-          bottom: MediaQuery.of(context).viewPadding.bottom + 8.sp,
+          bottom: MediaQuery.viewPaddingOf(context).bottom + 8.sp,
         ),
         child: ScrollablePositionedList.builder(
           // The hits and every matchup are two lists: the hits start at
@@ -208,6 +89,7 @@ class _GroupEventGamesTourContentBodyState
           itemPositionsListener: itemPositionsListener,
           initialScrollIndex: start?.index ?? 0,
           initialAlignment: start?.alignment ?? 0,
+          minCacheExtent: listCacheExtentPixels(context),
           // The bottom is the last row's: [EventGamesListEnd].
           padding: EdgeInsets.only(left: 16.sp, right: 16.sp, top: 8.sp),
           // The matchups, then where the list ends.
@@ -216,37 +98,67 @@ class _GroupEventGamesTourContentBodyState
             // Clear of the floating buttons, giving way with them as the
             // search opens, as every Games list ends.
             if (index == listItemCount) return const EventGamesListEnd();
-            final item = allItems[index];
-            final isLastItem = index == listItemCount - 1;
-            final nextIsHeader = !isLastItem && allItems[index + 1].isHeader;
+            final entry = entries[index];
+            final nextEntry = index + 1 < listItemCount
+                ? entries[index + 1]
+                : null;
+            final nextIsRoundHeader = nextEntry is GroupEventRoundHeaderEntry;
 
-            // Apply beautiful UI spacing with visual hierarchy
-            EdgeInsets padding;
-            if (item.isHeader) {
-              // Round headers get more spacing below (16sp)
-              padding = EdgeInsets.only(bottom: 16.sp);
-            } else {
-              // Team cards: standard spacing (12sp), extra before next header (20sp)
-              padding = EdgeInsets.only(bottom: nextIsHeader ? 20.sp : 12.sp);
+            switch (entry) {
+              case GroupEventRoundHeaderEntry():
+                return Padding(
+                  padding: EdgeInsets.only(bottom: 16.sp),
+                  child: RoundHeader(
+                    round: entry.round,
+                    roundGames: entry.roundGames,
+                    isExpanded: entry.isExpanded,
+                    onToggle: isSearchMode
+                        ? null
+                        : () {
+                            ref
+                                .read(roundExpansionProvider.notifier)
+                                .toggleRound(entry.roundId);
+                          },
+                  ),
+                );
+              case GroupEventMatchHeaderEntry():
+                final double bottomGap;
+                if (entry.isExpanded && entry.games.isNotEmpty) {
+                  bottomGap = 10.h;
+                } else {
+                  bottomGap = nextIsRoundHeader ? 20.sp : 12.sp;
+                }
+                return Padding(
+                  padding: EdgeInsets.only(bottom: bottomGap),
+                  child: GroupEventMatchHeader(
+                    roundTitle: entry.roundTitle,
+                    games: entry.games,
+                    isExpanded: entry.isExpanded,
+                  ),
+                );
+              case GroupEventMatchBoardRowEntry():
+                final bottomGap = entry.isLastInMatch
+                    ? (nextIsRoundHeader ? 20.sp : 12.sp)
+                    : 0.0;
+                return Padding(
+                  padding: EdgeInsets.only(bottom: bottomGap),
+                  child: GroupEventMatchBoardRow(
+                    match1: entry.match1,
+                    match2: entry.match2,
+                    gamesData: orderedGamesData,
+                    gamesListViewMode: widget.gamesListViewMode,
+                    liveBatchKeyByGameId: layout.liveBatchKeyByGameId,
+                    isNamedMatch: entry.isNamedMatch,
+                    isLastInMatch: entry.isLastInMatch,
+                    allowStockfishFallback: allowStockfishFallback,
+                    streamEnabled: streamEnabled,
+                    onReturnFromChessboard: widget.onReturnFromChessboard,
+                  ),
+                );
             }
-
-            return Padding(padding: padding, child: item.widget);
           },
         ),
       ),
     );
   }
-}
-
-/// Helper class to track items with their round association
-class _GroupEventItem {
-  final String roundId;
-  final Widget widget;
-  final bool isHeader;
-
-  _GroupEventItem({
-    required this.roundId,
-    required this.widget,
-    required this.isHeader,
-  });
 }

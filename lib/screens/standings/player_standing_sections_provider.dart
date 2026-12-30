@@ -16,18 +16,38 @@ OfficialPlayerSection? selectedOfficialPlayerSection(
   return sections.first;
 }
 
+final _sectionNameSeparatorsRegex = RegExp(r'[,\.\s]+');
+
+String _normalizeSectionPlayerName(String name) =>
+    name.toLowerCase().replaceAll(_sectionNameSeparatorsRegex, ' ').trim();
+
 List<GamesTourModel> scopeOfficialSectionGames(
   OfficialPlayerSection section,
   List<GamesTourModel> games,
 ) {
-  bool contains(PlayerCard card) => section.players.any((player) {
-    if (card.fideId != null && player.fideId != null) {
-      return card.fideId == player.fideId;
+  final fideIds = <int>{};
+  final namesWithoutFideId = <String>{};
+  final allNormalizedNames = <String>{};
+  for (final player in section.players) {
+    final normalized = _normalizeSectionPlayerName(player.name);
+    allNormalizedNames.add(normalized);
+    if (player.fideId != null) {
+      fideIds.add(player.fideId!);
+    } else {
+      namesWithoutFideId.add(normalized);
     }
-    String normalize(String name) =>
-        name.toLowerCase().replaceAll(RegExp(r'[,\.\s]+'), ' ').trim();
-    return normalize(card.name) == normalize(player.name);
-  });
+  }
+  bool contains(PlayerCard card) {
+    if (card.fideId != null) {
+      if (fideIds.contains(card.fideId)) return true;
+      // Only fall back to name match against section entries that lacked a
+      // FIDE ID, matching the original pairwise semantics.
+      return namesWithoutFideId.isNotEmpty &&
+          namesWithoutFideId.contains(_normalizeSectionPlayerName(card.name));
+    }
+    return allNormalizedNames.contains(_normalizeSectionPlayerName(card.name));
+  }
+
   return games
       .where((game) => contains(game.whitePlayer) && contains(game.blackPlayer))
       .toList();

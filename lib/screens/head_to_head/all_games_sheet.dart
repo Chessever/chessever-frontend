@@ -62,6 +62,8 @@ Future<void> showHeadToHeadGames(
   );
 }
 
+final _month = DateFormat('MMM yyyy');
+
 class _GamesSheet extends StatelessWidget {
   const _GamesSheet({
     required this.pair,
@@ -77,10 +79,44 @@ class _GamesSheet extends StatelessWidget {
   final List<GamesTourModel> games;
   final int total;
 
+  static const _rowPadding = EdgeInsets.symmetric(horizontal: 18, vertical: 7);
+
+  static String _eventOf(GamesTourModel game) =>
+      discoveryShortEventName(
+        game.sectionName ??
+            (game.source == GameSource.gamebase ? game.tourSlug : null),
+      ) ??
+      '';
+
+  /// The height of a row: who won over the event. The same for every game, so
+  /// the list knows its length without building any of them.
+  double _rowHeight(BuildContext context) {
+    double line(TextStyle style) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: 'Draw',
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: 1,
+      )..layout();
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    final words =
+        line(AppTypography.textSmMedium) +
+        (games.any((game) => _eventOf(game).isNotEmpty)
+            ? line(AppTypography.textXsRegular)
+            : 0);
+    return (words + _rowPadding.vertical).ceilToDouble();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final month = DateFormat('MMM yyyy');
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxHeight: MediaQuery.sizeOf(context).height * .76,
@@ -89,6 +125,8 @@ class _GamesSheet extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
         child: PopupGlass(
           borderRadius: BorderRadius.circular(22),
+          // The list scrolls over it: live frost would be paid on every frame.
+          solid: true,
           tone: colors.surface,
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -114,56 +152,68 @@ class _GamesSheet extends StatelessWidget {
                 ),
               ),
               Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.only(bottom: 14),
-                  itemCount: games.length,
-                  itemBuilder: (context, index) {
-                    final game = games[index];
-                    final day = versusPlayedOn(game) ?? game.bucketDate;
-                    final aWhite = pair.a.holds(game.whitePlayer);
-                    final drawn = game.gameStatus == GameStatus.draw;
-                    final aWon =
-                        !drawn &&
-                        (game.gameStatus == GameStatus.whiteWins) == aWhite;
-                    final event =
-                        discoveryShortEventName(
-                          game.sectionName ??
-                              (game.source == GameSource.gamebase
-                                  ? game.tourSlug
-                                  : null),
-                        ) ??
-                        '';
-                    return InkWell(
-                      onTap: () => Navigator.of(context).pop(index),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 7,
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                child: Builder(
+                  builder: (context) {
+                    const foot = 14.0;
+                    final row = _rowHeight(context);
+                    return SizedBox(
+                      height: games.length * row + foot,
+                      child: ListView.builder(
+                        itemExtent: row,
+                        padding: const EdgeInsets.only(bottom: foot),
+                        itemCount: games.length,
+                        itemBuilder: (context, index) {
+                          final game = games[index];
+                          final day = versusPlayedOn(game) ?? game.bucketDate;
+                          final aWhite = pair.a.holds(game.whitePlayer);
+                          final drawn = game.gameStatus == GameStatus.draw;
+                          final aWon =
+                              !drawn &&
+                              (game.gameStatus == GameStatus.whiteWins) ==
+                                  aWhite;
+                          final event = _eventOf(game);
+                          return InkWell(
+                            onTap: () => Navigator.of(context).pop(index),
+                            child: Padding(
+                              padding: _rowPadding,
+                              child: Row(
                                 children: [
-                                  Text(
-                                    drawn
-                                        ? 'Draw'
-                                        : '${aWon ? names.$1 : names.$2} won',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: AppTypography.textSmMedium.copyWith(
-                                      color: drawn
-                                          ? colors.textSecondary
-                                          : colors.textPrimary,
+                                  Expanded(
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          drawn
+                                              ? 'Draw'
+                                              : '${aWon ? names.$1 : names.$2} won',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTypography.textSmMedium
+                                              .copyWith(
+                                                color: drawn
+                                                    ? colors.textSecondary
+                                                    : colors.textPrimary,
+                                              ),
+                                        ),
+                                        if (event.isNotEmpty)
+                                          Text(
+                                            event,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: AppTypography.textXsRegular
+                                                .copyWith(
+                                                  color: colors.textSecondary,
+                                                ),
+                                          ),
+                                      ],
                                     ),
                                   ),
-                                  if (event.isNotEmpty)
+                                  if (day != null)
                                     Text(
-                                      event,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
+                                      _month.format(day),
                                       style: AppTypography.textXsRegular
                                           .copyWith(
                                             color: colors.textSecondary,
@@ -172,15 +222,8 @@ class _GamesSheet extends StatelessWidget {
                                 ],
                               ),
                             ),
-                            if (day != null)
-                              Text(
-                                month.format(day),
-                                style: AppTypography.textXsRegular.copyWith(
-                                  color: colors.textSecondary,
-                                ),
-                              ),
-                          ],
-                        ),
+                          );
+                        },
                       ),
                     );
                   },

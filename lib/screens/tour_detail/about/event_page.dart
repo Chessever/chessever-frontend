@@ -55,6 +55,9 @@ class EventPage extends ConsumerStatefulWidget {
 
 class _EventPageState extends ConsumerState<EventPage>
     with SingleTickerProviderStateMixin {
+  static final DateFormat _fullDayFormat = DateFormat('EEEE, MMMM d');
+  static final DateFormat _shortDateFormat = DateFormat('MMM d');
+
   /// Which round the page is at. It follows the event until the reader moves
   /// the slider.
   late final AnimationController _at = AnimationController.unbounded(
@@ -486,7 +489,7 @@ class _EventPageState extends ConsumerState<EventPage>
               start == null ? 'Coming up' : 'Starts ${clock.away(start)}',
               [
                 if (days.isEmpty && start != null)
-                  '${DateFormat('EEEE, MMMM d').format(start.toLocal())}.',
+                  '${_fullDayFormat.format(start.toLocal())}.',
                 shape,
                 'The players aren’t known yet.',
               ].where((text) => text.isNotEmpty).join(' '),
@@ -546,7 +549,7 @@ class _EventPageState extends ConsumerState<EventPage>
       for (final round in day.rounds)
         if (round.startsAt case final at?) clock.time(at),
     }.toList();
-    final when = DateFormat('EEEE, MMMM d').format(day.date);
+    final when = _fullDayFormat.format(day.date);
     return starts.length > 3
         ? '$when, from ${starts.first}'
         : '$when at ${listText(starts)}';
@@ -618,9 +621,9 @@ class _EventPageState extends ConsumerState<EventPage>
                     i == 0 || i == timed.length - 1
                         ? sameDay
                               ? clock.time(step.startsAt!)
-                              : DateFormat(
-                                  'MMM d',
-                                ).format(step.startsAt!.toLocal())
+                              : _shortDateFormat.format(
+                                  step.startsAt!.toLocal(),
+                                )
                         : step.playoff
                         ? 'Playoff'
                         : step.name == 'Round ${step.number}'
@@ -629,10 +632,13 @@ class _EventPageState extends ConsumerState<EventPage>
                 ],
                 at: (_calendar ?? 0).toDouble(),
                 name: 'Round',
-                onScrub: (at) => setState(() => _calendar = at.round()),
+                onScrub: (at) {
+                  final next = at.round();
+                  if (next != _calendar) setState(() => _calendar = next);
+                },
                 onRelease: (stop) {
                   HapticFeedbackService.selection();
-                  setState(() => _calendar = stop);
+                  if (stop != _calendar) setState(() => _calendar = stop);
                 },
               ),
             ),
@@ -759,11 +765,17 @@ class _EventPageState extends ConsumerState<EventPage>
           if (wall < 1)
             raceOpacity >= 1
                 ? raceGround
-                : Opacity(opacity: raceOpacity, child: raceGround),
+                : FadeTransition(
+                    opacity: AlwaysStoppedAnimation<double>(raceOpacity),
+                    child: raceGround,
+                  ),
           if (wall > 0)
             IgnorePointer(
               ignoring: wall < 1,
-              child: Opacity(opacity: wall, child: _wall(loved)),
+              child: FadeTransition(
+                opacity: AlwaysStoppedAnimation<double>(wall),
+                child: RepaintBoundary(child: _wall(loved)),
+              ),
             ),
         ],
       ),
@@ -810,57 +822,55 @@ class _EventPageState extends ConsumerState<EventPage>
     final at = _at.value.clamp(1.0, last.toDouble());
     final step = at.round();
     final count = boards.games[step]?.length ?? 0;
-    return LayoutBuilder(
-      builder: (context, box) => _frame(
-        clearCorner: clearCorner,
-        words: boardsWords(
-          boards,
-          at: at,
-          over: _data.over,
-          nameOf: _data.event!.shortName,
-        ),
-        ground: BoardsGround(
-          boards: boards,
-          at: at,
-          nameOf: _data.event!.shortName,
-          isLoved: loved,
-          onGame: (game) {
-            _halt();
-            if (canOpenHeadToHead(game)) {
-              unawaited(HeadToHeadScreen.open(context, game));
-            } else {
-              unawaited(_watch(game, boards.games[step]!));
-            }
-          },
-        ),
-        caption: (
-          '$count board${count == 1 ? '' : 's'} in ',
-          boards.steps.steps
-                  .where((s) => s.number == step)
-                  .firstOrNull
-                  ?.inWords ??
-              'this round',
-        ),
-        action: (
-          'All boards',
-          () => widget.onOpenTab(TournamentDetailScreenMode.games),
-        ),
-        foot: last < 2
-            ? null
-            : _slider(
-                labels: [
-                  for (var i = 1; i <= last; i++)
-                    boards.steps.steps
-                                .where((s) => s.number == i)
-                                .firstOrNull
-                                ?.playoff ??
-                            false
-                        ? 'Playoff'
-                        : '$i',
-                ],
-                name: 'Round',
-              ),
+    return _frame(
+      clearCorner: clearCorner,
+      words: boardsWords(
+        boards,
+        at: at,
+        over: _data.over,
+        nameOf: _data.event!.shortName,
       ),
+      ground: BoardsGround(
+        boards: boards,
+        at: at,
+        nameOf: _data.event!.shortName,
+        isLoved: loved,
+        onGame: (game) {
+          _halt();
+          if (canOpenHeadToHead(game)) {
+            unawaited(HeadToHeadScreen.open(context, game));
+          } else {
+            unawaited(_watch(game, boards.games[step]!));
+          }
+        },
+      ),
+      caption: (
+        '$count board${count == 1 ? '' : 's'} in ',
+        boards.steps.steps
+                .where((s) => s.number == step)
+                .firstOrNull
+                ?.inWords ??
+            'this round',
+      ),
+      action: (
+        'All boards',
+        () => widget.onOpenTab(TournamentDetailScreenMode.games),
+      ),
+      foot: last < 2
+          ? null
+          : _slider(
+              labels: [
+                for (var i = 1; i <= last; i++)
+                  boards.steps.steps
+                              .where((s) => s.number == i)
+                              .firstOrNull
+                              ?.playoff ??
+                          false
+                      ? 'Playoff'
+                      : '$i',
+              ],
+              name: 'Round',
+            ),
     );
   }
 

@@ -29,6 +29,18 @@ class FavoritePlayersState {
       error: error ?? this.error,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is FavoritePlayersState &&
+        other.isLoading == isLoading &&
+        other.error == error &&
+        listEquals(other.players, players);
+  }
+
+  @override
+  int get hashCode => Object.hash(Object.hashAll(players), isLoading, error);
 }
 
 class FavoritePlayersNotifier
@@ -36,8 +48,12 @@ class FavoritePlayersNotifier
   FavoriteStandingsPlayerService get _favoritesService =>
       ref.read(favoriteStandingsPlayerService);
 
+  bool _alive = true;
+
   @override
   Future<FavoritePlayersState> build() async {
+    _alive = true;
+    ref.onDispose(() => _alive = false);
     return await _loadFavorites();
   }
 
@@ -63,6 +79,14 @@ class FavoritePlayersNotifier
     try {
       final favoritePlayers = await _favoritesService
           .fetchFavoritePlayersFromSupabase();
+      if (!_alive) return;
+      final current = state.valueOrNull;
+      if (current != null &&
+          !current.isLoading &&
+          current.error == null &&
+          listEquals(current.players, favoritePlayers)) {
+        return;
+      }
       state = AsyncValue.data(
         FavoritePlayersState(players: favoritePlayers, isLoading: false),
       );
@@ -179,7 +203,9 @@ class FavoritePlayersNotifier
   }
 
   Future<void> refreshFavorites() async {
-    state = const AsyncValue.loading();
+    state = const AsyncValue<FavoritePlayersState>.loading().copyWithPrevious(
+      state,
+    );
     state = await AsyncValue.guard(() => _loadFavorites());
   }
 
@@ -221,7 +247,9 @@ final favoritePlayersNotifierProvider =
 
 final filteredFavoritePlayersProvider = Provider.family
     .autoDispose<List<PlayerStandingModel>, String>((ref, query) {
-      final players = ref.watch(favoritePlayersNotifierProvider).value!.players;
+      final players =
+          ref.watch(favoritePlayersNotifierProvider).valueOrNull?.players ??
+          const <PlayerStandingModel>[];
 
       if (query.isEmpty) {
         return players;

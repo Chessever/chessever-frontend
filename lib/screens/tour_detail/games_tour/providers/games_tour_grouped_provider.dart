@@ -195,17 +195,16 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
             case final reference?)
           round.id: reference,
   };
-  // The synthetic stage row a selected-tour game belongs to.
-  String? stageRoundIdFor(GamesTourModel game) {
-    for (final stage in rounds) {
-      if (stage.sourceRoundIds.contains(game.roundId)) return stage.id;
+  final stageIdBySourceRoundId = <String, String>{};
+  for (final stage in rounds) {
+    for (final sourceId in stage.sourceRoundIds) {
+      stageIdBySourceRoundId.putIfAbsent(sourceId, () => stage.id);
     }
-    // Compatibility fallback for cached/legacy synthetic models that do not
-    // yet carry their source round ids.
-    return tourId == null
-        ? null
-        : roundSlugStageRoundId(tourId, game.roundSlug);
   }
+  // The synthetic stage row a selected-tour game belongs to.
+  String? stageRoundIdFor(GamesTourModel game) =>
+      stageIdBySourceRoundId[game.roundId] ??
+      (tourId == null ? null : roundSlugStageRoundId(tourId, game.roundSlug));
 
   final hasSiblingStageTours = stageReferences.values.any(
     (reference) => reference.isSiblingTour,
@@ -252,11 +251,16 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
       return false;
     }
 
+    final roundIds = {for (final round in rounds) round.id};
+    final defaultRoundId = rounds.firstOrNull?.id;
+
     for (final round in rounds) {
       ensureRoundEntry(round.id);
     }
 
     var representedSiblingIsLoading = false;
+    final modelsByStageRound = <String, List<GamesTourModel>>{};
+    final modelsByRound = <String, List<GamesTourModel>>{};
 
     if (isMultiStageKnockout && hasSiblingStageTours) {
       if (!searchMode) {
@@ -307,29 +311,30 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
       for (final game in models) {
         final roundId = stageRoundIdFor(game);
         if (roundId != null && gamesByRound.containsKey(roundId)) {
+          (modelsByStageRound[roundId] ??= <GamesTourModel>[]).add(game);
           addGameToRound(roundId, game);
         }
       }
     } else {
       for (final game in models) {
+        final targetRoundId = roundIds.contains(game.roundId)
+            ? game.roundId
+            : defaultRoundId;
+        if (targetRoundId != null) {
+          (modelsByRound[targetRoundId] ??= <GamesTourModel>[]).add(game);
+        }
         if (!isKnockoutTournament && !_shouldIncludeGame(displayMode, game)) {
           continue;
         }
-        final isGameInAnyRound = rounds.any((r) => r.id == game.roundId);
-        if (isGameInAnyRound) {
-          addGameToRound(game.roundId, game);
-        } else {
-          final defaultRound = rounds.firstOrNull;
-          if (defaultRound != null) {
-            addGameToRound(defaultRound.id, game);
-          }
+        if (targetRoundId != null) {
+          addGameToRound(targetRoundId, game);
         }
       }
     }
 
     // Named pairings never pass isEventBoardGameVisible until a move exists,
     // so a live round would otherwise keep only the boards that have already
-    // started — and a round with no moves yet would vanish entirely. Merge
+    // started, and a round with no moves yet would vanish entirely. Merge
     // resolved names into every open round, and mark the round pairing-only
     // only while it still has no played boards. Completed rounds are left
     // alone, "?" placeholders stay hidden, and multi-stage knockouts match
@@ -341,21 +346,22 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
       if (!hasSiblingStageTours) {
         for (final round in rounds) {
           ensureRoundEntry(round.id);
+          final stageModels =
+              modelsByStageRound[round.id] ?? const <GamesTourModel>[];
           final policy = namedPairingPolicyForKnockoutStage(
             round: round,
             isKnockoutTournament: isKnockoutTournament,
-            stageGames: () =>
-                models.where((game) => stageRoundIdFor(game) == round.id),
+            stageGames: () => stageModels,
           );
           final merge = resolveNamedPairingsForRound(
             roundStatus: policy.status,
-            allGames: models,
+            allGames: stageModels,
             roundId: round.id,
             knownRoundIds: const <String>{},
             defaultRoundId: null,
             alreadyVisibleGameIds: seenGameIdsPerRound[round.id]!,
             includeGame: policy.includeGame,
-            belongsToRound: (game) => stageRoundIdFor(game) == round.id,
+            belongsToRound: (_) => true,
           );
           for (final game in merge.gamesToAdd) {
             if (seenGameIdsPerRound[round.id]!.add(game.gameId)) {
@@ -368,13 +374,12 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
         }
       }
     } else {
-      final roundIds = {for (final round in rounds) round.id};
-      final defaultRoundId = rounds.firstOrNull?.id;
       for (final round in rounds) {
         ensureRoundEntry(round.id);
+        final roundModels = modelsByRound[round.id] ?? const <GamesTourModel>[];
         final merge = resolveNamedPairingsForRound(
           roundStatus: round.roundStatus,
-          allGames: models,
+          allGames: roundModels,
           roundId: round.id,
           knownRoundIds: roundIds,
           defaultRoundId: defaultRoundId,
@@ -415,10 +420,18 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
   }
 
   // Every knockout presentation reads full membership for its gate, score
-  // and order, even when the screen holds a filtered or paged slice.
-  final fullGamesByRound = isKnockoutTournament
-      ? groupRounds(knockoutState.allGames, searchMode: false).gamesByRound
-      : const <String, List<GamesTourModel>>{};
+  // and order, even when the screen holds a filtered or paged slice. When not
+  // searching and the screen holds the full tour, reuse [gamesByRound] to
+  // avoid grouping and parsing sibling stages a second time.
+  final fullGamesByRound = !isKnockoutTournament
+      ? const <String, List<GamesTourModel>>{}
+      : (!isSearchMode &&
+                allGamesScreenModel.length >= knockoutState.allGames.length
+            ? gamesByRound
+            : groupRounds(
+                knockoutState.allGames,
+                searchMode: false,
+              ).gamesByRound);
 
   // FALLBACK: during a round break the DB may not have the next round's
   // pairings yet (backend pairing sync disabled or lagging) even though
@@ -937,6 +950,13 @@ bool _hasPlayedPosition(GamesTourModel game) {
   return !_isInitialFen(fen);
 }
 
+final RegExp _pgnMoveNumberRe = RegExp(r'\b\d+\s*\.');
+final RegExp _pgnUciMoveRe = RegExp(
+  r'\b[a-h][1-8][a-h][1-8][qrbn]?\b',
+  caseSensitive: false,
+);
+final RegExp _whitespaceRe = RegExp(r'\s+');
+
 bool _pgnContainsMoves(String? pgn) {
   final text = pgn?.trim();
   if (text == null || text.isEmpty) return false;
@@ -945,14 +965,11 @@ bool _pgnContainsMoves(String? pgn) {
       .where((line) => !line.trimLeft().startsWith('['))
       .join(' ')
       .trim();
-  return RegExp(r'\b\d+\s*\.').hasMatch(withoutHeaders) ||
-      RegExp(
-        r'\b[a-h][1-8][a-h][1-8][qrbn]?\b',
-        caseSensitive: false,
-      ).hasMatch(withoutHeaders);
+  return _pgnMoveNumberRe.hasMatch(withoutHeaders) ||
+      _pgnUciMoveRe.hasMatch(withoutHeaders);
 }
 
 bool _isInitialFen(String fen) {
-  final board = fen.split(RegExp(r'\s+')).first;
+  final board = fen.split(_whitespaceRe).first;
   return board == 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR';
 }

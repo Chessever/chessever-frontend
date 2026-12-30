@@ -16,8 +16,10 @@ PlayerCard versusCard(VersusSide side) => PlayerCard(
 );
 
 /// What a side is called: the player's last name, as inside an event.
-String versusName(VersusSide side) =>
-    HeadToHeadEvent(const []).shortName(versusCard(side));
+String versusName(VersusSide side) => _noEvent.shortName(versusCard(side));
+
+/// Nobody else is on this page, so no surname is shared.
+final _noEvent = HeadToHeadEvent(const []);
 
 /// Both sides' names, in full where the two would read the same.
 (String, String) versusNames(VersusSide a, VersusSide b) {

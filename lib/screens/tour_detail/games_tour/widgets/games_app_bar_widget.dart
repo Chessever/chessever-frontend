@@ -10,6 +10,7 @@ import 'package:chessever2/screens/tour_detail/widgets/tournament_menu_button.da
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
@@ -138,14 +139,20 @@ class EventHeaderRow extends StatelessWidget {
             );
     }
     final inset = EventHeaderMetrics.middleInset(controls: reserveControls);
+    // Keep a constant row height across loading, normal (38.h) and pre-start
+    // (max(38.h, 40.0)) states even at elevated text scales.
+    final rowHeight = math.max(
+      SearchHeaderMetrics.rowHeight,
+      context.textExtent(math.max(40.h, 40.0)),
+    );
     return Stack(
       children: [
         // The row's width and height: the middle, centred on the screen
         // between equal insets.
         ConstrainedBox(
-          constraints: const BoxConstraints(
+          constraints: BoxConstraints(
             minWidth: double.infinity,
-            minHeight: SearchHeaderMetrics.rowHeight,
+            minHeight: rowHeight,
           ),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: inset),

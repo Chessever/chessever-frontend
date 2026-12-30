@@ -6,6 +6,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 /// A beautiful player avatar widget that displays a player's photo or
 /// falls back to stylized initials with a chess-themed gradient background.
@@ -193,6 +194,34 @@ class _ValidatedNetworkImage extends StatefulWidget {
 class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
   bool _imageValidated = false;
   bool _showFallback = false;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  @override
+  void didUpdateWidget(_ValidatedNetworkImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _detachStream();
+      _imageValidated = false;
+      _showFallback = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachStream();
+    super.dispose();
+  }
+
+  void _detachStream() {
+    final stream = _stream;
+    final listener = _listener;
+    _stream = null;
+    _listener = null;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -244,41 +273,53 @@ class _ValidatedNetworkImageState extends State<_ValidatedNetworkImage> {
     bottomInset: widget.bottomInset,
   );
 
-  Future<void> _validateImage(ImageProvider imageProvider) async {
+  void _validateImage(ImageProvider imageProvider) {
     _imageValidated = true;
+    _detachStream();
 
     try {
       final ImageStream stream = imageProvider.resolve(
         ImageConfiguration.empty,
       );
-      stream.addListener(
-        ImageStreamListener(
-          (ImageInfo info, bool synchronousCall) async {
-            final image = info.image;
-            final width = image.width;
-            final height = image.height;
+      final listener = ImageStreamListener(
+        (ImageInfo info, bool synchronousCall) {
+          final width = info.image.width;
+          final height = info.image.height;
+          info.dispose();
+          _detachStream();
 
-            // Very small images are placeholders
-            if (width < 10 || height < 10) {
-              _setFallback();
-              return;
-            }
-          },
-          onError: (exception, stackTrace) {
-            _setFallback();
-          },
-        ),
+          // Very small images are placeholders
+          if (width < 10 || height < 10) {
+            _setFallback(defer: synchronousCall);
+          }
+        },
+        onError: (exception, stackTrace) {
+          _detachStream();
+          _setFallback();
+        },
       );
-    } catch (e) {
-      // If we can't validate, keep showing the image
+      _stream = stream;
+      _listener = listener;
+      stream.addListener(listener);
+    } catch (_) {
+      _detachStream();
     }
   }
 
-  void _setFallback() {
-    if (mounted) {
-      setState(() {
-        _showFallback = true;
+  void _setFallback({bool defer = false}) {
+    if (!mounted || _showFallback) return;
+    final inBuild =
+        defer ||
+        SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks;
+    if (inBuild) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_showFallback) {
+          setState(() => _showFallback = true);
+        }
       });
+    } else {
+      setState(() => _showFallback = true);
     }
   }
 }
@@ -464,6 +505,34 @@ class _ValidatedNetworkImageCompactState
     extends State<_ValidatedNetworkImageCompact> {
   bool _imageValidated = false;
   bool _showFallback = false;
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+
+  @override
+  void didUpdateWidget(_ValidatedNetworkImageCompact oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.imageUrl != widget.imageUrl) {
+      _detachStream();
+      _imageValidated = false;
+      _showFallback = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachStream();
+    super.dispose();
+  }
+
+  void _detachStream() {
+    final stream = _stream;
+    final listener = _listener;
+    _stream = null;
+    _listener = null;
+    if (stream != null && listener != null) {
+      stream.removeListener(listener);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -523,41 +592,53 @@ class _ValidatedNetworkImageCompactState
     );
   }
 
-  Future<void> _validateImage(ImageProvider imageProvider) async {
+  void _validateImage(ImageProvider imageProvider) {
     _imageValidated = true;
+    _detachStream();
 
     try {
       final ImageStream stream = imageProvider.resolve(
         ImageConfiguration.empty,
       );
-      stream.addListener(
-        ImageStreamListener(
-          (ImageInfo info, bool synchronousCall) async {
-            final image = info.image;
-            final width = image.width;
-            final height = image.height;
+      final listener = ImageStreamListener(
+        (ImageInfo info, bool synchronousCall) {
+          final width = info.image.width;
+          final height = info.image.height;
+          info.dispose();
+          _detachStream();
 
-            // Very small images are placeholders
-            if (width < 10 || height < 10) {
-              _setFallback();
-              return;
-            }
-          },
-          onError: (exception, stackTrace) {
-            _setFallback();
-          },
-        ),
+          // Very small images are placeholders
+          if (width < 10 || height < 10) {
+            _setFallback(defer: synchronousCall);
+          }
+        },
+        onError: (exception, stackTrace) {
+          _detachStream();
+          _setFallback();
+        },
       );
-    } catch (e) {
-      // If we can't validate, keep showing the image
+      _stream = stream;
+      _listener = listener;
+      stream.addListener(listener);
+    } catch (_) {
+      _detachStream();
     }
   }
 
-  void _setFallback() {
-    if (mounted) {
-      setState(() {
-        _showFallback = true;
+  void _setFallback({bool defer = false}) {
+    if (!mounted || _showFallback) return;
+    final inBuild =
+        defer ||
+        SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks;
+    if (inBuild) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_showFallback) {
+          setState(() => _showFallback = true);
+        }
       });
+    } else {
+      setState(() => _showFallback = true);
     }
   }
 }

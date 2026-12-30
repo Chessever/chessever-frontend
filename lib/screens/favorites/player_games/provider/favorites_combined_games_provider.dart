@@ -779,12 +779,14 @@ class FavoritesCombinedGamesNotifier
     return bMaxRating.compareTo(aMaxRating);
   }
 
+  static final RegExp _roundNumberRegex = RegExp(
+    r'round[-_]?(\d+)',
+    caseSensitive: false,
+  );
+
   /// Extracts round number from round slug/id (e.g., "round-11" -> 11, "round7" -> 7)
   int _extractRoundNumber(String roundSlugOrId) {
-    final match = RegExp(
-      r'round[-_]?(\d+)',
-      caseSensitive: false,
-    ).firstMatch(roundSlugOrId);
+    final match = _roundNumberRegex.firstMatch(roundSlugOrId);
     if (match != null) {
       return int.tryParse(match.group(1)!) ?? 0;
     }

@@ -25,6 +25,7 @@ import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/screens/chessboard/widgets/context_pop_up_menu.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
@@ -98,7 +99,10 @@ class GameCard extends ConsumerWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onLongPress: () => _showContextMenu(context, ref),
-        child: _surface(context, allowStockfishFallback: allowStockfishFallback),
+        child: _surface(
+          context,
+          allowStockfishFallback: allowStockfishFallback,
+        ),
       ),
     );
   }
@@ -145,9 +149,8 @@ class GameCard extends ConsumerWidget {
       context: context,
       // The lifted copy never starts the engine: the list card already owns
       // any evaluation, and the copy only lives while the menu is open.
-      previewBuilder:
-          (previewContext) =>
-              _surface(previewContext, allowStockfishFallback: false),
+      previewBuilder: (previewContext) =>
+          _surface(previewContext, allowStockfishFallback: false),
       onPreviewTap: () {
         HapticFeedbackService.cardTap();
         onTap();
@@ -314,10 +317,7 @@ class GameCardFrame extends StatelessWidget {
           ),
         ],
       ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12.br),
-        child: child,
-      ),
+      child: child,
     );
   }
 
@@ -505,10 +505,9 @@ class _TopSection extends ConsumerWidget {
               won: whiteWon == null ? null : whiteWon == player1IsWhite,
               form: formOf(player1, isWhite: player1IsWhite),
               tourId: matchComparison.game.tourId,
-              pieceColor:
-                  showPieceColorMarks
-                      ? (player1IsWhite ? Side.white : Side.black)
-                      : null,
+              pieceColor: showPieceColorMarks
+                  ? (player1IsWhite ? Side.white : Side.black)
+                  : null,
             ),
           ),
           Expanded(
@@ -526,10 +525,9 @@ class _TopSection extends ConsumerWidget {
               atEnd: true,
               form: formOf(player2, isWhite: !player1IsWhite),
               tourId: matchComparison.game.tourId,
-              pieceColor:
-                  showPieceColorMarks
-                      ? (player1IsWhite ? Side.black : Side.white)
-                      : null,
+              pieceColor: showPieceColorMarks
+                  ? (player1IsWhite ? Side.black : Side.white)
+                  : null,
             ),
           ),
         ],
@@ -601,7 +599,9 @@ class _CenterContent extends ConsumerWidget {
     // No Spoilers also hides live evaluation. Keep a neutral live-state marker
     // so the card still communicates that moves and clocks are updating.
     if (hideSpoilers) {
-      return Center(child: StatusText(status: 'LIVE', color: context.colors.accentText));
+      return Center(
+        child: StatusText(status: 'LIVE', color: context.colors.accentText),
+      );
     }
 
     // A stored unfinished PGN is a recorded position, not a live broadcast.
@@ -618,16 +618,15 @@ class _CenterContent extends ConsumerWidget {
 
     // Show the eval progress bar
     return Center(
-      child:
-          matchWithComparison.comparison == MatchComparison.sameOrder
-              ? ChessProgressBar(
-                gamesTourModel: matchWithComparison.game,
-                allowStockfishFallback: allowStockfishFallback,
-              )
-              : ChessProgressBar.reversedMode(
-                gamesTourModel: matchWithComparison.game,
-                allowStockfishFallback: allowStockfishFallback,
-              ),
+      child: matchWithComparison.comparison == MatchComparison.sameOrder
+          ? ChessProgressBar(
+              gamesTourModel: matchWithComparison.game,
+              allowStockfishFallback: allowStockfishFallback,
+            )
+          : ChessProgressBar.reversedMode(
+              gamesTourModel: matchWithComparison.game,
+              allowStockfishFallback: allowStockfishFallback,
+            ),
     );
   }
 }
@@ -650,12 +649,10 @@ class _BottomSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final lastMoveWidget = Expanded(
-      child: _LastMoveNotation(
-        lastMove: matchComparison.game.lastMove,
-        fen: matchComparison.game.fen,
-        isPinned: isPinned,
-      ),
+    final lastMoveNotation = _LastMoveNotation(
+      lastMove: matchComparison.game.lastMove,
+      fen: matchComparison.game.fen,
+      isPinned: isPinned,
     );
     final pin = [
       if (isPinned) ...[const PinMark(), SizedBox(width: 6.w)],
@@ -677,7 +674,12 @@ class _BottomSection extends ConsumerWidget {
       if (finished != null) {
         return GameCardFrame.footerStrip(
           context,
-          child: Row(children: [...pin, Expanded(child: finished)]),
+          child: Row(
+            children: [
+              ...pin,
+              Expanded(child: finished),
+            ],
+          ),
         );
       }
       if (style.hideWhenMissing) return const SizedBox.shrink();
@@ -719,50 +721,154 @@ class _BottomSection extends ConsumerWidget {
                 ),
               ),
             ] else
-              lastMoveWidget,
+              Expanded(child: lastMoveNotation),
           ],
         ),
       );
     }
 
     final desiredClockWidth = _gameCardClockColumnWidth(context);
-    Widget clock(Side side, double width, {bool atEnd = false}) => SizedBox(
-      width: width,
-      child: _TimerWidget(
-        atEnd: atEnd,
-        turn: game.activePlayer == side,
-        time:
-            side == Side.white ? game.whiteTimeDisplay : game.blackTimeDisplay,
-        gamesTourModel: game,
-        isWhitePlayer: side == Side.white,
-      ),
+    Widget clock(Side side, {bool atEnd = false}) => _TimerWidget(
+      atEnd: atEnd,
+      turn: game.activePlayer == side,
+      time: side == Side.white ? game.whiteTimeDisplay : game.blackTimeDisplay,
+      gamesTourModel: game,
+      isWhitePlayer: side == Side.white,
     );
-    final leftSide =
-        matchComparison.comparison == MatchComparison.sameOrder
-            ? Side.white
-            : Side.black;
+    final leftSide = matchComparison.comparison == MatchComparison.sameOrder
+        ? Side.white
+        : Side.black;
     return GameCardFrame.footerStrip(
       context,
       // The two clock columns never take more than the strip: on a narrow
       // card at a large text size each holds half of it, and the last move
       // between them fades. No clock is scaled down.
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final clockWidth = math.min(
-            desiredClockWidth,
-            constraints.maxWidth / 2,
-          );
-          return Row(
-            children: [
-              clock(leftSide, clockWidth),
-              lastMoveWidget,
-              clock(leftSide.opposite, clockWidth, atEnd: true),
-            ],
-          );
-        },
+      child: _FooterClockRow(
+        desiredClockWidth: desiredClockWidth,
+        textDirection: Directionality.of(context),
+        children: [
+          clock(leftSide),
+          lastMoveNotation,
+          clock(leftSide.opposite, atEnd: true),
+        ],
       ),
     );
   }
+}
+
+/// Lays out `[startClock, middleNotation, endClock]` in a single render pass
+/// without a per-card [LayoutBuilder], clamping each clock column to half the
+/// available strip width.
+class _FooterClockRow extends MultiChildRenderObjectWidget {
+  const _FooterClockRow({
+    required this.desiredClockWidth,
+    required this.textDirection,
+    required super.children,
+  });
+
+  final double desiredClockWidth;
+  final TextDirection textDirection;
+
+  @override
+  _RenderFooterClockRow createRenderObject(BuildContext context) =>
+      _RenderFooterClockRow(desiredClockWidth, textDirection);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderFooterClockRow renderObject,
+  ) {
+    renderObject
+      ..desiredClockWidth = desiredClockWidth
+      ..textDirection = textDirection;
+  }
+}
+
+class _FooterClockParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderFooterClockRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _FooterClockParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _FooterClockParentData> {
+  _RenderFooterClockRow(this._desiredClockWidth, this._textDirection);
+
+  double _desiredClockWidth;
+  set desiredClockWidth(double value) {
+    if (_desiredClockWidth == value) return;
+    _desiredClockWidth = value;
+    markNeedsLayout();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _FooterClockParentData) {
+      child.parentData = _FooterClockParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final maxWidth = constraints.maxWidth;
+    final height = constraints.hasBoundedHeight
+        ? constraints.maxHeight
+        : constraints.minHeight;
+    final clockWidth = math.min(_desiredClockWidth, maxWidth / 2);
+    final middleWidth = math.max(0.0, maxWidth - clockWidth * 2);
+
+    final first = firstChild;
+    final middle = first == null ? null : childAfter(first);
+    final last = middle == null ? null : childAfter(middle);
+
+    final clockConstraints = BoxConstraints.tightFor(
+      width: clockWidth,
+      height: height,
+    );
+    final middleConstraints = BoxConstraints.tightFor(
+      width: middleWidth,
+      height: height,
+    );
+
+    final rtl = _textDirection == TextDirection.rtl;
+    if (first != null) {
+      first.layout(clockConstraints);
+      (first.parentData! as _FooterClockParentData).offset = Offset(
+        rtl ? clockWidth + middleWidth : 0,
+        0,
+      );
+    }
+    if (middle != null) {
+      middle.layout(middleConstraints);
+      (middle.parentData! as _FooterClockParentData).offset = Offset(
+        clockWidth,
+        0,
+      );
+    }
+    if (last != null) {
+      last.layout(clockConstraints);
+      (last.parentData! as _FooterClockParentData).offset = Offset(
+        rtl ? 0 : clockWidth + middleWidth,
+        0,
+      );
+    }
+
+    size = constraints.constrain(Size(maxWidth, height));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    defaultPaint(context, offset);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 /// What a finished game's strip leads with.
@@ -868,8 +974,7 @@ class FinishedGameFooter extends StatelessWidget {
       // id, so a short name such as "WCC2026" is still printed.
       final opaqueId =
           looksLikeOpaqueLibraryEventId(text) &&
-          (isId ||
-              (text.length >= 12 && !text.contains(RegExp(r'[-\s]'))));
+          (isId || (text.length >= 12 && !text.contains(RegExp(r'[-\s]'))));
       if (opaqueId) return null;
       // A broadcast slug that opens with two short numbers starts with its
       // time control ("3-0-thursday-..." is 3+0). Only a leading pair of a
@@ -977,10 +1082,9 @@ class _GamesRound extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final federationForFlag =
-        player.countryCode.trim().isNotEmpty
-            ? player.countryCode
-            : player.federation;
+    final federationForFlag = player.countryCode.trim().isNotEmpty
+        ? player.countryCode
+        : player.federation;
 
     final nameColor = GameCardFrame.ink(context);
     final ratingColor = GameCardFrame.detailInk(context);
@@ -1166,7 +1270,11 @@ class _PairRound extends StatelessWidget {
 /// not ornament: in match play a player's side of the card stays fixed, so
 /// this is where the colour is read.
 class PieceColorMark extends StatelessWidget {
-  const PieceColorMark({required this.side, required this.edgeColor, super.key});
+  const PieceColorMark({
+    required this.side,
+    required this.edgeColor,
+    super.key,
+  });
 
   final Side side;
 
@@ -1243,15 +1351,13 @@ class _TimerWidget extends StatelessWidget {
             (!isWhitePlayer && gamesTourModel.activePlayer == Side.black));
     final shouldHighlightClock = turn && isClockRunning;
 
-    final clockCentiseconds =
-        isWhitePlayer
-            ? gamesTourModel.whiteClockCentiseconds
-            : gamesTourModel.blackClockCentiseconds;
+    final clockCentiseconds = isWhitePlayer
+        ? gamesTourModel.whiteClockCentiseconds
+        : gamesTourModel.blackClockCentiseconds;
 
-    final clockSeconds =
-        isWhitePlayer
-            ? gamesTourModel.whiteClockSeconds
-            : gamesTourModel.blackClockSeconds;
+    final clockSeconds = isWhitePlayer
+        ? gamesTourModel.whiteClockSeconds
+        : gamesTourModel.blackClockSeconds;
 
     // No clock was published: the slot stays empty, never "--:--".
     if (clockSeconds == null && clockCentiseconds == 0) {
@@ -1267,18 +1373,16 @@ class _TimerWidget extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
           decoration: BoxDecoration(
-            color:
-                shouldHighlightClock
-                    ? kPrimaryColor.withValues(alpha: 0.1)
-                    : Colors.transparent,
+            color: shouldHighlightClock
+                ? kPrimaryColor.withValues(alpha: 0.1)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(4.br),
-            border:
-                shouldHighlightClock
-                    ? Border.all(
-                      color: context.colors.accentText.withValues(alpha: 0.4),
-                      width: 0.7,
-                    )
-                    : null,
+            border: shouldHighlightClock
+                ? Border.all(
+                    color: context.colors.accentText.withValues(alpha: 0.4),
+                    width: 0.7,
+                  )
+                : null,
           ),
           // Full size always: the column is sized for the widest clock
           // (_gameCardClockColumnWidth), so nothing shrinks to fit. Only when
@@ -1299,12 +1403,11 @@ class _TimerWidget extends StatelessWidget {
               isActive:
                   isClockRunning, // Clock frozen if game is effectively finished
               style: AppTypography.textXsMedium.copyWith(
-                color:
-                    isGameFinished
-                        ? context.colors.textPrimary
-                        : (shouldHighlightClock
-                            ? context.colors.accentText
-                            : context.colors.textPrimaryMuted),
+                color: isGameFinished
+                    ? context.colors.textPrimary
+                    : (shouldHighlightClock
+                          ? context.colors.accentText
+                          : context.colors.textPrimaryMuted),
               ),
             ),
           ),
@@ -1322,171 +1425,8 @@ class _LastMoveNotation extends StatelessWidget {
   });
 
   final bool isPinned;
-
   final String? lastMove;
   final String? fen;
-  static final RegExp _uciMovePattern = RegExp(
-    r'^[a-h][1-8][a-h][1-8][qrbn]?$',
-  );
-
-  /// Extracts move number and side from FEN
-  /// Returns (moveNumber, wasWhiteMove) or null if parsing fails
-  (int, bool)? _getMoveInfo() {
-    if (fen == null || fen!.isEmpty) return null;
-
-    try {
-      final parts = fen!.split(' ');
-      if (parts.length < 6) return null;
-
-      final sideToMove = parts[1]; // 'w' or 'b'
-      final fullmoveNumber = int.tryParse(parts[5]);
-
-      if (fullmoveNumber == null) return null;
-
-      // If it's black's turn, white just moved (use fullmove number)
-      // If it's white's turn, black just moved (use fullmove - 1)
-      if (sideToMove == 'b') {
-        return (fullmoveNumber, true); // White just moved
-      } else {
-        return (fullmoveNumber - 1, false); // Black just moved
-      }
-    } catch (e) {
-      return null;
-    }
-  }
-
-  /// Converts UCI move (like "b8e8") to SAN notation (like "Re8", "Nf3", etc.)
-  String? _convertUciToSan() {
-    final uci = lastMove?.trim().toLowerCase();
-    if (uci == null || uci.isEmpty) {
-      return null;
-    }
-
-    if (!_uciMovePattern.hasMatch(uci)) return null;
-
-    if (uci.length < 4) return null;
-
-    final fromSquare = uci.substring(0, 2);
-    final toSquare = uci.substring(2, 4);
-    final promotion = uci.length == 5 ? uci[4] : null;
-    final castlingSan = _castlingSan(fromSquare, toSquare);
-
-    // If FEN is not available, at least show the destination square
-    if (fen == null || fen!.isEmpty) return castlingSan ?? toSquare;
-
-    try {
-      // Parse the current FEN (position AFTER the move)
-      final currentSetup = Setup.parseFen(fen!);
-      final currentPosition = Chess.fromSetup(currentSetup);
-
-      if (castlingSan != null) {
-        return _withCheckSuffix(castlingSan, currentPosition);
-      }
-
-      // Parse destination square using dartchess
-      final move = Move.parse(uci);
-      if (move == null) {
-        // If Move.parse fails, just return destination square
-        return toSquare;
-      }
-
-      // Get the piece at the destination square in current position
-      final destSquare = move.to;
-      final piece = currentPosition.board.pieceAt(destSquare);
-
-      if (piece == null) {
-        // Move might have been a capture, just return destination
-        return toSquare;
-      }
-
-      // Format the move based on piece type
-      final pieceSymbol = _getPieceSymbol(piece.role);
-      final moveStr = StringBuffer();
-
-      // Add piece symbol (except for pawns)
-      if (piece.role != Role.pawn) {
-        moveStr.write(pieceSymbol);
-      }
-
-      // For pawn captures, include the file
-      if (piece.role == Role.pawn && fromSquare[0] != toSquare[0]) {
-        moveStr.write(fromSquare[0]); // from file letter
-        moveStr.write('x');
-      }
-
-      // Add destination square
-      moveStr.write(toSquare);
-
-      // Add promotion piece if any
-      if (promotion != null) {
-        moveStr.write('=');
-        moveStr.write(promotion.toUpperCase());
-      }
-
-      // Add check/checkmate symbols if needed
-      if (currentPosition.isCheckmate) {
-        moveStr.write('#');
-      } else if (currentPosition.isCheck) {
-        moveStr.write('+');
-      }
-
-      return moveStr.toString();
-    } catch (e) {
-      // If conversion fails, at least return the destination square
-      return castlingSan ?? toSquare;
-    }
-  }
-
-  String? _castlingSan(String fromSquare, String toSquare) {
-    final rank = switch (fromSquare) {
-      'e1' => '1',
-      'e8' => '8',
-      _ => null,
-    };
-    if (rank == null) return null;
-
-    if (toSquare == 'g$rank' || toSquare == 'h$rank') return 'O-O';
-    if (toSquare == 'c$rank' || toSquare == 'a$rank') return 'O-O-O';
-    return null;
-  }
-
-  String _withCheckSuffix(String san, Position position) {
-    if (position.isCheckmate) return '$san#';
-    if (position.isCheck) return '$san+';
-    return san;
-  }
-
-  String _getPieceSymbol(Role role) {
-    switch (role) {
-      case Role.king:
-        return 'K';
-      case Role.queen:
-        return 'Q';
-      case Role.rook:
-        return 'R';
-      case Role.bishop:
-        return 'B';
-      case Role.knight:
-        return 'N';
-      case Role.pawn:
-        return '';
-    }
-  }
-
-  /// Formats the move with move number (e.g., "49.Ba3" or "49...Ba3")
-  String _formatMoveWithNumber(String move) {
-    final moveInfo = _getMoveInfo();
-    if (moveInfo == null) return move;
-
-    final (moveNumber, wasWhiteMove) = moveInfo;
-    if (moveNumber <= 0) return move;
-
-    if (wasWhiteMove) {
-      return '$moveNumber.$move';
-    } else {
-      return '$moveNumber...$move';
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -1520,10 +1460,154 @@ class _LastMoveNotation extends StatelessWidget {
   }
 }
 
+final RegExp _uciMovePattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
+
+/// Extracts move number and side from FEN.
+/// Returns (moveNumber, wasWhiteMove) or null if parsing fails.
+(int, bool)? _moveInfoFromFen(String? fen) {
+  if (fen == null || fen.isEmpty) return null;
+
+  try {
+    final parts = fen.split(' ');
+    if (parts.length < 6) return null;
+
+    final sideToMove = parts[1]; // 'w' or 'b'
+    final fullmoveNumber = int.tryParse(parts[5]);
+
+    if (fullmoveNumber == null) return null;
+
+    if (sideToMove == 'b') {
+      return (fullmoveNumber, true); // White just moved
+    } else {
+      return (fullmoveNumber - 1, false); // Black just moved
+    }
+  } catch (e) {
+    return null;
+  }
+}
+
+/// Converts UCI move (like "b8e8") to SAN notation (like "Re8", "Nf3", etc.).
+String? _convertUciToSan(String? lastMove, String? fen) {
+  final uci = lastMove?.trim().toLowerCase();
+  if (uci == null || uci.isEmpty) {
+    return null;
+  }
+
+  if (!_uciMovePattern.hasMatch(uci)) return null;
+
+  if (uci.length < 4) return null;
+
+  final fromSquare = uci.substring(0, 2);
+  final toSquare = uci.substring(2, 4);
+  final promotion = uci.length == 5 ? uci[4] : null;
+  final castlingSan = _castlingSan(fromSquare, toSquare);
+
+  if (fen == null || fen.isEmpty) return castlingSan ?? toSquare;
+
+  try {
+    final currentSetup = Setup.parseFen(fen);
+    final currentPosition = Chess.fromSetup(currentSetup);
+
+    if (castlingSan != null) {
+      return _withCheckSuffix(castlingSan, currentPosition);
+    }
+
+    final move = Move.parse(uci);
+    if (move == null) {
+      return toSquare;
+    }
+
+    final destSquare = move.to;
+    final piece = currentPosition.board.pieceAt(destSquare);
+
+    if (piece == null) {
+      return toSquare;
+    }
+
+    final pieceSymbol = _pieceSymbol(piece.role);
+    final moveStr = StringBuffer();
+
+    if (piece.role != Role.pawn) {
+      moveStr.write(pieceSymbol);
+    }
+
+    if (piece.role == Role.pawn && fromSquare[0] != toSquare[0]) {
+      moveStr.write(fromSquare[0]);
+      moveStr.write('x');
+    }
+
+    moveStr.write(toSquare);
+
+    if (promotion != null) {
+      moveStr.write('=');
+      moveStr.write(promotion.toUpperCase());
+    }
+
+    if (currentPosition.isCheckmate) {
+      moveStr.write('#');
+    } else if (currentPosition.isCheck) {
+      moveStr.write('+');
+    }
+
+    return moveStr.toString();
+  } catch (e) {
+    return castlingSan ?? toSquare;
+  }
+}
+
+String? _castlingSan(String fromSquare, String toSquare) {
+  final rank = switch (fromSquare) {
+    'e1' => '1',
+    'e8' => '8',
+    _ => null,
+  };
+  if (rank == null) return null;
+
+  if (toSquare == 'g$rank' || toSquare == 'h$rank') return 'O-O';
+  if (toSquare == 'c$rank' || toSquare == 'a$rank') return 'O-O-O';
+  return null;
+}
+
+String _withCheckSuffix(String san, Position position) {
+  if (position.isCheckmate) return '$san#';
+  if (position.isCheck) return '$san+';
+  return san;
+}
+
+String _pieceSymbol(Role role) {
+  switch (role) {
+    case Role.king:
+      return 'K';
+    case Role.queen:
+      return 'Q';
+    case Role.rook:
+      return 'R';
+    case Role.bishop:
+      return 'B';
+    case Role.knight:
+      return 'N';
+    case Role.pawn:
+      return '';
+  }
+}
+
+String _formatMoveWithNumber(String move, String? fen) {
+  final moveInfo = _moveInfoFromFen(fen);
+  if (moveInfo == null) return move;
+
+  final (moveNumber, wasWhiteMove) = moveInfo;
+  if (moveNumber <= 0) return move;
+
+  if (wasWhiteMove) {
+    return '$moveNumber.$move';
+  } else {
+    return '$moveNumber...$move';
+  }
+}
+
 // Bounded memo cache. The displayed notation is a PURE function of
 // (lastMove, fen), so we cache it to keep the expensive FEN parse
-// (Setup.parseFen + Chess.fromSetup) off the scroll path — it would otherwise
-// run for every visible card on every rebuild/scroll frame.
+// (Setup.parseFen + Chess.fromSetup) off the scroll path.
 final Map<String, String?> _lastMoveNotationCache = <String, String?>{};
 const int _lastMoveNotationCacheCap = 4096;
 
@@ -1537,12 +1621,10 @@ String? formatGameCardLastMoveNotation({
     return cached;
   }
 
-  final notation = _LastMoveNotation(lastMove: lastMove, fen: fen);
-  final moveNotation = notation._convertUciToSan() ?? lastMove;
-  final String? result =
-      (moveNotation == null || moveNotation.isEmpty)
-          ? null
-          : notation._formatMoveWithNumber(moveNotation);
+  final moveNotation = _convertUciToSan(lastMove, fen) ?? lastMove;
+  final String? result = (moveNotation == null || moveNotation.isEmpty)
+      ? null
+      : _formatMoveWithNumber(moveNotation, fen);
 
   // Cheap FIFO eviction keeps the cache bounded across long live sessions.
   if (_lastMoveNotationCache.length >= _lastMoveNotationCacheCap) {
@@ -1587,6 +1669,7 @@ String _displayTextSupporter(MatchWithComparison game) {
 /// Motor-powered popup wrapper for smooth spring animations
 
 final Map<double, double> _clockColumnWidths = <double, double>{};
+const int _clockColumnWidthsCap = 16;
 bool _clockColumnWidthsWatchFonts = false;
 
 /// Width of both clock columns on a game card: the widest clock it can show
@@ -1604,25 +1687,28 @@ double _gameCardClockColumnWidth(BuildContext context) {
     _clockColumnWidthsWatchFonts = true;
     PaintingBinding.instance.systemFonts.addListener(_clockColumnWidths.clear);
   }
-  final textWidth =
-      _clockColumnWidths[fontSize] ??= () {
-        final painter = TextPainter(
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-          textScaler: scaler,
-        );
-        var widest = 0.0;
-        for (var digit = 0; digit <= 9; digit++) {
-          painter.text = TextSpan(
-            text: '$digit:$digit$digit:$digit$digit',
-            style: style,
-          );
-          painter.layout();
-          if (painter.width > widest) widest = painter.width;
-        }
-        painter.dispose();
-        return widest;
-      }();
+  var textWidth = _clockColumnWidths[fontSize];
+  if (textWidth == null) {
+    final painter = TextPainter(
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+      textScaler: scaler,
+    );
+    var widest = 0.0;
+    for (var digit = 0; digit <= 9; digit++) {
+      painter.text = TextSpan(
+        text: '$digit:$digit$digit:$digit$digit',
+        style: style,
+      );
+      painter.layout();
+      if (painter.width > widest) widest = painter.width;
+    }
+    painter.dispose();
+    if (_clockColumnWidths.length >= _clockColumnWidthsCap) {
+      _clockColumnWidths.remove(_clockColumnWidths.keys.first);
+    }
+    _clockColumnWidths[fontSize] = textWidth = widest;
+  }
   // _TimerWidget pads 6.w a side and may draw a 0.7 border.
   return math.max(60.w, textWidth.ceilToDouble() + 12.w + 2);
 }

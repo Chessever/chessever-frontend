@@ -17,6 +17,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/utils/favorite_limit_guard.dart';
 import 'package:chessever2/utils/transient_request_retry.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -30,7 +31,6 @@ import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_animate/flutter_animate.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/memorial_player.dart';
@@ -120,6 +120,7 @@ class WorldPlayersSearchNotifier
 
   final Ref _ref;
   static const int _pageSize = 30;
+  static final RegExp _multiSpaceRegex = RegExp(r'\s+');
   int _requestGeneration = 0;
 
   Future<void> _loadInitial() async {
@@ -188,7 +189,7 @@ class WorldPlayersSearchNotifier
         final normalized = player.name
             .toLowerCase()
             .replaceAll(',', ' ')
-            .replaceAll(RegExp(r'\s+'), ' ')
+            .replaceAll(_multiSpaceRegex, ' ')
             .trim();
         return 'name:$normalized';
       }
@@ -299,177 +300,176 @@ class WorldPlayersSearchNotifier
     await _fetchPlayers(isInitial: true);
   }
 
+  static const Map<String, String> _fideFedMap = {
+    'USA': 'US',
+    'RUS': 'RU',
+    'GER': 'DE',
+    'ENG': 'GB',
+    'NED': 'NL',
+    'SUI': 'CH',
+    'ESP': 'ES',
+    'FRA': 'FR',
+    'ITA': 'IT',
+    'CHN': 'CN',
+    'IND': 'IN',
+    'NOR': 'NO',
+    'POL': 'PL',
+    'UKR': 'UA',
+    'AZE': 'AZ',
+    'ARM': 'AM',
+    'GEO': 'GE',
+    'ISR': 'IL',
+    'TUR': 'TR',
+    'CZE': 'CZ',
+    'HUN': 'HU',
+    'SRB': 'RS',
+    'CRO': 'HR',
+    'SLO': 'SI',
+    'AUT': 'AT',
+    'BEL': 'BE',
+    'DEN': 'DK',
+    'SWE': 'SE',
+    'FIN': 'FI',
+    'GRE': 'GR',
+    'POR': 'PT',
+    'ARG': 'AR',
+    'BRA': 'BR',
+    'PER': 'PE',
+    'CUB': 'CU',
+    'MEX': 'MX',
+    'CAN': 'CA',
+    'AUS': 'AU',
+    'PHI': 'PH',
+    'VIE': 'VN',
+    'IRI': 'IR',
+    'KAZ': 'KZ',
+    'UZB': 'UZ',
+    'SGP': 'SG',
+    'MAS': 'MY',
+    'INA': 'ID',
+    'EGY': 'EG',
+    'RSA': 'ZA',
+    'LAT': 'LV',
+    'LTU': 'LT',
+    'EST': 'EE',
+    'BLR': 'BY',
+    'MDA': 'MD',
+    'ROU': 'RO',
+    'BUL': 'BG',
+    'SVK': 'SK',
+    'SCO': 'GB-SCT',
+    'WAL': 'GB-WLS',
+    'IRL': 'IE',
+    'ISL': 'IS',
+    'LUX': 'LU',
+    'MNC': 'MC',
+    'AND': 'AD',
+    'SYR': 'SY',
+    'JOR': 'JO',
+    'LBN': 'LB',
+    'IRQ': 'IQ',
+    'UAE': 'AE',
+    'KSA': 'SA',
+    'QAT': 'QA',
+    'KUW': 'KW',
+    'BRN': 'BH',
+    'PAK': 'PK',
+    'BAN': 'BD',
+    'SRI': 'LK',
+    'NEP': 'NP',
+    'AFG': 'AF',
+    'MGL': 'MN',
+    'JPN': 'JP',
+    'KOR': 'KR',
+    'TPE': 'TW',
+    'HKG': 'HK',
+    'MAC': 'MO',
+    'THA': 'TH',
+    'MYA': 'MM',
+    'LAO': 'LA',
+    'CAM': 'KH',
+    'BRU': 'BN',
+    'NZL': 'NZ',
+    'FIJ': 'FJ',
+    'PNG': 'PG',
+    'SOL': 'SB',
+    'NGR': 'NG',
+    'GHA': 'GH',
+    'KEN': 'KE',
+    'UGA': 'UG',
+    'TAN': 'TZ',
+    'ZAM': 'ZM',
+    'ZIM': 'ZW',
+    'BOT': 'BW',
+    'NAM': 'NA',
+    'MAD': 'MG',
+    'MRI': 'MU',
+    'SEY': 'SC',
+    'TUN': 'TN',
+    'ALG': 'DZ',
+    'MAR': 'MA',
+    'LBA': 'LY',
+    'SUD': 'SD',
+    'ETH': 'ET',
+    'SEN': 'SN',
+    'CIV': 'CI',
+    'CMR': 'CM',
+    'COD': 'CD',
+    'ANG': 'AO',
+    'MOZ': 'MZ',
+    'MLI': 'ML',
+    'BUR': 'BF',
+    'GAM': 'GM',
+    'MLT': 'MT',
+    'CYP': 'CY',
+    'BIH': 'BA',
+    'MKD': 'MK',
+    'MNE': 'ME',
+    'ALB': 'AL',
+    'KOS': 'XK',
+    'COL': 'CO',
+    'VEN': 'VE',
+    'ECU': 'EC',
+    'CHI': 'CL',
+    'PAR': 'PY',
+    'URU': 'UY',
+    'BOL': 'BO',
+    'GUA': 'GT',
+    'CRC': 'CR',
+    'PAN': 'PA',
+    'HON': 'HN',
+    'ESA': 'SV',
+    'NCA': 'NI',
+    'DOM': 'DO',
+    'PUR': 'PR',
+    'JAM': 'JM',
+    'TRI': 'TT',
+    'BAR': 'BB',
+    'HAI': 'HT',
+    'SUR': 'SR',
+    'GUY': 'GY',
+    'BER': 'BM',
+    'ARU': 'AW',
+    'ANT': 'AN',
+    'CAY': 'KY',
+    'BVI': 'VG',
+    'VIR': 'VI',
+    'BAH': 'BS',
+    'GUM': 'GU',
+    'SAM': 'WS',
+    'TGA': 'TO',
+    'VAN': 'VU',
+    'COK': 'CK',
+    'NCL': 'NC',
+    'PLE': 'PS',
+    'YEM': 'YE',
+    'OMA': 'OM',
+  };
+
   /// Convert FIDE federation code to ISO country code
   String _fideFedToCountryCode(String? fed) {
     if (fed == null || fed.isEmpty) return '';
-    // Most FIDE federation codes are already ISO 3166-1 alpha-3
-    // We need to map some special cases
-    final mapping = <String, String>{
-      'USA': 'US',
-      'RUS': 'RU',
-      'GER': 'DE',
-      'ENG': 'GB',
-      'NED': 'NL',
-      'SUI': 'CH',
-      'ESP': 'ES',
-      'FRA': 'FR',
-      'ITA': 'IT',
-      'CHN': 'CN',
-      'IND': 'IN',
-      'NOR': 'NO',
-      'POL': 'PL',
-      'UKR': 'UA',
-      'AZE': 'AZ',
-      'ARM': 'AM',
-      'GEO': 'GE',
-      'ISR': 'IL',
-      'TUR': 'TR',
-      'CZE': 'CZ',
-      'HUN': 'HU',
-      'SRB': 'RS',
-      'CRO': 'HR',
-      'SLO': 'SI',
-      'AUT': 'AT',
-      'BEL': 'BE',
-      'DEN': 'DK',
-      'SWE': 'SE',
-      'FIN': 'FI',
-      'GRE': 'GR',
-      'POR': 'PT',
-      'ARG': 'AR',
-      'BRA': 'BR',
-      'PER': 'PE',
-      'CUB': 'CU',
-      'MEX': 'MX',
-      'CAN': 'CA',
-      'AUS': 'AU',
-      'PHI': 'PH',
-      'VIE': 'VN',
-      'IRI': 'IR',
-      'KAZ': 'KZ',
-      'UZB': 'UZ',
-      'SGP': 'SG',
-      'MAS': 'MY',
-      'INA': 'ID',
-      'EGY': 'EG',
-      'RSA': 'ZA',
-      'LAT': 'LV',
-      'LTU': 'LT',
-      'EST': 'EE',
-      'BLR': 'BY',
-      'MDA': 'MD',
-      'ROU': 'RO',
-      'BUL': 'BG',
-      'SVK': 'SK',
-      'SCO': 'GB-SCT',
-      'WAL': 'GB-WLS',
-      'IRL': 'IE',
-      'ISL': 'IS',
-      'LUX': 'LU',
-      'MNC': 'MC',
-      'AND': 'AD',
-      'SYR': 'SY',
-      'JOR': 'JO',
-      'LBN': 'LB',
-      'IRQ': 'IQ',
-      'UAE': 'AE',
-      'KSA': 'SA',
-      'QAT': 'QA',
-      'KUW': 'KW',
-      'BRN': 'BH',
-      'PAK': 'PK',
-      'BAN': 'BD',
-      'SRI': 'LK',
-      'NEP': 'NP',
-      'AFG': 'AF',
-      'MGL': 'MN',
-      'JPN': 'JP',
-      'KOR': 'KR',
-      'TPE': 'TW',
-      'HKG': 'HK',
-      'MAC': 'MO',
-      'THA': 'TH',
-      'MYA': 'MM',
-      'LAO': 'LA',
-      'CAM': 'KH',
-      'BRU': 'BN',
-      'NZL': 'NZ',
-      'FIJ': 'FJ',
-      'PNG': 'PG',
-      'SOL': 'SB',
-      'NGR': 'NG',
-      'GHA': 'GH',
-      'KEN': 'KE',
-      'UGA': 'UG',
-      'TAN': 'TZ',
-      'ZAM': 'ZM',
-      'ZIM': 'ZW',
-      'BOT': 'BW',
-      'NAM': 'NA',
-      'MAD': 'MG',
-      'MRI': 'MU',
-      'SEY': 'SC',
-      'TUN': 'TN',
-      'ALG': 'DZ',
-      'MAR': 'MA',
-      'LBA': 'LY',
-      'SUD': 'SD',
-      'ETH': 'ET',
-      'SEN': 'SN',
-      'CIV': 'CI',
-      'CMR': 'CM',
-      'COD': 'CD',
-      'ANG': 'AO',
-      'MOZ': 'MZ',
-      'MLI': 'ML',
-      'BUR': 'BF',
-      'GAM': 'GM',
-      'MLT': 'MT',
-      'CYP': 'CY',
-      'BIH': 'BA',
-      'MKD': 'MK',
-      'MNE': 'ME',
-      'ALB': 'AL',
-      'KOS': 'XK',
-      'COL': 'CO',
-      'VEN': 'VE',
-      'ECU': 'EC',
-      'CHI': 'CL',
-      'PAR': 'PY',
-      'URU': 'UY',
-      'BOL': 'BO',
-      'GUA': 'GT',
-      'CRC': 'CR',
-      'PAN': 'PA',
-      'HON': 'HN',
-      'ESA': 'SV',
-      'NCA': 'NI',
-      'DOM': 'DO',
-      'PUR': 'PR',
-      'JAM': 'JM',
-      'TRI': 'TT',
-      'BAR': 'BB',
-      'HAI': 'HT',
-      'SUR': 'SR',
-      'GUY': 'GY',
-      'BER': 'BM',
-      'ARU': 'AW',
-      'ANT': 'AN',
-      'CAY': 'KY',
-      'BVI': 'VG',
-      'VIR': 'VI',
-      'BAH': 'BS',
-      'GUM': 'GU',
-      'SAM': 'WS',
-      'TGA': 'TO',
-      'VAN': 'VU',
-      'COK': 'CK',
-      'NCL': 'NC',
-      'PLE': 'PS',
-      'YEM': 'YE',
-      'OMA': 'OM',
-    };
-    return mapping[fed.toUpperCase()] ?? fed;
+    return _fideFedMap[fed.toUpperCase()] ?? fed;
   }
 }
 
@@ -565,6 +565,7 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
         onNotification: _onScrollMetrics,
         child: CustomScrollView(
           controller: _scrollController,
+          scrollCacheExtent: kListScrollCacheExtent,
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
@@ -652,6 +653,44 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
     // the reader's finger jumps as a page starts or lands.
     final showLoadingIndicator = players.isNotEmpty;
 
+    // Precompute O(1) lookup sets matching favoritePlayerMatchesIdentity
+    // semantics so each row avoids an O(F) linear scan over favorites.
+    final favMemorialIds = <String>{};
+    final favFideIdsAll = <String>{};
+    final favFideIdsWithoutMemorial = <String>{};
+    final favPlainNames = <String>{};
+    for (final favorite in favorites) {
+      final rawMemorial = favorite.metadata['memorialSourceIdentity'];
+      final trimmedMemorial = rawMemorial?.toString().trim();
+      final hasMemorial = trimmedMemorial != null && trimmedMemorial.isNotEmpty;
+      if (hasMemorial) {
+        favMemorialIds.add(trimmedMemorial.toLowerCase());
+      }
+      final fid = favorite.fideId;
+      if (fid != null && fid.isNotEmpty) {
+        favFideIdsAll.add(fid);
+        if (!hasMemorial) {
+          favFideIdsWithoutMemorial.add(fid);
+        }
+      }
+      if (rawMemorial == null) {
+        favPlainNames.add(favorite.playerName);
+      }
+    }
+
+    bool isPlayerFavorite(PlayerStandingModel player) {
+      final memorial = player.memorialSourceIdentity?.trim();
+      final fideId = usableFideId(player.fideId?.toString());
+      if (memorial != null && memorial.isNotEmpty) {
+        if (favMemorialIds.contains(memorial.toLowerCase())) return true;
+        return fideId != null && favFideIdsWithoutMemorial.contains(fideId);
+      }
+      if (fideId != null) {
+        return favFideIdsAll.contains(fideId);
+      }
+      return favPlainNames.contains(player.name);
+    }
+
     return SliverPadding(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 8.h),
       sliver: SliverList(
@@ -695,14 +734,7 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
           }
 
           final player = players[index];
-          final isFavorite = favorites.any(
-            (favorite) => favoritePlayerMatchesIdentity(
-              favorite,
-              fideId: player.fideId?.toString(),
-              playerName: player.name,
-              memorialSourceIdentity: player.memorialSourceIdentity,
-            ),
-          );
+          final isFavorite = isPlayerFavorite(player);
 
           // Long-press lifts the row into the shared focus menu.
           return LiftedRowMenu(
@@ -843,7 +875,7 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
           ),
         ],
       ),
-    ).animate().fadeIn(duration: 300.ms);
+    );
   }
 
   Widget _buildErrorState(String error) {
@@ -904,7 +936,7 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
           ),
         ],
       ),
-    ).animate().fadeIn(duration: 300.ms);
+    );
   }
 
   Widget _buildEmptyState() {
@@ -941,7 +973,7 @@ class _FavoritesPlayersTabState extends ConsumerState<FavoritesPlayersTab>
           ),
         ],
       ),
-    ).animate().fadeIn(duration: 300.ms).scale(begin: const Offset(0.95, 0.95));
+    );
   }
 
   /// The search's words matched no ranked player: said once, where the

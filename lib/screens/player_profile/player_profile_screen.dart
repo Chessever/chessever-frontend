@@ -350,13 +350,11 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   String? _currentGamebasePlayerId;
   int? _gamesTabCueCount;
 
-  /// The requested [PlayerProfileScreen.initialTab] until the shared tab
-  /// provider catches up. Providers cannot be written while the route builds,
-  /// so the first frame paints this tab and the provider follows post-frame.
-  PlayerProfileTab? _pendingInitialTab;
+  /// Route-local active tab so stacked profiles never desync each other's
+  /// tab switcher and PageController.
+  late PlayerProfileTab _selectedTab;
 
-  PlayerProfileTab get _currentTab =>
-      _pendingInitialTab ?? ref.read(_tabProvider);
+  PlayerProfileTab get _currentTab => _selectedTab;
 
   bool get _isMemorial =>
       widget.memorialSourceIdentity?.trim().isNotEmpty == true;
@@ -381,11 +379,6 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   bool get _accountOnly => widget.onlinePrepProfileId != null;
   bool _openedInitialPrepTree = false;
   bool _promptingPrepGames = false;
-  late final _accountTab = StateProvider.autoDispose<PlayerProfileTab>(
-    (ref) => PlayerProfileTab.about,
-  );
-  AutoDisposeStateProvider<PlayerProfileTab> get _tabProvider =>
-      _accountOnly ? _accountTab : selectedPlayerProfileTabProvider;
 
   List<PlayerProfileTab> get _availableTabs => _accountOnly
       ? const [PlayerProfileTab.about, PlayerProfileTab.games]
@@ -430,7 +423,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       _biography = initialBiography.valueOrNull;
       _biographyResolved = !initialBiography.isLoading;
     }
-    final storedTab = ref.read(_tabProvider);
+    final storedTab = _accountOnly
+        ? PlayerProfileTab.about
+        : ref.read(selectedPlayerProfileTabProvider);
     final requestedTab = playerProfileOpeningTab(
       widget.initialTab ?? storedTab,
       isMemorial: _isMemorial,
@@ -448,12 +443,12 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         !askForInitialGames && _availableTabs.contains(requestedTab)
         ? requestedTab
         : PlayerProfileTab.about;
-    if (initialTab != storedTab) {
-      _pendingInitialTab = initialTab;
+    _selectedTab = initialTab;
+    if (!_accountOnly && initialTab != storedTab) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final pending = _pendingInitialTab;
-        if (!mounted || pending == null) return;
-        ref.read(_tabProvider.notifier).state = pending;
+        if (!mounted) return;
+        ref.read(selectedPlayerProfileTabProvider.notifier).state =
+            _selectedTab;
       });
     }
     _pageController = PageController(
@@ -560,14 +555,19 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         _promptingPrepGames = false;
       }
     }
-    _pendingInitialTab = null;
     _tabTappedAt = DateTime.now();
     Telemetry.screenTab(context, 'player_${nextTab.name}', method: 'tap');
     _chrome.show();
-    ref.read(_tabProvider.notifier).state = nextTab;
-    if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
-      setState(() => _gamesTabCueCount = null);
+    setState(() {
+      _selectedTab = nextTab;
+      if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
+        _gamesTabCueCount = null;
+      }
+    });
+    if (!_accountOnly) {
+      ref.read(selectedPlayerProfileTabProvider.notifier).state = nextTab;
     }
+    _searchFollowTab(nextTab);
     _pageController.springTo(index, context: context);
   }
 
@@ -577,9 +577,8 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     if (index < 0 || index >= _availableTabs.length) return;
     final nextTab = _availableTabs[index];
     final currentTab = _currentTab;
-    _pendingInitialTab = null;
     if (_availableTabs.indexOf(currentTab) != index ||
-        ref.read(_tabProvider) != nextTab) {
+        _selectedTab != nextTab) {
       // A tap springs the pager through the pages between: not a swipe.
       final tappedAt = _tabTappedAt;
       if (tappedAt == null ||
@@ -588,9 +587,17 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         Telemetry.screenTab(context, 'player_${nextTab.name}', method: 'swipe');
       }
       _chrome.show();
-      ref.read(_tabProvider.notifier).state = nextTab;
-    }
-    if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
+      setState(() {
+        _selectedTab = nextTab;
+        if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
+          _gamesTabCueCount = null;
+        }
+      });
+      if (!_accountOnly) {
+        ref.read(selectedPlayerProfileTabProvider.notifier).state = nextTab;
+      }
+      _searchFollowTab(nextTab);
+    } else if (nextTab == PlayerProfileTab.games && _gamesTabCueCount != null) {
       setState(() => _gamesTabCueCount = null);
     }
   }
@@ -1038,9 +1045,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
   @override
   Widget build(BuildContext context) {
     inAppMessageRoutes.identify(context, 'player');
-    final watchedTab = ref.watch(_tabProvider);
-    if (_pendingInitialTab == watchedTab) _pendingInitialTab = null;
-    final selectedTab = _pendingInitialTab ?? watchedTab;
+    final selectedTab = _selectedTab;
     final activePlayerKey = PlayerProfileKey(
       fideId: widget.fideId,
       playerName: widget.playerName,
@@ -1095,26 +1100,28 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         resolvedTreeId != null ||
         widget.memorialSourceIdentity?.trim().isNotEmpty == true;
 
-    // Watch favorites to show correct state
-    final favoritesAsync = _accountOnly
-        ? null
-        : ref.watch(favoritePlayersProviderNew);
-    final isFavorite =
-        favoritesAsync?.maybeWhen(
-          data: (players) {
-            final fideId = widget.fideId?.toString();
-            return players.any(
-              (player) => favoritePlayerMatchesIdentity(
-                player,
-                fideId: fideId,
-                playerName: widget.playerName,
-                memorialSourceIdentity: widget.memorialSourceIdentity,
+    // Select only this player's favorite membership so starring/favoriting
+    // other players does not rebuild the whole profile route.
+    final isFavorite = _accountOnly
+        ? false
+        : ref.watch(
+            favoritePlayersProviderNew.select(
+              (favoritesAsync) => favoritesAsync.maybeWhen(
+                data: (players) {
+                  final fideId = widget.fideId?.toString();
+                  return players.any(
+                    (player) => favoritePlayerMatchesIdentity(
+                      player,
+                      fideId: fideId,
+                      playerName: widget.playerName,
+                      memorialSourceIdentity: widget.memorialSourceIdentity,
+                    ),
+                  );
+                },
+                orElse: () => false,
               ),
-            );
-          },
-          orElse: () => false,
-        ) ??
-        false;
+            ),
+          );
 
     final playerKey = PlayerProfileKey(
       fideId: widget.fideId,
@@ -1123,42 +1130,19 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       gamebasePlayerId: _currentGamebasePlayerId,
       memorialSourceIdentity: widget.memorialSourceIdentity,
     );
-    final gamesState = _accountOnly
-        ? null
-        : ref.watch(playerProfileGamesKeyProvider(playerKey));
-    final hasActiveFilter = gamesState?.hasActiveFilters ?? false;
+    final gamesMeta = _accountOnly
+        ? (hasActiveFilters: false, isLoading: false, isEmpty: true)
+        : ref.watch(
+            playerProfileGamesKeyProvider(playerKey).select(
+              (s) => (
+                hasActiveFilters: s.hasActiveFilters,
+                isLoading: s.isLoading,
+                isEmpty: s.allGames.isEmpty,
+              ),
+            ),
+          );
+    final hasActiveFilter = gamesMeta.hasActiveFilters;
 
-    var isTwicStatsLoading = false;
-    if (!_accountOnly && selectedTab == PlayerProfileTab.about) {
-      final allGamesStats = ref.watch(
-        twicPlayerStatsProvider(
-          TwicPlayerStatsRequest(
-            playerKey: playerKey,
-            scope: TwicStatsScope.allGames,
-          ),
-        ),
-      );
-      final openingStats = ref.watch(
-        twicPlayerStatsProvider(
-          TwicPlayerStatsRequest(
-            playerKey: playerKey,
-            scope: TwicStatsScope.filteredIgnoringEco,
-          ),
-        ),
-      );
-      final filteredStats = ref.watch(
-        twicPlayerStatsProvider(
-          TwicPlayerStatsRequest(
-            playerKey: playerKey,
-            scope: TwicStatsScope.filtered,
-          ),
-        ),
-      );
-      isTwicStatsLoading =
-          allGamesStats.isLoading ||
-          openingStats.isLoading ||
-          filteredStats.isLoading;
-    }
     final fideId = activePlayerKey.sourceFideId(activeProfile);
     final biographyAsync = fideId == null || _accountOnly || _isMemorial
         ? null
@@ -1287,22 +1271,14 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     // The whole list's first answer: the loading cards already say so, and
     // the line over them stood there as a lone dash.
     final firstGamesLoad =
-        gamesState != null &&
-        gamesState.isLoading &&
-        gamesState.allGames.isEmpty &&
-        !gamesState.hasActiveFilters;
-    final isTwicLoading =
         !_accountOnly &&
-        pool == null &&
-        !firstGamesLoad &&
-        (gamesState?.isLoading == true || isTwicStatsLoading);
+        gamesMeta.isLoading &&
+        gamesMeta.isEmpty &&
+        !gamesMeta.hasActiveFilters;
+    final gamesLoading =
+        !_accountOnly && pool == null && !firstGamesLoad && gamesMeta.isLoading;
     final streakFideId = _streakFideId;
 
-    // The field belongs to the Games tab, its words to the list.
-    ref.listen<PlayerProfileTab>(
-      _tabProvider,
-      (_, next) => _searchFollowTab(next),
-    );
     // The list cleared its search itself (No matching games, Clear Filters):
     // the field follows.
     if (!_accountOnly) {
@@ -1317,6 +1293,61 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         },
       );
     }
+
+    final Widget? gamesPinnedSourceBar = gamesSourceBar == null
+        ? null
+        : Padding(
+            padding: EdgeInsets.fromLTRB(
+              ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp),
+              8.h,
+              ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp),
+              6.h,
+            ),
+            child: Row(
+              // The menu sits level with the strip.
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(child: gamesSourceBar),
+                if (!_accountOnly && pool?.hasIndex == true)
+                  SizedBox(
+                    height: PrepSourceTabs.compactHeight(context),
+                    child: OverflowBox(
+                      maxHeight: double.infinity,
+                      fit: OverflowBoxFit.deferToChild,
+                      child: ValueListenableBuilder<int?>(
+                        valueListenable: _prepGamesController.shownCount,
+                        builder: (context, shown, child) => Visibility(
+                          visible: (shown ?? 0) > 0,
+                          maintainSize: true,
+                          maintainAnimation: true,
+                          maintainState: true,
+                          child: child!,
+                        ),
+                        child: CardMoreButton(
+                          vertical: true,
+                          color: context.colors.iconPrimary,
+                          actions: (_) => prepGamesMenu(_prepGamesController),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+    final Widget? aboutActionRow = showTree
+        ? _StudyOpeningPill(onTap: openTree)
+        : null;
+    final Widget? gamesActionRow = !_accountOnly && pool == null
+        ? _buildGamesActionButtons(
+            showStudyOpening: showTree,
+            onStudyOpening: openTree,
+            playerKey: activePlayerKey,
+            hasActiveFilter: hasActiveFilter,
+            knownTotalCount: twicSummaryAsync?.valueOrNull?.totalGames,
+          )
+        : (_accountOnly && showTree
+              ? _buildStudyOpeningRow(onTap: openTree)
+              : null);
 
     final scaffold = Scaffold(
       key: e2eKey(E2eIds.playerProfileRoot),
@@ -1482,83 +1513,22 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                             playerName: effectiveName,
                             growIn: true,
                           ),
-                        if (showTree &&
-                            (selectedTab == PlayerProfileTab.about ||
-                                (_accountOnly &&
-                                    selectedTab == PlayerProfileTab.games)))
-                          _buildStudyOpeningRow(onTap: openTree),
-                        if (!_accountOnly &&
-                            selectedTab == PlayerProfileTab.games &&
-                            pool == null)
-                          _buildGamesActionButtons(
-                            showStudyOpening: showTree,
-                            onStudyOpening: openTree,
-                            playerKey: activePlayerKey,
-                            hasActiveFilter: hasActiveFilter,
-                            knownTotalCount:
-                                twicSummaryAsync?.valueOrNull?.totalGames,
-                          ),
                       ],
                     ),
                   ),
 
-                  // The Games source bar stays when the header folds away,
-                  // so another account is one tap away at any depth.
-                  if (gamesSourceBar != null)
-                    // The tabs' gutter, so the bar starts and ends on their
-                    // edges.
-                    Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp),
-                        8.h,
-                        ResponsiveHelper.adaptive(phone: 20.sp, tablet: 32.sp),
-                        6.h,
-                      ),
-                      child: Row(
-                        // The menu sits level with the strip.
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: gamesSourceBar),
-                          if (!_accountOnly && pool?.hasIndex == true)
-                            // Only while the list shows games, the menu's
-                            // rows; its place is kept so the bar never
-                            // shifts.
-                            SizedBox(
-                              height: PrepSourceTabs.compactHeight(context),
-                              // Its 44dp target, centred on the strip.
-                              child: OverflowBox(
-                                maxHeight: double.infinity,
-                                fit: OverflowBoxFit.deferToChild,
-                                child: ValueListenableBuilder<int?>(
-                                  valueListenable:
-                                      _prepGamesController.shownCount,
-                                  builder: (context, shown, child) =>
-                                      Visibility(
-                                        visible: (shown ?? 0) > 0,
-                                        maintainSize: true,
-                                        maintainAnimation: true,
-                                        maintainState: true,
-                                        child: child!,
-                                      ),
-                                  child: CardMoreButton(
-                                    vertical: true,
-                                    color: context.colors.iconPrimary,
-                                    actions: (_) =>
-                                        prepGamesMenu(_prepGamesController),
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-
                   // Filter and loading line, right over the list under
                   // either header: where a TWIC query shows it working while
                   // the list it replaces stays on screen.
-                  _buildIndicatorBar(
+                  _ProfileIndicatorBar(
+                    playerKey: playerKey,
+                    watchTwicStats:
+                        !_accountOnly &&
+                        pool == null &&
+                        !firstGamesLoad &&
+                        selectedTab == PlayerProfileTab.about,
                     hasActiveFilter: pool == null && hasActiveFilter,
-                    isTwicLoading: isTwicLoading,
+                    isGamesLoading: gamesLoading,
                   ),
 
                   // Tab content
@@ -1566,6 +1536,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                     child: ScrollChromeRegion(
                       controller: _chrome,
                       child: _buildTabContent(
+                        selectedTab: selectedTab,
                         effectiveTitle: effectiveTitle,
                         effectiveFederation: effectiveFederation,
                         sourceFideId: fideId,
@@ -1574,6 +1545,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                         databasePool: databasePool,
                         databaseGameCount:
                             twicSummaryAsync?.valueOrNull?.totalGames,
+                        aboutActionRow: aboutActionRow,
+                        gamesActionRow: gamesActionRow,
+                        gamesPinnedSourceBar: gamesPinnedSourceBar,
                       ),
                     ),
                   ),
@@ -1934,75 +1908,17 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         currentSelection: _tabIndex(selectedTab),
         onSelectionChanged: _handleTabSelection,
         notifyOnReselect: true,
+        // Keep scroll mode stable across 3-vs-4 tab biography arrival at large
+        // text scale so SegmentedSwitcher never swaps layouts post-first-frame.
         isScrollable:
-            tabOptions.length > 3 &&
-            MediaQuery.textScalerOf(context).scale(14) > 18,
+            !_accountOnly && MediaQuery.textScalerOf(context).scale(14) > 18,
         visibleSegments: 3.3,
       ),
     );
   }
 
-  Widget _buildIndicatorBar({
-    required bool hasActiveFilter,
-    required bool isTwicLoading,
-  }) {
-    // The TWIC LinearProgressIndicator has an internal repeating animation
-    // that updates its Semantics node every frame. Combined with the extra
-    // semantic boundaries on tablet (Center + ConstrainedBox), this dirtied
-    // parent semantics mid-assembly and blocked everything below from
-    // rendering. Exclude from semantics + isolate paint.
-    return ExcludeSemantics(
-      child: RepaintBoundary(
-        child: SizedBox(
-          height: 2.h,
-          child: Stack(
-            children: [
-              // Filter active indicator bar
-              Positioned.fill(
-                child: SingleMotionBuilder(
-                  motion: const CupertinoMotion.snappy(),
-                  value: hasActiveFilter ? 1.0 : 0.0,
-                  active: !MediaQuery.disableAnimationsOf(context),
-                  builder: (context, barProgress, _) {
-                    if (barProgress < 0.01) return const SizedBox.shrink();
-                    return Container(
-                      height: 2.h * barProgress,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            kPrimaryColor.withValues(alpha: 0.0),
-                            kPrimaryColor.withValues(alpha: 0.8 * barProgress),
-                            kPrimaryColor.withValues(alpha: 0.8 * barProgress),
-                            kPrimaryColor.withValues(alpha: 0.0),
-                          ],
-                          stops: const [0.0, 0.2, 0.8, 1.0],
-                        ),
-                      ),
-                    );
-                  },
-                ),
-              ),
-              // A TWIC query on its way: the Games lists' quiet line
-              // (muted ink, in the gutters, no track), as every Games list
-              // reads a pending search.
-              Positioned.fill(
-                // Its own thickness, top-aligned in the strip, whatever the
-                // strip's scaled height: never a min above the max.
-                child: OverflowBox(
-                  alignment: Alignment.topCenter,
-                  minHeight: 0,
-                  maxHeight: GamesListRefetchLine.thickness,
-                  child: GamesListRefetchLine(active: isTwicLoading),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   Widget _buildTabContent({
+    required PlayerProfileTab selectedTab,
     String? effectiveTitle,
     String? effectiveFederation,
     required int? sourceFideId,
@@ -2010,6 +1926,9 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     Widget? sourcePicker,
     PlayerPrepPool? databasePool,
     int? databaseGameCount,
+    Widget? aboutActionRow,
+    Widget? gamesActionRow,
+    Widget? gamesPinnedSourceBar,
   }) {
     Widget? prepBody(
       PlayerPrepPool? active, {
@@ -2047,9 +1966,11 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         itemCount: _availableTabs.length,
         onPageChanged: _handlePageChanged,
         itemBuilder: (context, index) {
-          switch (_availableTabs[index]) {
+          final tab = _availableTabs[index];
+          final Widget page;
+          switch (tab) {
             case PlayerProfileTab.about:
-              return PlayerAboutTab(
+              page = PlayerAboutTab(
                 fideId: widget.fideId,
                 playerName: widget.playerName,
                 title: effectiveTitle,
@@ -2067,6 +1988,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                     ? prepBody(databasePool, games: false, databaseOnly: true)
                     : null,
                 sourcePicker: sourcePicker,
+                topActionRow: aboutActionRow,
                 onlineAccount:
                     pool?.account ??
                     (pool?.profile?.kind == PrepKind.mine
@@ -2077,17 +1999,37 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                 combinedSources: pool?.combined == true,
               );
             case PlayerProfileTab.games:
-              if (_accountOnly && pool == null) return const SizedBox.shrink();
-              return prepBody(pool, games: true) ??
-                  PlayerGamesTab(
+              if (_accountOnly && pool == null) {
+                page = const SizedBox.shrink();
+              } else {
+                final prepGames = prepBody(pool, games: true);
+                if (prepGames != null) {
+                  if (gamesPinnedSourceBar == null && gamesActionRow == null) {
+                    page = prepGames;
+                  } else {
+                    page = Column(
+                      children: [
+                        if (gamesActionRow != null) gamesActionRow,
+                        if (gamesPinnedSourceBar != null) gamesPinnedSourceBar,
+                        Expanded(child: prepGames),
+                      ],
+                    );
+                  }
+                } else {
+                  page = PlayerGamesTab(
                     fideId: widget.fideId,
                     playerName: widget.playerName,
                     dataSource: _source,
                     gamebasePlayerId: _currentGamebasePlayerId,
                     memorialSourceIdentity: widget.memorialSourceIdentity,
+                    isActiveTab: selectedTab == PlayerProfileTab.games,
+                    pinnedBar: gamesPinnedSourceBar,
+                    actionButtons: gamesActionRow,
                   );
+                }
+              }
             case PlayerProfileTab.events:
-              return PlayerEventsTab(
+              page = PlayerEventsTab(
                 pool: pool,
                 sourcePicker: sourcePicker,
                 fideId: widget.fideId,
@@ -2098,7 +2040,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
               );
             case PlayerProfileTab.biography:
               if (_isMemorial) {
-                return PlayerAboutTab(
+                page = PlayerAboutTab(
                   fideId: widget.fideId,
                   playerName: widget.playerName,
                   title: effectiveTitle,
@@ -2110,15 +2052,18 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                   onOpenGames: _openGames,
                   memorialStory: true,
                 );
+              } else {
+                final biography = _biography;
+                page = biography == null
+                    ? const SizedBox.shrink()
+                    : PlayerBiographyTab(
+                        biography: biography,
+                        title: effectiveTitle,
+                        fideId: sourceFideId,
+                      );
               }
-              final biography = _biography;
-              if (biography == null) return const SizedBox.shrink();
-              return PlayerBiographyTab(
-                biography: biography,
-                title: effectiveTitle,
-                fideId: sourceFideId,
-              );
           }
+          return TickerMode(enabled: tab == selectedTab, child: page);
         },
       ),
     );
@@ -2675,6 +2620,99 @@ class _ActionCardState extends State<_ActionCard> {
             ),
           );
         },
+      ),
+    );
+  }
+}
+
+/// Scoped loading + filter indicator strip so TWIC stats loading state
+/// transitions only repaint this 2dp bar instead of rebuilding the whole screen.
+class _ProfileIndicatorBar extends ConsumerWidget {
+  const _ProfileIndicatorBar({
+    required this.playerKey,
+    required this.watchTwicStats,
+    required this.hasActiveFilter,
+    required this.isGamesLoading,
+  });
+
+  final PlayerProfileKey playerKey;
+  final bool watchTwicStats;
+  final bool hasActiveFilter;
+  final bool isGamesLoading;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    var isTwicStatsLoading = false;
+    if (watchTwicStats) {
+      final allLoading = ref.watch(
+        twicPlayerStatsProvider(
+          TwicPlayerStatsRequest(
+            playerKey: playerKey,
+            scope: TwicStatsScope.allGames,
+          ),
+        ).select((a) => a.isLoading),
+      );
+      final openingLoading = ref.watch(
+        twicPlayerStatsProvider(
+          TwicPlayerStatsRequest(
+            playerKey: playerKey,
+            scope: TwicStatsScope.filteredIgnoringEco,
+          ),
+        ).select((a) => a.isLoading),
+      );
+      final filteredLoading = ref.watch(
+        twicPlayerStatsProvider(
+          TwicPlayerStatsRequest(
+            playerKey: playerKey,
+            scope: TwicStatsScope.filtered,
+          ),
+        ).select((a) => a.isLoading),
+      );
+      isTwicStatsLoading = allLoading || openingLoading || filteredLoading;
+    }
+    final isTwicLoading = isGamesLoading || isTwicStatsLoading;
+
+    return ExcludeSemantics(
+      child: RepaintBoundary(
+        child: SizedBox(
+          height: 2.h,
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: SingleMotionBuilder(
+                  motion: const CupertinoMotion.snappy(),
+                  value: hasActiveFilter ? 1.0 : 0.0,
+                  active: !MediaQuery.disableAnimationsOf(context),
+                  builder: (context, barProgress, _) {
+                    if (barProgress < 0.01) return const SizedBox.shrink();
+                    return Container(
+                      height: 2.h * barProgress,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            kPrimaryColor.withValues(alpha: 0.0),
+                            kPrimaryColor.withValues(alpha: 0.8 * barProgress),
+                            kPrimaryColor.withValues(alpha: 0.8 * barProgress),
+                            kPrimaryColor.withValues(alpha: 0.0),
+                          ],
+                          stops: const [0.0, 0.2, 0.8, 1.0],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Positioned.fill(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  minHeight: 0,
+                  maxHeight: GamesListRefetchLine.thickness,
+                  child: GamesListRefetchLine(active: isTwicLoading),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -1,37 +1,136 @@
 import 'dart:math' as math;
 
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/theme/app_theme.dart';
 import 'package:sprung/sprung.dart';
 
+/// Continuous scroll metrics derived from [ItemPositionsListener] positions.
+@immutable
+class PositionedListScrollMetrics {
+  const PositionedListScrollMetrics({
+    required this.canScroll,
+    required this.progress,
+    required this.visibleItems,
+    required this.lastItemExtent,
+  });
+
+  static const PositionedListScrollMetrics empty = PositionedListScrollMetrics(
+    canScroll: false,
+    progress: 0.0,
+    visibleItems: 1.0,
+    lastItemExtent: 0.2,
+  );
+
+  final bool canScroll;
+  final double progress;
+  final double visibleItems;
+  final double lastItemExtent;
+}
+
+/// Computes C0-continuous, strictly monotonic scroll metrics using
+/// `above / (above + below)` across heterogeneous item heights.
+PositionedListScrollMetrics computePositionedListScrollMetrics(
+  Iterable<ItemPosition> positions,
+  int itemCount,
+) {
+  if (itemCount <= 0) return PositionedListScrollMetrics.empty;
+
+  ItemPosition? first;
+  ItemPosition? last;
+  for (final position in positions) {
+    if (position.index < 0) continue;
+    if (first == null || position.index < first.index) first = position;
+    if (last == null || position.index > last.index) last = position;
+  }
+  if (first == null || last == null) return PositionedListScrollMetrics.empty;
+
+  final n = math.max(itemCount, last.index + 1);
+  const double eps = 1e-3;
+  final canScroll =
+      first.index > 0 ||
+      last.index < n - 1 ||
+      first.itemLeadingEdge < -eps ||
+      last.itemTrailingEdge > 1.0 + eps;
+
+  final firstExtent = first.itemTrailingEdge - first.itemLeadingEdge;
+  final firstHiddenAbove = firstExtent > 1e-6
+      ? (-first.itemLeadingEdge / firstExtent).clamp(0.0, 1.0)
+      : (first.itemLeadingEdge < 0.0 ? 1.0 : 0.0);
+
+  final lastExtent = last.itemTrailingEdge - last.itemLeadingEdge;
+  final lastHiddenBelow = lastExtent > 1e-6
+      ? ((last.itemTrailingEdge - 1.0) / lastExtent).clamp(0.0, 1.0)
+      : (last.itemTrailingEdge > 1.0 ? 1.0 : 0.0);
+
+  final above = first.index + firstHiddenAbove;
+  final below = (n - 1 - last.index) + lastHiddenBelow;
+  final span = above + below;
+  final progress = (!canScroll || span <= 1e-6)
+      ? 0.0
+      : (above / span).clamp(0.0, 1.0);
+  final visibleItems = (n - above - below).clamp(1.0, n.toDouble());
+  final clampedLastExtent = lastExtent.isFinite && lastExtent > 0
+      ? lastExtent.clamp(0.05, 0.95)
+      : 0.2;
+
+  return PositionedListScrollMetrics(
+    canScroll: canScroll,
+    progress: progress,
+    visibleItems: visibleItems,
+    lastItemExtent: clampedLastExtent,
+  );
+}
+
+/// Maps normalized drag [progress] to an anchor-safe `(index, alignment)` pair
+/// for [ItemScrollController.jumpTo], keeping `0.0 <= alignment <= 1.0`.
+({int index, double alignment}) computePositionedListDragTarget({
+  required double progress,
+  required int itemCount,
+  required double visibleItems,
+  required double lastItemExtent,
+}) {
+  if (itemCount <= 1) return (index: 0, alignment: 0.0);
+
+  final p = progress.clamp(0.0, 1.0);
+  final estVisible = visibleItems.clamp(1.0, itemCount.toDouble());
+  final estItemExtent = (1.0 / estVisible).clamp(0.02, 0.95);
+  final scrollableItems = math.max(0.0, itemCount - estVisible);
+
+  if (p <= 0.001 || scrollableItems <= 0.01) {
+    return (index: 0, alignment: 0.0);
+  }
+  if (p >= 0.999) {
+    return (
+      index: itemCount - 1,
+      alignment: (1.0 - lastItemExtent.clamp(0.05, 0.95)).clamp(0.0, 1.0),
+    );
+  }
+
+  final topFloat = p * scrollableItems;
+  final targetIndex = topFloat.ceil().clamp(0, itemCount - 1);
+  final targetAlignment = ((targetIndex - topFloat) * estItemExtent).clamp(
+    0.0,
+    1.0,
+  );
+  return (index: targetIndex, alignment: targetAlignment);
+}
+
+/// Returns a stable thumb height for [trackHeight] and [itemCount].
+/// Short tracks let the floor win so `clamp` never throws (CHESSEVER-1Q9).
+double computePositionedListThumbHeight(double trackHeight, int itemCount) {
+  if (trackHeight <= 0) return 0.0;
+  final minThumb = math.min(40.0, trackHeight);
+  final maxThumb = math.max(trackHeight * 0.30, minThumb);
+  final targetFraction = (6.0 / math.max(6, itemCount)).clamp(0.08, 0.30);
+  return (trackHeight * targetFraction).clamp(minThumb, maxThumb).toDouble();
+}
+
 /// A custom scrollbar widget that works with ScrollablePositionedList
-/// by tracking item positions to display scroll progress.
-///
-/// Features:
-/// - Drag to scroll through the list (tap disabled for visibility only)
-/// - Liquid drag feedback: thumb follows your finger instantly
-/// - Snappy spring animations using custom Sprung curves for dynamic feel
-/// - Visual feedback: thumb expands 2.5x when dragging with fast spring animation
-/// - Haptic feedback: mediumImpact on touch (immediate), lightImpact on release
-/// - Performance optimized with RepaintBoundary
-/// - 28pt touch target for comfortable interaction without accidental activation
-///
-/// Animation details:
-/// - Thumb expansion: 180ms with custom Sprung (snappy, responsive feel)
-/// - Position updates: Instant (Duration.zero) for liquid drag experience
-/// - Fade in/out: 200ms with Sprung.criticallyDamped
-///
-/// Haptic feedback:
-/// - On touch: HapticFeedback.mediumImpact() (immediate confirmation)
-/// - On release: HapticFeedback.lightImpact() (subtle release feedback)
-///
-/// Performance characteristics:
-/// - Uses existing ItemPositionsListener (no additional subscriptions)
-/// - RepaintBoundary isolates scrollbar repaints from list
-/// - Minimal overhead: <1% performance impact
+/// by tracking item positions continuously with zero setState on scroll.
 class PositionedListScrollbar extends StatefulWidget {
   final Widget child;
   final ItemPositionsListener itemPositionsListener;
@@ -41,8 +140,8 @@ class PositionedListScrollbar extends StatefulWidget {
   final Color? thumbColor;
   final Color? trackColor;
   final double? trackBorderRadius;
-  final EdgeInsets? padding;
   final Duration fadeDuration;
+  final EdgeInsets? padding;
 
   const PositionedListScrollbar({
     super.key,
@@ -54,8 +153,8 @@ class PositionedListScrollbar extends StatefulWidget {
     this.thumbColor,
     this.trackColor,
     this.trackBorderRadius,
-    this.padding,
     this.fadeDuration = const Duration(milliseconds: 200),
+    this.padding,
   });
 
   @override
@@ -65,184 +164,234 @@ class PositionedListScrollbar extends StatefulWidget {
 
 class _PositionedListScrollbarState extends State<PositionedListScrollbar> {
   double _scrollProgress = 0.0;
-  double _dragProgress = 0.0; // Separate progress for drag position
-  bool _isVisible = false;
-  bool _isDragging = false;
+  PositionedListScrollMetrics _lastMetrics = PositionedListScrollMetrics.empty;
+
+  final ValueNotifier<double> _thumb = ValueNotifier<double>(0.0);
+  final ValueNotifier<bool> _visible = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> _dragging = ValueNotifier<bool>(false);
+
+  double _dragGrabOffset = 0.0;
+  double _dragVisibleItems = 1.0;
+  double _dragLastItemExtent = 0.2;
+  int? _lastJumpIndex;
+  double? _lastJumpAlignment;
 
   @override
   void initState() {
     super.initState();
     widget.itemPositionsListener.itemPositions.addListener(_updateScrollbar);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollbar());
+  }
+
+  @override
+  void didUpdateWidget(PositionedListScrollbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final was = oldWidget.itemPositionsListener.itemPositions;
+    final now = widget.itemPositionsListener.itemPositions;
+    if (!identical(was, now)) {
+      was.removeListener(_updateScrollbar);
+      now.addListener(_updateScrollbar);
+    }
+    if (!identical(was, now) || oldWidget.itemCount != widget.itemCount) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _updateScrollbar());
+    }
   }
 
   @override
   void dispose() {
     widget.itemPositionsListener.itemPositions.removeListener(_updateScrollbar);
+    _thumb.dispose();
+    _visible.dispose();
+    _dragging.dispose();
     super.dispose();
   }
 
   void _updateScrollbar() {
-    final positions = widget.itemPositionsListener.itemPositions.value;
-    if (positions.isEmpty || widget.itemCount == 0) {
-      if (mounted && _isVisible) {
-        setState(() {
-          _isVisible = false;
-        });
-      }
-      return;
-    }
-
-    // Calculate scroll progress based on the first visible item
-    final visibleItems = positions.where(
-      (position) => position.itemLeadingEdge >= 0,
+    if (!mounted) return;
+    final metrics = computePositionedListScrollMetrics(
+      widget.itemPositionsListener.itemPositions.value,
+      widget.itemCount,
     );
-
-    // Guard against empty filtered collection (tablet layout edge case)
-    if (visibleItems.isEmpty) {
-      // Fallback: use any position if available
-      if (positions.isEmpty) return;
-      final fallbackItem = positions.reduce(
-        (current, next) => current.index < next.index ? current : next,
-      );
-      final fallbackProgress =
-          fallbackItem.index / (widget.itemCount - 1).clamp(1, double.infinity);
-      if (mounted) {
-        setState(() {
-          _scrollProgress = fallbackProgress.clamp(0.0, 1.0);
-          _isVisible = widget.itemCount > 0;
-        });
-      }
-      return;
+    _lastMetrics = metrics;
+    _scrollProgress = metrics.progress;
+    if (_visible.value != metrics.canScroll) {
+      _visible.value = metrics.canScroll;
     }
-
-    final firstItem = visibleItems.reduce(
-      (current, next) => current.index < next.index ? current : next,
-    );
-
-    final progress =
-        firstItem.index / (widget.itemCount - 1).clamp(1, double.infinity);
-
-    if (mounted) {
-      setState(() {
-        _scrollProgress = progress.clamp(0.0, 1.0);
-        _isVisible = widget.itemCount > 0;
-      });
+    if (!_dragging.value && (_thumb.value - _scrollProgress).abs() > 1e-6) {
+      _thumb.value = _scrollProgress;
     }
   }
 
-  void _handleDragStart(DragStartDetails details) {
-    if (widget.itemCount <= 1) return;
+  void _handleDragStart(
+    DragStartDetails details,
+    double trackHeight,
+    double thumbHeight,
+  ) {
+    final maxThumbOffset = math.max(0.0, trackHeight - thumbHeight);
+    if (widget.itemCount <= 1 || !_visible.value || maxThumbOffset <= 1e-6) {
+      return;
+    }
 
-    // Immediate haptic feedback on touch - user feels it right away!
     HapticFeedback.mediumImpact();
 
-    setState(() {
-      _isDragging = true;
-    });
+    final localY = details.localPosition.dy;
+    final thumbTop = _thumb.value * maxThumbOffset;
+    final touchedThumb = localY >= thumbTop && localY <= thumbTop + thumbHeight;
+    _dragGrabOffset = touchedThumb ? (localY - thumbTop) : (thumbHeight / 2.0);
+    _dragVisibleItems = _lastMetrics.visibleItems;
+    _dragLastItemExtent = _lastMetrics.lastItemExtent;
+    _lastJumpIndex = null;
+    _lastJumpAlignment = null;
+    _dragging.value = true;
+
+    if (!touchedThumb) {
+      _handleDragUpdate(localY, trackHeight, thumbHeight);
+    }
   }
 
-  void _handleDragUpdate(double localY, double trackHeight) {
-    if (widget.itemCount <= 1) return;
+  void _handleDragUpdate(
+    double localY,
+    double trackHeight,
+    double thumbHeight,
+  ) {
+    final maxThumbOffset = math.max(0.0, trackHeight - thumbHeight);
+    if (!_dragging.value || widget.itemCount <= 1 || maxThumbOffset <= 1e-6) {
+      return;
+    }
 
-    // Calculate progress based on drag position
-    final progress = (localY / trackHeight).clamp(0.0, 1.0);
+    final progress = ((localY - _dragGrabOffset) / maxThumbOffset).clamp(
+      0.0,
+      1.0,
+    );
+    _thumb.value = progress;
 
-    // Update drag progress immediately for liquid feedback
-    setState(() {
-      _dragProgress = progress;
-    });
-
-    // Convert progress to item index
-    final targetIndex = (progress * (widget.itemCount - 1)).round();
-
-    // Scroll to the target item with no animation for instant feedback
-    widget.itemScrollController.jumpTo(index: targetIndex);
+    if (!widget.itemScrollController.isAttached) return;
+    final target = computePositionedListDragTarget(
+      progress: progress,
+      itemCount: widget.itemCount,
+      visibleItems: _dragVisibleItems,
+      lastItemExtent: _dragLastItemExtent,
+    );
+    if (target.index == _lastJumpIndex &&
+        _lastJumpAlignment != null &&
+        (target.alignment - _lastJumpAlignment!).abs() < 0.005) {
+      return;
+    }
+    _lastJumpIndex = target.index;
+    _lastJumpAlignment = target.alignment;
+    widget.itemScrollController.jumpTo(
+      index: target.index,
+      alignment: target.alignment,
+    );
   }
 
   void _handleDragEnd() {
-    // Subtle feedback on release
+    if (!_dragging.value) return;
     HapticFeedback.lightImpact();
-
-    setState(() {
-      _isDragging = false;
-    });
+    _dragging.value = false;
+    _lastJumpIndex = null;
+    _lastJumpAlignment = null;
+    _updateScrollbar();
   }
 
   @override
   Widget build(BuildContext context) {
-    // Expanded tap area for better mobile UX (balanced to avoid accidental activation)
     const double tapAreaWidth = 28.0;
 
     return Stack(
       children: [
         widget.child,
-        if (_isVisible)
-          Positioned(
-            right: 0,
-            top: widget.padding?.top ?? 0,
-            bottom: widget.padding?.bottom ?? 0,
-            width: tapAreaWidth,
-            child: RepaintBoundary(
-              child: AnimatedOpacity(
-                opacity: _isVisible ? 1.0 : 0.0,
-                duration: widget.fadeDuration,
-                curve: Sprung.criticallyDamped,
-                child: GestureDetector(
-                  // Only drag is enabled - tap removed for track visibility only
-                  onVerticalDragStart: _handleDragStart,
-                  onVerticalDragUpdate: (details) {
-                    final RenderBox box =
-                        context.findRenderObject() as RenderBox;
-                    final localY = details.localPosition.dy;
-                    final trackHeight = box.size.height;
-                    _handleDragUpdate(localY, trackHeight);
-                  },
-                  onVerticalDragEnd: (_) => _handleDragEnd(),
-                  behavior: HitTestBehavior.opaque,
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        right: (widget.padding?.right ?? 0) + 2,
-                      ),
-                      child: _ScrollbarThumb(
-                        scrollProgress:
-                            _isDragging ? _dragProgress : _scrollProgress,
-                        thumbWidth: widget.thumbWidth,
-                        // A draggable thumb: cyan is ~1.7:1 on paper, so
-                        // light draws it in accent-text teal.
-                        thumbColor:
-                            widget.thumbColor ??
-                            // At rest it only says where the reader is, so it
-                            // stays out of the games' way; held, it lights up.
-                            (!_isDragging
-                                ? context.colors.textPrimary.withValues(
-                                    alpha: 0.3,
-                                  )
-                                : context.isLightTheme
-                                ? context.colors.accentText
-                                : kPrimaryColor),
-                        trackColor:
-                            widget.trackColor ??
-                            context.colors.surfaceRecessed.withValues(
-                              alpha: _isDragging ? 0.3 : 0,
-                            ),
-                        trackBorderRadius: widget.trackBorderRadius ?? 8.0,
-                        isDragging: _isDragging,
+        Positioned(
+          right: 0,
+          top: widget.padding?.top ?? 0,
+          bottom: widget.padding?.bottom ?? 0,
+          width: tapAreaWidth,
+          child: RepaintBoundary(
+            child: ValueListenableBuilder<bool>(
+              valueListenable: _visible,
+              builder: (context, visible, child) => IgnorePointer(
+                ignoring: !visible,
+                child: AnimatedOpacity(
+                  opacity: visible ? 1.0 : 0.0,
+                  duration: widget.fadeDuration,
+                  curve: Curves.easeOut,
+                  child: child,
+                ),
+              ),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final trackHeight = constraints.maxHeight;
+                  final thumbHeight = computePositionedListThumbHeight(
+                    trackHeight,
+                    widget.itemCount,
+                  );
+                  final maxThumbOffset = math.max(
+                    0.0,
+                    trackHeight - thumbHeight,
+                  );
+                  return GestureDetector(
+                    onVerticalDragStart: (details) =>
+                        _handleDragStart(details, trackHeight, thumbHeight),
+                    onVerticalDragUpdate: (details) => _handleDragUpdate(
+                      details.localPosition.dy,
+                      trackHeight,
+                      thumbHeight,
+                    ),
+                    onVerticalDragEnd: (_) => _handleDragEnd(),
+                    onVerticalDragCancel: _handleDragEnd,
+                    behavior: HitTestBehavior.opaque,
+                    child: Align(
+                      alignment: Alignment.centerRight,
+                      child: Padding(
+                        padding: EdgeInsets.only(
+                          right: (widget.padding?.right ?? 0) + 2,
+                        ),
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: _dragging,
+                          builder: (context, isDragging, _) => _ScrollbarThumb(
+                            progress: _thumb,
+                            trackHeight: trackHeight,
+                            thumbHeight: thumbHeight,
+                            maxThumbOffset: maxThumbOffset,
+                            thumbWidth: widget.thumbWidth,
+                            // A draggable thumb: cyan is ~1.7:1 on paper, so
+                            // light draws it in accent-text teal.
+                            thumbColor:
+                                widget.thumbColor ??
+                                (!isDragging
+                                    ? context.colors.textPrimary.withValues(
+                                        alpha: 0.3,
+                                      )
+                                    : context.isLightTheme
+                                    ? context.colors.accentText
+                                    : kPrimaryColor),
+                            trackColor:
+                                widget.trackColor ??
+                                context.colors.surfaceRecessed.withValues(
+                                  alpha: isDragging ? 0.3 : 0,
+                                ),
+                            trackBorderRadius: widget.trackBorderRadius ?? 8.0,
+                            isDragging: isDragging,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
             ),
           ),
+        ),
       ],
     );
   }
 }
 
 class _ScrollbarThumb extends StatelessWidget {
-  final double scrollProgress;
+  final ValueListenable<double> progress;
+  final double trackHeight;
+  final double thumbHeight;
+  final double maxThumbOffset;
   final double thumbWidth;
   final Color thumbColor;
   final Color trackColor;
@@ -250,7 +399,10 @@ class _ScrollbarThumb extends StatelessWidget {
   final bool isDragging;
 
   const _ScrollbarThumb({
-    required this.scrollProgress,
+    required this.progress,
+    required this.trackHeight,
+    required this.thumbHeight,
+    required this.maxThumbOffset,
     required this.thumbWidth,
     required this.thumbColor,
     required this.trackColor,
@@ -258,52 +410,41 @@ class _ScrollbarThumb extends StatelessWidget {
     required this.isDragging,
   });
 
+  static final Curve _dynamicCurve = Sprung.custom(
+    damping: 20,
+    stiffness: 180,
+  );
+
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final trackHeight = constraints.maxHeight;
-        // Under ~133px of track the 40px floor passes the 30% ceiling and
-        // clamp() throws (CHESSEVER-1Q9): let the floor win, never the track.
-        final maxThumbHeight = math.max(
-          trackHeight * 0.3,
-          math.min(40.0, trackHeight),
-        );
-        final thumbHeight = (trackHeight * 0.2)
-            .clamp(math.min(40.0, maxThumbHeight), maxThumbHeight)
-            .toDouble();
-        final maxThumbOffset = trackHeight - thumbHeight;
-        final thumbOffset = maxThumbOffset * scrollProgress;
+    final activeThumbWidth = isDragging ? thumbWidth * 2.5 : thumbWidth;
+    final activeThumbColor = isDragging
+        ? thumbColor.withValues(alpha: 1.0)
+        : thumbColor;
 
-        // Make thumb wider and more opaque when dragging - dramatic 2.5x expansion!
-        final activeThumbWidth = isDragging ? thumbWidth * 2.5 : thumbWidth;
-        final activeThumbColor =
-            isDragging ? thumbColor.withValues(alpha: 1.0) : thumbColor;
-
-        // Custom spring curve for snappy, dynamic feel
-        final dynamicCurve = Sprung.custom(
-          damping: 20, // Higher damping = more bounce/skitter
-          stiffness: 180, // Higher stiffness = faster response
-        );
-
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: dynamicCurve,
-          width: activeThumbWidth,
-          height: trackHeight,
-          decoration: BoxDecoration(
-            color: trackColor,
-            borderRadius: BorderRadius.circular(trackBorderRadius),
-          ),
-          child: Stack(
-            children: [
-              AnimatedPositioned(
-                duration:
-                    Duration.zero, // Instant position update for liquid feel
-                top: thumbOffset,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: _dynamicCurve,
+      width: activeThumbWidth,
+      height: trackHeight,
+      decoration: BoxDecoration(
+        color: trackColor,
+        borderRadius: BorderRadius.circular(trackBorderRadius),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            top: 0,
+            child: ValueListenableBuilder<double>(
+              valueListenable: progress,
+              builder: (context, p, thumb) => Transform.translate(
+                offset: Offset(0, maxThumbOffset * p),
+                child: thumb,
+              ),
+              child: RepaintBoundary(
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 180),
-                  curve: dynamicCurve,
+                  curve: _dynamicCurve,
                   width: activeThumbWidth,
                   height: thumbHeight,
                   decoration: BoxDecoration(
@@ -312,10 +453,10 @@ class _ScrollbarThumb extends StatelessWidget {
                   ),
                 ),
               ),
-            ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }

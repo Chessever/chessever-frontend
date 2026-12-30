@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:chessever2/repository/supabase/player_trophies/player_trophies.dart';
@@ -13,11 +14,45 @@ import 'package:lottie/lottie.dart';
 class TrophyLottieCache {
   TrophyLottieCache._();
 
+  static const int _maxRemoteEntries = 24;
+  static const Duration _remoteFailureTtl = Duration(minutes: 5);
+
   static final Map<String, Future<LottieComposition?>> _bundledFutures = {};
   static final Map<String, LottieComposition?> _bundledResolved = {};
   static final Map<String, Future<LottieComposition?>> _remoteFutures = {};
-  static final Map<String, LottieComposition?> _remoteResolved = {};
-  static final Set<String> _remoteFailed = {};
+  static final LinkedHashMap<String, LottieComposition> _remoteResolved =
+      LinkedHashMap<String, LottieComposition>();
+  static final Map<String, DateTime> _remoteFailedAt = {};
+
+  static bool _isRemoteFailed(String url) {
+    final failedAt = _remoteFailedAt[url];
+    if (failedAt == null) return false;
+    if (DateTime.now().difference(failedAt) >= _remoteFailureTtl) {
+      _remoteFailedAt.remove(url);
+      return false;
+    }
+    return true;
+  }
+
+  static void _markRemoteFailed(String url) {
+    _remoteFailedAt[url] = DateTime.now();
+  }
+
+  static LottieComposition? _getRemoteLru(String url) {
+    final resolved = _remoteResolved.remove(url);
+    if (resolved != null) {
+      _remoteResolved[url] = resolved;
+    }
+    return resolved;
+  }
+
+  static void _putRemoteLru(String url, LottieComposition composition) {
+    _remoteResolved.remove(url);
+    _remoteResolved[url] = composition;
+    while (_remoteResolved.length > _maxRemoteEntries) {
+      _remoteResolved.remove(_remoteResolved.keys.first);
+    }
+  }
 
   static Future<LottieComposition?> loadBundled(String assetPath) {
     final resolved = _bundledResolved[assetPath];
@@ -36,16 +71,16 @@ class TrophyLottieCache {
 
   static Future<LottieComposition?> loadRemote(String url) {
     if (!url.startsWith('https://')) return Future.value(null);
-    final resolved = _remoteResolved[url];
+    final resolved = _getRemoteLru(url);
     if (resolved != null) return Future.value(resolved);
-    if (_remoteFailed.contains(url)) return Future.value(null);
+    if (_isRemoteFailed(url)) return Future.value(null);
     return _remoteFutures[url] ??= _fetchRemote(url);
   }
 
   static Future<LottieComposition?> _fetchRemote(String url) async {
     try {
       if (Uri.tryParse(url)?.host.isEmpty ?? true) {
-        _remoteFailed.add(url);
+        _markRemoteFailed(url);
         return null;
       }
       // Kept on the phone, so the shelf looks the same on the next visit.
@@ -55,15 +90,16 @@ class TrophyLottieCache {
       final bytes = await file.readAsBytes();
       try {
         final composition = await LottieComposition.fromBytes(bytes);
-        _remoteResolved[url] = composition;
+        _remoteFailedAt.remove(url);
+        _putRemoteLru(url, composition);
         return composition;
       } catch (_) {
-        _remoteFailed.add(url);
+        _markRemoteFailed(url);
         unawaited(DefaultCacheManager().removeFile(url));
         return null;
       }
     } on HttpExceptionWithStatus {
-      _remoteFailed.add(url);
+      _markRemoteFailed(url);
       return null;
     } catch (_) {
       // Offline or too slow: the next visit asks again.
@@ -112,10 +148,10 @@ class TrophyLottieCache {
   /// Already parsed art, if any, so a destination can draw on its first frame.
   static LottieComposition? peek(PlayerTrophy trophy) {
     final url = trophy.artUrl;
-    if (url == null || _remoteFailed.contains(url)) {
+    if (url == null || _isRemoteFailed(url)) {
       return _bundledResolved[trophy.assetPath];
     }
-    return _remoteResolved[url];
+    return _getRemoteLru(url);
   }
 }
 

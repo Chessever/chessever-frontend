@@ -181,9 +181,13 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
               controller: _scrollController,
               thumbVisibility: true,
               radius: Radius.circular(4.br),
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 8.h),
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(overscroll: false, scrollbars: false),
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  padding: EdgeInsets.symmetric(horizontal: 20.w, vertical: 8.h),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -416,6 +420,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
                   ],
                 ),
               ),
+            ),
             ),
           ),
           _buildButtons(),

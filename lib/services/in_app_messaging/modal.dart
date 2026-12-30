@@ -91,6 +91,9 @@ class _MessageMarkup extends StatelessWidget {
     required this.complete,
     required this.foreground,
   });
+
+  static final _whitespaceRegex = RegExp(r'[ \t\r\n]+');
+
   final List<dynamic> nodes;
   final ValueChanged<Uri?> complete;
   final Color? foreground;
@@ -114,7 +117,7 @@ class _MessageMarkup extends StatelessWidget {
         if (node is String) {
           spans.add(
             TextSpan(
-              text: node.replaceAll(RegExp(r'[ \t\r\n]+'), ' '),
+              text: node.replaceAll(_whitespaceRegex, ' '),
               style: style,
             ),
           );
@@ -127,8 +130,9 @@ class _MessageMarkup extends StatelessWidget {
           case 'br':
             spans.add(const TextSpan(text: '\n'));
           case 'a' || 'button':
-            final destination = tag == 'a'
-                ? Uri.parse(element['url'] as String)
+            final rawUrl = element['url'];
+            final destination = tag == 'a' && rawUrl is String
+                ? Uri.tryParse(rawUrl)
                 : null;
             final label = _plainText(children);
             void activate() => complete(destination);

@@ -60,18 +60,13 @@ class MatchGround extends StatelessWidget {
   final VoidCallback? onReveal;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) => TweenAnimationBuilder<double>(
-      tween: Tween(end: reached.toDouble()),
-      duration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 520),
-      curve: Curves.easeInOut,
-      builder: (context, at, _) => _scene(context, box.biggest, at),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) => _match(context, box.biggest));
 
-  Widget _scene(BuildContext context, Size size, double at) {
+  /// Everything that stands still while the line moves is made here, once for
+  /// a match of this size: the two grounds with their photos, the hearts and
+  /// the labels. The frames of the move only place them.
+  Widget _match(BuildContext context, Size size) {
     final leads = <double>[0];
     for (final points in results) {
       leads.add(leads.last + (points - .5) * 2);
@@ -94,120 +89,41 @@ class MatchGround extends StatelessWidget {
     final bottom = height - 22;
     final step = rows == 0 ? 0.0 : (bottom - names - 36) / rows;
     double y(num index) => bottom - index * step;
-
-    final whole = at.floor().clamp(0, results.length);
-    final part = at - whole;
-    final next = math.min(whole + 1, results.length);
-    final lead = leads[whole] + (leads[next] - leads[whole]) * part;
-    final line = x(lead);
-
-    final path = Path()
-      ..moveTo(x(0), height + 4)
-      ..lineTo(x(0), bottom);
-    var from = Offset(x(0), bottom);
-    void curveTo(Offset to) {
-      final middle = (from.dy + to.dy) / 2;
-      path.cubicTo(from.dx, middle, to.dx, middle, to.dx, to.dy);
-      from = to;
-    }
-
-    for (var i = 1; i <= whole; i++) {
-      curveTo(Offset(x(leads[i]), y(i)));
-    }
-    if (part > 0 && next > whole) curveTo(Offset(line, y(whole + part)));
-    path.lineTo(line, -4);
-
-    var aPoints = 0.0;
-    for (var i = 0; i < at.round().clamp(0, results.length); i++) {
-      aPoints += results[i];
-    }
-    final shown = at.round().clamp(0, results.length);
     final started = results.isNotEmpty || nowLabel != null;
     final roomy = step >= 18;
 
-    return ClipRect(
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          // The right ground goes under the whole line, wherever it leans.
-          ColoredBox(color: out == true ? fadedGround(bGround) : bGround),
-          Positioned(
-            left: line,
-            right: 0,
-            top: 0,
-            bottom: 0,
-            child: _side(b, bGround, width - line, names, out == true),
-          ),
-          ClipPath(
-            clipper: _LeftOf(
-              path,
-              at: at,
-              count: results.length,
-              width: width,
-              height: height,
-            ),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: ColoredBox(
-                    color: out == false ? fadedGround(aGround) : aGround,
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  width: line,
-                  top: 0,
-                  bottom: 0,
-                  child: _side(a, aGround, line, names, out == false),
-                ),
-              ],
-            ),
-          ),
-          IgnorePointer(
-            child: RepaintBoundary(
-              child: CustomPaint(
-                painter: _LinePainter(
-                  path: path,
-                  at: at,
-                  color: context.colors.brand,
-                  dotted: !started,
-                  dots: [
-                    for (var i = 1; i <= shown; i++)
-                      (Offset(x(leads[i]), y(i)), results[i - 1] == .5),
-                  ],
-                  big: !roomy ? 4.0 : 6.5,
-                  small: !roomy ? 2.6 : 4.6,
-                ),
-              ),
-            ),
-          ),
-          Positioned(left: 0, top: 0, child: PlayerHeart(player: a)),
-          Positioned(right: 0, top: 0, child: PlayerHeart(player: b)),
-          Positioned(
-            left: 14,
-            width: math.max(0, line - 24),
-            bottom: height - names - 8,
-            child: _Score(
-              player: a,
-              name: aName,
-              points: started && onReveal == null ? aPoints : null,
-              faded: out == false,
-              large: names > 150,
-            ),
-          ),
-          Positioned(
-            right: 14,
-            width: math.max(0, width - line - 24),
-            bottom: height - names - 8,
-            child: _Score(
-              player: b,
-              name: bName,
-              points: started && onReveal == null ? shown - aPoints : null,
-              faded: out == true,
-              large: names > 150,
-              right: true,
-            ),
-          ),
+    // The photos are as wide as the sides are where the line comes to rest:
+    // one that grew with the line would be fitted again on every frame.
+    final rest = x(leads[reached.clamp(0, results.length)]);
+    final aSide = _side(a, aGround, rest, width, names, out == false);
+    final bSide = _side(b, bGround, width - rest, width, names, out == true);
+    final aHeart = PlayerHeart(player: a);
+    final bHeart = PlayerHeart(player: b);
+    final breath = RepaintBoundary(child: _Now(color: context.colors.brand));
+    // The scores and labels change only as the line passes a game.
+    final passed = <int, (Widget, Widget, List<Widget>)>{};
+    (Widget, Widget, List<Widget>) at(int shown) => passed[shown] ??= () {
+      var aPoints = 0.0;
+      for (var i = 0; i < shown; i++) {
+        aPoints += results[i];
+      }
+      return (
+        _Score(
+          player: a,
+          name: aName,
+          points: started && onReveal == null ? aPoints : null,
+          faded: out == false,
+          large: names > 150,
+        ),
+        _Score(
+          player: b,
+          name: bName,
+          points: started && onReveal == null ? shown - aPoints : null,
+          faded: out == true,
+          large: names > 150,
+          right: true,
+        ),
+        [
           if (roomy)
             for (var i = 1; i <= results.length; i++)
               if (!(trying && i == results.length))
@@ -228,54 +144,163 @@ class MatchGround extends StatelessWidget {
                   visible: i <= shown,
                   onTap: () => onGame(i - 1),
                 ),
-          if (now) ...[
-            if (shown == results.length)
-              Positioned(
-                left: line - 10,
-                top: y(rows) - 10,
-                child: RepaintBoundary(
-                  child: _Now(color: context.colors.brand),
+        ],
+      );
+    }();
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: reached.toDouble()),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 520),
+      curve: Curves.easeInOut,
+      builder: (context, position, _) {
+        final whole = position.floor().clamp(0, results.length);
+        final part = position - whole;
+        final next = math.min(whole + 1, results.length);
+        final lead = leads[whole] + (leads[next] - leads[whole]) * part;
+        final line = x(lead);
+
+        final path = Path()
+          ..moveTo(x(0), height + 4)
+          ..lineTo(x(0), bottom);
+        var from = Offset(x(0), bottom);
+        void curveTo(Offset to) {
+          final middle = (from.dy + to.dy) / 2;
+          path.cubicTo(from.dx, middle, to.dx, middle, to.dx, to.dy);
+          from = to;
+        }
+
+        for (var i = 1; i <= whole; i++) {
+          curveTo(Offset(x(leads[i]), y(i)));
+        }
+        if (part > 0 && next > whole) curveTo(Offset(line, y(whole + part)));
+        path.lineTo(line, -4);
+
+        final shown = position.round().clamp(0, results.length);
+        final (aScore, bScore, labels) = at(shown);
+
+        return ClipRect(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // The right ground goes under the whole line, wherever it leans.
+              ColoredBox(color: out == true ? fadedGround(bGround) : bGround),
+              ClipRect(
+                clipper: _Between(line, width),
+                child: Transform.translate(
+                  // Each photo stands in the middle of its side.
+                  offset: Offset(line / 2, 0),
+                  child: bSide,
                 ),
               ),
-            _label(
-              context,
-              text: nowLabel!,
-              left: leads.last < 0,
-              strong: true,
-              line: x(leads.last),
-              y: y(rows),
-              width: width,
-              visible: shown == results.length,
-              near: true,
-              onTap: () => onGame(results.length),
-            ),
-          ],
-          if (onReveal case final reveal?)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: names + 24,
-              child: Center(
-                child: ResultPill(text: 'Show results', onTap: reveal),
+              ClipPath(
+                clipper: _LeftOf(
+                  path,
+                  at: position,
+                  results: results,
+                  rows: rows,
+                  width: width,
+                  height: height,
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(
+                      color: out == false ? fadedGround(aGround) : aGround,
+                    ),
+                    ClipRect(
+                      clipper: _Between(0, line),
+                      child: Transform.translate(
+                        offset: Offset((line - width) / 2, 0),
+                        child: aSide,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-        ],
-      ),
+              IgnorePointer(
+                child: RepaintBoundary(
+                  child: CustomPaint(
+                    painter: _LinePainter(
+                      path: path,
+                      at: position,
+                      color: context.colors.brand,
+                      dotted: !started,
+                      dots: [
+                        for (var i = 1; i <= shown; i++)
+                          (Offset(x(leads[i]), y(i)), results[i - 1] == .5),
+                      ],
+                      big: !roomy ? 4.0 : 6.5,
+                      small: !roomy ? 2.6 : 4.6,
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(left: 0, top: 0, child: aHeart),
+              Positioned(right: 0, top: 0, child: bHeart),
+              Positioned(
+                left: 14,
+                width: math.max(0, line - 24),
+                bottom: height - names - 8,
+                child: aScore,
+              ),
+              Positioned(
+                right: 14,
+                width: math.max(0, width - line - 24),
+                bottom: height - names - 8,
+                child: bScore,
+              ),
+              ...labels,
+              if (now) ...[
+                if (shown == results.length)
+                  Positioned(left: line - 10, top: y(rows) - 10, child: breath),
+                _label(
+                  context,
+                  text: nowLabel!,
+                  left: leads.last < 0,
+                  strong: true,
+                  line: x(leads.last),
+                  y: y(rows),
+                  width: width,
+                  visible: shown == results.length,
+                  near: true,
+                  onTap: () => onGame(results.length),
+                ),
+              ],
+              if (onReveal case final reveal?)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: names + 24,
+                  child: Center(
+                    child: ResultPill(text: 'Show results', onTap: reveal),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 
+  /// A side's ground over the full [width] of the match, its photo in the
+  /// middle and as wide as a side of [side] wants it.
   Widget _side(
     PlayerCard player,
     Color ground,
+    double side,
     double width,
     double names,
     bool faded,
-  ) => PlayerGround(
-    player: player,
-    ground: ground,
-    faded: faded,
-    photoHeight: names * 1.1,
-    photoWidth: math.max(width * 1.02, names * .86),
+  ) => RepaintBoundary(
+    child: PlayerGround(
+      player: player,
+      ground: ground,
+      faded: faded,
+      photoHeight: names * 1.1,
+      photoWidth: math.max(side * 1.02, names * .86),
+    ),
   );
 
   Widget _label(
@@ -454,18 +479,39 @@ class _NowState extends State<_Now> with SingleTickerProviderStateMixin {
   );
 }
 
+/// The full height between two upright lines.
+class _Between extends CustomClipper<Rect> {
+  const _Between(this.left, this.right);
+
+  final double left;
+  final double right;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(left, 0, right, size.height);
+
+  @override
+  bool shouldReclip(_Between old) => old.left != left || old.right != right;
+}
+
 class _LeftOf extends CustomClipper<Path> {
   const _LeftOf(
     this.line, {
     required this.at,
-    required this.count,
+    required this.results,
+    required this.rows,
     required this.width,
     required this.height,
   });
 
   final Path line;
   final double at;
-  final int count;
+
+  /// What bends the line: the results themselves, since another outcome of
+  /// the same game leaves every number below as it was.
+  final List<double> results;
+
+  /// How many games share the height.
+  final int rows;
   final double width;
   final double height;
 
@@ -478,9 +524,10 @@ class _LeftOf extends CustomClipper<Path> {
   @override
   bool shouldReclip(_LeftOf old) =>
       old.at != at ||
-      old.count != count ||
+      old.rows != rows ||
       old.width != width ||
-      old.height != height;
+      old.height != height ||
+      !listEquals(old.results, results);
 }
 
 class _LinePainter extends CustomPainter {
@@ -512,21 +559,19 @@ class _LinePainter extends CustomPainter {
       ..strokeWidth = 3
       ..strokeCap = StrokeCap.round;
     if (dotted) {
-      for (final metric in path.computeMetrics()) {
-        for (var at = 0.0; at < metric.length; at += 9) {
-          canvas.drawPath(metric.extractPath(at, at + 2), stroke);
-        }
+      // Nothing was played, so the line is upright in the middle.
+      final x = size.width / 2;
+      for (var y = size.height + 4; y > -4; y -= 9) {
+        canvas.drawLine(Offset(x, y), Offset(x, math.max(y - 2, -4)), stroke);
       }
     } else {
       canvas.drawPath(path, stroke);
     }
+    final drawnDot = Paint()..color = const Color(0xFF9A9AA0);
+    final wonDot = Paint()..color = Colors.white;
     for (final (i, (at, drawn)) in dots.indexed) {
       final last = i == dots.length - 1;
-      canvas.drawCircle(
-        at,
-        last ? big : small,
-        Paint()..color = drawn ? const Color(0xFF9A9AA0) : Colors.white,
-      );
+      canvas.drawCircle(at, last ? big : small, drawn ? drawnDot : wonDot);
       if (last) canvas.drawCircle(at, big, stroke);
     }
   }

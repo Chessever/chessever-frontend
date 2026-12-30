@@ -397,8 +397,10 @@ TeamMatchResult _boardResultFor(GameStatus status, bool ourIsWhite) {
   }
 }
 
+final _teamRoundDigitsRegex = RegExp(r'(\d+)');
+
 int? _roundNumber(String roundId) {
-  final m = RegExp(r'(\d+)').firstMatch(roundId);
+  final m = _teamRoundDigitsRegex.firstMatch(roundId);
   return m == null ? null : int.tryParse(m.group(1)!);
 }
 

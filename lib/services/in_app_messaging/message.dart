@@ -122,8 +122,10 @@ class InAppPicture {
     );
   }
 
+  static final _hexColorRegex = RegExp(r'^#[0-9a-fA-F]{6}$');
+
   static int? _color(Object? hex) {
-    if (hex is! String || !RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex)) {
+    if (hex is! String || !_hexColorRegex.hasMatch(hex)) {
       return null;
     }
     return 0xff000000 | int.parse(hex.substring(1), radix: 16);

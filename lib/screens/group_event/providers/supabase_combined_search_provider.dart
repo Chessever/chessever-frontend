@@ -18,6 +18,7 @@ import 'package:chessever2/repository/gamebase/memorial_player.dart';
 import 'package:chessever2/repository/gamebase/memorial_player_local_search.dart';
 
 const _countryPlayerCacheTtl = Duration(minutes: 10);
+const _maxCountryPlayerCacheEntries = 30;
 final _countryPlayerCache = <String, _CountryPlayerCacheEntry>{};
 
 /// Shortest query the combined search runs. Below it every search surface
@@ -29,7 +30,29 @@ bool isSearchableQuery(String query) =>
 
 // Cache recent search results to avoid re-fetching
 const _searchCacheTtl = Duration(seconds: 30);
+const _maxSearchCacheEntries = 50;
 final _searchCache = <String, _SearchCacheEntry>{};
+
+void _putBoundedSearchCache(String key, _SearchCacheEntry entry) {
+  _searchCache.remove(key);
+  _searchCache.removeWhere((_, v) => !v.isFresh);
+  _searchCache[key] = entry;
+  while (_searchCache.length > _maxSearchCacheEntries) {
+    _searchCache.remove(_searchCache.keys.first);
+  }
+}
+
+void _putBoundedCountryCache(String key, _CountryPlayerCacheEntry entry) {
+  _countryPlayerCache.remove(key);
+  _countryPlayerCache.removeWhere((_, v) => !v.isFresh);
+  _countryPlayerCache[key] = entry;
+  while (_countryPlayerCache.length > _maxCountryPlayerCacheEntries) {
+    _countryPlayerCache.remove(_countryPlayerCache.keys.first);
+  }
+}
+
+final _tokenSplitRegex = RegExp(r'[^a-z0-9]+');
+final _countryPartSplitRegex = RegExp(r'[ ,]+');
 
 class _SearchCacheEntry {
   final EnhancedSearchResult result;
@@ -86,13 +109,13 @@ String _canonicalEventTitle(String title, DateTime? eventDate) {
   var normalized = withoutStage.toLowerCase().trim();
   final year = eventDate?.year;
   if (year != null) {
-    normalized =
-        normalized
-            .replaceFirst(RegExp(r'\b' + year.toString() + r'\s*$'), '')
-            .trim();
+    normalized = normalized
+        .replaceFirst(RegExp(r'\b' + year.toString() + r'\s*$'), '')
+        .trim();
   }
-  final withoutOpenSuffix =
-      normalized.replaceFirst(RegExp(r'\b(?:open)\s*$'), '').trim();
+  final withoutOpenSuffix = normalized
+      .replaceFirst(RegExp(r'\b(?:open)\s*$'), '')
+      .trim();
   if (withoutOpenSuffix.split(RegExp(r'\s+')).length >= 3) {
     normalized = withoutOpenSuffix;
   }
@@ -259,10 +282,10 @@ int _tournamentPreferenceScore(SearchResult result) {
   return score;
 }
 
-final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
-  EnhancedSearchResult,
-  String
->((ref, query) async {
+final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<EnhancedSearchResult, String>((
+  ref,
+  query,
+) async {
   if (!isSearchableQuery(query)) return EnhancedSearchResult.empty();
 
   final trimmedQuery = query.trim();
@@ -275,10 +298,9 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     return cached.result;
   }
   final detectedCountryIso2 = _detectCountryIsoCode(trimmedQuery);
-  final detectedFideCode =
-      detectedCountryIso2 != null
-          ? CountryUtils.toFideCode(detectedCountryIso2)
-          : null;
+  final detectedFideCode = detectedCountryIso2 != null
+      ? CountryUtils.toFideCode(detectedCountryIso2)
+      : null;
   final isCountrySearch =
       detectedCountryIso2 != null && detectedFideCode != null;
   final countryIso2 = detectedCountryIso2;
@@ -303,9 +325,9 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
     // 2. Country players (if applicable)
     isCountrySearch && normalizedCountryKey != null
         ? _fetchTopCountryPlayers(
-          fideCode: normalizedCountryKey,
-          countryIso2: countryIso2!,
-        )
+            fideCode: normalizedCountryKey,
+            countryIso2: countryIso2!,
+          )
         : Future.value(<SearchResult>[]),
     // 3. Direct chess_players search
     _fetchPlayersByName(query: trimmedQuery, limit: 25),
@@ -349,16 +371,15 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
   // host location matches the country. Match on word-prefix/boundaries so short
   // codes ("us", "no") don't slip in via mid-word substrings ("August").
   final qLowerForFilter = trimmedQuery.toLowerCase();
-  final broadcasts =
-      isCountrySearch
-          ? rawBroadcasts
-              .where(
-                (b) =>
-                    _nameStartsWithToken(b.name, qLowerForFilter) ||
-                    matchesEventLocation(b.location, trimmedQuery),
-              )
-              .toList()
-          : rawBroadcasts;
+  final broadcasts = isCountrySearch
+      ? rawBroadcasts
+            .where(
+              (b) =>
+                  _nameStartsWithToken(b.name, qLowerForFilter) ||
+                  matchesEventLocation(b.location, trimmedQuery),
+            )
+            .toList()
+      : rawBroadcasts;
 
   debugPrint(
     '[Search] Query: "$trimmedQuery", results: ${broadcasts.length} events, ${directPlayerResults.length} players',
@@ -426,12 +447,10 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
       tournamentResults.add(
         SearchResult(
           tournament: tourEventModel,
-          score:
-              tournamentMatch.score > 10.0 ? tournamentMatch.score : 85.0,
-          matchedText:
-              tournamentMatch.score > 10.0
-                  ? tournamentMatch.matchedText
-                  : location ?? gb.name,
+          score: tournamentMatch.score > 10.0 ? tournamentMatch.score : 85.0,
+          matchedText: tournamentMatch.score > 10.0
+              ? tournamentMatch.matchedText
+              : location ?? gb.name,
           type: SearchResultType.tournament,
         ),
       );
@@ -453,15 +472,14 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
 
   // Normalize name for comparison (handles "Lastname, Firstname" vs "Firstname Lastname")
   String normalizeName(String name) {
-    final parts =
-        name
-            .toLowerCase()
-            .replaceAll(',', ' ')
-            .replaceAll(RegExp(r'\s+'), ' ')
-            .trim()
-            .split(' ')
-            .where((p) => p.isNotEmpty)
-            .toList();
+    final parts = name
+        .toLowerCase()
+        .replaceAll(',', ' ')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim()
+        .split(' ')
+        .where((p) => p.isNotEmpty)
+        .toList();
     parts.sort();
     return parts.join(' ');
   }
@@ -492,10 +510,9 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
       playerResults.add(result);
       continue;
     }
-    final memorial =
-        player.fideId == null
-            ? null
-            : memorialByFideId[player.fideId.toString()];
+    final memorial = player.fideId == null
+        ? null
+        : memorialByFideId[player.fideId.toString()];
     if (memorial == null) {
       playerResults.add(result);
       continue;
@@ -616,10 +633,9 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
       deduped.values.map((result) {
         final player = result.player;
         if (player == null) return result;
-        final memorial =
-            player.fideId == null
-                ? null
-                : memorialByFideId[player.fideId.toString()];
+        final memorial = player.fideId == null
+            ? null
+            : memorialByFideId[player.fideId.toString()];
         if (memorial == null) return result;
         return SearchResult(
           tournament: result.tournament,
@@ -719,9 +735,9 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
   // failure in any of the parallel fetches would otherwise pin "no results"
   // for this exact query for 30s while a reordered query works fine.
   if (searchResult.isNotEmpty) {
-    _searchCache[cacheKey] = _SearchCacheEntry(
-      result: searchResult,
-      cachedAt: DateTime.now(),
+    _putBoundedSearchCache(
+      cacheKey,
+      _SearchCacheEntry(result: searchResult, cachedAt: DateTime.now()),
     );
   }
 
@@ -729,11 +745,11 @@ final supabaseCombinedSearchProvider = AutoDisposeFutureProvider.family<
 });
 
 /// True when any whitespace/punctuation-separated word in `name` starts with
-/// `token` (lowercase). Avoids mid-word false positives like "us" → "August".
+/// `token` (lowercase). Avoids mid-word false positives like "us" -> "August".
 bool _nameStartsWithToken(String name, String token) {
   if (token.isEmpty) return true;
   final lowered = name.toLowerCase();
-  for (final word in lowered.split(RegExp(r'[^a-z0-9]+'))) {
+  for (final word in lowered.split(_tokenSplitRegex)) {
     if (word.isNotEmpty && word.startsWith(token)) return true;
   }
   return false;
@@ -771,7 +787,7 @@ String? _detectCountryIsoCode(String query) {
   }
 
   // Try words split (also case-insensitive) e.g. "norway chess" -> Norway.
-  for (final part in trimmed.split(RegExp(r'[ ,]+'))) {
+  for (final part in trimmed.split(_countryPartSplitRegex)) {
     if (part.isEmpty) continue;
     final lowerPart = part.toLowerCase();
     for (final country in allCountries) {
@@ -788,8 +804,9 @@ Future<List<SearchResult>> _fetchTopCountryPlayers({
   required String countryIso2,
   int limit = 30,
 }) async {
-  final cached = _countryPlayerCache[fideCode];
+  final cached = _countryPlayerCache.remove(fideCode);
   if (cached != null && cached.isFresh) {
+    _countryPlayerCache[fideCode] = cached;
     return cached.results;
   }
 
@@ -818,36 +835,35 @@ Future<List<SearchResult>> _fetchTopCountryPlayers({
       searchTerms: const [],
     );
 
-    final results =
-        (rows as List)
-            .map((row) {
-              final fideId = row['fideid'] as int?;
-              final name = row['name'] as String?;
-              if (name == null || name.isEmpty) return null;
-              final player = SearchPlayer(
-                id: 'country_${fideId ?? name.hashCode}',
-                name: name,
-                title: row['title'] as String?,
-                rating: (row['rating'] as num?)?.toInt(),
-                fideId: fideId,
-                fed: row['country'] as String?,
-                tournamentId: placeholderTournament.id,
-                tournamentName: placeholderTournament.title,
-              );
-              return SearchResult(
-                tournament: placeholderTournament,
-                score: 95.0,
-                matchedText: name,
-                type: SearchResultType.player,
-                player: player,
-              );
-            })
-            .whereType<SearchResult>()
-            .toList();
+    final results = (rows as List)
+        .map((row) {
+          final fideId = row['fideid'] as int?;
+          final name = row['name'] as String?;
+          if (name == null || name.isEmpty) return null;
+          final player = SearchPlayer(
+            id: 'country_${fideId ?? name.hashCode}',
+            name: name,
+            title: row['title'] as String?,
+            rating: (row['rating'] as num?)?.toInt(),
+            fideId: fideId,
+            fed: row['country'] as String?,
+            tournamentId: placeholderTournament.id,
+            tournamentName: placeholderTournament.title,
+          );
+          return SearchResult(
+            tournament: placeholderTournament,
+            score: 95.0,
+            matchedText: name,
+            type: SearchResultType.player,
+            player: player,
+          );
+        })
+        .whereType<SearchResult>()
+        .toList();
 
-    _countryPlayerCache[fideCode] = _CountryPlayerCacheEntry(
-      results: results,
-      cachedAt: DateTime.now(),
+    _putBoundedCountryCache(
+      fideCode,
+      _CountryPlayerCacheEntry(results: results, cachedAt: DateTime.now()),
     );
     return results;
   } catch (_) {

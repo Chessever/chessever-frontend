@@ -35,8 +35,20 @@ abstract final class FullScreenAds {
   }
 }
 
-ImageProvider _image(InAppPicture picture) =>
-    CachedNetworkImageProvider(picture.url);
+final _easeOutTween = CurveTween(curve: Curves.easeOut);
+
+ImageProvider _image(BuildContext context, InAppPicture picture) {
+  final maxPx =
+      (MediaQuery.sizeOf(context).width *
+              MediaQuery.devicePixelRatioOf(context))
+          .ceil()
+          .clamp(360, 1440);
+  return ResizeImage.resizeIfNeeded(
+    maxPx,
+    null,
+    CachedNetworkImageProvider(picture.url),
+  );
+}
 
 /// Loads the picture before anything opens. No picture, no ad: the reader
 /// never waits in front of an empty screen.
@@ -47,7 +59,7 @@ Future<bool> loadInAppPicture(
   var drawn = true;
   try {
     await precacheImage(
-      _image(picture),
+      _image(context, picture),
       context,
       onError: (_, _) => drawn = false,
     ).timeout(const Duration(seconds: 5));
@@ -69,10 +81,8 @@ ModalRoute<Uri?> inAppPictureRoute({
   transitionDuration: MediaQuery.disableAnimationsOf(context)
       ? Duration.zero
       : const Duration(milliseconds: 280),
-  transitionBuilder: (_, animation, _, child) => FadeTransition(
-    opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-    child: child,
-  ),
+  transitionBuilder: (_, animation, _, child) =>
+      FadeTransition(opacity: animation.drive(_easeOutTween), child: child),
   pageBuilder: (context, _, _) => InAppPictureAd(
     picture: picture,
     complete: (destination) => onAction(context, destination),
@@ -141,7 +151,7 @@ class InAppPictureAd extends StatelessWidget {
                       fit: StackFit.expand,
                       children: [
                         Image(
-                          image: _image(picture),
+                          image: _image(context, picture),
                           fit: whole ? BoxFit.contain : BoxFit.cover,
                           gaplessPlayback: true,
                         ),

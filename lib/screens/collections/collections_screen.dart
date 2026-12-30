@@ -2007,9 +2007,14 @@ class _EventPlate extends StatelessWidget {
     final plate = _PixelPlate(section: SpaceSection.events);
     final url = imageUrl;
     if (url == null) return plate;
+    final cacheWidth =
+        (CollectionPlateRow.eventPlate.width *
+                MediaQuery.devicePixelRatioOf(context))
+            .ceil();
     return CachedNetworkImage(
       imageUrl: url,
       fit: BoxFit.cover,
+      memCacheWidth: cacheWidth,
       placeholder: (_, __) => plate,
       errorWidget: (_, __, ___) => plate,
     );

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:collection';
+import 'dart:math' as math;
 
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/memorial_player_about.dart';
@@ -1082,17 +1084,34 @@ class PlayerAnalyticsRequest {
     required this.games,
   });
 
+  static bool _gamesEqual(List<GamesTourModel> a, List<GamesTourModel> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].gameId != b[i].gameId || a[i].gameStatus != b[i].gameStatus) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is PlayerAnalyticsRequest &&
           fideId == other.fideId &&
           playerName == other.playerName &&
-          games.length == other.games.length;
+          _gamesEqual(games, other.games);
 
   @override
-  int get hashCode =>
-      fideId.hashCode ^ playerName.hashCode ^ games.length.hashCode;
+  int get hashCode => Object.hash(
+    fideId,
+    playerName,
+    games.length,
+    games.isEmpty ? null : games.first.gameId,
+    games.length > 2 ? games[games.length ~/ 2].gameId : null,
+    games.isEmpty ? null : games.last.gameId,
+  );
 }
 
 /// Provider to compute player analytics from their games
@@ -3867,6 +3886,25 @@ class PlayerProfileGamesNotifier
     return games;
   }
 
+  static const int _gamebasePlayerCacheCapacity = 500;
+  static const int _gamebasePlayerBatchSize = 8;
+  static final LinkedHashMap<String, GamebasePlayer> _gamebasePlayerCache =
+      LinkedHashMap<String, GamebasePlayer>();
+
+  static GamebasePlayer? _getCachedGamebasePlayer(String id) {
+    final cached = _gamebasePlayerCache.remove(id);
+    if (cached != null) _gamebasePlayerCache[id] = cached;
+    return cached;
+  }
+
+  static void _putCachedGamebasePlayer(GamebasePlayer player) {
+    _gamebasePlayerCache.remove(player.id);
+    _gamebasePlayerCache[player.id] = player;
+    while (_gamebasePlayerCache.length > _gamebasePlayerCacheCapacity) {
+      _gamebasePlayerCache.remove(_gamebasePlayerCache.keys.first);
+    }
+  }
+
   Future<Map<String, GamebasePlayer>> _fetchGamebasePlayersByIds(
     Iterable<Map<String, dynamic>> rows,
     GamebaseRepository repo,
@@ -3880,13 +3918,30 @@ class PlayerProfileGamesNotifier
     }
     if (ids.isEmpty) return const {};
 
-    final fetched = await Future.wait(
-      ids.map(repo.getPlayerById),
-      eagerError: false,
-    );
     final byId = <String, GamebasePlayer>{};
-    for (final player in fetched.whereType<GamebasePlayer>()) {
-      byId[player.id] = player;
+    final missing = <String>[];
+    for (final id in ids) {
+      final cached = _getCachedGamebasePlayer(id);
+      if (cached != null) {
+        byId[id] = cached;
+      } else {
+        missing.add(id);
+      }
+    }
+
+    for (var i = 0; i < missing.length; i += _gamebasePlayerBatchSize) {
+      final batch = missing.sublist(
+        i,
+        math.min(i + _gamebasePlayerBatchSize, missing.length),
+      );
+      final fetched = await Future.wait(
+        batch.map(repo.getPlayerById),
+        eagerError: false,
+      );
+      for (final player in fetched.whereType<GamebasePlayer>()) {
+        _putCachedGamebasePlayer(player);
+        byId[player.id] = player;
+      }
     }
     return byId;
   }

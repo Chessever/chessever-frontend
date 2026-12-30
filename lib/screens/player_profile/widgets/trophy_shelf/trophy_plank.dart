@@ -27,11 +27,27 @@ class TrophyPlankPainter extends CustomPainter {
     final frontHeight = math.max(1.0, h - frontTop);
     final radius = Radius.circular(math.min(frontHeight * 0.34, 3.5));
 
-    // Contact shadow under the plank.
-    final shadowRect = Rect.fromLTWH(0, h * 0.55, w, h * 0.45);
+    // Contact shadow under the plank using a soft gradient instead of blur.
+    final shadowTop = h * 0.72;
+    final shadowHeight = math.max(3.0, h * 0.65);
+    final shadowRect = Rect.fromLTWH(
+      w * 0.01,
+      shadowTop,
+      w * 0.98,
+      shadowHeight,
+    );
+    final shadowAlpha = isLight ? 0.18 : 0.42;
     final shadowPaint = Paint()
-      ..color = Colors.black.withValues(alpha: isLight ? 0.20 : 0.50)
-      ..maskFilter = MaskFilter.blur(BlurStyle.normal, math.max(2.0, h * 0.42));
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          Colors.black.withValues(alpha: shadowAlpha),
+          Colors.black.withValues(alpha: shadowAlpha * 0.35),
+          Colors.black.withValues(alpha: 0.0),
+        ],
+        stops: const [0.0, 0.45, 1.0],
+      ).createShader(shadowRect);
     canvas.drawRRect(
       RRect.fromRectAndRadius(shadowRect, Radius.circular(h * 0.35)),
       shadowPaint,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -143,6 +144,7 @@ class SearchEventCards extends StatelessWidget {
     required this.onOpen,
     required this.keyPrefix,
     this.pending = 0,
+    this.availableWidth,
   });
 
   final List<GroupEventCardModel> events;
@@ -151,6 +153,7 @@ class SearchEventCards extends StatelessWidget {
   /// Keys each card `<keyPrefix>-<event id>`.
   final String keyPrefix;
   final int pending;
+  final double? availableWidth;
 
   Widget _card(GroupEventCardModel event, {required bool grid}) =>
       searchEventCard(event, keyPrefix: keyPrefix, grid: grid, onOpen: onOpen);
@@ -178,34 +181,39 @@ class SearchEventCards extends StatelessWidget {
         },
       );
     }
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.crossAxisExtent;
-        final gap = searchCardGap;
-        final columns = ResponsiveHelper.columnsForWidth(width, spacing: gap);
-        final cardWidth = (width - gap * (columns - 1)) / columns;
-        return SliverGrid(
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: gap,
-            mainAxisSpacing: gap,
-            mainAxisExtent: EventCard.gridMainAxisExtent(context, cardWidth),
-          ),
-          delegate: SliverChildBuilderDelegate(
-            (context, index) => index < events.length
-                ? _card(events[index], grid: true)
-                : ExcludeSemantics(
-                    key: index == events.length
-                        ? ValueKey('$keyPrefix-pending')
-                        : null,
-                    child: index == events.length
-                        ? const Center(child: _QuietSpinner())
-                        : const SizedBox.shrink(),
-                  ),
-            childCount: total,
-          ),
+    final width =
+        availableWidth ??
+        math.max(
+          0.0,
+          math.min(
+                MediaQuery.sizeOf(context).width,
+                ResponsiveHelper.contentMaxWidth,
+              ) -
+              searchPageGutter * 2,
         );
-      },
+    final gap = searchCardGap;
+    final columns = ResponsiveHelper.columnsForWidth(width, spacing: gap);
+    final cardWidth = (width - gap * (columns - 1)) / columns;
+    return SliverGrid(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        crossAxisSpacing: gap,
+        mainAxisSpacing: gap,
+        mainAxisExtent: EventCard.gridMainAxisExtent(context, cardWidth),
+      ),
+      delegate: SliverChildBuilderDelegate(
+        (context, index) => index < events.length
+            ? _card(events[index], grid: true)
+            : ExcludeSemantics(
+                key: index == events.length
+                    ? ValueKey('$keyPrefix-pending')
+                    : null,
+                child: index == events.length
+                    ? const Center(child: _QuietSpinner())
+                    : const SizedBox.shrink(),
+              ),
+        childCount: total,
+      ),
     );
   }
 }

@@ -194,6 +194,16 @@ class AppTheme {
       ),
       textStyle: TextStyle(color: kWhiteColor, fontSize: 12),
     ),
+    scrollbarTheme: ScrollbarThemeData(
+      thickness: const WidgetStatePropertyAll<double>(4),
+      radius: const Radius.circular(2),
+      mainAxisMargin: 6,
+      crossAxisMargin: 3,
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        final alpha = states.contains(WidgetState.dragged) ? 0.50 : 0.28;
+        return kWhiteColor.withValues(alpha: alpha);
+      }),
+    ),
     extensions: const [_darkAppColors],
     pageTransitionsTheme: kAppPageTransitionsTheme,
     useMaterial3: true,
@@ -289,6 +299,16 @@ class AppTheme {
       cursorColor: Color(0xFF005F7D),
       selectionColor: Color(0x400FB4E5),
       selectionHandleColor: Color(0xFF005F7D),
+    ),
+    scrollbarTheme: ScrollbarThemeData(
+      thickness: const WidgetStatePropertyAll<double>(4),
+      radius: const Radius.circular(2),
+      mainAxisMargin: 6,
+      crossAxisMargin: 3,
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        final alpha = states.contains(WidgetState.dragged) ? 0.50 : 0.28;
+        return const Color(0xFF0E1A1C).withValues(alpha: alpha);
+      }),
     ),
     extensions: const [_lightAppColors],
     pageTransitionsTheme: kAppPageTransitionsTheme,

@@ -14,6 +14,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// The Favorites page: every followed player with their line, biggest news
 /// first, and who to follow next.
@@ -23,6 +24,7 @@ class FavoriteStories {
     required this.stories,
     required this.suggestions,
     required this.liveBatch,
+    this.generatedAt,
   });
 
   final List<FavoriteStory> stories;
@@ -32,6 +34,9 @@ class FavoriteStories {
 
   /// The games in play, followed on one connection.
   final LiveGamesBatchKey liveBatch;
+
+  /// Minute-quantized timestamp when this snapshot was built.
+  final DateTime? generatedAt;
 }
 
 StoryPlayer storyPlayerOf(PlayerStandingModel player, {int? peakRating}) =>
@@ -49,10 +54,12 @@ StoryPlayer storyPlayerOf(PlayerStandingModel player, {int? peakRating}) =>
 class FavoriteStoryCache {
   static const _gamesLast = Duration(minutes: 2);
   static const _eventsLast = Duration(minutes: 1);
+  static const _maxRatings = 256;
 
   final Map<int, ({DateTime at, List<GamesTourModel> games})> games = {};
   final Map<String, ({DateTime at, StoryEvent? event})> events = {};
   final Map<int, int> peaks = {};
+  final Map<int, int> ratings = {};
 
   /// Players being asked for now, so a page that builds twice asks once.
   final Map<int, Future<void>> asking = {};
@@ -62,28 +69,91 @@ class FavoriteStoryCache {
   /// or ended.
   Set<String> live = const {};
 
+  /// User ID this cache belongs to; cleared automatically on sign-out or switch.
+  String? userId;
+
+  /// Last built snapshot so re-entering Favorites paints on frame 1 without a
+  /// skeleton flash while the async notifier refreshes.
+  FavoriteStories? lastStories;
+  Set<String> _lastPlayerKeys = const {};
+
+  static Set<String> _playerKeys(List<PlayerStandingModel> players) => {
+    for (final p in players)
+      if ((p.fideId ?? 0) > 0) 'f:${p.fideId}' else 'n:${p.name}',
+  };
+
+  void rememberStories(
+    List<PlayerStandingModel> players,
+    FavoriteStories stories,
+  ) {
+    lastStories = stories;
+    _lastPlayerKeys = _playerKeys(players);
+  }
+
+  FavoriteStories? storiesFor(List<PlayerStandingModel> players) {
+    final cached = lastStories;
+    if (cached == null || players.isEmpty) return null;
+    if (!setEquals(_playerKeys(players), _lastPlayerKeys)) return null;
+    return cached;
+  }
+
+  void rememberRating(int fideId, int rating) {
+    if (ratings.length >= _maxRatings && !ratings.containsKey(fideId)) {
+      ratings.remove(ratings.keys.first);
+    }
+    ratings[fideId] = rating;
+  }
+
   void clear() {
     games.clear();
     events.clear();
+    peaks.clear();
+    peaksAsked.clear();
+    ratings.clear();
     live = const {};
+    lastStories = null;
+    _lastPlayerKeys = const {};
   }
 
-  bool gamesFresh(int fideId, DateTime now) =>
-      switch (games[fideId]) {
-        final entry? => now.difference(entry.at) < _gamesLast,
-        null => false,
-      };
+  bool gamesFresh(int fideId, DateTime now) => switch (games[fideId]) {
+    final entry? => now.difference(entry.at) < _gamesLast,
+    null => false,
+  };
 
-  bool eventFresh(String tourId, DateTime now) =>
-      switch (events[tourId]) {
-        final entry? => now.difference(entry.at) < _eventsLast,
-        null => false,
-      };
+  bool eventFresh(String tourId, DateTime now) => switch (events[tourId]) {
+    final entry? => now.difference(entry.at) < _eventsLast,
+    null => false,
+  };
 }
 
-final favoriteStoryCacheProvider = Provider<FavoriteStoryCache>(
-  (ref) => FavoriteStoryCache(),
-);
+String? _currentStoryAuthUserId() {
+  try {
+    return Supabase.instance.client.auth.currentUser?.id;
+  } catch (_) {
+    return null;
+  }
+}
+
+final favoriteStoryCacheProvider = Provider<FavoriteStoryCache>((ref) {
+  final cache = FavoriteStoryCache()..userId = _currentStoryAuthUserId();
+  StreamSubscription<AuthState>? authSub;
+  try {
+    authSub = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      final nextUserId = data.session?.user.id;
+      if (data.event == AuthChangeEvent.signedOut ||
+          nextUserId != cache.userId) {
+        cache.clear();
+        cache.userId = nextUserId;
+      }
+    });
+  } catch (_) {
+    // Supabase may not be initialized in unit tests.
+  }
+  ref.onDispose(() {
+    unawaited(authSub?.cancel());
+  });
+  return cache;
+});
 
 /// Who the page asks about: null with nobody to ask about.
 final _storyLiveScopeProvider = Provider.autoDispose<FavoritesLiveGamesScope?>((
@@ -150,6 +220,11 @@ class FavoriteStoriesNotifier
     Set<String>? live,
   ) async {
     final cache = ref.read(favoriteStoryCacheProvider);
+    final authUserId = _currentStoryAuthUserId();
+    if (cache.userId != authUserId) {
+      cache.clear();
+      cache.userId = authUserId;
+    }
     // Read before the first wait: the page may be gone after it.
     final repository = ref.read(gameRepositoryProvider);
     final tours = ref.read(tourRepositoryProvider);
@@ -174,9 +249,7 @@ class FavoriteStoriesNotifier
 
     await _inLanes(stale, (id) async {
       try {
-        await (cache.asking[id] ??= ask(
-          id,
-        ).whenComplete(() {
+        await (cache.asking[id] ??= ask(id).whenComplete(() {
           // Not returned: it is this very future, which would wait on itself.
           cache.asking.remove(id);
         }));
@@ -230,16 +303,17 @@ class FavoriteStoriesNotifier
       count: 6,
       now: now,
     );
-    return FavoriteStories(
+    final result = FavoriteStories(
       stories: stories,
-      suggestions: await _rated(ranked, suggested),
+      suggestions: await _rated(ranked, cache, suggested),
       liveBatch: LiveGamesBatchKey(
         scopeId: 'favorites_story',
-        gameIds: [
-          for (final story in stories) ?story.live?.game.gameId,
-        ],
+        gameIds: [for (final story in stories) ?story.live?.game.gameId],
       ),
+      generatedAt: DateTime(now.year, now.month, now.day, now.hour, now.minute),
     );
+    cache.rememberStories(players, result);
+    return result;
   }
 
   static List<GamesTourModel> _models(List<Games> games) => [
@@ -275,15 +349,31 @@ class FavoriteStoriesNotifier
           if (entry == null) continue;
           cache.games[id!] = (
             at: entry.at,
-            games: [
-              game,
-              ...entry.games.where((g) => g.gameId != game.gameId),
-            ],
+            games: [game, ...entry.games.where((g) => g.gameId != game.gameId)],
           );
         }
       }
-      // A result moves the standings too.
-      if (cache.live.difference(live).isNotEmpty) cache.events.clear();
+      // A result moves the standings too: evict only the tours whose live
+      // games actually ended instead of wiping every cached event.
+      final ended = cache.live.difference(live);
+      if (ended.isNotEmpty) {
+        final endedTourIds = <String>{};
+        for (final game in games) {
+          if (ended.contains(game.gameId) && game.tourId.isNotEmpty) {
+            endedTourIds.add(game.tourId);
+          }
+        }
+        for (final entry in cache.games.values) {
+          for (final game in entry.games) {
+            if (ended.contains(game.gameId) && game.tourId.isNotEmpty) {
+              endedTourIds.add(game.tourId);
+            }
+          }
+        }
+        for (final tourId in endedTourIds) {
+          cache.events.remove(tourId);
+        }
+      }
       cache.live = live;
     } catch (error) {
       debugPrint('[FavoriteStories] live games: $error');
@@ -362,21 +452,30 @@ class FavoriteStoriesNotifier
   /// follow is introduced by their classical rating.
   static Future<List<StorySuggestion>> _rated(
     ChessPlayerRepository repository,
+    FavoriteStoryCache cache,
     List<StorySuggestion> suggestions,
   ) async {
     if (suggestions.isEmpty) return suggestions;
-    try {
-      final players = await repository.getPlayersByFideIds([
-        for (final s in suggestions) ?s.player.fideId,
-      ]);
-      return [
-        for (final s in suggestions)
-          s.withRating(players[s.player.fideId]?.rating ?? 0),
-      ];
-    } catch (error) {
-      debugPrint('[FavoriteStories] ratings: $error');
-      return [for (final s in suggestions) s.withRating(0)];
+    final missing = <int>[
+      for (final s in suggestions)
+        if (s.player.fideId != null &&
+            !cache.ratings.containsKey(s.player.fideId))
+          s.player.fideId!,
+    ];
+    if (missing.isNotEmpty) {
+      try {
+        final players = await repository.getPlayersByFideIds(missing);
+        for (final id in missing) {
+          cache.rememberRating(id, players[id]?.rating ?? 0);
+        }
+      } catch (error) {
+        debugPrint('[FavoriteStories] ratings: $error');
+      }
     }
+    return [
+      for (final s in suggestions)
+        s.withRating(cache.ratings[s.player.fideId] ?? 0),
+    ];
   }
 
   static StoryGame _newer(StoryGame? a, StoryGame b) {

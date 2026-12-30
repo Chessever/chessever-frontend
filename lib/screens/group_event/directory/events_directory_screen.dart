@@ -38,7 +38,7 @@ import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/scheduler.dart';
@@ -108,17 +108,21 @@ class EventsDirectoryScreen extends HookConsumerWidget {
     );
     final today = DateTime.now().toUtc().toIso8601String().substring(0, 10);
 
-    // A minute clock keeps the countdowns and the current activity ordering
-    // honest while the page is visible.
-    final now = useState(DateTime.now());
+    // A minute clock keeps countdown labels and Current ordering honest while
+    // visible without rebuilding the root directory shell or Past/Upcoming.
+    final nowNotifier = useMemoized(
+      () => ValueNotifier<DateTime>(DateTime.now()),
+      const [],
+    );
+    useEffect(() => nowNotifier.dispose, [nowNotifier]);
     final foreground = TickerMode.valuesOf(context).enabled;
     useEffect(() {
       if (!foreground) return null;
       final timer = Timer.periodic(const Duration(minutes: 1), (_) {
-        now.value = DateTime.now();
+        nowNotifier.value = DateTime.now();
       });
       return timer.cancel;
-    }, [foreground]);
+    }, [foreground, nowNotifier]);
 
     useEffect(() {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -328,15 +332,18 @@ class EventsDirectoryScreen extends HookConsumerWidget {
           months: months,
           query: '',
         );
-        return _EventDirectoryList(
-          key: ValueKey(period),
-          period: period,
-          selection: selection,
-          liveIds: period == EventPeriod.current ? liveIds : const {},
-          now: now.value,
-          scrollController: scrollControllers[period]!,
-          onOpen: openCard,
-          onClearSearch: resetSearch,
+        return TickerMode(
+          enabled: period == activePeriod,
+          child: _EventDirectoryList(
+            key: ValueKey(period),
+            period: period,
+            selection: selection,
+            liveIds: period == EventPeriod.current ? liveIds : const {},
+            nowListenable: nowNotifier,
+            scrollController: scrollControllers[period]!,
+            onOpen: openCard,
+            onClearSearch: resetSearch,
+          ),
         );
       },
     );
@@ -357,7 +364,7 @@ class EventsDirectoryScreen extends HookConsumerWidget {
                 color: colors.background,
                 child: _EventDirectorySearchList(
                   query: words,
-                  now: now.value,
+                  nowListenable: nowNotifier,
                   liveIds: liveIds,
                   scrollController: searchScrollController,
                   onOpen: openCard,
@@ -475,7 +482,7 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
     required this.period,
     required this.selection,
     required this.liveIds,
-    required this.now,
+    required this.nowListenable,
     required this.scrollController,
     required this.onOpen,
     required this.onClearSearch,
@@ -484,7 +491,7 @@ class _EventDirectoryList extends ConsumerStatefulWidget {
   final EventPeriod period;
   final EventDirectorySelection selection;
   final Set<String> liveIds;
-  final DateTime now;
+  final ValueListenable<DateTime> nowListenable;
   final ScrollController scrollController;
   final ValueChanged<EventCardData> onOpen;
   final VoidCallback onClearSearch;
@@ -531,8 +538,34 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
   @override
   void initState() {
     super.initState();
-    _lastNow = widget.now;
+    _lastNow = widget.nowListenable.value;
+    if (widget.period == EventPeriod.current) {
+      widget.nowListenable.addListener(_onMinuteTick);
+    }
     _showOfflineCopy();
+  }
+
+  @override
+  void dispose() {
+    if (widget.period == EventPeriod.current) {
+      widget.nowListenable.removeListener(_onMinuteTick);
+    }
+    super.dispose();
+  }
+
+  void _onMinuteTick() {
+    if (!mounted) return;
+    final nextNow = widget.nowListenable.value;
+    if (_lastNow == nextNow) return;
+    _lastNow = nextNow;
+    if (widget.period == EventPeriod.current &&
+        (!widget.scrollController.hasClients ||
+            widget.scrollController.offset <= 0)) {
+      final selection = widget.selection;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.invalidate(eventDirectoryPageProvider(selection));
+      });
+    }
   }
 
   /// The list as last read, while it is read again.
@@ -558,6 +591,16 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
   @override
   void didUpdateWidget(covariant _EventDirectoryList oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.nowListenable != widget.nowListenable ||
+        oldWidget.period != widget.period) {
+      if (oldWidget.period == EventPeriod.current) {
+        oldWidget.nowListenable.removeListener(_onMinuteTick);
+      }
+      if (widget.period == EventPeriod.current) {
+        widget.nowListenable.addListener(_onMinuteTick);
+      }
+      _lastNow = widget.nowListenable.value;
+    }
     if (oldWidget.selection != widget.selection) {
       _generation++;
       _feeds = null;
@@ -569,19 +612,6 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
           widget.scrollController.jumpTo(0);
         }
       });
-    }
-    if (oldWidget.now != widget.now) {
-      final changed = _lastNow != widget.now;
-      _lastNow = widget.now;
-      if (changed &&
-          widget.period == EventPeriod.current &&
-          (!widget.scrollController.hasClients ||
-              widget.scrollController.offset <= 0)) {
-        final selection = widget.selection;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) ref.invalidate(eventDirectoryPageProvider(selection));
-        });
-      }
     }
   }
 
@@ -667,7 +697,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
   }
 
   bool _snapshotsOld() {
-    return _groupNow != widget.now ||
+    return _groupNow != widget.nowListenable.value ||
         _groupSelection != widget.selection ||
         !setEquals(_groupLiveIds, widget.liveIds);
   }
@@ -686,19 +716,26 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
 
   // What the sections below were worked out from, and the result: a fold, a
   // minute or a star elsewhere must not sort a long list again.
-  List<Object?>? _laidOutFrom;
+  EventDirectoryFeeds? _lastFeeds;
+  Map<EventDirectoryGroup, DateTime?>? _lastUntil;
+  DateTime? _lastGroupNow;
+  Set<String>? _lastGroupLiveIds;
+  List<FavoriteEvent>? _lastFavorites;
   _DirectoryLayout _laidOut = const (pinned: null, groups: []);
 
   _DirectoryLayout _layout(List<FavoriteEvent>? favorites) {
-    final from = [_feeds, _until, _groupNow, _groupLiveIds, favorites];
-    final last = _laidOutFrom;
-    if (last != null &&
-        [
-          for (var i = 0; i < from.length; i++) identical(from[i], last[i]),
-        ].every((same) => same)) {
+    if (identical(_feeds, _lastFeeds) &&
+        identical(_until, _lastUntil) &&
+        identical(_groupNow, _lastGroupNow) &&
+        identical(_groupLiveIds, _lastGroupLiveIds) &&
+        identical(favorites, _lastFavorites)) {
       return _laidOut;
     }
-    _laidOutFrom = from;
+    _lastFeeds = _feeds;
+    _lastUntil = _until;
+    _lastGroupNow = _groupNow;
+    _lastGroupLiveIds = _groupLiveIds;
+    _lastFavorites = favorites;
     final starredAt = favorites == null
         ? null
         : eventDirectoryStarredAt(favorites);
@@ -741,7 +778,10 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
     final first = firstAsync.valueOrNull;
 
     final current = selection.period == EventPeriod.current;
-    final favorites = ref.watch(favoriteEventsProvider).valueOrNull;
+    // Past lists do not pin starred events, so skip subscribing to favorites.
+    final favorites = selection.period == EventPeriod.past
+        ? null
+        : ref.watch(favoriteEventsProvider).valueOrNull;
 
     final atTop =
         !widget.scrollController.hasClients ||
@@ -758,7 +798,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
         atTop ||
         _groupSelection != selection ||
         _refreshSnapshots) {
-      _groupNow = widget.now;
+      _groupNow = widget.nowListenable.value;
       // The same ids in a new set are no news.
       if (!setEquals(_groupLiveIds, widget.liveIds)) {
         _groupLiveIds = widget.liveIds;
@@ -810,7 +850,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
       ),
     );
 
-    final cardNow = widget.now;
+    final cardNow = widget.nowListenable.value;
     final cardLive = current ? widget.liveIds : const <String>{};
 
     Widget body;
@@ -869,6 +909,9 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
                   child: EventDirectoryCard(
                     card: cards[index],
                     now: cardNow,
+                    nowListenable: widget.period == EventPeriod.past
+                        ? null
+                        : widget.nowListenable,
                     live: cards[index].isLiveAmong(cardLive),
                     onOpen: () => widget.onOpen(cards[index]),
                   ),
@@ -1072,7 +1115,7 @@ class _DirectoryGroupHeader extends StatelessWidget {
 class _EventDirectorySearchList extends ConsumerStatefulWidget {
   const _EventDirectorySearchList({
     required this.query,
-    required this.now,
+    required this.nowListenable,
     required this.liveIds,
     required this.scrollController,
     required this.onOpen,
@@ -1080,7 +1123,7 @@ class _EventDirectorySearchList extends ConsumerStatefulWidget {
   });
 
   final String query;
-  final DateTime now;
+  final ValueListenable<DateTime> nowListenable;
   final Set<String> liveIds;
   final ScrollController scrollController;
   final ValueChanged<EventCardData> onOpen;
@@ -1314,7 +1357,10 @@ class _EventDirectorySearchListState
               padding: EdgeInsets.only(bottom: 12.sp),
               child: EventDirectoryCard(
                 card: cards[index],
-                now: widget.now,
+                now: widget.nowListenable.value,
+                nowListenable: period == EventPeriod.past
+                    ? null
+                    : widget.nowListenable,
                 live: period == EventPeriod.current
                     ? cards[index].isLiveAmong(widget.liveIds)
                     : false,

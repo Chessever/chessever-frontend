@@ -40,19 +40,59 @@ final liveBroadcastIdsProvider = StateProvider<List<String>>((ref) => []);
 /// This prevents heavy search operations on every keystroke
 final debouncedSearchQueryProvider = StateProvider<String>((ref) => '');
 
-Timer? _searchDebounceTimer;
+class _SearchDebounceController {
+  _SearchDebounceController(this._ref);
+
+  final Ref _ref;
+  Timer? _timer;
+  bool _disposed = false;
+
+  void schedule(String query) {
+    if (_disposed) return;
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: 400), () {
+      if (_disposed) return;
+      _ref.read(debouncedSearchQueryProvider.notifier).state = query;
+    });
+  }
+
+  void cancel() {
+    _timer?.cancel();
+    _timer = null;
+  }
+
+  void dispose() {
+    _disposed = true;
+    cancel();
+  }
+}
+
+_SearchDebounceController? _activeDebounceController;
+
+final _searchDebounceControllerProvider = Provider<_SearchDebounceController>((
+  ref,
+) {
+  final controller = _SearchDebounceController(ref);
+  _activeDebounceController = controller;
+  ref.onDispose(() {
+    controller.dispose();
+    if (identical(_activeDebounceController, controller)) {
+      _activeDebounceController = null;
+    }
+  });
+  return controller;
+});
 
 /// Call this to update the debounced search query with debouncing
 void updateDebouncedSearchQuery(WidgetRef ref, String query) {
-  _searchDebounceTimer?.cancel();
-  _searchDebounceTimer = Timer(const Duration(milliseconds: 400), () {
-    ref.read(debouncedSearchQueryProvider.notifier).state = query;
-  });
+  final controller = ref.read(_searchDebounceControllerProvider);
+  _activeDebounceController = controller;
+  controller.schedule(query);
 }
 
 /// Cancel any pending debounce timer
 void cancelSearchDebounce() {
-  _searchDebounceTimer?.cancel();
+  _activeDebounceController?.cancel();
 }
 
 final supabaseSearchProvider =
@@ -123,26 +163,27 @@ List<GroupEventCardModel> sortUpcomingEvents(
   return prioritizePinnedTours([...starred, ...rest], starredIds);
 }
 
-final groupEventScreenProvider = AutoDisposeStateNotifierProvider<
-  _GroupEventScreenController,
-  AsyncValue<List<GroupEventCardModel>>
->((ref) {
-  final tourEventCategory = ref.watch(selectedGroupCategoryProvider);
+final groupEventScreenProvider =
+    AutoDisposeStateNotifierProvider<
+      _GroupEventScreenController,
+      AsyncValue<List<GroupEventCardModel>>
+    >((ref) {
+      final tourEventCategory = ref.watch(selectedGroupCategoryProvider);
 
-  // Watch filter state for the event lists so provider rebuilds on filter change
-  FilterPopupState appliedFilter = defaultFilterPopupState;
-  if (tourEventCategory == GroupEventCategory.current ||
-      tourEventCategory == GroupEventCategory.past ||
-      tourEventCategory == GroupEventCategory.upcoming) {
-    appliedFilter = ref.watch(currentPastAppliedFilterProvider);
-  }
+      // Watch filter state for the event lists so provider rebuilds on filter change
+      FilterPopupState appliedFilter = defaultFilterPopupState;
+      if (tourEventCategory == GroupEventCategory.current ||
+          tourEventCategory == GroupEventCategory.past ||
+          tourEventCategory == GroupEventCategory.upcoming) {
+        appliedFilter = ref.watch(currentPastAppliedFilterProvider);
+      }
 
-  return _GroupEventScreenController(
-    ref: ref,
-    tourEventCategory: tourEventCategory,
-    appliedFilter: appliedFilter,
-  );
-});
+      return _GroupEventScreenController(
+        ref: ref,
+        tourEventCategory: tourEventCategory,
+        appliedFilter: appliedFilter,
+      );
+    });
 
 final tournamentNavigationProvider = Provider<TournamentNavigationController>(
   (ref) => TournamentNavigationController(ref),
@@ -311,8 +352,9 @@ class _GroupEventScreenController
     if (tourEventCategory != GroupEventCategory.current) return;
     if (liveIds.isEmpty || _groupBroadcastList.isEmpty) return;
 
-    final knownIds =
-        _groupBroadcastList.map((broadcast) => broadcast.id).toSet();
+    final knownIds = _groupBroadcastList
+        .map((broadcast) => broadcast.id)
+        .toSet();
     var hasNewUnknownId = false;
     for (final id in liveIds) {
       if (knownIds.contains(id)) continue;
@@ -332,10 +374,9 @@ class _GroupEventScreenController
     if (_silentRefreshInFlight) return;
     _silentRefreshInFlight = true;
     try {
-      final refreshed =
-          await ref
-              .read(groupBroadcastLocalStorage(tourEventCategory))
-              .refresh();
+      final refreshed = await ref
+          .read(groupBroadcastLocalStorage(tourEventCategory))
+          .refresh();
       // An empty result after a non-empty list is more likely a transient
       // failure than a genuinely empty Current tab — keep what we have.
       if (!mounted || refreshed.isEmpty) return;
@@ -348,12 +389,9 @@ class _GroupEventScreenController
         toDisplay = _applyClientFilter(refreshed, liveIds: strictLiveIds);
       }
 
-      final models =
-          toDisplay
-              .map(
-                (t) => GroupEventCardModel.fromGroupBroadcast(t, strictLiveIds),
-              )
-              .toList();
+      final models = toDisplay
+          .map((t) => GroupEventCardModel.fromGroupBroadcast(t, strictLiveIds))
+          .toList();
 
       if (!mounted) return;
       state = AsyncValue.data(
@@ -476,16 +514,15 @@ class _GroupEventScreenController
     if (currentModels == null || currentModels.isEmpty) return;
 
     // Create updated models with new live status
-    final updatedModels =
-        currentModels.map((model) {
-          return GroupEventCardModel.fromGroupBroadcast(
-            _groupBroadcastList.firstWhere(
-              (broadcast) => broadcast.id == model.id,
-              orElse: () => _groupBroadcastList.first,
-            ),
-            ref.read(liveBroadcastIdsProvider),
-          );
-        }).toList();
+    final updatedModels = currentModels.map((model) {
+      return GroupEventCardModel.fromGroupBroadcast(
+        _groupBroadcastList.firstWhere(
+          (broadcast) => broadcast.id == model.id,
+          orElse: () => _groupBroadcastList.first,
+        ),
+        ref.read(liveBroadcastIdsProvider),
+      );
+    }).toList();
 
     // Only update state if there are actual changes in live status
     bool hasChanges = false;
@@ -529,15 +566,13 @@ class _GroupEventScreenController
       } else if (_isFilterActive) {
         // When filters are active, refresh from server to ensure we have
         // latest time_control / elo data for accurate filtering.
-        tour =
-            await ref
-                .read(groupBroadcastLocalStorage(tourEventCategory))
-                .refresh();
+        tour = await ref
+            .read(groupBroadcastLocalStorage(tourEventCategory))
+            .refresh();
       } else {
-        tour =
-            await ref
-                .read(groupBroadcastLocalStorage(tourEventCategory))
-                .fetchGroupBroadcasts();
+        tour = await ref
+            .read(groupBroadcastLocalStorage(tourEventCategory))
+            .fetchGroupBroadcasts();
       }
       tour = _withoutStartedUpcoming(tour);
       if (tour.isEmpty) {
@@ -562,12 +597,9 @@ class _GroupEventScreenController
         tour = _applyClientFilter(tour, liveIds: strictLiveIds);
       }
 
-      final tourEventCardModel =
-          tour
-              .map(
-                (t) => GroupEventCardModel.fromGroupBroadcast(t, strictLiveIds),
-              )
-              .toList();
+      final tourEventCardModel = tour
+          .map((t) => GroupEventCardModel.fromGroupBroadcast(t, strictLiveIds))
+          .toList();
 
       if (!mounted) return;
       state = AsyncValue.data(_sortForCategory(tourEventCardModel));
@@ -607,15 +639,13 @@ class _GroupEventScreenController
       final newBroadcasts = filteredBroadcasts
           .where((broadcast) => !existingIds.contains(broadcast.id))
           .toList(growable: false);
-      final newModels =
-          newBroadcasts
-              .map(
-                (b) => GroupEventCardModel.fromGroupBroadcast(b, strictLiveIds),
-              )
-              .toList();
+      final newModels = newBroadcasts
+          .map((b) => GroupEventCardModel.fromGroupBroadcast(b, strictLiveIds))
+          .toList();
 
-      final knownIds =
-          _groupBroadcastList.map((broadcast) => broadcast.id).toSet();
+      final knownIds = _groupBroadcastList
+          .map((broadcast) => broadcast.id)
+          .toSet();
       _groupBroadcastList = [
         ..._groupBroadcastList,
         ...newBroadcasts.where((broadcast) => !knownIds.contains(broadcast.id)),
@@ -662,9 +692,7 @@ class _GroupEventScreenController
       state = const AsyncValue.loading();
 
       final refreshed = _withoutStartedUpcoming(
-        await ref
-            .read(groupBroadcastLocalStorage(tourEventCategory))
-            .refresh(),
+        await ref.read(groupBroadcastLocalStorage(tourEventCategory)).refresh(),
       );
 
       _groupBroadcastList = refreshed;
@@ -676,12 +704,9 @@ class _GroupEventScreenController
         toDisplay = _applyClientFilter(refreshed, liveIds: strictLiveIds);
       }
 
-      final tourEventCardModel =
-          toDisplay
-              .map(
-                (t) => GroupEventCardModel.fromGroupBroadcast(t, strictLiveIds),
-              )
-              .toList();
+      final tourEventCardModel = toDisplay
+          .map((t) => GroupEventCardModel.fromGroupBroadcast(t, strictLiveIds))
+          .toList();
 
       if (!mounted) return;
       state = AsyncValue.data(_sortForCategory(tourEventCardModel));
@@ -762,12 +787,9 @@ class _GroupEventScreenController
       final broadcasts = await ref.read(supabaseSearchProvider(query).future);
       final strictLiveIds = await _getLiveIdsSnapshot();
 
-      final tourEventCardModel =
-          broadcasts
-              .map(
-                (b) => GroupEventCardModel.fromGroupBroadcast(b, strictLiveIds),
-              )
-              .toList();
+      final tourEventCardModel = broadcasts
+          .map((b) => GroupEventCardModel.fromGroupBroadcast(b, strictLiveIds))
+          .toList();
 
       state = AsyncValue.data(tourEventCardModel);
       unawaited(
@@ -791,27 +813,23 @@ class _GroupEventScreenController
     state = const AsyncValue.loading();
 
     try {
-      final groupBroadcast =
-          await ref
-              .read(groupBroadcastLocalStorage(tourEventCategory))
-              .getGroupBroadcasts();
+      final groupBroadcast = await ref
+          .read(groupBroadcastLocalStorage(tourEventCategory))
+          .getGroupBroadcasts();
       final strictLiveIds = await _getLiveIdsSnapshot();
 
-      final filteredTournaments =
-          groupBroadcast
-              .map(
-                (e) => GroupEventCardModel.fromGroupBroadcast(e, strictLiveIds),
-              )
-              .where((tour) {
-                if (tourEventCategory == GroupEventCategory.current) {
-                  return true;
-                } else if (tourEventCategory == GroupEventCategory.upcoming) {
-                  return tour.tourEventCategory == TourEventCategory.upcoming;
-                } else {
-                  return true;
-                }
-              })
-              .toList();
+      final filteredTournaments = groupBroadcast
+          .map((e) => GroupEventCardModel.fromGroupBroadcast(e, strictLiveIds))
+          .where((tour) {
+            if (tourEventCategory == GroupEventCategory.current) {
+              return true;
+            } else if (tourEventCategory == GroupEventCategory.upcoming) {
+              return tour.tourEventCategory == TourEventCategory.upcoming;
+            } else {
+              return true;
+            }
+          })
+          .toList();
 
       state = AsyncValue.data(filteredTournaments);
     } catch (error, stackTrace) {
@@ -840,19 +858,18 @@ class _GroupEventScreenController
       final allPlayers = await getAllPlayersFromCurrentTournaments();
       final queryLower = query.toLowerCase().trim();
       return allPlayers.where((player) {
-          return player.name.toLowerCase().contains(queryLower);
-        }).toList()
-        ..sort((a, b) {
-          final aExact = a.name.toLowerCase() == queryLower;
-          final bExact = b.name.toLowerCase() == queryLower;
-          if (aExact && !bExact) return -1;
-          if (!aExact && bExact) return 1;
-          final aStarts = a.name.toLowerCase().startsWith(queryLower);
-          final bStarts = b.name.toLowerCase().startsWith(queryLower);
-          if (aStarts && !bStarts) return -1;
-          if (!aStarts && bStarts) return 1;
-          return a.name.compareTo(b.name);
-        });
+        return player.name.toLowerCase().contains(queryLower);
+      }).toList()..sort((a, b) {
+        final aExact = a.name.toLowerCase() == queryLower;
+        final bExact = b.name.toLowerCase() == queryLower;
+        if (aExact && !bExact) return -1;
+        if (!aExact && bExact) return 1;
+        final aStarts = a.name.toLowerCase().startsWith(queryLower);
+        final bStarts = b.name.toLowerCase().startsWith(queryLower);
+        if (aStarts && !bStarts) return -1;
+        if (!aStarts && bStarts) return 1;
+        return a.name.compareTo(b.name);
+      });
     } catch (e) {
       return [];
     }

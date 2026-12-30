@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
+import 'package:chessever2/screens/head_to_head/text_measure.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -14,6 +15,7 @@ class VersusSplitRow {
     required this.id,
     required this.label,
     required this.tally,
+    this.every,
     this.pool,
     this.white,
     this.on = false,
@@ -23,6 +25,10 @@ class VersusSplitRow {
   final String id;
   final String label;
   final VersusTally tally;
+
+  /// The same games with nothing chosen, [tally] without it. The names are
+  /// lined up by these, so a choice does not move them sideways.
+  final VersusTally? every;
 
   /// The time control this is the score of, for its mark.
   final String? pool;
@@ -42,7 +48,7 @@ class VersusSplitRow {
 /// of each side with the draws between them. A tap on a line narrows the
 /// score and the games to it, a second tap brings the rest back, and one line
 /// of each group can be on at a time.
-class VersusSplit extends StatelessWidget {
+class VersusSplit extends StatefulWidget {
   const VersusSplit({super.key, required this.groups});
 
   final List<List<VersusSplitRow>> groups;
@@ -52,22 +58,33 @@ class VersusSplit extends StatelessWidget {
       : ', ${tally.draws} ${tally.draws == 1 ? 'draw' : 'draws'}';
 
   @override
+  State<VersusSplit> createState() => _VersusSplitState();
+}
+
+class _VersusSplitState extends State<VersusSplit> {
+  final _measured = TextMeasure();
+
+  @override
+  void dispose() {
+    _measured.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     // The names start under each other: as wide as the widest of them.
+    final groups = widget.groups;
     final style = discoveryType(context, DiscoveryType.label);
+    final drawn = DefaultTextStyle.of(context).style.merge(style);
     var words = 0.0;
     for (final row in groups.expand((rows) => rows)) {
-      final painter = TextPainter(
-        text: TextSpan(
-          text: '${row.label}${_draws(row.tally)}',
-          style: DefaultTextStyle.of(context).style.merge(style),
-        ),
-        textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      words = math.max(words, painter.width);
-      painter.dispose();
+      final size = _measured.line(
+        '${row.label}${VersusSplit._draws(row.every ?? row.tally)}',
+        drawn,
+        direction: TextDirection.ltr,
+        scaler: MediaQuery.textScalerOf(context),
+      );
+      words = math.max(words, size.width);
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

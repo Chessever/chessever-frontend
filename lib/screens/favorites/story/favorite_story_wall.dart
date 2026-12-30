@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/favorites/story/favorite_story.dart';
 import 'package:chessever2/screens/favorites/story/live_story.dart';
@@ -32,6 +34,7 @@ class FavoriteStoryWall extends StatelessWidget {
     required this.onSuggestion,
     required this.onAdd,
     this.allBig = false,
+    this.now,
   });
 
   final List<FavoriteStory> stories;
@@ -51,17 +54,18 @@ class FavoriteStoryWall extends StatelessWidget {
   /// A search's matches, however many.
   final bool allBig;
 
+  /// Optional timestamp from the [FavoriteStories] snapshot; quantized to the
+  /// minute when omitted so cards do not see a fresh [DateTime] per rebuild.
+  final DateTime? now;
+
   static double get _gap => 4.sp;
 
   /// Four people fill one screen, under the title and the tabs. The header
   /// folds away as the list scrolls, so it counts the screen, not the list.
   static double bigHeight(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final room =
-        media.size.height -
-        media.viewPadding.top -
-        media.viewPadding.bottom -
-        104.sp;
+    final size = MediaQuery.sizeOf(context);
+    final padding = MediaQuery.viewPaddingOf(context);
+    final room = size.height - padding.top - padding.bottom - 104.sp;
     return (room / 4 - _gap).clamp(156.sp, 194.sp) * context.textGrowth;
   }
 
@@ -77,7 +81,14 @@ class FavoriteStoryWall extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final across = _across(context);
-    final now = DateTime.now();
+    final rawNow = this.now ?? DateTime.now();
+    final now = DateTime(
+      rawNow.year,
+      rawNow.month,
+      rawNow.day,
+      rawNow.hour,
+      rawNow.minute,
+    );
     final everyoneBig = allBig || stories.length <= kStoryAllBig;
     var bigCount = everyoneBig
         ? stories.length
@@ -88,64 +99,79 @@ class FavoriteStoryWall extends StatelessWidget {
       if (bigCount.isOdd && across == 2) bigCount++;
       bigCount = bigCount.clamp(0, stories.length);
     }
-    final big = stories.take(bigCount).toList();
-    final small = stories.skip(bigCount).toList();
+    final smallCount = stories.length - bigCount;
     final wanted = everyoneBig
         ? (stories.length < 4 ? 4 - stories.length : 1)
         : 2;
-    final next = suggestions.take(wanted).toList();
+    final nextCount = math.min(wanted, suggestions.length);
+    final bigTotal = bigCount + (smallCount == 0 ? nextCount : 0);
 
-    final bigCards = <Widget>[
-      for (final (index, story) in big.indexed)
-        _StoryCard(
-          key: ValueKey('story_${story.player.fideId ?? story.player.name}'),
-          story: story,
-          now: now,
-          faceRight: _faceRight(index, across),
-          batch: liveBatch,
-          paused: paused,
-          onTap: () => onOpen(story),
-          menu: (context) => menu(context, story),
-        ),
-      if (small.isEmpty)
-        for (final (index, suggestion) in next.indexed)
-          _SuggestionCard(
-            key: ValueKey('suggestion_${suggestion.player.fideId}'),
-            suggestion: suggestion,
-            faceRight: _faceRight(big.length + index, across),
-            onTap: () => onSuggestion(suggestion),
-            onAdd: () => onAdd(suggestion),
-          ),
-    ];
-    final smallCards = [
-      for (final story in small)
-        _SmallCard(
-          key: ValueKey('small_${story.player.fideId ?? story.player.name}'),
-          story: story,
-          onTap: () => onOpen(story),
-          menu: (context) => menu(context, story),
-        ),
-    ];
     return SliverPadding(
       padding: EdgeInsets.symmetric(horizontal: 2.sp),
       sliver: SliverMainAxisGroup(
         slivers: [
-          _rows(bigCards, across, bigHeight(context)),
-          if (smallCards.isNotEmpty) ...[
-            _rows(smallCards, across * 2, 86.sp * context.textGrowth),
-            _rows(
-              [
-                for (final suggestion in next)
-                  _HalfSuggestionCard(
+          _lazyRows(
+            count: bigTotal,
+            across: across,
+            height: bigHeight(context),
+            buildItem: (index) {
+              if (index < bigCount) {
+                final story = stories[index];
+                return _StoryCard(
+                  key: ValueKey(
+                    'story_${story.player.fideId ?? story.player.name}',
+                  ),
+                  story: story,
+                  now: now,
+                  faceRight: _faceRight(index, across),
+                  batch: liveBatch,
+                  paused: paused,
+                  onTap: () => onOpen(story),
+                  menu: (context) => menu(context, story),
+                );
+              }
+              final suggestion = suggestions[index - bigCount];
+              return _SuggestionCard(
+                key: ValueKey('suggestion_${suggestion.player.fideId}'),
+                suggestion: suggestion,
+                faceRight: _faceRight(index, across),
+                onTap: () => onSuggestion(suggestion),
+                onAdd: () => onAdd(suggestion),
+              );
+            },
+          ),
+          if (smallCount > 0) ...[
+            _lazyRows(
+              count: smallCount,
+              across: across * 2,
+              height: 86.sp * context.textGrowth,
+              buildItem: (index) {
+                final story = stories[bigCount + index];
+                return _SmallCard(
+                  key: ValueKey(
+                    'small_${story.player.fideId ?? story.player.name}',
+                  ),
+                  story: story,
+                  onTap: () => onOpen(story),
+                  menu: (context) => menu(context, story),
+                );
+              },
+            ),
+            if (nextCount > 0)
+              _lazyRows(
+                count: nextCount,
+                across: 2,
+                height: 142.sp * context.textGrowth,
+                buildItem: (index) {
+                  final suggestion = suggestions[index];
+                  return _HalfSuggestionCard(
                     key: ValueKey('suggestion_${suggestion.player.fideId}'),
                     suggestion: suggestion,
                     onTap: () => onSuggestion(suggestion),
                     onAdd: () => onAdd(suggestion),
-                  ),
-              ],
-              2,
-              142.sp * context.textGrowth,
-            ),
+                  );
+                },
+              ),
           ],
         ],
       ),
@@ -156,27 +182,33 @@ class FavoriteStoryWall extends StatelessWidget {
   static bool _faceRight(int index, int across) =>
       (index ~/ across + index % across).isOdd;
 
-  /// Cards side by side; the last ones of an uneven row share its width.
-  static Widget _rows(List<Widget> cards, int across, double height) =>
-      SliverFixedExtentList.builder(
-        itemExtent: height + _gap,
-        itemCount: (cards.length / across).ceil(),
-        itemBuilder: (context, row) {
-          final here = cards.skip(row * across).take(across).toList();
-          return Padding(
-            padding: EdgeInsets.only(bottom: _gap),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (index, card) in here.indexed) ...[
-                  if (index > 0) SizedBox(width: _gap),
-                  Expanded(child: card),
-                ],
-              ],
-            ),
-          );
-        },
+  /// Cards side by side built lazily in O(1); the last ones of an uneven row
+  /// share its width.
+  static Widget _lazyRows({
+    required int count,
+    required int across,
+    required double height,
+    required Widget Function(int index) buildItem,
+  }) => SliverFixedExtentList.builder(
+    itemExtent: height + _gap,
+    itemCount: (count / across).ceil(),
+    itemBuilder: (context, row) {
+      final start = row * across;
+      final end = math.min(start + across, count);
+      return Padding(
+        padding: EdgeInsets.only(bottom: _gap),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var index = start; index < end; index++) ...[
+              if (index > start) SizedBox(width: _gap),
+              Expanded(child: RepaintBoundary(child: buildItem(index))),
+            ],
+          ],
+        ),
       );
+    },
+  );
 }
 
 /// The page before anything is known: the same cards, empty.
@@ -187,19 +219,36 @@ class FavoriteStorySkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final across = FavoriteStoryWall._across(context);
     final height = FavoriteStoryWall.bigHeight(context);
+    final gap = FavoriteStoryWall._gap;
+    final total = count.clamp(1, across == 2 ? 6 : 4);
+    final rowCount = (total / across).ceil();
     return SkeletonWidget(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 2.sp),
         child: Column(
           children: [
-            for (var i = 0; i < count.clamp(1, 4); i++)
+            for (var row = 0; row < rowCount; row++)
               Padding(
-                padding: EdgeInsets.only(bottom: 4.sp),
-                child: Bone(
-                  width: double.infinity,
-                  height: height,
-                  borderRadius: BorderRadius.circular(14.br),
+                padding: EdgeInsets.only(bottom: gap),
+                child: Row(
+                  children: [
+                    for (
+                      var col = 0;
+                      col < math.min(across, total - row * across);
+                      col++
+                    ) ...[
+                      if (col > 0) SizedBox(width: gap),
+                      Expanded(
+                        child: Bone(
+                          width: double.infinity,
+                          height: height,
+                          borderRadius: BorderRadius.circular(14.br),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
           ],
@@ -385,12 +434,16 @@ class _StoryCard extends StatelessWidget {
       menu: menu,
       child: _Halves(
         faceRight: faceRight,
-        face: StoryFace(name: player.name, fideId: player.fideId),
+        face: StoryFace(
+          name: player.name,
+          fideId: player.fideId,
+          player: player,
+        ),
         words: _Words(
           player: player,
           text: text,
           detail: live != null
-              ? _LiveDetail(game: live)
+              ? RepaintBoundary(child: _LiveDetail(game: live))
               : detail == null
               ? null
               : SnugText(detail, style: _quiet(quiet), maxLines: 2),
@@ -400,10 +453,7 @@ class _StoryCard extends StatelessWidget {
 
     final live = story.live;
     if (live == null) {
-      return card(
-        story.line.text,
-        detail: storyDetail(context, story, now),
-      );
+      return card(story.line.text, detail: storyDetail(context, story, now));
     }
     return LiveStory(
       game: live,
@@ -425,9 +475,9 @@ class _LiveDetail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final style = _quiet(colors.textPrimary.withValues(alpha: .7)).copyWith(
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
+    final style = _quiet(
+      colors.textPrimary.withValues(alpha: .7),
+    ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]);
     final g = game.game;
     final hasClock =
         (game.isWhite ? g.whiteClockSeconds : g.blackClockSeconds) != null ||
@@ -439,7 +489,10 @@ class _LiveDetail extends StatelessWidget {
           width: 7.sp,
           height: 7.sp,
           margin: EdgeInsets.only(right: 7.sp),
-          decoration: BoxDecoration(color: colors.brand, shape: BoxShape.circle),
+          decoration: BoxDecoration(
+            color: colors.brand,
+            shape: BoxShape.circle,
+          ),
         ),
         Expanded(
           child: hasClock
@@ -494,7 +547,12 @@ class _SmallCard extends StatelessWidget {
         children: [
           SizedBox(
             width: 70.sp,
-            child: StoryFace(name: player.name, fideId: player.fideId),
+            child: StoryFace(
+              name: player.name,
+              fideId: player.fideId,
+              small: true,
+              player: player,
+            ),
           ),
           Expanded(
             child: Padding(
@@ -565,6 +623,7 @@ class _SuggestionCard extends StatelessWidget {
               name: player.name,
               fideId: player.fideId,
               muted: true,
+              player: player,
             ),
             words: _Words(
               player: player,

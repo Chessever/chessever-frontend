@@ -1,8 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 
-/// A soft cyan blob behind the auth hero. It reads as light on the dark
+/// A soft cyan glow behind the auth hero. It reads as light on the dark
 /// stage; on paper it is a background glow smudge, so light draws nothing.
 class BlurBackground extends StatelessWidget {
   const BlurBackground({super.key});
@@ -10,47 +11,9 @@ class BlurBackground extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (context.isLightTheme) return const SizedBox.expand();
+    final size = MediaQuery.sizeOf(context);
     return RepaintBoundary(
-      child: CustomPaint(
-        size: Size(
-          MediaQuery.of(context).size.width,
-          MediaQuery.of(context).size.height,
-        ),
-        painter: BlurPainter(context),
-      ),
-    );
-  }
-}
-
-class AnimatedBlurBackground extends HookWidget {
-  const AnimatedBlurBackground({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final animationController = useAnimationController(
-      duration: Duration(seconds: 1),
-    );
-
-    animationController.forward();
-    animationController.repeat();
-
-    final fadeAnimation = useAnimation(
-      CurvedAnimation(parent: animationController, curve: Curves.bounceInOut),
-    );
-
-    if (context.isLightTheme) return const SizedBox.expand();
-    return AnimatedOpacity(
-      opacity: fadeAnimation,
-      duration: Duration(seconds: 1),
-      child: RepaintBoundary(
-        child: CustomPaint(
-          size: Size(
-            MediaQuery.of(context).size.width,
-            MediaQuery.of(context).size.height,
-          ),
-          painter: BlurPainter(context),
-        ),
-      ),
+      child: CustomPaint(size: size, painter: BlurPainter(context)),
     );
   }
 }
@@ -62,35 +25,25 @@ class BlurPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final Paint paint =
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) * 0.65;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    // Soft radial falloff replacing MaskFilter.blur(100) to avoid expensive
+    // full-screen Gaussian passes on tile-based mobile GPUs.
+    final paint =
         Paint()
-          ..color = const Color(0xFF0FB4E5).withAlpha(
-            150,
-          ) // Changed to black with opacity
-          ..maskFilter = const MaskFilter.blur(
-            BlurStyle.normal,
-            100,
-          ); // Reduced blur radius
+          ..shader = const RadialGradient(
+            colors: [
+              Color(0x700FB4E5),
+              Color(0x380FB4E5),
+              Color(0x120FB4E5),
+              Color(0x000FB4E5),
+            ],
+            stops: [0.0, 0.35, 0.7, 1.0],
+          ).createShader(rect);
 
-    // Left circle
-    canvas.drawCircle(
-      Offset(
-        MediaQuery.of(context).size.width / 2,
-        MediaQuery.of(context).size.height / 2,
-      ),
-      70,
-      paint,
-    );
-
-    // Right circle
-    canvas.drawCircle(
-      Offset(
-        MediaQuery.of(context).size.width / 2,
-        MediaQuery.of(context).size.height / 2,
-      ),
-      70,
-      paint,
-    );
+    canvas.drawCircle(center, radius, paint);
   }
 
   @override

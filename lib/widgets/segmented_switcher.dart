@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/services/discovery_dots/discovery_dot.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -93,10 +95,15 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
 
   // Scroll state for the scrollable (team) variant, so the selected tab is
   // kept centered in the strip — revealing the tabs on either side.
-  final ScrollController _scrollController = ScrollController();
+  // Made with the first layout, which knows where that tab stands.
+  ScrollController? _scrollController;
   double _segmentWidth = 0;
   double _viewportWidth = 0;
+
+  // What the strip was last centred for.
   int? _lastCenteredIndex;
+  double _lastSegmentWidth = 0;
+  double _lastViewportWidth = 0;
 
   @override
   void initState() {
@@ -106,7 +113,7 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
 
   @override
   void dispose() {
-    _scrollController.dispose();
+    _scrollController?.dispose();
     super.dispose();
   }
 
@@ -120,25 +127,52 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
     }
   }
 
-  /// Scrolls so the selected segment sits centered in the strip. Jumps on the
-  /// first pass (avoids a 0→target flash), animates on later selections.
-  void _centerSelectedSegment() {
-    if (!_scrollController.hasClients || _segmentWidth <= 0) return;
-    if (_lastCenteredIndex == _selectedIndex) return;
-    final target =
-        (_selectedIndex * _segmentWidth + _segmentWidth / 2) -
-        _viewportWidth / 2;
-    final clamped = target.clamp(
-      0.0,
-      _scrollController.position.maxScrollExtent,
-    );
-    final first = _lastCenteredIndex == null;
+  /// The offset that centres the selected segment, before the strip's ends
+  /// have their say.
+  double get _centredOffset =>
+      _selectedIndex * _segmentWidth + _segmentWidth / 2 - _viewportWidth / 2;
+
+  void _noteCentered() {
     _lastCenteredIndex = _selectedIndex;
-    if (first) {
-      _scrollController.jumpTo(clamped);
+    _lastSegmentWidth = _segmentWidth;
+    _lastViewportWidth = _viewportWidth;
+  }
+
+  /// The strip's controller, opening on the selected segment: there from the
+  /// first frame, never at the start and then jumping to it.
+  ScrollController _openStrip() {
+    final kept = _scrollController;
+    if (kept != null) return kept;
+    final end = widget.options.length * _segmentWidth - _viewportWidth;
+    _noteCentered();
+    return _scrollController = ScrollController(
+      initialScrollOffset: _centredOffset.clamp(0.0, math.max(0.0, end)),
+      keepScrollOffset: false,
+    );
+  }
+
+  /// Scrolls so the selected segment sits centered in the strip: gliding to
+  /// another selection, at once when the strip changed its width (a phone
+  /// that unfolds or turns).
+  void _centerSelectedSegment() {
+    final controller = _scrollController;
+    if (!mounted || controller == null || !controller.hasClients) return;
+    if (_segmentWidth <= 0) return;
+    final resized =
+        _lastSegmentWidth != _segmentWidth ||
+        _lastViewportWidth != _viewportWidth;
+    final first = _lastCenteredIndex == null;
+    if (!resized && _lastCenteredIndex == _selectedIndex) return;
+    final target = _centredOffset.clamp(
+      0.0,
+      controller.position.maxScrollExtent,
+    );
+    _noteCentered();
+    if (first || resized) {
+      controller.jumpTo(target);
     } else {
-      _scrollController.animateTo(
-        clamped,
+      controller.animateTo(
+        target,
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeInOutCubic,
       );
@@ -211,6 +245,7 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
           final segmentWidth = constraints.maxWidth / widget.visibleSegments;
           _segmentWidth = segmentWidth;
           _viewportWidth = constraints.maxWidth;
+          final controller = _openStrip();
           WidgetsBinding.instance.addPostFrameCallback(
             (_) => _centerSelectedSegment(),
           );
@@ -222,7 +257,7 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
             ),
             clipBehavior: Clip.antiAlias,
             child: SingleChildScrollView(
-              controller: _scrollController,
+              controller: controller,
               scrollDirection: Axis.horizontal,
               physics: const ClampingScrollPhysics(),
               child: Row(
@@ -271,6 +306,8 @@ class _SegmentedSwitcherState extends State<SegmentedSwitcher> {
       );
     }
 
+    // A strip that comes back later is centred afresh.
+    _lastCenteredIndex = null;
     return Container(
       height: widget.height ?? SegmentedSwitcher.standardHeight(context),
       decoration: BoxDecoration(

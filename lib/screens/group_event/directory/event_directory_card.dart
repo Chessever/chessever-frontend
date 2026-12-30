@@ -19,6 +19,7 @@ import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/live_tag.dart';
 import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -48,6 +49,7 @@ class EventDirectoryCard extends ConsumerWidget {
     required this.now,
     required this.onOpen,
     this.live,
+    this.nowListenable,
   });
 
   final EventCardData card;
@@ -57,6 +59,9 @@ class EventDirectoryCard extends ConsumerWidget {
   /// The shared Live rule's answer; null reads the server's state alone.
   final bool? live;
 
+  /// Optional 1-minute clock scoped exclusively to the round countdown line.
+  final ValueListenable<DateTime>? nowListenable;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final isLive = live ?? card.state == 'live';
@@ -65,6 +70,7 @@ class EventDirectoryCard extends ConsumerWidget {
     final body = _DirectoryCardBody(
       card: card,
       now: now,
+      nowListenable: nowListenable,
       isLive: isLive,
       model: model,
       showStar: showStar,
@@ -100,6 +106,7 @@ class _DirectoryCardBody extends ConsumerWidget {
   const _DirectoryCardBody({
     required this.card,
     required this.now,
+    required this.nowListenable,
     required this.isLive,
     required this.model,
     required this.showStar,
@@ -107,6 +114,7 @@ class _DirectoryCardBody extends ConsumerWidget {
 
   final EventCardData card;
   final DateTime now;
+  final ValueListenable<DateTime>? nowListenable;
   final bool isLive;
   final GroupEventCardModel model;
   final bool showStar;
@@ -122,7 +130,6 @@ class _DirectoryCardBody extends ConsumerWidget {
       if (card.maxAvgElo > 0) 'Avg ${card.maxAvgElo}',
     ].join(' · ');
     final place = eventLocationLabel(card.location ?? card.venue) ?? '';
-    final status = isLive ? null : _roundLine(card, now);
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
     final coverWidth = _coverWidth(context, enlarged);
     final coverHeight = coverWidth / 2;
@@ -224,16 +231,11 @@ class _DirectoryCardBody extends ConsumerWidget {
                 ] else if (card.winner case final winner?) ...[
                   SizedBox(height: 4.h),
                   _WinnerLine(winner),
-                ] else if (status != null) ...[
-                  SizedBox(height: 3.h),
-                  Text(
-                    status,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.textXsMedium.copyWith(
-                      color: colors.accentText,
-                      fontWeight: FontWeight.w500,
-                    ),
+                ] else ...[
+                  _DirectoryRoundLine(
+                    card: card,
+                    fallbackNow: now,
+                    nowListenable: nowListenable,
                   ),
                 ],
               ],
@@ -392,6 +394,52 @@ class _WinnerLine extends StatelessWidget {
   }
 }
 
+class _DirectoryRoundLine extends StatelessWidget {
+  const _DirectoryRoundLine({
+    required this.card,
+    required this.fallbackNow,
+    required this.nowListenable,
+  });
+
+  final EventCardData card;
+  final DateTime fallbackNow;
+  final ValueListenable<DateTime>? nowListenable;
+
+  @override
+  Widget build(BuildContext context) {
+    if (card.state == 'past') return const SizedBox.shrink();
+    final listenable = nowListenable;
+    if (listenable == null) {
+      return _buildText(context, fallbackNow);
+    }
+    return ValueListenableBuilder<DateTime>(
+      valueListenable: listenable,
+      builder: (context, now, _) => _buildText(context, now),
+    );
+  }
+
+  Widget _buildText(BuildContext context, DateTime now) {
+    final status = _roundLine(card, now);
+    if (status == null) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(top: 3.h),
+      child: Text(
+        status,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: AppTypography.textXsMedium.copyWith(
+          color: context.colors.accentText,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
+}
+
+final DateFormat _roundMonthDayFormat = DateFormat.MMMd('en_US');
+final DateFormat _roundMonthDayHmFormat = DateFormat.MMMd('en_US').add_Hm();
+final DateFormat _roundHmFormat = DateFormat.Hm('en_US');
+
 /// "Dec 19-24 · Next round ...", as the directory cards put it.
 String? _roundLine(EventCardData card, DateTime now) {
   if (card.state == 'past') return null;
@@ -406,19 +454,19 @@ String? _roundLine(EventCardData card, DateTime now) {
   }
   if (!next.isAfter(now)) return null;
   if (card.nextRoundDateOnly) {
-    final day = DateFormat.MMMd('en_US').format(next.toUtc());
+    final day = _roundMonthDayFormat.format(next.toUtc());
     return round.isEmpty ? 'Next round · $day' : '$round · $day';
   }
   final remaining = next.difference(now);
   final local = next.toLocal();
   final label = switch (remaining.inMinutes) {
-    >= 1440 => DateFormat.MMMd('en_US').add_Hm().format(local),
+    >= 1440 => _roundMonthDayHmFormat.format(local),
     >= 60 => 'in ${remaining.inHours}h ${remaining.inMinutes % 60}m',
     > 0 => 'in ${remaining.inMinutes}m',
     _ => 'in <1m',
   };
   final when = remaining.inMinutes < 1440
-      ? '${DateFormat.Hm('en_US').format(local)} · $label'
+      ? '${_roundHmFormat.format(local)} · $label'
       : label;
   if (round.isNotEmpty) return '$round · $when';
   return card.state == 'current' ? 'Next round · $when' : 'Starts $when';

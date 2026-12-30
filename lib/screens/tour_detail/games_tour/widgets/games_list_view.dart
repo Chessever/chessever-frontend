@@ -29,6 +29,7 @@ import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/widgets/positioned_list_scrollbar.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:chessever2/widgets/games_section_header.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
@@ -104,7 +105,7 @@ class GamesListView extends ConsumerWidget {
     // the shared update map), so updates stay per-card and instant. Chunked so
     // one channel's `in` filter never grows unbounded on huge rounds.
     final liveBatchKeyByGameId = ref.watch(
-      _liveBatchKeysProvider(gamesByRound),
+      _liveBatchKeysProvider(_LiveGamesByRound(gamesByRound)),
     );
 
     // No Spoilers is stored per event under the tour the menu writes —
@@ -143,18 +144,252 @@ class GamesListView extends ConsumerWidget {
       tablet: 24.sp,
     );
 
-    // Wrap in Center + ConstrainedBox for tablet max-width
+    // The rows read these where they are built, through the list's own
+    // [context]: depended on here, a new theme, window or text size builds
+    // the list, and with it a fresh set of rows.
+    Theme.of(context);
+    MediaQuery.sizeOf(context);
+    MediaQuery.textScalerOf(context);
+    final cacheExtent = listCacheExtentPixels(context);
+
+    // Every row uses the list's [context], never the sliver's: a row outlives
+    // the element it was first asked for from, and its taps open pages.
+    Widget buildRow(int index, double? itemWidth) {
+      // Clear of the floating buttons, giving way with them as the
+      // search opens, as every Games list ends.
+      if (index == itemCount) return const EventGamesListEnd();
+      final lookup = layout.entryAt(index);
+
+      if (lookup == null) {
+        return const SizedBox.shrink();
+      }
+
+      if (lookup is GamesTourMatchFormatHeaderEntry) {
+        return Padding(
+          padding: EdgeInsets.only(bottom: 16.sp),
+          child: MatchHeader(
+            match: lookup.matchHeader,
+            hideScores: hideMatchScores,
+            isExpanded: true,
+            onToggle: null,
+          ),
+        );
+      }
+
+      if (lookup is GamesTourRoundHeaderEntry) {
+        final isRoundExpanded = isSearchMode
+            ? true
+            : ref.watch(roundExpansionStateProvider(lookup.round.id));
+        final VoidCallback? onToggleRound = isSearchMode
+            ? null // Disable toggle in search mode
+            : () {
+                ref
+                    .read(roundExpansionProvider.notifier)
+                    .toggleRound(lookup.round.id);
+              };
+        return Padding(
+          // Combined (the only roundHeaderBuilder) puts its group
+          // labels right under an open round, so keep those tight.
+          padding: EdgeInsets.only(
+            bottom: roundHeaderBuilder != null && isRoundExpanded
+                ? 2.sp
+                : GamesSectionHeader.gap,
+          ),
+          child:
+              roundHeaderBuilder?.call(
+                context,
+                lookup,
+                isRoundExpanded,
+                onToggleRound,
+              ) ??
+              RoundHeader(
+                round: lookup.round,
+                roundGames: lookup.roundGames,
+                isExpanded: isRoundExpanded,
+                onToggle: onToggleRound,
+              ),
+        );
+      }
+
+      if (lookup is GamesTourSourceHeaderEntry) {
+        // One category's boards inside a Combined round.
+        return Padding(
+          padding: EdgeInsets.only(bottom: 8.sp),
+          child: Semantics(
+            header: true,
+            expanded: lookup.isExpanded,
+            child: InkWell(
+              onTap: isSearchMode
+                  ? null
+                  : () => ref
+                        .read(combinedGroupExpansionProvider.notifier)
+                        .toggle(lookup.roundId!),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 36),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(
+                      color: context.colors.divider,
+                      width: 0.5,
+                    ),
+                  ),
+                ),
+                child: Padding(
+                  // Same columns as the heading above it
+                  // (GamesSectionHeader): the label starts where the
+                  // round title starts (2sp + accent bar + gap) and
+                  // the chevron sits in the heading's chevron column.
+                  padding: EdgeInsets.fromLTRB(2.sp, 10.sp, 2.sp, 8.sp),
+                  child: Row(
+                    children: [
+                      SizedBox(width: 4.w + 12.w),
+                      Expanded(
+                        child: Text(
+                          lookup.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.sp,
+                            fontWeight: FontWeight.w500,
+                            color: context.colors.textPrimaryMuted,
+                          ),
+                        ),
+                      ),
+                      if (!isSearchMode) ...[
+                        SizedBox(width: 8.w),
+                        Icon(
+                          lookup.isExpanded
+                              ? Icons.keyboard_arrow_up_rounded
+                              : Icons.keyboard_arrow_down_rounded,
+                          size: 20.sp,
+                          color: context.textInk(0.5),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      if (lookup is GamesTourMatchHeaderEntry) {
+        final matchKey = lookup.matchHeader.matchKey;
+        final isExpanded = isSearchMode
+            ? true
+            : ref.watch(matchExpansionStateProvider(matchKey));
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: 12.sp),
+          child: MatchHeader(
+            match: lookup.matchHeader,
+            hideScores: hideMatchScores,
+            isExpanded: isExpanded,
+            onToggle: isSearchMode
+                ? null // Disable toggle in search mode
+                : () {
+                    ref
+                        .read(matchExpansionProvider.notifier)
+                        .toggleMatch(matchKey);
+                  },
+          ),
+        );
+      }
+
+      if (lookup is GamesTourGameRowEntry) {
+        Widget rowContent = Padding(
+          padding: EdgeInsets.only(
+            bottom: lookup.isLastInSection ? 20.sp : 12.sp,
+          ),
+          child: gamesListViewMode == GamesListViewMode.chessBoardGrid
+              ? _buildGridRow(
+                  context,
+                  ref,
+                  lookup,
+                  orderedGamesList,
+                  liveBatchKeyByGameId,
+                  allowStockfishFallback,
+                  streamEnabled,
+                )
+              : _buildCardRow(
+                  context,
+                  ref,
+                  lookup,
+                  orderedGamesList,
+                  liveBatchKeyByGameId,
+                  allowStockfishFallback,
+                  streamEnabled,
+                ),
+        );
+        // A match that changes clocks (SCC: 5+1, 3+1, 1+1) opens
+        // each run of its boards with a quiet divider. Card rows
+        // only: a grid row can straddle two runs.
+        final matchPlayMatch = lookup.matchPlayMatch;
+        final matchPlayGameIds = lookup.matchPlayGameIds;
+        if (matchPlayMatch != null &&
+            matchPlayGameIds != null &&
+            gamesListViewMode != GamesListViewMode.chessBoardGrid) {
+          rowContent = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              MatchSegmentDividerSlot(
+                match: matchPlayMatch,
+                gameId: lookup.game1.gameId,
+                gameIds: matchPlayGameIds,
+                hideScore: hideMatchScores,
+              ),
+              rowContent,
+            ],
+          );
+        }
+        // TABLET: Wrap with SizedBox to provide bounded width
+        if (itemWidth != null) {
+          if (gamesListViewMode != GamesListViewMode.chessBoardGrid &&
+              ResponsiveHelper.isTablet) {
+            // Compact List View for Tablet
+            rowContent = SizedBox(
+              width: itemWidth,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 600.0),
+                  child: rowContent,
+                ),
+              ),
+            );
+          } else {
+            rowContent = SizedBox(width: itemWidth, child: rowContent);
+          }
+        }
+        return rowContent;
+      }
+
+      return const SizedBox.shrink();
+    }
+
+    // The rows of this build. The list lays out again on every step of the
+    // bars folding (and of a search opening), which asks for every live row
+    // again: the same widget back means the row is not built again. Whatever
+    // changes a row builds this list, and so starts a new set.
+    final rows = <int, Widget>{};
+    Widget? list;
+    double? listWidth;
+
     Widget listContent = PositionedListScrollbar(
       itemPositionsListener: itemPositionsListener,
       itemScrollController: itemScrollController,
-      itemCount: itemCount,
+      // Matches ScrollablePositionedList's trailing EventGamesListEnd spacer.
+      itemCount: itemCount + 1,
       thumbWidth: 4.sp,
       padding: EdgeInsets.only(
         top: 0,
         bottom: MediaQuery.viewPaddingOf(context).bottom + 8.sp,
       ),
+      // Its width counts on a tablet alone, but it stands on a phone too: an
+      // iPhone Duo folding must find the same list there, at its place.
       child: LayoutBuilder(
-        builder: (context, outerConstraints) {
+        builder: (_, outerConstraints) {
           // TABLET FIX: Capture the available width from LayoutBuilder
           // and pass it to items to ensure they have bounded width.
           // ScrollablePositionedList can give unbounded width to items,
@@ -162,228 +397,22 @@ class GamesListView extends ConsumerWidget {
           final itemWidth = ResponsiveHelper.isTablet
               ? outerConstraints.maxWidth
               : null;
+          // Only the height changed: the very same list, nothing to build.
+          final current = list;
+          if (current != null && itemWidth == listWidth) return current;
+          listWidth = itemWidth;
+          rows.clear();
 
-          return ScrollablePositionedList.builder(
+          return list = ScrollablePositionedList.builder(
             itemScrollController: itemScrollController,
             itemPositionsListener: itemPositionsListener,
             // The rows, then where the list ends ([EventGamesListEnd]).
             itemCount: itemCount + 1,
             initialScrollIndex: start?.index ?? 0,
             initialAlignment: start?.alignment ?? 0,
-            minCacheExtent: listCacheExtentPixels(context),
-            itemBuilder: (context, index) {
-              // Clear of the floating buttons, giving way with them as the
-              // search opens, as every Games list ends.
-              if (index == itemCount) return const EventGamesListEnd();
-              final lookup = layout.entryAt(index);
-
-              if (lookup == null) {
-                return const SizedBox.shrink();
-              }
-
-              if (lookup is GamesTourMatchFormatHeaderEntry) {
-                return Padding(
-                  padding: EdgeInsets.only(bottom: 16.sp),
-                  child: MatchHeader(
-                    match: lookup.matchHeader,
-                    hideScores: hideMatchScores,
-                    isExpanded: true,
-                    onToggle: null,
-                  ),
-                );
-              }
-
-              if (lookup is GamesTourRoundHeaderEntry) {
-                final isRoundExpanded = isSearchMode
-                    ? true
-                    : ref.watch(roundExpansionStateProvider(lookup.round.id));
-                final VoidCallback? onToggleRound = isSearchMode
-                    ? null // Disable toggle in search mode
-                    : () {
-                        ref
-                            .read(roundExpansionProvider.notifier)
-                            .toggleRound(lookup.round.id);
-                      };
-                return Padding(
-                  // Combined (the only roundHeaderBuilder) puts its group
-                  // labels right under an open round, so keep those tight.
-                  padding: EdgeInsets.only(
-                    bottom: roundHeaderBuilder != null && isRoundExpanded
-                        ? 2.sp
-                        : GamesSectionHeader.gap,
-                  ),
-                  child:
-                      roundHeaderBuilder?.call(
-                        context,
-                        lookup,
-                        isRoundExpanded,
-                        onToggleRound,
-                      ) ??
-                      RoundHeader(
-                        round: lookup.round,
-                        roundGames: lookup.roundGames,
-                        isExpanded: isRoundExpanded,
-                        onToggle: onToggleRound,
-                      ),
-                );
-              }
-
-              if (lookup is GamesTourSourceHeaderEntry) {
-                // One category's boards inside a Combined round.
-                return Padding(
-                  padding: EdgeInsets.only(bottom: 8.sp),
-                  child: Semantics(
-                    header: true,
-                    expanded: lookup.isExpanded,
-                    child: InkWell(
-                      onTap: isSearchMode
-                          ? null
-                          : () => ref
-                                .read(combinedGroupExpansionProvider.notifier)
-                                .toggle(lookup.roundId!),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 36),
-                        decoration: BoxDecoration(
-                          border: Border(
-                            bottom: BorderSide(
-                              color: context.colors.divider,
-                              width: 0.5,
-                            ),
-                          ),
-                        ),
-                        child: Padding(
-                          // Same columns as the heading above it
-                          // (GamesSectionHeader): the label starts where the
-                          // round title starts (2sp + accent bar + gap) and
-                          // the chevron sits in the heading's chevron column.
-                          padding: EdgeInsets.fromLTRB(2.sp, 10.sp, 2.sp, 8.sp),
-                          child: Row(
-                            children: [
-                              SizedBox(width: 4.w + 12.w),
-                              Expanded(
-                                child: Text(
-                                  lookup.label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.sp,
-                                    fontWeight: FontWeight.w500,
-                                    color: context.colors.textPrimaryMuted,
-                                  ),
-                                ),
-                              ),
-                              if (!isSearchMode) ...[
-                                SizedBox(width: 8.w),
-                                Icon(
-                                  lookup.isExpanded
-                                      ? Icons.keyboard_arrow_up_rounded
-                                      : Icons.keyboard_arrow_down_rounded,
-                                  size: 20.sp,
-                                  color: context.textInk(0.5),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }
-
-              if (lookup is GamesTourMatchHeaderEntry) {
-                final matchKey = lookup.matchHeader.matchKey;
-                final isExpanded = isSearchMode
-                    ? true
-                    : ref.watch(matchExpansionStateProvider(matchKey));
-
-                return Padding(
-                  padding: EdgeInsets.only(bottom: 12.sp),
-                  child: MatchHeader(
-                    match: lookup.matchHeader,
-                    hideScores: hideMatchScores,
-                    isExpanded: isExpanded,
-                    onToggle: isSearchMode
-                        ? null // Disable toggle in search mode
-                        : () {
-                            ref
-                                .read(matchExpansionProvider.notifier)
-                                .toggleMatch(matchKey);
-                          },
-                  ),
-                );
-              }
-
-              if (lookup is GamesTourGameRowEntry) {
-                Widget rowContent = Padding(
-                  padding: EdgeInsets.only(
-                    bottom: lookup.isLastInSection ? 20.sp : 12.sp,
-                  ),
-                  child: gamesListViewMode == GamesListViewMode.chessBoardGrid
-                      ? _buildGridRow(
-                          context,
-                          ref,
-                          lookup,
-                          orderedGamesList,
-                          liveBatchKeyByGameId,
-                          allowStockfishFallback,
-                          streamEnabled,
-                        )
-                      : _buildCardRow(
-                          context,
-                          ref,
-                          lookup,
-                          orderedGamesList,
-                          liveBatchKeyByGameId,
-                          allowStockfishFallback,
-                          streamEnabled,
-                        ),
-                );
-                // A match that changes clocks (SCC: 5+1, 3+1, 1+1) opens
-                // each run of its boards with a quiet divider. Card rows
-                // only: a grid row can straddle two runs.
-                final matchPlayMatch = lookup.matchPlayMatch;
-                final matchPlayGameIds = lookup.matchPlayGameIds;
-                if (matchPlayMatch != null &&
-                    matchPlayGameIds != null &&
-                    gamesListViewMode != GamesListViewMode.chessBoardGrid) {
-                  rowContent = Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      MatchSegmentDividerSlot(
-                        match: matchPlayMatch,
-                        gameId: lookup.game1.gameId,
-                        gameIds: matchPlayGameIds,
-                        hideScore: hideMatchScores,
-                      ),
-                      rowContent,
-                    ],
-                  );
-                }
-                // TABLET: Wrap with SizedBox to provide bounded width
-                if (itemWidth != null) {
-                  if (gamesListViewMode != GamesListViewMode.chessBoardGrid &&
-                      ResponsiveHelper.isTablet) {
-                    // Compact List View for Tablet
-                    rowContent = SizedBox(
-                      width: itemWidth,
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 600.0),
-                          child: rowContent,
-                        ),
-                      ),
-                    );
-                  } else {
-                    rowContent = SizedBox(width: itemWidth, child: rowContent);
-                  }
-                }
-                return rowContent;
-              }
-
-              return const SizedBox.shrink();
-            },
+            minCacheExtent: cacheExtent,
+            itemBuilder: (_, index) =>
+                rows[index] ??= buildRow(index, itemWidth),
             // The bottom is the last row's: [EventGamesListEnd].
             padding: EdgeInsets.only(
               left: horizontalPadding,
@@ -471,7 +500,7 @@ class GamesListView extends ConsumerWidget {
     bool allowStockfishFallback,
     bool streamEnabled,
   ) {
-    return GridGameCardWrapperWidget(
+    final card = GridGameCardWrapperWidget(
       key: ValueKey('game_${game.gameId}'),
       game: game,
       liveBatchKey: liveBatchKeyByGameId[game.gameId],
@@ -507,6 +536,12 @@ class GamesListView extends ConsumerWidget {
           : await ref
                 .read(gamesTourScreenProvider.notifier)
                 .togglePinGame(game.gameId, sourceTourId: game.tourId),
+    );
+    // The list paints each row apart, but two boards share one here: a move
+    // or a clock on one is not drawn again with the other.
+    return RepaintBoundary(
+      key: ValueKey('game_layer_${game.gameId}'),
+      child: card,
     );
   }
 
@@ -601,25 +636,54 @@ class MatchSegmentDividerSlot extends ConsumerWidget {
   }
 }
 
+/// The games of a list that can still go live, by round. Equal while the same
+/// games are live in the same order, whatever their moves and clocks: every
+/// update of the games is a new map holding, mostly, the same ones.
+@immutable
+class _LiveGamesByRound {
+  _LiveGamesByRound(Map<String, List<GamesTourModel>> gamesByRound)
+    : this._({
+        for (final MapEntry(key: roundId, value: games) in gamesByRound.entries)
+          roundId: games.where(shouldSubscribeToLiveGame).toList(),
+      });
+
+  _LiveGamesByRound._(this.rounds)
+    : _ids = [
+        for (final MapEntry(key: roundId, value: games) in rounds.entries)
+          if (games.isNotEmpty) ...[
+            // No game has an empty id: it parts one round from the next.
+            '',
+            roundId,
+            for (final game in games) game.gameId,
+          ],
+      ];
+
+  final Map<String, List<GamesTourModel>> rounds;
+  final List<String> _ids;
+
+  @override
+  bool operator ==(Object other) =>
+      other is _LiveGamesByRound && listEquals(other._ids, _ids);
+
+  @override
+  late final int hashCode = Object.hashAll(_ids);
+}
+
 /// Builds the gameId → shared [LiveGamesBatchKey] map for the whole list.
 ///
 /// Every live Supabase game in a round is assigned a chunked batch key so the
 /// round's visible live games share a handful of realtime channels instead of
 /// one channel per card. Finished/static cards remain display-only.
 ///
-/// Built once for each map of games, not on every build of the list: a map
-/// equals only itself, and the same one comes back until the games change.
+/// Built once for each set of live games, not on every build of the list nor
+/// on every move in it.
 final _liveBatchKeysProvider = Provider.autoDispose
-    .family<Map<String, LiveGamesBatchKey>, Map<String, List<GamesTourModel>>>((
-      ref,
-      gamesByRound,
-    ) {
+    .family<Map<String, LiveGamesBatchKey>, _LiveGamesByRound>((ref, live) {
       final result = <String, LiveGamesBatchKey>{};
-      for (final entry in gamesByRound.entries) {
-        final roundId = entry.key;
+      for (final MapEntry(key: roundId, value: games) in live.rounds.entries) {
         result.addAll(
           liveBatchKeysForGames(
-            games: entry.value,
+            games: games,
             scopePrefix: 'tour_round:$roundId',
           ),
         );

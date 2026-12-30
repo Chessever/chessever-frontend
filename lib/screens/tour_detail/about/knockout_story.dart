@@ -248,9 +248,11 @@ class KnockoutStory {
   };
 }
 
+final RegExp _plainRoundRe = RegExp(r'^round \d+$');
+
 /// "the semifinals", "round 5".
 String stageInWords(String label) {
   final low = label.trim().toLowerCase();
   if (low == 'finals' || low == 'final') return 'the final';
-  return RegExp(r'^round \d+$').hasMatch(low) ? low : 'the $low';
+  return _plainRoundRe.hasMatch(low) ? low : 'the $low';
 }

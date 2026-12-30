@@ -5,10 +5,9 @@ import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../utils/app_typography.dart';
 
-class ScoreboardCardWidget extends ConsumerWidget {
+class ScoreboardCardWidget extends StatelessWidget {
   /// Fixed width (design px) for the signed Elo-change label so empty and
   /// non-zero rows share the same trailing column before the result badge.
   /// Fits values like "+12" / "-10" at [AppTypography.textXsMedium].
@@ -55,24 +54,19 @@ class ScoreboardCardWidget extends ConsumerWidget {
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final pair = consultationPair;
     final flag = pair != null
         ? (consultationMemberFlag(pair.members.first) ?? '')
         : countryCode;
     final Color backgroundColor = context.colors.surface;
-    BorderRadius? borderRadius;
-    if (isFirst) {
-      borderRadius = BorderRadius.only(
-        topLeft: Radius.circular(8.br),
-        topRight: Radius.circular(8.br),
-      );
-    } else if (isLast) {
-      borderRadius = BorderRadius.only(
-        bottomLeft: Radius.circular(8.br),
-        bottomRight: Radius.circular(8.br),
-      );
-    }
+    final corner = Radius.circular(8.br);
+    final borderRadius = (isFirst || isLast)
+        ? BorderRadius.vertical(
+            top: isFirst ? corner : Radius.zero,
+            bottom: isLast ? corner : Radius.zero,
+          )
+        : null;
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -81,22 +75,23 @@ class ScoreboardCardWidget extends ConsumerWidget {
         decoration: BoxDecoration(
           color: backgroundColor,
           borderRadius: borderRadius,
-          border:
-              isLast
-                  ? null
-                  : Border(
-                    bottom: BorderSide(
-                      color: context.colors.textPrimary.withValues(alpha: 0.08),
-                      width: 0.7,
-                    ),
+          border: isLast
+              ? null
+              : Border(
+                  bottom: BorderSide(
+                    color: context.colors.textPrimary.withValues(alpha: 0.08),
+                    width: 0.7,
                   ),
+                ),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Text(
               '${index + 1}.',
-              style: AppTypography.textMdBold.copyWith(color: context.colors.textPrimary),
+              style: AppTypography.textMdBold.copyWith(
+                color: context.colors.textPrimary,
+              ),
             ),
             SizedBox(width: 10.w),
             if (flag.trim().isNotEmpty) ...[
@@ -120,10 +115,9 @@ class ScoreboardCardWidget extends ConsumerWidget {
                 alignment: Alignment.centerLeft,
                 child: Semantics(
                   button: onPlayerTap != null,
-                  label:
-                      onPlayerTap == null
-                          ? null
-                          : 'Open performance card for $name',
+                  label: onPlayerTap == null
+                      ? null
+                      : 'Open performance card for $name',
                   child: GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: onPlayerTap,
@@ -147,26 +141,26 @@ class ScoreboardCardWidget extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                           )
                         : RichText(
-                      overflow: TextOverflow.ellipsis,
-                      maxLines: 1,
-                      text: TextSpan(
-                        children: [
-                          if (title != null && title!.isNotEmpty)
-                            TextSpan(
-                              text: '$title ',
-                              style: AppTypography.textMdBold.copyWith(
-                                color: context.colors.titleAccent,
-                              ),
-                            ),
-                          TextSpan(
-                            text: name,
-                            style: AppTypography.textMdBold.copyWith(
-                              color: context.colors.textPrimary,
+                            overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                            text: TextSpan(
+                              children: [
+                                if (title != null && title!.isNotEmpty)
+                                  TextSpan(
+                                    text: '$title ',
+                                    style: AppTypography.textMdBold.copyWith(
+                                      color: context.colors.titleAccent,
+                                    ),
+                                  ),
+                                TextSpan(
+                                  text: name,
+                                  style: AppTypography.textMdBold.copyWith(
+                                    color: context.colors.textPrimary,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
-                    ),
                   ),
                 ),
               ),
@@ -186,20 +180,20 @@ class ScoreboardCardWidget extends ConsumerWidget {
                 SizedBox(width: 4.w),
                 SizedBox(
                   width: scoreChangeSlotWidth.w,
-                  child:
-                      (scoreChange != null && scoreChange != 0.0)
-                          ? CappedTextScale(
-                            child: Text(
+                  child: (scoreChange != null && scoreChange != 0.0)
+                      ? CappedTextScale(
+                          child: Text(
                             scoreChange! > 0
                                 ? '+${scoreChange!.toStringAsFixed(0)}'
                                 : scoreChange!.toStringAsFixed(0),
                             style: AppTypography.textXsMedium.copyWith(
-                              color:
-                                  scoreChange! > 0 ? context.colors.successStrong : context.colors.danger,
+                              color: scoreChange! > 0
+                                  ? context.colors.successStrong
+                                  : context.colors.danger,
                             ),
                           ),
-                          )
-                          : null,
+                        )
+                      : null,
                 ),
               ],
             ),
@@ -211,42 +205,45 @@ class ScoreboardCardWidget extends ConsumerWidget {
                 decoration: BoxDecoration(
                   color: isWhite! ? Colors.white : Colors.black,
                   shape: BoxShape.circle,
-                  border:
-                      isWhite!
-                          // A white disc on the light card is 1.06:1;
-                          // light gives it an edge so it still reads.
-                          ? (context.isLightTheme
-                              ? Border.all(
+                  border: isWhite!
+                      // A white disc on the light card is 1.06:1;
+                      // light gives it an edge so it still reads.
+                      ? (context.isLightTheme
+                            ? Border.all(
                                 color: context.colors.textTertiary,
                                 width: 1.1,
                               )
-                              : null)
-                          : Border.all(
-                            color: context.colors.textPrimary.withValues(alpha: 0.35),
-                            width: 1.1,
+                            : null)
+                      : Border.all(
+                          color: context.colors.textPrimary.withValues(
+                            alpha: 0.35,
                           ),
+                          width: 1.1,
+                        ),
                 ),
                 // 28px disc: the 24px line box stays inside it up to 1.15x.
                 child: CappedTextScale(
                   maxScale: 1.15,
                   child: Center(
-                  child: Text(
-                    matchScore!,
-                    textAlign: TextAlign.center,
-                    style: AppTypography.textMdBold.copyWith(
-                      // Score sits on a literal white/black piece-color
-                      // circle, so contrast is always inverted from the bg.
-                      color: isWhite! ? Colors.black : Colors.white,
+                    child: Text(
+                      matchScore!,
+                      textAlign: TextAlign.center,
+                      style: AppTypography.textMdBold.copyWith(
+                        // Score sits on a literal white/black piece-color
+                        // circle, so contrast is always inverted from the bg.
+                        color: isWhite! ? Colors.black : Colors.white,
+                      ),
                     ),
                   ),
-                ),
                 ),
               )
             else if (matchScore != null)
               Text(
                 matchScore!,
                 textAlign: TextAlign.start,
-                style: AppTypography.textMdBold.copyWith(color: context.colors.textPrimary),
+                style: AppTypography.textMdBold.copyWith(
+                  color: context.colors.textPrimary,
+                ),
               ),
           ],
         ),

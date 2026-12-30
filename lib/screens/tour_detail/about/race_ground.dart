@@ -15,7 +15,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 /// The points of the players as lanes: the ground each one holds is what
 /// they have. Everybody else stands under the lanes, a dot at their points,
 /// and comes up when they reach the front.
-class RaceGround extends StatelessWidget {
+class RaceGround extends StatefulWidget {
   const RaceGround({
     super.key,
     required this.race,
@@ -41,8 +41,54 @@ class RaceGround extends StatelessWidget {
   final ValueChanged<EventRacer> onPlayer;
   final VoidCallback onCrowd;
 
+  @override
+  State<RaceGround> createState() => _RaceGroundState();
+}
+
+class _RaceGroundState extends State<RaceGround> {
+  EventRace? _othersRace;
+  List<List<EventRacer>>? _othersLanes;
+  int? _othersFrom;
+  int? _othersTo;
+  bool? _othersStill;
+  List<EventRacer> _others = const [];
+
+  EventRace get race => widget.race;
+  List<List<EventRacer>> get lanes => widget.lanes;
+  double get at => widget.at;
+  String Function(EventRacer racer) get nameOf => widget.nameOf;
+  Set<String> get lovedKeys => widget.lovedKeys;
+  bool get over => widget.over;
+  ValueChanged<EventRacer> get onPlayer => widget.onPlayer;
+  VoidCallback get onCrowd => widget.onCrowd;
+
   /// The room for the points at the right.
   double get _numbers => sized(race.lead(race.last) >= 10 ? 78 : 62);
+
+  List<EventRacer> _othersFor({
+    required int from,
+    required int to,
+    required bool still,
+    required List<EventRacer> cast,
+  }) {
+    if (identical(_othersRace, race) &&
+        identical(_othersLanes, lanes) &&
+        _othersFrom == from &&
+        _othersTo == to &&
+        _othersStill == still) {
+      return _others;
+    }
+    _othersRace = race;
+    _othersLanes = lanes;
+    _othersFrom = from;
+    _othersTo = to;
+    _othersStill = still;
+    final castKeys = {for (final racer in cast) racer.key};
+    return _others = [
+      for (final racer in race.racers)
+        if (!castKeys.contains(racer.key)) racer,
+    ];
+  }
 
   @override
   Widget build(BuildContext context) =>
@@ -56,11 +102,7 @@ class RaceGround extends StatelessWidget {
     final here = lanes[from];
     final there = lanes[to];
     final cast = way == 0 ? here : {...here, ...there}.toList();
-    final castKeys = {for (final racer in cast) racer.key};
-    final others = [
-      for (final racer in race.racers)
-        if (!castKeys.contains(racer.key)) racer,
-    ];
+    final others = _othersFor(from: from, to: to, still: way == 0, cast: cast);
     final crowd = race.racers.length == here.length
         ? 0.0
         : math.max(sized(56), size.height * .14);
@@ -550,6 +592,13 @@ class _CrowdCanvasState extends State<_CrowdCanvas> {
 
   final List<Offset> _normalBuffer = [];
   final List<Offset> _lovedBuffer = [];
+  final Paint _groundPaint = Paint();
+  final Paint _normalPaint = Paint()
+    ..strokeWidth = 3.8
+    ..strokeCap = StrokeCap.round;
+  final Paint _lovedPaint = Paint()
+    ..strokeWidth = 3.8
+    ..strokeCap = StrokeCap.round;
 
   TextPainter? _morePainter;
   int? _moreCount;
@@ -658,6 +707,9 @@ class _CrowdCanvasState extends State<_CrowdCanvas> {
         behindPainterFor: _getBehindPainter,
         normalBuffer: _normalBuffer,
         lovedBuffer: _lovedBuffer,
+        groundPaint: _groundPaint,
+        normalPaint: _normalPaint,
+        lovedPaint: _lovedPaint,
       ),
     );
   }
@@ -679,6 +731,9 @@ class _CrowdPainter extends CustomPainter {
     required this.behindPainterFor,
     required this.normalBuffer,
     required this.lovedBuffer,
+    required this.groundPaint,
+    required this.normalPaint,
+    required this.lovedPaint,
   });
 
   final int count;
@@ -699,12 +754,16 @@ class _CrowdPainter extends CustomPainter {
   final TextPainter Function(int behind) behindPainterFor;
   final List<Offset> normalBuffer;
   final List<Offset> lovedBuffer;
+  final Paint groundPaint;
+  final Paint normalPaint;
+  final Paint lovedPaint;
 
   static const _dot = 5.2;
 
   @override
   void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = ground);
+    groundPaint.color = ground;
+    canvas.drawRect(Offset.zero & size, groundPaint);
     morePainter.paint(canvas, const Offset(12, 6));
     final columns = (gap * .5 / _dot).floor().clamp(3, 16);
     final baseY = size.height - 8;
@@ -713,7 +772,8 @@ class _CrowdPainter extends CustomPainter {
     lovedBuffer.clear();
     var behind = 0;
     for (final dot in dots) {
-      final fromX = x(dot.fromPoints) - halfGap + (dot.fromSlot % columns) * _dot + 4;
+      final fromX =
+          x(dot.fromPoints) - halfGap + (dot.fromSlot % columns) * _dot + 4;
       final fromY = baseY - (dot.fromSlot ~/ columns) * _dot;
       final double dx;
       final double dy;
@@ -721,7 +781,8 @@ class _CrowdPainter extends CustomPainter {
         dx = fromX;
         dy = fromY;
       } else {
-        final toX = x(dot.toPoints) - halfGap + (dot.toSlot % columns) * _dot + 4;
+        final toX =
+            x(dot.toPoints) - halfGap + (dot.toSlot % columns) * _dot + 4;
         final toY = baseY - (dot.toSlot ~/ columns) * _dot;
         dx = fromX + (toX - fromX) * e;
         dy = fromY + (toY - fromY) * e;
@@ -737,24 +798,12 @@ class _CrowdPainter extends CustomPainter {
       }
     }
     if (normalBuffer.isNotEmpty) {
-      canvas.drawPoints(
-        ui.PointMode.points,
-        normalBuffer,
-        Paint()
-          ..color = ink
-          ..strokeWidth = 3.8
-          ..strokeCap = StrokeCap.round,
-      );
+      normalPaint.color = ink;
+      canvas.drawPoints(ui.PointMode.points, normalBuffer, normalPaint);
     }
     if (lovedBuffer.isNotEmpty) {
-      canvas.drawPoints(
-        ui.PointMode.points,
-        lovedBuffer,
-        Paint()
-          ..color = heart
-          ..strokeWidth = 3.8
-          ..strokeCap = StrokeCap.round,
-      );
+      lovedPaint.color = heart;
+      canvas.drawPoints(ui.PointMode.points, lovedBuffer, lovedPaint);
     }
     if (behind > count * .15) {
       behindPainterFor(behind).paint(canvas, Offset(12, size.height - 24));

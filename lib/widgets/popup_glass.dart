@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/device_graphics_tier.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -78,6 +79,14 @@ class PopupGlassStyle {
   /// behind competes with the popup's own text.
   static const double blurSigma = 22;
 
+  /// Tier-adjusted backdrop blur sigma: disabled on low-tier Android,
+  /// capped at 12 on mid-tier Android, full [blurSigma] on high-tier devices.
+  static double get effectiveBlurSigma => switch (DeviceGraphicsTier.current) {
+    DeviceGraphicsTier.low => 0,
+    DeviceGraphicsTier.mid => 12,
+    DeviceGraphicsTier.high => blurSigma,
+  };
+
   /// How far down the top sheen reaches.
   static const double sheenDepth = 36;
 
@@ -132,6 +141,16 @@ class PopupGlassStyle {
   /// such as a teaching card on its dark scrim, has nothing behind it to
   /// frost). See `test/popup_consolidation_test.dart` ("the frost rule").
   static const double frostMaxScreenShare = 0.6;
+
+  /// Tier-adjusted screen height share allowed to blur live: 0 on low-tier
+  /// Android (uses solid path), capped at 0.40 on mid-tier Android, full
+  /// [frostMaxScreenShare] on high-tier devices.
+  static double get effectiveFrostMaxScreenShare =>
+      switch (DeviceGraphicsTier.current) {
+        DeviceGraphicsTier.low => 0,
+        DeviceGraphicsTier.mid => 0.40,
+        DeviceGraphicsTier.high => frostMaxScreenShare,
+      };
 
   /// The style for a popup whose surface is [tone] (the theme's surface
   /// when null): the colour its opaque panel used to be.
@@ -589,6 +608,13 @@ class PopupGlassCluster extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = PopupGlassStyle.of(context);
     final outline = _ClusterOutline(borderRadius, panels);
+    final sigma = PopupGlassStyle.effectiveBlurSigma;
+    final Widget content = DeviceGraphicsTier.isLow || sigma <= 0
+        ? _ClusterScope(child: child)
+        : BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
+            child: _ClusterScope(child: child),
+          );
     return CustomPaint(
       foregroundPainter: _ShadowPainter(
         borderRadius: borderRadius,
@@ -597,13 +623,7 @@ class PopupGlassCluster extends StatelessWidget {
       ),
       child: ClipPath(
         clipper: _OutlineClipper(outline),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(
-            sigmaX: PopupGlassStyle.blurSigma,
-            sigmaY: PopupGlassStyle.blurSigma,
-          ),
-          child: _ClusterScope(child: child),
-        ),
+        child: content,
       ),
     );
   }
@@ -767,7 +787,8 @@ class PopupGlass extends StatelessWidget {
               : null),
       page: page,
     );
-    final style = solid ? frosted._solidIn(surface) : frosted;
+    final effectiveSolid = solid || DeviceGraphicsTier.isLow;
+    final style = effectiveSolid ? frosted._solidIn(surface) : frosted;
     final styled = lip ? style : style.withoutLip();
     final ratio = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1;
     // Under a [PopupGlassCluster] the frost and the shadow are the
@@ -810,12 +831,10 @@ class PopupGlass extends StatelessWidget {
       ),
       child: content,
     );
-    if (!clustered && !solid) {
+    if (!clustered && !effectiveSolid) {
+      final sigma = PopupGlassStyle.effectiveBlurSigma;
       glass = BackdropFilter(
-        filter: ui.ImageFilter.blur(
-          sigmaX: PopupGlassStyle.blurSigma,
-          sigmaY: PopupGlassStyle.blurSigma,
-        ),
+        filter: ui.ImageFilter.blur(sigmaX: sigma, sigmaY: sigma),
         child: glass,
       );
       // The frost rule ([PopupGlassStyle.frostMaxScreenShare]): a panel
@@ -1144,14 +1163,15 @@ class _FrostGate extends SingleChildRenderObjectWidget {
 
   /// The tallest the panel may be and blur live; below zero, never.
   static double _limit(BuildContext context) {
-    if (context.dependOnInheritedWidgetOfExactType<PopupGlassNoFrost>() !=
-        null) {
+    if (DeviceGraphicsTier.isLow ||
+        context.dependOnInheritedWidgetOfExactType<PopupGlassNoFrost>() !=
+            null) {
       return -1;
     }
     final screen = MediaQuery.maybeSizeOf(context)?.height;
     return screen == null
         ? double.infinity
-        : screen * PopupGlassStyle.frostMaxScreenShare;
+        : screen * PopupGlassStyle.effectiveFrostMaxScreenShare;
   }
 
   @override

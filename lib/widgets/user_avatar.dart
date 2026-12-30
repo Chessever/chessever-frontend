@@ -5,6 +5,7 @@ import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/device_graphics_tier.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -59,9 +60,12 @@ class UserAvatar extends HookConsumerWidget {
       duration: _ringPeriod,
     );
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final isLowTier = DeviceGraphicsTier.isLow;
+    final animateRing =
+        isPremium && showPremiumBorder && !reduceMotion && !isLowTier;
 
     useEffect(() {
-      if (isPremium && showPremiumBorder && !reduceMotion) {
+      if (animateRing) {
         // Each home tab mounts its own avatar. Taking the ring's phase from
         // the wall clock keeps it turning through a tab switch instead of
         // snapping back to its start angle, so the avatar reads as one
@@ -71,10 +75,10 @@ class UserAvatar extends HookConsumerWidget {
       } else {
         animationController.stop();
         animationController.value =
-            isPremium && showPremiumBorder ? _ringPhaseNow() : 0;
+            isPremium && showPremiumBorder && !isLowTier ? _ringPhaseNow() : 0;
       }
       return null;
-    }, [isPremium, showPremiumBorder, reduceMotion]);
+    }, [animateRing, isPremium, showPremiumBorder, isLowTier]);
 
     final avatarWidget = AnimatedContainer(
       duration: const Duration(milliseconds: 300),
@@ -108,6 +112,7 @@ class UserAvatar extends HookConsumerWidget {
               progress: animationController,
               borderWidth: 2.5,
               light: context.isLightTheme,
+              drawGlow: !isLowTier,
             ),
             child: Padding(
               padding: EdgeInsets.all(7.sp),
@@ -189,13 +194,16 @@ class _PremiumBorderPainter extends CustomPainter {
 
   /// Paper draws the ring in the accent-text teal family (brand cyan sits
   /// near 2:1 there) and skips the blurred glow stroke, which on paper is a
-  /// cyan haze. Dark is unchanged.
+  /// cyan haze. Dark is unchanged unless [drawGlow] is false on low-tier
+  /// Android.
   final bool light;
+  final bool drawGlow;
 
   _PremiumBorderPainter({
     required this.progress,
     this.borderWidth = 3.0,
     this.light = false,
+    this.drawGlow = true,
   }) : super(repaint: progress);
 
   static const _stageSweep = SweepGradient(
@@ -255,8 +263,8 @@ class _PremiumBorderPainter extends CustomPainter {
     // Draw the border
     canvas.drawCircle(center, radius, paint);
 
-    // Add a subtle glow effect (the dark stage only)
-    if (light) {
+    // Add a subtle glow effect (the dark stage only, skipped on low-tier Android)
+    if (light || !drawGlow) {
       canvas.restore();
       return;
     }
@@ -277,6 +285,8 @@ class _PremiumBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PremiumBorderPainter oldDelegate) {
-    return oldDelegate.progress != progress || oldDelegate.light != light;
+    return oldDelegate.progress != progress ||
+        oldDelegate.light != light ||
+        oldDelegate.drawGlow != drawGlow;
   }
 }

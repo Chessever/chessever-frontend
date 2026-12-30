@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 enum TournamentDetailLayout { regular, individualKnockout, team }
 
@@ -84,10 +85,9 @@ TournamentDetailScreenMode normalizeTournamentDetailMode(
   List<TournamentDetailScreenMode> visibleModes,
   TournamentDetailScreenMode mode, {
   TournamentDetailScreenMode fallback = TournamentDetailScreenMode.games,
-}) =>
-    visibleModes.contains(mode)
-        ? mode
-        : tournamentDetailModeForPage(visibleModes, -1, fallback: fallback);
+}) => visibleModes.contains(mode)
+    ? mode
+    : tournamentDetailModeForPage(visibleModes, -1, fallback: fallback);
 
 bool tournamentDetailModeHasSearch(TournamentDetailScreenMode mode) =>
     switch (mode) {
@@ -112,10 +112,12 @@ double tournamentDetailSearchVisibility(
   final lowerPage = boundedPage.floor();
   final upperPage = boundedPage.ceil();
   final progress = boundedPage - lowerPage;
-  final lowerVisibility =
-      tournamentDetailModeHasSearch(visibleModes[lowerPage]) ? 1.0 : 0.0;
-  final upperVisibility =
-      tournamentDetailModeHasSearch(visibleModes[upperPage]) ? 1.0 : 0.0;
+  final lowerVisibility = tournamentDetailModeHasSearch(visibleModes[lowerPage])
+      ? 1.0
+      : 0.0;
+  final upperVisibility = tournamentDetailModeHasSearch(visibleModes[upperPage])
+      ? 1.0
+      : 0.0;
   return lowerVisibility +
       (upperVisibility - lowerVisibility) * math.min(progress, 1.0);
 }
@@ -157,6 +159,13 @@ String tournamentDetailTabQueryForMode(TournamentDetailScreenMode mode) =>
       TournamentDetailScreenMode.players => 'players',
     };
 
+/// Persists resolved tour layouts across event visits so re-entering a known
+/// team or knockout tour starts directly on its 4-tab layout on frame 1.
+final tournamentDetailLayoutMemoryProvider =
+    Provider<Map<String, TournamentDetailLayout>>(
+      (ref) => <String, TournamentDetailLayout>{},
+    );
+
 /// Remembers the structural layout independently for each selected tour.
 ///
 /// Detection may briefly return its default while providers reload. Once a
@@ -165,7 +174,12 @@ String tournamentDetailTabQueryForMode(TournamentDetailScreenMode mode) =>
 /// tour ID is resolved independently instead of inheriting the previous
 /// category's layout.
 class TournamentDetailLayoutTracker {
-  final Map<String, TournamentDetailLayout> _layoutsByTour = {};
+  TournamentDetailLayoutTracker({Map<String, TournamentDetailLayout>? memory})
+    : _layoutsByTour = memory ?? <String, TournamentDetailLayout>{};
+
+  static const int _maxRememberedTours = 256;
+
+  final Map<String, TournamentDetailLayout> _layoutsByTour;
 
   String? _activeTourId;
 
@@ -195,11 +209,18 @@ class TournamentDetailLayoutTracker {
             (remembered == TournamentDetailLayout.regular &&
                 detected == TournamentDetailLayout.individualKnockout);
         if (shouldRemember) {
+          if (_layoutsByTour.length >= _maxRememberedTours &&
+              !_layoutsByTour.containsKey(normalizedTourId)) {
+            _layoutsByTour.remove(_layoutsByTour.keys.first);
+          }
           _layoutsByTour[normalizedTourId] = detected;
         }
       }
 
       if (remembered == null && isDetectionPending) {
+        if (detected != TournamentDetailLayout.regular) {
+          return detected;
+        }
         return unresolvedLayout;
       }
     }

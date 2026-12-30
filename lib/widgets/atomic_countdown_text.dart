@@ -1,3 +1,5 @@
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart'
+    show liveGameCardsPausedProvider;
 import 'package:chessever2/utils/date_time_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -86,51 +88,81 @@ class AtomicCountdownText extends ConsumerWidget {
       return Text(staticLabel, style: style);
     }
 
+    final totalSeconds = _resolveTotalSeconds(
+      useClockSeconds,
+      useCalculatedTime,
+    );
+
+    // Pause 1 Hz clock rebuilds on cards while live game cards are paused
+    // (e.g. during active scroll/fling or while covered), holding the last
+    // computed value without watching dateTimeProvider.
+    if (ref.watch(liveGameCardsPausedProvider)) {
+      final lastTime = ref.read(dateTimeProvider).valueOrNull;
+      return Text(
+        _formatCountdownAt(lastTime, totalSeconds, staticLabel),
+        style: style,
+      );
+    }
+
     // Atomic rebuild - only this Text widget rebuilds every second
     final displayTime = ref.watch(
-      dateTimeProvider.select((timeAsync) {
-        final currentTime = timeAsync.valueOrNull;
-        if (currentTime == null) {
-          return staticLabel;
-        }
-
-        // Calculate elapsed time since lastMoveTime (when the previous player finished their move)
-        // This is how long the current player has been thinking on their turn
-        final elapsedSeconds =
-            currentTime.difference(lastMoveTime!).inSeconds.abs();
-
-        final totalSeconds = _resolveTotalSeconds(
-          useClockSeconds,
-          useCalculatedTime,
-        );
-
-        // Calculate remaining time: total time minus elapsed time since last move
-        final remainingSeconds = totalSeconds - elapsedSeconds;
-
-        // Ensure time doesn't go below 0
-        final clampedSeconds = remainingSeconds < 0 ? 0 : remainingSeconds;
-
-        // Format the remaining time
-        final remainingTime = _formatTimeFromSeconds(clampedSeconds);
-
-        // Convert to hh:mm:ss format if over 1 hour
-        return _formatTimeWithHours(remainingTime);
-      }),
+      dateTimeProvider.select(
+        (timeAsync) => _formatCountdownAt(
+          timeAsync.valueOrNull,
+          totalSeconds,
+          staticLabel,
+        ),
+      ),
     );
 
     return Text(displayTime, style: style);
+  }
+
+  String _formatCountdownAt(
+    DateTime? currentTime,
+    int totalSeconds,
+    String fallbackLabel,
+  ) {
+    if (currentTime == null) {
+      return fallbackLabel;
+    }
+    // Elapsed time since lastMoveTime (when the previous player finished
+    // their move).
+    final elapsedSeconds =
+        currentTime.difference(lastMoveTime!).inSeconds.abs();
+    final remainingSeconds = totalSeconds - elapsedSeconds;
+    final clampedSeconds = remainingSeconds < 0 ? 0 : remainingSeconds;
+    return _formatClockSeconds(clampedSeconds);
   }
 
   /// The clock as it reads when nothing is counting down: the newest snapshot
   /// from whichever source is available.
   String _staticLabel(bool useClockSeconds, bool useCalculatedTime) {
     if (useClockSeconds) {
-      return _formatTimeWithHours(_formatTimeFromSeconds(clockSeconds!));
+      return _formatClockSeconds(clockSeconds!);
     }
     if (useCalculatedTime) {
       return _formatTimeWithHours(moveTime!);
     }
-    return _formatTimeWithHours(_formatTimeFromMs(clockCentiseconds * 10));
+    return _formatClockSeconds(clockCentiseconds ~/ 100);
+  }
+
+  /// Direct integer formatter producing `h:mm:ss` for >= 1 hour or `mm:ss`
+  /// under an hour, avoiding intermediate string splits and integer re-parses.
+  static String _formatClockSeconds(int totalSeconds) {
+    if (totalSeconds <= 0) {
+      return '00:00';
+    }
+    final hours = totalSeconds ~/ 3600;
+    final rem = totalSeconds % 3600;
+    final minutes = rem ~/ 60;
+    final seconds = rem % 60;
+    final mm = minutes < 10 ? '0$minutes' : '$minutes';
+    final ss = seconds < 10 ? '0$seconds' : '$seconds';
+    if (hours > 0) {
+      return '$hours:$mm:$ss';
+    }
+    return '$mm:$ss';
   }
 
   /// Seconds on this player's clock at [lastMoveTime], from the highest
@@ -148,31 +180,6 @@ class AtomicCountdownText extends ConsumerWidget {
     }
     // Fallback source: Use raw clock centiseconds (convert to seconds)
     return (clockCentiseconds / 100).floor();
-  }
-
-  /// Formats milliseconds to MM:SS format
-  static String _formatTimeFromMs(int milliseconds) {
-    if (milliseconds <= 0) {
-      return '00:00';
-    }
-
-    final totalSeconds = (milliseconds / 1000).floor();
-    final minutes = totalSeconds ~/ 60;
-    final seconds = totalSeconds % 60;
-
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-  }
-
-  /// Formats seconds to MM:SS format
-  static String _formatTimeFromSeconds(int totalSeconds) {
-    if (totalSeconds <= 0) {
-      return '00:00';
-    }
-
-    final minutes = totalSeconds ~/ 60;
-    final seconds = totalSeconds % 60;
-
-    return '${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
   }
 
   /// Parses various time formats to seconds
@@ -295,10 +302,8 @@ class _SubSecondCountdownText extends ConsumerWidget {
         // so the board row and a card showing the same game never disagree.
         final elapsedSeconds = coarseNow.difference(lastMoveTime).inSeconds.abs();
         final coarseRemaining = totalSeconds - elapsedSeconds;
-        label = AtomicCountdownText._formatTimeWithHours(
-          AtomicCountdownText._formatTimeFromSeconds(
-            coarseRemaining < 0 ? 0 : coarseRemaining,
-          ),
+        label = AtomicCountdownText._formatClockSeconds(
+          coarseRemaining < 0 ? 0 : coarseRemaining,
         );
 
         if (coarseRemaining <= _subSecondArmWindow.inSeconds) {
@@ -315,8 +320,8 @@ class _SubSecondCountdownText extends ConsumerWidget {
             // reading as the tenths, so `00:12` and `.4` can never contradict
             // each other. The one-off handover from the coarse value only ever
             // steps the clock down, never back up.
-            label = AtomicCountdownText._formatTimeWithHours(
-              AtomicCountdownText._formatTimeFromSeconds(remainingMs ~/ 1000),
+            label = AtomicCountdownText._formatClockSeconds(
+              remainingMs ~/ 1000,
             );
             // One digit (0–9), not `remainingMs % 1000` (milliseconds).
             tenths = (remainingMs % 1000) ~/ 100;

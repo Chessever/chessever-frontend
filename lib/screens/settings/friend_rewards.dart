@@ -1,17 +1,10 @@
 import 'dart:async';
+import 'package:chessever2/screens/settings/chess_username.dart'
+    show chessUsernameOwnerProvider;
 import 'package:chessever2/screens/webview/app_webview_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
-GoTrueClient? _availableAuth() {
-  try {
-    return Supabase.instance.client.auth;
-  } catch (_) {
-    return null;
-  }
-}
 
 final friendDashboardProvider = FutureProvider.autoDispose
     .family<Map<String, dynamic>, String>((ref, id) async {
@@ -19,9 +12,14 @@ final friendDashboardProvider = FutureProvider.autoDispose
       if (client.auth.currentUser?.id != id) {
         throw StateError('Account changed');
       }
-      final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
-      ref.onDispose(timer.cancel);
-      return await client.rpc('friend_dashboard') as Map<String, dynamic>;
+      try {
+        return await client.rpc('friend_dashboard') as Map<String, dynamic>;
+      } catch (_) {
+        // Retry failed reads within a minute; successful reads do not poll.
+        final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+        ref.onDispose(timer.cancel);
+        rethrow;
+      }
     });
 
 /// The referral pilot's numbers for [owner], or null for an account that is
@@ -56,22 +54,20 @@ Future<void> openFriendPage(
 /// The reader's points on the Profile pages, in the [row] that page's own
 /// rows are drawn with. The referral link is under Username and invites
 /// in My Profile.
-class FriendRewards extends HookConsumerWidget {
+class FriendRewards extends ConsumerWidget {
   const FriendRewards({super.key, required this.row});
 
   final Widget Function(String title, String points, VoidCallback onTap) row;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final auth = _availableAuth();
-    useStream(useMemoized(() => auth?.onAuthStateChange, [auth]));
-    final user = auth?.currentUser;
-    if (user == null || user.isAnonymous || user.emailConfirmedAt == null) {
+    final owner = ref.watch(chessUsernameOwnerProvider);
+    if (owner == null) {
       return const SizedBox.shrink();
     }
-    final data = watchFriendDashboard(ref, user.id);
+    final data = watchFriendDashboard(ref, owner);
     if (data == null) return const SizedBox.shrink();
-    void openPoints() => openFriendPage(context, ref, user.id, 'points');
+    void openPoints() => openFriendPage(context, ref, owner, 'points');
     return row('ChessEver points', "${data['balance']} points", openPoints);
   }
 }

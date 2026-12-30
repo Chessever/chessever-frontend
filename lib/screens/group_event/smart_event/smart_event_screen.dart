@@ -20,6 +20,7 @@ import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dar
 import 'package:chessever2/screens/group_event/smart_event/saved_smart_event_editor.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_shortcut.dart';
 import 'package:chessever2/screens/group_event/smart_event/starred_smart_events_screen.dart';
+import 'package:chessever2/utils/device_graphics_tier.dart';
 import 'package:chessever2/utils/smart_event_mutation.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 
@@ -1577,7 +1578,20 @@ class _TitleSelectorState extends State<_TitleSelector>
   late final AnimationController _shimmerController = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 3000),
-  )..repeat();
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final animate =
+        !DeviceGraphicsTier.isLow && !MediaQuery.disableAnimationsOf(context);
+    if (animate && !_shimmerController.isAnimating) {
+      _shimmerController.repeat();
+    } else if (!animate && _shimmerController.isAnimating) {
+      _shimmerController.stop();
+      _shimmerController.value = 0;
+    }
+  }
 
   _TierPanel? _panel;
 

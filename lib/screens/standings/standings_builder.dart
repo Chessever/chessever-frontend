@@ -34,6 +34,67 @@ int resolveStandingsPlayedCount({
   bool officialRow = false,
 }) => officialRow || sourcePlayed > 0 ? sourcePlayed : countedFinishedGames;
 
+final _standingsWhitespace = RegExp(r'\s+');
+final _standingsWhiteEloPatterns = [
+  RegExp(r'\[WhiteElo "(\d+(?:\.\d+)?)"\]'),
+  RegExp(r'\[WhiteElo (\d+(?:\.\d+)?)\]'),
+  RegExp(r'WhiteElo\s+(\d+(?:\.\d+)?)'),
+];
+final _standingsBlackEloPatterns = [
+  RegExp(r'\[BlackElo "(\d+(?:\.\d+)?)"\]'),
+  RegExp(r'\[BlackElo (\d+(?:\.\d+)?)\]'),
+  RegExp(r'BlackElo\s+(\d+(?:\.\d+)?)'),
+];
+
+/// Compact streaming 96-bit hash accumulator (three independent 32-bit lanes)
+/// so [standingsGamesSignature] returns a short hex string without allocating
+/// megabytes of concatenated game data on every live tick.
+class _CompactHash {
+  int _h1 = 0x811c9dc5;
+  int _h2 = 0x01000193;
+  int _h3 = 0x9e3779b9;
+
+  void addInt(int value) {
+    final v = value & 0xffffffff;
+    _h1 = ((_h1 ^ v) * 0x01000193) & 0xffffffff;
+    _h2 = (((_h2 << 5) + _h2 + v) ^ (_h2 >> 13)) & 0xffffffff;
+    _h3 = ((_h3 ^ (v * 0x85ebca6b)) * 0xc2b2ae35) & 0xffffffff;
+  }
+
+  void addNullableInt(int? value) {
+    if (value == null) {
+      addInt(0x7fffffff);
+      return;
+    }
+    addInt(1);
+    addInt(value);
+  }
+
+  void addNullableNum(num? value) {
+    if (value == null) {
+      addInt(0x7ffffffe);
+      return;
+    }
+    addInt(2);
+    addInt(value.hashCode);
+  }
+
+  void addString(String? value) {
+    if (value == null) {
+      addInt(0x7ffffffd);
+      return;
+    }
+    final len = value.length;
+    addInt(len);
+    for (var i = 0; i < len; i++) {
+      addInt(value.codeUnitAt(i));
+    }
+  }
+
+  String finish(int count) =>
+      '$count:${_h1.toRadixString(16)}:${_h2.toRadixString(16)}:${_h3.toRadixString(16)}';
+}
+
 /// Signature over the parts of live games that can change standings. Watching
 /// `gamesTourProvider(tourId).select(standingsGamesSignature)` means move and
 /// clock ticks don't rebuild standings, but new games or result changes do.
@@ -43,38 +104,39 @@ String standingsGamesSignature(AsyncValue<List<Games>> gamesAsync) {
     return gamesAsync.isLoading ? 'loading' : 'error';
   }
 
-  return games
-      .map((game) {
-        final playersSignature =
-            game.players?.map(_standingsPlayerSignature).join('~') ?? '';
-        return [
-          game.id,
-          game.roundId,
-          game.tourId,
-          game.status ?? '',
-          game.boardNr ?? '',
-          game.timeControl ?? '',
-          // The rating list is read from the section's clock, label and
-          // name too.
-          game.timeControlText ?? '',
-          game.fideTimeControl ?? '',
-          game.sectionName ?? '',
-          playersSignature,
-        ].join('|');
-      })
-      .join('||');
-}
-
-String _standingsPlayerSignature(Player player) {
-  return [
-    player.name,
-    player.title,
-    player.rating,
-    player.fideId,
-    player.fed,
-    player.team,
-    player.customPoints,
-  ].join(':');
+  final hash = _CompactHash();
+  for (final game in games) {
+    hash
+      ..addInt(0x1f)
+      ..addString(game.id)
+      ..addString(game.roundId)
+      ..addString(game.tourId)
+      ..addString(game.status ?? '')
+      ..addNullableInt(game.boardNr)
+      ..addString(game.timeControl ?? '')
+      // The rating list is read from the section's clock, label and
+      // name too.
+      ..addString(game.timeControlText ?? '')
+      ..addString(game.fideTimeControl ?? '')
+      ..addString(game.sectionName ?? '');
+    final players = game.players;
+    if (players != null) {
+      hash.addInt(players.length);
+      for (final player in players) {
+        hash
+          ..addString(player.name)
+          ..addString(player.title)
+          ..addNullableInt(player.rating)
+          ..addNullableInt(player.fideId)
+          ..addString(player.fed)
+          ..addString(player.team)
+          ..addNullableNum(player.customPoints);
+      }
+    } else {
+      hash.addInt(-1);
+    }
+  }
+  return hash.finish(games.length);
 }
 
 Future<List<PlayerStandingModel>> buildStandingsFromData({
@@ -430,8 +492,7 @@ List<TournamentPlayer> _withoutPlayoffPoints(
   }
   return [
     for (final player in players)
-      if (identities.key(player.name, player.fideId, player.team)
-          case final key
+      if (identities.key(player.name, player.fideId, player.team) case final key
           when playoff.containsKey(key) &&
               all[key] == (player.score, player.played))
         player.copyWith(
@@ -633,7 +694,10 @@ Future<Map<int, _FideEloRow>> _fetchFideEloBatchChunked(
   final map = <int, _FideEloRow>{};
 
   for (var i = 0; i < fideIds.length; i += kStandingsFideEloInFilterChunkSize) {
-    final end = math.min(i + kStandingsFideEloInFilterChunkSize, fideIds.length);
+    final end = math.min(
+      i + kStandingsFideEloInFilterChunkSize,
+      fideIds.length,
+    );
     final chunk = fideIds.sublist(i, end);
     final rows = await supabase
         .from('chess_players')
@@ -695,13 +759,13 @@ String _normalizeName(String name) {
       .toLowerCase()
       .replaceAll(',', '')
       .trim()
-      .split(RegExp(r'\s+'))
+      .split(_standingsWhitespace)
       .where((part) => part.isNotEmpty)
       .join(' ');
 }
 
 String _normalizeTeam(String? team) =>
-    team?.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ') ?? '';
+    team?.trim().toLowerCase().replaceAll(_standingsWhitespace, ' ') ?? '';
 
 String? _nonEmpty(String? value) =>
     (value != null && value.trim().isNotEmpty) ? value : null;
@@ -712,16 +776,8 @@ double? _extractRatingFromPGN(String? pgn, bool isWhite) {
   if (pgn == null || pgn.isEmpty) return null;
 
   final patterns = isWhite
-      ? [
-          RegExp(r'\[WhiteElo "(\d+(?:\.\d+)?)"\]'),
-          RegExp(r'\[WhiteElo (\d+(?:\.\d+)?)\]'),
-          RegExp(r'WhiteElo\s+(\d+(?:\.\d+)?)'),
-        ]
-      : [
-          RegExp(r'\[BlackElo "(\d+(?:\.\d+)?)"\]'),
-          RegExp(r'\[BlackElo (\d+(?:\.\d+)?)\]'),
-          RegExp(r'BlackElo\s+(\d+(?:\.\d+)?)'),
-        ];
+      ? _standingsWhiteEloPatterns
+      : _standingsBlackEloPatterns;
 
   for (final pattern in patterns) {
     final match = pattern.firstMatch(pgn);

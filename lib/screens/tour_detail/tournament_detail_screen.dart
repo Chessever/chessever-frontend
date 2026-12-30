@@ -68,7 +68,6 @@ import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
-import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/foundation.dart';
@@ -208,10 +207,14 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
   /// every tab still goes to its top as before.
   final ScrollToTopBus _gamesTopBus = ScrollToTopBus();
 
-  final TournamentDetailLayoutTracker _layoutTracker =
-      TournamentDetailLayoutTracker();
+  late final TournamentDetailLayoutTracker _layoutTracker =
+      TournamentDetailLayoutTracker(
+        memory: ref.read(tournamentDetailLayoutMemoryProvider),
+      );
   late List<TournamentDetailScreenMode> _renderedModes;
   String? _scheduledReferencedRoundId;
+  PageRoute<dynamic>? _route;
+  int _navRevision = 0;
 
   /// Reads the viewer's saved choice for this event, so one left in Combined
   /// opens in Combined again. Nothing is asked on the way in: Combined is
@@ -350,8 +353,13 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
 
   @override
   void didChangeDependencies() {
-    routeObserver.subscribe(this, ModalRoute.of(context)!);
     super.didChangeDependencies();
+    final route = ModalRoute.of(context);
+    if (route is PageRoute<dynamic> && route != _route) {
+      if (_route != null) routeObserver.unsubscribe(this);
+      _route = route;
+      routeObserver.subscribe(this, route);
+    }
   }
 
   @override
@@ -495,26 +503,45 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
       child: Consumer(
         builder: (context, scopedRef, _) {
           final selectedTourMode = scopedRef.watch(selectedTourModeProvider);
-          final tourDetailAsync = scopedRef.watch(tourDetailScreenProvider);
-          final roundsAsync = scopedRef.watch(gamesAppBarProvider);
+          final tourSummary = scopedRef.watch(
+            tourDetailScreenProvider.select((state) {
+              final about = state.valueOrNull?.aboutTourModel;
+              return (
+                tourId: about?.id,
+                tourName: about?.name,
+                groupBroadcastId: about?.groupBroadcastId,
+              );
+            }),
+          );
           final pendingRoundId = scopedRef.watch(
             pendingRoundNavigationProvider,
           );
-          _scheduleReferencedRoundSelection(
-            scopedRef,
-            pendingRoundId,
-            roundsAsync,
-          );
-          final tourId = tourDetailAsync.valueOrNull?.aboutTourModel.id;
+          if (pendingRoundId != null && pendingRoundId.isNotEmpty) {
+            final roundsAsync = scopedRef.watch(gamesAppBarProvider);
+            _scheduleReferencedRoundSelection(
+              scopedRef,
+              pendingRoundId,
+              roundsAsync,
+            );
+          }
+          final tourId = tourSummary.tourId;
           final previousTourId = _layoutTracker.activeTourId;
-          final knockoutState = tourId == null || tourId.isEmpty
+          final knockoutDetection = tourId == null || tourId.isEmpty
               ? null
-              : scopedRef.watch(knockoutTournamentStateProvider(tourId));
+              : scopedRef.watch(
+                  knockoutTournamentStateProvider(tourId).select(
+                    (state) => (
+                      isTeam: state.isTeamEvent,
+                      isKnockout: state.isKnockout,
+                      isPending: state.isDetectionPending,
+                    ),
+                  ),
+                );
           final resolvedLayout = _layoutTracker.resolve(
             tourId: tourId,
-            isTeam: knockoutState?.isTeamEvent ?? false,
-            isKnockout: knockoutState?.isKnockout ?? false,
-            isDetectionPending: knockoutState?.isDetectionPending ?? false,
+            isTeam: knockoutDetection?.isTeam ?? false,
+            isKnockout: knockoutDetection?.isKnockout ?? false,
+            isDetectionPending: knockoutDetection?.isPending ?? false,
             unresolvedLayout: provisionalTournamentDetailLayoutForMode(
               selectedTourMode,
             ),
@@ -541,12 +568,10 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
           final selectedBroadcast = scopedRef.watch(
             selectedBroadcastModelProvider,
           );
-          final selectedTour = tourDetailAsync.valueOrNull?.aboutTourModel;
           _detailImpression.observe(
             context,
-            tournamentId:
-                selectedBroadcast?.id ?? selectedTour?.groupBroadcastId,
-            tourId: tourDetailAsync.asData?.value.aboutTourModel.id,
+            tournamentId: selectedBroadcast?.id ?? tourSummary.groupBroadcastId,
+            tourId: tourSummary.tourId,
             tab: effectiveMode.name,
           );
           final combinedSelected = scopedRef.watch(
@@ -597,8 +622,8 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                       screen: 'tournament',
                       eventId: selectedBroadcast?.id,
                       eventName: selectedBroadcast?.name,
-                      tournamentId: selectedTour?.id,
-                      tournamentName: selectedTour?.name,
+                      tournamentId: tourSummary.tourId,
+                      tournamentName: tourSummary.tourName,
                     ),
                   ),
                 ),
@@ -609,92 +634,98 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                           ? ResponsiveHelper.contentMaxWidth
                           : double.infinity,
                     ),
-                    child: Stack(
-                      fit: StackFit.passthrough,
+                    child: Column(
                       children: [
-                        Column(
-                          children: [
-                            // Folds up under the status bar as the list scrolls
-                            // down, comes back as it scrolls up. Searching, the
-                            // search header takes the header's place whatever
-                            // state the event is in (loaded, loading, failed).
-                            CollapsingChrome(
-                              controller: _chrome,
-                              statusInset:
-                                  MediaQuery.viewPaddingOf(context).top + 4.h,
-                              // Combined standings pin each category's
-                              // header to the list's top: never under the
-                              // clock.
-                              foldsInset:
-                                  !combinedSelected ||
-                                  effectiveMode ==
-                                      TournamentDetailScreenMode.games ||
-                                  effectiveMode ==
-                                      TournamentDetailScreenMode.about,
-                              child: SearchModeHeaderSlot(
-                                header: tourDetailAsync.when(
+                        // Folds up under the status bar as the list scrolls
+                        // down, comes back as it scrolls up. Searching, the
+                        // search header takes the header's place whatever
+                        // state the event is in (loaded, loading, failed).
+                        CollapsingChrome(
+                          controller: _chrome,
+                          statusInset:
+                              MediaQuery.viewPaddingOf(context).top + 4.h,
+                          // Combined standings pin each category's
+                          // header to the list's top: never under the
+                          // clock.
+                          foldsInset:
+                              !combinedSelected ||
+                              effectiveMode ==
+                                  TournamentDetailScreenMode.games ||
+                              effectiveMode == TournamentDetailScreenMode.about,
+                          child: SearchModeHeaderSlot(
+                            header: Consumer(
+                              builder: (context, headerRef, _) {
+                                final tourDetailAsync = headerRef.watch(
+                                  tourDetailScreenProvider,
+                                );
+                                return tourDetailAsync.when(
                                   data: (data) => _buildSuccessAppBar(
                                     data,
                                     effectiveMode,
                                     visibleModes,
+                                    tourId: tourId,
                                   ),
                                   error: (error, stackTrace) =>
                                       _buildErrorAppBar(
                                         error,
                                         effectiveMode,
                                         visibleModes,
+                                        tourId: tourId,
                                       ),
-                                  loading: () => const _LoadingAppBarWithTitle(
-                                    title: "ChessEver",
+                                  loading: () => _buildLoadingAppBar(
+                                    selectedBroadcast?.name ?? 'ChessEver',
+                                    effectiveMode,
+                                    visibleModes,
+                                    tourId: tourId,
                                   ),
-                                ),
-                                search: _EventSearchHeader(
-                                  gamesTab: gamesTab,
-                                  label: searchLabel,
-                                  hintIndex: _hintIndex,
-                                ),
-                              ),
+                                );
+                              },
                             ),
-                            Expanded(
-                              child: Stack(
-                                fit: StackFit.expand,
-                                children: [
-                                  ScrollChromeRegion(
-                                    controller: _chrome,
-                                    // The Bracket is a canvas, not a list.
-                                    enabled:
-                                        effectiveMode !=
-                                        TournamentDetailScreenMode.bracket,
-                                    child: ScrollToTopScope(
-                                      bus: _scrollToTopBus,
-                                      child: ListenableBuilder(
-                                        listenable: _search,
-                                        builder: (context, _) => _buildPages(
-                                          scopedRef,
-                                          effectiveMode: effectiveMode,
-                                          visibleModes: visibleModes,
-                                          isTeam: isTeam,
-                                          combinedSelected: combinedSelected,
-                                        ),
-                                      ),
+                            search: _EventSearchHeader(
+                              gamesTab: gamesTab,
+                              label: searchLabel,
+                              hintIndex: _hintIndex,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ScrollChromeRegion(
+                                controller: _chrome,
+                                // The Bracket is a canvas, not a list.
+                                enabled:
+                                    effectiveMode !=
+                                    TournamentDetailScreenMode.bracket,
+                                child: ScrollToTopScope(
+                                  bus: _scrollToTopBus,
+                                  child: ListenableBuilder(
+                                    listenable: _search,
+                                    builder: (context, _) => _buildPages(
+                                      scopedRef,
+                                      effectiveMode: effectiveMode,
+                                      visibleModes: visibleModes,
+                                      isTeam: isTeam,
+                                      combinedSelected: combinedSelected,
                                     ),
                                   ),
-                                  // Along the list's top while the Games search
-                                  // runs, as on every other Games list: the list
-                                  // keeps what it shows meanwhile.
-                                  PositionedDirectional(
-                                    top: 0,
-                                    start: 0,
-                                    end: 0,
-                                    child: _SearchProgress(
-                                      search: _search,
-                                      active: gamesTab && !combinedSelected,
-                                    ),
-                                  ),
-                                ],
+                                ),
                               ),
-                            ),
-                          ],
+                              // Along the list's top while the Games search
+                              // runs, as on every other Games list: the list
+                              // keeps what it shows meanwhile.
+                              PositionedDirectional(
+                                top: 0,
+                                start: 0,
+                                end: 0,
+                                child: _SearchProgress(
+                                  search: _search,
+                                  active: gamesTab && !combinedSelected,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
@@ -760,80 +791,74 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
               ),
             );
           case TournamentDetailScreenMode.bracket:
-            return const KnockoutBracketScreen();
+            return TickerMode(
+              enabled: effectiveMode == TournamentDetailScreenMode.bracket,
+              child: const KnockoutBracketScreen(),
+            );
           case TournamentDetailScreenMode.standings:
             // Combined swaps the table, not the tab: every category's own
             // standings in one list, team tables for team categories.
-            if (combinedSelected) {
-              return ScreenshotShareNudge(
-                enabled: effectiveMode == TournamentDetailScreenMode.standings,
-                onShare: () => shareTournamentStandings(context, scopedRef),
-                child: const CombinedStandingsScreen(),
-              );
-            }
-            // Team events: team table (no standings-image share nudge; the
-            // individual standings the nudge shares now live on the Players
-            // tab).
-            if (isTeam) {
-              return const TeamStandingsScreen();
-            }
-            return ScreenshotShareNudge(
+            return TickerMode(
               enabled: effectiveMode == TournamentDetailScreenMode.standings,
-              onShare: () => shareTournamentStandings(context, scopedRef),
-              child: PlayerTourScreen(),
+              child: combinedSelected
+                  ? ScreenshotShareNudge(
+                      enabled:
+                          effectiveMode == TournamentDetailScreenMode.standings,
+                      onShare: () =>
+                          shareTournamentStandings(context, scopedRef),
+                      child: const CombinedStandingsScreen(),
+                    )
+                  : isTeam
+                  // Team events: team table (no standings-image share nudge;
+                  // the individual standings the nudge shares now live on the
+                  // Players tab).
+                  ? const TeamStandingsScreen()
+                  : ScreenshotShareNudge(
+                      enabled:
+                          effectiveMode == TournamentDetailScreenMode.standings,
+                      onShare: () =>
+                          shareTournamentStandings(context, scopedRef),
+                      child: PlayerTourScreen(),
+                    ),
             );
           case TournamentDetailScreenMode.players:
             // Individual standings for team events; the share nudge follows
             // them here.
-            return ScreenshotShareNudge(
+            return TickerMode(
               enabled: effectiveMode == TournamentDetailScreenMode.players,
-              onShare: () => shareTournamentStandings(context, scopedRef),
-              child: combinedSelected
-                  ? const CombinedStandingsScreen(
-                      view: CombinedStandingsView.players,
-                    )
-                  : PlayerTourScreen(),
+              child: ScreenshotShareNudge(
+                enabled: effectiveMode == TournamentDetailScreenMode.players,
+                onShare: () => shareTournamentStandings(context, scopedRef),
+                child: combinedSelected
+                    ? const CombinedStandingsScreen(
+                        view: CombinedStandingsView.players,
+                      )
+                    : PlayerTourScreen(),
+              ),
             );
         }
       },
     );
   }
 
-  Widget _buildSuccessAppBar(
-    TourDetailViewModel data,
-    TournamentDetailScreenMode selectedTourMode,
-    List<TournamentDetailScreenMode> visibleModes,
-  ) {
+  Widget _headerColumn({
+    Key? key,
+    required Widget topRow,
+    required TournamentDetailScreenMode selectedTourMode,
+    required List<TournamentDetailScreenMode> visibleModes,
+    required String? tourId,
+  }) {
     return Column(
-      key: tournamentDetailSuccessAppBarKey,
+      key: key,
       children: [
-        selectedTourMode == TournamentDetailScreenMode.games
-            ? const GamesAppBarWidget()
-            : _TourDetailDropDownAppBar(data: data),
+        topRow,
         SizedBox(height: 8.h),
-        _buildSegmentedSwitcher(
-          selectedTourMode,
-          visibleModes,
-          (index) => _handleTabSelection(index, visibleModes),
-        ),
-        SizedBox(height: 4.h),
-      ],
-    );
-  }
-
-  Widget _buildErrorAppBar(
-    Object error,
-    TournamentDetailScreenMode selectedTourMode,
-    List<TournamentDetailScreenMode> visibleModes,
-  ) {
-    return Column(
-      children: [
-        _LoadingAppBarWithTitle(title: userFacingError(error), loading: false),
-        SizedBox(height: 8.h),
-        _buildSegmentedSwitcher(
-          selectedTourMode,
-          visibleModes,
-          (index) => _handleTabSelection(index, visibleModes),
+        _EventTabBar(
+          tourId: tourId,
+          selectedTourMode: selectedTourMode,
+          modes: visibleModes,
+          pageController: pageController,
+          onChanged: (index) => _handleTabSelection(index, visibleModes),
         ),
         // The success header's gap under its tabs: the slot is the same
         // height whichever state it shows.
@@ -842,40 +867,51 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     );
   }
 
-  Widget _buildSegmentedSwitcher(
+  Widget _buildSuccessAppBar(
+    TourDetailViewModel data,
     TournamentDetailScreenMode selectedTourMode,
-    List<TournamentDetailScreenMode> modes,
-    ValueChanged<int> onChanged,
-  ) {
-    // The header and the tabs read as one column: the strip starts at the
-    // chevron's point and ends at the ⋮'s outer edge, which mirrors it, and
-    // its middle tab sits under the category chip (EventHeaderMetrics).
-    final horizontalPadding = EventHeaderMetrics.backInk;
-    // A table without results is a list of players, and is called that.
-    final onlyPlayers = ref.watch(standingsAreOnlyPlayersProvider);
-    final options = [
-      for (final mode in modes)
-        mode == TournamentDetailScreenMode.standings && onlyPlayers
-            ? _mappedName[TournamentDetailScreenMode.players]!
-            : _mappedName[mode]!,
-    ];
-    final selectedIndex = modes.indexOf(selectedTourMode);
-    final safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
-    return Column(
-      key: ValueKey('tab_switcher_${modes.map((mode) => mode.name).join('_')}'),
-      children: [
-        Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: ForYouPageTabs(
-            dotScope: 'event.tab',
-            pageController: pageController,
-            selectedIndex: safeIndex,
-            labels: options,
-            onSelected: onChanged,
-          ),
-        ),
-        Divider(height: 1, thickness: 1, color: context.colors.divider),
-      ],
+    List<TournamentDetailScreenMode> visibleModes, {
+    required String? tourId,
+  }) {
+    return _headerColumn(
+      key: tournamentDetailSuccessAppBarKey,
+      topRow: selectedTourMode == TournamentDetailScreenMode.games
+          ? const GamesAppBarWidget()
+          : _TourDetailDropDownAppBar(data: data),
+      selectedTourMode: selectedTourMode,
+      visibleModes: visibleModes,
+      tourId: tourId,
+    );
+  }
+
+  Widget _buildLoadingAppBar(
+    String title,
+    TournamentDetailScreenMode selectedTourMode,
+    List<TournamentDetailScreenMode> visibleModes, {
+    required String? tourId,
+  }) {
+    return _headerColumn(
+      topRow: _LoadingAppBarWithTitle(title: title),
+      selectedTourMode: selectedTourMode,
+      visibleModes: visibleModes,
+      tourId: tourId,
+    );
+  }
+
+  Widget _buildErrorAppBar(
+    Object error,
+    TournamentDetailScreenMode selectedTourMode,
+    List<TournamentDetailScreenMode> visibleModes, {
+    required String? tourId,
+  }) {
+    return _headerColumn(
+      topRow: _LoadingAppBarWithTitle(
+        title: userFacingError(error),
+        loading: false,
+      ),
+      selectedTourMode: selectedTourMode,
+      visibleModes: visibleModes,
+      tourId: tourId,
     );
   }
 
@@ -900,10 +936,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
       // over About after a swipe.
       FocusScope.of(context).unfocus();
       _chrome.show();
+      final rev = ++_navRevision;
       // Schedule the state change to avoid mutating provider state during
       // layout/semantics passes, which can trigger parentDataDirty assertions.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || rev != _navRevision) return;
         ref.read(selectedTourModeProvider.notifier).update((_) => selectedMode);
       });
       // The page moves on the spring the morph and the chrome move on:
@@ -939,8 +976,9 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
         }
         FocusScope.of(context).unfocus();
         _chrome.show();
+        final rev = ++_navRevision;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
+          if (!mounted || rev != _navRevision) return;
           ref.read(selectedTourModeProvider.notifier).update((_) => nextMode);
         });
       }
@@ -961,9 +999,10 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
       visibleModes,
       normalizedMode,
     );
+    final rev = ++_navRevision;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || rev != _navRevision) return;
       if (ref.read(selectedTourModeProvider) != normalizedMode) {
         ref.read(selectedTourModeProvider.notifier).state = normalizedMode;
       }
@@ -974,6 +1013,91 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
         pageController.jumpToPage(targetPage);
       }
     });
+  }
+}
+
+/// Scoped tab strip consumer so [standingsAreOnlyPlayersProvider] never
+/// rebuilds the root [TournamentDetailScreen] and stays sticky per visit once
+/// settled for the active tour.
+class _EventTabBar extends ConsumerStatefulWidget {
+  const _EventTabBar({
+    required this.tourId,
+    required this.selectedTourMode,
+    required this.modes,
+    required this.pageController,
+    required this.onChanged,
+  });
+
+  final String? tourId;
+  final TournamentDetailScreenMode selectedTourMode;
+  final List<TournamentDetailScreenMode> modes;
+  final PageController pageController;
+  final ValueChanged<int> onChanged;
+
+  @override
+  ConsumerState<_EventTabBar> createState() => _EventTabBarState();
+}
+
+class _EventTabBarState extends ConsumerState<_EventTabBar> {
+  String? _settledTourId;
+  bool? _settledOnlyPlayers;
+
+  @override
+  Widget build(BuildContext context) {
+    final tourId = widget.tourId;
+    if (tourId != _settledTourId) {
+      _settledTourId = tourId;
+      _settledOnlyPlayers = null;
+    }
+
+    final bool onlyPlayers;
+    if (_settledOnlyPlayers != null) {
+      onlyPlayers = _settledOnlyPlayers!;
+    } else {
+      final liveOnlyPlayers = ref.watch(standingsAreOnlyPlayersProvider);
+      final combinedSelected = ref.watch(combinedCategorySelectedProvider);
+      final gamesSettled =
+          combinedSelected ||
+          (tourId != null &&
+              tourId.isNotEmpty &&
+              ref.watch(
+                gamesTourProvider(
+                  tourId,
+                ).select((state) => state.hasValue || state.hasError),
+              ));
+      if (gamesSettled) {
+        _settledOnlyPlayers = liveOnlyPlayers;
+      }
+      onlyPlayers = liveOnlyPlayers;
+    }
+
+    // The header and the tabs read as one column: the strip starts at the
+    // chevron's point and ends at the ⋮'s outer edge, which mirrors it, and
+    // its middle tab sits under the category chip (EventHeaderMetrics).
+    final horizontalPadding = EventHeaderMetrics.backInk;
+    final options = [
+      for (final mode in widget.modes)
+        mode == TournamentDetailScreenMode.standings && onlyPlayers
+            ? _mappedName[TournamentDetailScreenMode.players]!
+            : _mappedName[mode]!,
+    ];
+    final selectedIndex = widget.modes.indexOf(widget.selectedTourMode);
+    final safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
+    return Column(
+      children: [
+        Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: ForYouPageTabs(
+            dotScope: 'event.tab',
+            pageController: widget.pageController,
+            selectedIndex: safeIndex,
+            labels: options,
+            onSelected: widget.onChanged,
+          ),
+        ),
+        Divider(height: 1, thickness: 1, color: context.colors.divider),
+      ],
+    );
   }
 }
 
@@ -1172,6 +1296,10 @@ class _EventBarState extends ConsumerState<_EventBar> {
   /// says nothing of the event.
   ({EventBarLead lead, bool ready})? _lead;
 
+  /// The stream action as it was before a search: search clears the scope, so
+  /// holding the last action avoids bar-width jumps while searching.
+  TournamentStreamAction? _streamAction;
+
   /// The bell's change is being saved.
   bool _alertsBusy = false;
 
@@ -1274,8 +1402,8 @@ class _EventBarState extends ConsumerState<_EventBar> {
           onTap: ready ? _pressLiveFirst : null,
         );
       case EventBarLead.alerts:
-        final event = ref.watch(selectedBroadcastModelProvider)!;
-        final on = watchEventAlertsOn(ref, event);
+        final event = ref.watch(selectedBroadcastModelProvider);
+        final on = event != null && watchEventAlertsOn(ref, event);
         return EventBarAction(
           id: 'alerts',
           label: on ? 'Turn off event alerts' : 'Alert me when rounds start',
@@ -1288,7 +1416,9 @@ class _EventBarState extends ConsumerState<_EventBar> {
             color: color,
             size: size + 2,
           ),
-          onTap: () => unawaited(_pressAlerts(event, on: on)),
+          onTap: event == null
+              ? null
+              : () => unawaited(_pressAlerts(event, on: on)),
         );
       case EventBarLead.rounds:
         final sections = ref.watch(eventGamesSectionsProvider);
@@ -1342,8 +1472,12 @@ class _EventBarState extends ConsumerState<_EventBar> {
   }
 
   EventBarAction? _stream() {
+    final holdsHits = _listHoldsSearchHits(ref.watch);
     final scope = ref.watch(gamesTourScrollScopeProvider);
-    final action = ref.watch(tournamentStreamActionProvider(scope));
+    final current = ref.watch(tournamentStreamActionProvider(scope));
+    final action = holdsHits
+        ? (_streamAction ?? current)
+        : (_streamAction = current);
     if (action == null) return null;
     final on = action == TournamentStreamAction.add
         ? null

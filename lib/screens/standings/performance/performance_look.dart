@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io' show File;
 
 import 'package:chessever2/screens/favorites/story/story_face.dart'
@@ -185,6 +186,7 @@ class PerformanceName extends StatelessWidget {
     super.key,
     required this.title,
     required this.name,
+    this.candidates,
     this.rating,
     required this.style,
     this.minScale = .8,
@@ -193,6 +195,11 @@ class PerformanceName extends StatelessWidget {
 
   final String? title;
   final String name;
+
+  /// Optional shorter fallback forms (longest first). When provided, the first
+  /// candidate that fits at full scale is picked in the same single layout
+  /// pass before scaling down.
+  final List<String>? candidates;
   final int? rating;
   final TextStyle style;
   final double minScale;
@@ -202,20 +209,27 @@ class PerformanceName extends StatelessWidget {
   Widget build(BuildContext context) {
     final drawn = drawnTextStyle(context, style);
     final colors = context.colors;
-    TextSpan span(double scale) {
-      final size = drawn.fontSize! * scale;
+    final scaler = MediaQuery.textScalerOf(context);
+    final hasTitle = (title ?? '').isNotEmpty;
+    final hasRating = (rating ?? 0) > 0;
+    final titleText = hasTitle ? '$title ' : '';
+    final ratingText = hasRating ? '\u2002$rating' : '';
+    final baseFontSize = drawn.fontSize!;
+
+    TextSpan span(String displayName, double scale) {
+      final size = baseFontSize * scale;
       return TextSpan(
         style: drawn.copyWith(fontSize: size),
         children: [
-          if ((title ?? '').isNotEmpty)
+          if (hasTitle)
             TextSpan(
-              text: '$title ',
+              text: titleText,
               style: TextStyle(color: colors.titleAccent),
             ),
-          TextSpan(text: name),
-          if ((rating ?? 0) > 0)
+          TextSpan(text: displayName),
+          if (hasRating)
             TextSpan(
-              text: '\u2002$rating',
+              text: ratingText,
               style: TextStyle(
                 fontSize: size * .87,
                 fontWeight: FontWeight.w500,
@@ -226,26 +240,70 @@ class PerformanceName extends StatelessWidget {
       );
     }
 
+    double measure(String displayName, double scale) {
+      final scaledSize = baseFontSize * scale;
+      final scaledStyle = drawn.copyWith(fontSize: scaledSize);
+      final base = _cachedTextWidth(
+        hasTitle ? '$titleText$displayName' : displayName,
+        scaledStyle,
+        scaler,
+      );
+      if (!hasRating) return base;
+      final ratingStyle = scaledStyle.copyWith(
+        fontSize: scaledSize * .87,
+        fontWeight: FontWeight.w500,
+      );
+      return base + _cachedTextWidth(ratingText, ratingStyle, scaler);
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
+        var displayName = name;
         var scale = 1.0;
         if (box.hasBoundedWidth) {
-          final painter = TextPainter(
-            textDirection: TextDirection.ltr,
-            textScaler: MediaQuery.textScalerOf(context),
-            maxLines: 1,
-          );
-          while (scale > minScale) {
-            painter
-              ..text = span(scale)
-              ..layout();
-            if (painter.width <= box.maxWidth) break;
-            scale -= .04;
+          final maxWidth = box.maxWidth;
+          final forms = candidates;
+          if (forms != null && forms.isNotEmpty) {
+            displayName = forms.last;
+            for (final form in forms) {
+              if (measure(form, 1.0) <= maxWidth) {
+                displayName = form;
+                break;
+              }
+            }
           }
-          painter.dispose();
+          if (measure(displayName, 1.0) > maxWidth) {
+            if (measure(displayName, minScale) > maxWidth) {
+              scale = minScale;
+            } else {
+              // Binary search over discrete 0.04 scale steps matching the
+              // original step granularity in at most 3-4 measurements.
+              // Index k = 0 maps to minScale; k = steps maps to 1.0.
+              final steps = ((1.0 - minScale) / .04).ceil();
+              var low = 0;
+              var high = steps;
+              while (low < high) {
+                final mid = (low + high + 1) >> 1;
+                final candidateScale =
+                    (minScale + (1.0 - minScale) * (mid / steps)).clamp(
+                      minScale,
+                      1.0,
+                    );
+                if (measure(displayName, candidateScale) <= maxWidth) {
+                  low = mid;
+                } else {
+                  high = mid - 1;
+                }
+              }
+              scale = (minScale + (1.0 - minScale) * (low / steps)).clamp(
+                minScale,
+                1.0,
+              );
+            }
+          }
         }
         return Text.rich(
-          span(scale),
+          span(displayName, scale),
           maxLines: 1,
           softWrap: false,
           overflow: TextOverflow.ellipsis,
@@ -318,11 +376,15 @@ class PerformanceFace extends ConsumerWidget {
     );
     final url = ref.watch(playerPhotoProvider(fideId)).valueOrNull;
     if (url == null || url.isEmpty) return plain;
+    final cachePx = (size * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(64, 512);
     return SizedBox.square(
       dimension: size,
       child: ClipOval(
         child: RetryingNetworkImage(
-          imageUrl: size > 40 ? largePlayerPhotoUrl(url) : url,
+          imageUrl: cachePx > 150 ? largePlayerPhotoUrl(url) : url,
+          memCacheWidth: cachePx,
           imageBuilder: (context, image) => Image(
             image: image,
             fit: BoxFit.cover,
@@ -339,11 +401,13 @@ class PerformanceFace extends ConsumerWidget {
   }
 }
 
+final _initialsWhitespaceRegex = RegExp(r'\s+');
+
 /// "Durarbayli, Vasif" and "Vasif Durarbayli" → "DV".
 String performanceInitials(String name) {
   final parts = name.contains(',')
       ? name.split(',')
-      : name.trim().split(RegExp(r'\s+')).reversed.toList();
+      : name.trim().split(_initialsWhitespaceRegex).reversed.toList();
   return [
     for (final part in parts.take(2))
       if (part.trim().isNotEmpty) part.trim()[0].toUpperCase(),
@@ -375,22 +439,11 @@ class PerformanceHeadlineText extends StatelessWidget {
       context,
       AppTypography.textXlBold.copyWith(height: 1.17, letterSpacing: -.3),
     );
+    final scaler = MediaQuery.textScalerOf(context);
     return LayoutBuilder(
       builder: (context, box) {
-        final painter = TextPainter(
-          textDirection: TextDirection.ltr,
-          textScaler: MediaQuery.textScalerOf(context),
-          maxLines: 1,
-        );
-        double width(String text, double size) {
-          painter
-            ..text = TextSpan(
-              text: text,
-              style: style.copyWith(fontSize: size),
-            )
-            ..layout();
-          return painter.width;
-        }
+        double width(String text, double fontSize) =>
+            _cachedTextWidth(text, style.copyWith(fontSize: fontSize), scaler);
 
         // The full wording at a size that still reads as a headline, else the
         // shorter one.
@@ -400,13 +453,31 @@ class PerformanceHeadlineText extends StatelessWidget {
         );
         final first = choose(headline.first);
         final second = choose(headline.second);
-        var fit = size;
-        while (fit > smallest &&
-            (width(first, fit) > box.maxWidth ||
-                width(second, fit) > box.maxWidth)) {
-          fit -= .5;
+        bool fits(double candidate) =>
+            width(first, candidate) <= box.maxWidth &&
+            width(second, candidate) <= box.maxWidth;
+
+        double fit;
+        if (fits(size)) {
+          fit = size;
+        } else if (!fits(smallest)) {
+          fit = smallest;
+        } else {
+          // Binary search over 0.5pt steps between smallest and size.
+          final steps = ((size - smallest) * 2).floor();
+          var low = 0;
+          var high = steps;
+          while (low < high) {
+            final mid = (low + high + 1) >> 1;
+            final candidate = smallest + mid * .5;
+            if (fits(candidate)) {
+              low = mid;
+            } else {
+              high = mid - 1;
+            }
+          }
+          fit = smallest + low * .5;
         }
-        painter.dispose();
         return Semantics(
           header: true,
           label: '$first $second',
@@ -518,19 +589,58 @@ class PerformanceLinks extends StatelessWidget {
   }
 }
 
+const int _maxTextWidthCacheEntries = 512;
+
+typedef _TextWidthKey = (
+  String text,
+  int fontSizeTenths,
+  FontWeight? fontWeight,
+  String? fontFamily,
+  double? letterSpacing,
+  FontStyle? fontStyle,
+  TextScaler textScaler,
+);
+
+final LinkedHashMap<_TextWidthKey, double> _textWidthLruCache =
+    LinkedHashMap<_TextWidthKey, double>();
+
+double _cachedTextWidth(String text, TextStyle drawn, TextScaler scaler) {
+  final key = (
+    text,
+    ((drawn.fontSize ?? 14.0) * 10).round(),
+    drawn.fontWeight,
+    drawn.fontFamily,
+    drawn.letterSpacing,
+    drawn.fontStyle,
+    scaler,
+  );
+  final hit = _textWidthLruCache.remove(key);
+  if (hit != null) {
+    _textWidthLruCache[key] = hit;
+    return hit;
+  }
+  final painter = TextPainter(
+    text: TextSpan(text: text, style: drawn),
+    textDirection: TextDirection.ltr,
+    textScaler: scaler,
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  _textWidthLruCache[key] = width;
+  if (_textWidthLruCache.length > _maxTextWidthCacheEntries) {
+    _textWidthLruCache.remove(_textWidthLruCache.keys.first);
+  }
+  return width;
+}
+
 /// How wide [text] will be drawn here.
 double performanceTextWidth(
   BuildContext context,
   String text,
   TextStyle style,
-) {
-  final painter = TextPainter(
-    text: TextSpan(text: text, style: drawnTextStyle(context, style)),
-    textDirection: TextDirection.ltr,
-    textScaler: MediaQuery.textScalerOf(context),
-    maxLines: 1,
-  )..layout();
-  final width = painter.width;
-  painter.dispose();
-  return width;
-}
+) => _cachedTextWidth(
+  text,
+  drawnTextStyle(context, style),
+  MediaQuery.textScalerOf(context),
+);

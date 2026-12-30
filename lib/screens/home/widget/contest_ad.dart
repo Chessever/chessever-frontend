@@ -30,6 +30,7 @@ const _seenKey = 'contest_ad.year_end_2026';
 
 const _hill = AssetImage(PngAsset.contestHill);
 const _wordmark = AssetImage(PngAsset.chesseverWordmark);
+final _easeOutTween = CurveTween(curve: Curves.easeOut);
 
 /// Shows the contest's full-screen ad, once per phone.
 ///
@@ -50,6 +51,21 @@ Future<void> maybeShowContestAd(BuildContext context, WidgetRef ref) async {
   final owner = ref.read(chessUsernameOwnerProvider);
   if (owner == null) return;
 
+  bool isBlockedNow() {
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return ModalRoute.of(context)?.isCurrent != true ||
+        ref.read(selectedBottomNavBarItemProvider) != section ||
+        View.of(context).viewInsets.bottom > 0 ||
+        // Away, or under a system question such as the tracking one.
+        (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
+        !inAppMessageRoutes.isPageCurrent ||
+        FullScreenAds.hadOneToday(prefs) ||
+        DeepLinkService.instance.hadDestination;
+  }
+
+  // Run cheap synchronous guards before hitting the network or decoding PNGs.
+  if (isBlockedNow()) return;
+
   // Held while it loads: nothing on Home listens to it.
   final dashboard = ref.listenManual(
     friendDashboardProvider(owner).future,
@@ -64,7 +80,7 @@ Future<void> maybeShowContestAd(BuildContext context, WidgetRef ref) async {
   } finally {
     dashboard.close();
   }
-  if (code == null || !context.mounted) return;
+  if (code == null || !context.mounted || isBlockedNow()) return;
   // Its words cannot be read without the hill: no picture, no ad, and it is
   // not marked as seen.
   var drawn = true;
@@ -73,18 +89,7 @@ Future<void> maybeShowContestAd(BuildContext context, WidgetRef ref) async {
     precacheImage(_hill, context, onError: failed),
     precacheImage(_wordmark, context, onError: failed),
   ]);
-  if (!drawn || !context.mounted) return;
-  final lifecycle = WidgetsBinding.instance.lifecycleState;
-  if (ModalRoute.of(context)?.isCurrent != true ||
-      ref.read(selectedBottomNavBarItemProvider) != section ||
-      View.of(context).viewInsets.bottom > 0 ||
-      // Away, or under a system question such as the tracking one.
-      (lifecycle != null && lifecycle != AppLifecycleState.resumed) ||
-      !inAppMessageRoutes.isPageCurrent ||
-      FullScreenAds.hadOneToday(prefs) ||
-      DeepLinkService.instance.hadDestination) {
-    return;
-  }
+  if (!drawn || !context.mounted || isBlockedNow()) return;
 
   // Before it opens: an app closed on the ad must not open on it again.
   unawaited(FullScreenAds.remember(prefs));
@@ -104,10 +109,8 @@ Future<void> showContestAd(BuildContext context, Uri invite) =>
       transitionDuration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 280),
-      transitionBuilder: (_, animation, _, child) => FadeTransition(
-        opacity: CurvedAnimation(parent: animation, curve: Curves.easeOut),
-        child: child,
-      ),
+      transitionBuilder: (_, animation, _, child) =>
+          FadeTransition(opacity: animation.drive(_easeOutTween), child: child),
       pageBuilder: (_, _, _) => ContestAd(invite: invite),
     );
 
@@ -221,12 +224,14 @@ class ContestAd extends StatelessWidget {
                   top: boardTop,
                   width: _width * scale,
                   height: _height * scale,
-                  child: const FittedBox(
-                    fit: BoxFit.fill,
-                    child: SizedBox(
-                      width: _width,
-                      height: _height,
-                      child: _Words(),
+                  child: const RepaintBoundary(
+                    child: FittedBox(
+                      fit: BoxFit.fill,
+                      child: SizedBox(
+                        width: _width,
+                        height: _height,
+                        child: _Words(),
+                      ),
                     ),
                   ),
                 ),

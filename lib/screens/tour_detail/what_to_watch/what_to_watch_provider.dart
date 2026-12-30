@@ -503,11 +503,30 @@ final _hidesResultsProvider = Provider.autoDispose.family<bool, String>(
 );
 
 /// The filter in force: the picked one, with its games in all rounds.
-typedef WatchedFilter = ({
-  WatchFilter filter,
-  String tourId,
-  Set<String> gameIds,
-});
+@immutable
+class WatchedFilter {
+  const WatchedFilter({
+    required this.filter,
+    required this.tourId,
+    required this.gameIds,
+  });
+
+  final WatchFilter filter;
+  final String tourId;
+  final Set<String> gameIds;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchedFilter &&
+          other.filter == filter &&
+          other.tourId == tourId &&
+          setEquals(other.gameIds, gameIds);
+
+  @override
+  int get hashCode =>
+      Object.hash(filter, tourId, Object.hashAllUnordered(gameIds));
+}
 
 final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
   final tourId = ref.watch(
@@ -527,7 +546,7 @@ final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
           ref.watch(_hidesResultsProvider(tourId)))) {
     return null;
   }
-  return (filter: filter, tourId: tourId, gameIds: gameIds);
+  return WatchedFilter(filter: filter, tourId: tourId, gameIds: gameIds);
 });
 
 /// The boards the filter in force leaves, by round; null without a filter.
@@ -580,7 +599,7 @@ typedef WatchChip = ({WatchFilter filter, int count});
 /// Counted apart from the picked filter: picking one counts nothing again.
 final _whatToWatchCountsProvider = Provider.autoDispose<WatchCounts>((ref) {
   final rounds = ref.watch(whatToWatchRoundsProvider);
-  if (rounds == null) return (byFilter: const {}, total: 0);
+  if (rounds == null) return WatchCounts.empty;
   return watchCountsOf(
     ref.watch(
       whatToWatchProvider(rounds.tourId).select((watch) => watch.matches),
@@ -589,27 +608,67 @@ final _whatToWatchCountsProvider = Provider.autoDispose<WatchCounts>((ref) {
   );
 });
 
+/// Unmodifiable list wrapper with value equality so Riverpod memoizes
+/// [whatToWatchChipsProvider] when the visible chips and counts are unchanged.
+@immutable
+class _ValueEqualWatchChips extends UnmodifiableListView<WatchChip> {
+  _ValueEqualWatchChips(super.source);
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is List<WatchChip> && listEquals(this, other));
+
+  @override
+  int get hashCode => Object.hashAll(this);
+}
+
 final whatToWatchChipsProvider = Provider.autoDispose<List<WatchChip>>((ref) {
   final tourId = ref.watch(
     whatToWatchRoundsProvider.select((rounds) => rounds?.tourId),
   );
   if (tourId == null) return const [];
-  return watchChipsOf(
-    ref.watch(_whatToWatchCountsProvider),
-    selected: ref.watch(
-      whatToWatchProvider(tourId).select((watch) => watch.selected),
+  return _ValueEqualWatchChips(
+    watchChipsOf(
+      ref.watch(_whatToWatchCountsProvider),
+      selected: ref.watch(
+        whatToWatchProvider(tourId).select((watch) => watch.selected),
+      ),
+      hidesResults: ref.watch(_hidesResultsProvider(tourId)),
     ),
-    hidesResults: ref.watch(_hidesResultsProvider(tourId)),
   );
 });
 
 /// How many of the [total] boards shown each filter leaves.
-typedef WatchCounts = ({Map<WatchFilter, int> byFilter, int total});
+@immutable
+class WatchCounts {
+  const WatchCounts({required this.byFilter, required this.total});
+
+  static const empty = WatchCounts(byFilter: {}, total: 0);
+
+  final Map<WatchFilter, int> byFilter;
+  final int total;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is WatchCounts &&
+          other.total == total &&
+          mapEquals(other.byFilter, byFilter);
+
+  @override
+  int get hashCode => Object.hash(
+    total,
+    Object.hashAllUnordered(
+      byFilter.entries.map((entry) => Object.hash(entry.key, entry.value)),
+    ),
+  );
+}
 
 WatchCounts watchCountsOf(
   Map<WatchFilter, Set<String>> matches,
   List<String> gameIds,
-) => (
+) => WatchCounts(
   byFilter: {
     for (final MapEntry(key: filter, value: games) in matches.entries)
       filter: gameIds.where(games.contains).length,

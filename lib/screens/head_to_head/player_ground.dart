@@ -7,6 +7,7 @@ import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
 import 'package:chessever2/screens/head_to_head/head_to_head_event.dart'
     show eventPlayerKey;
 import 'package:chessever2/screens/head_to_head/shirt_color.dart';
+import 'package:chessever2/screens/head_to_head/text_measure.dart';
 import 'package:chessever2/screens/my_space/widgets/space_avatar.dart'
     show spaceInitials;
 import 'package:chessever2/screens/search/search_page_sections.dart'
@@ -44,16 +45,15 @@ String wholePhoto(String url) => url.replaceFirst(
 /// transformed CDN image.
 Color watchGround(WidgetRef ref, PlayerCard player, {bool whole = true}) {
   final url = ref.watch(playerPhotoProvider(player.fideId)).valueOrNull;
-  final shirt = url == null || url.isEmpty
-      ? null
-      : ref
-            .watch(shirtColorProvider(whole ? wholePhoto(url) : url))
-            .valueOrNull;
-  return shirt ?? groundFor(eventPlayerKey(player));
+  if (url == null || url.isEmpty) return groundFor(eventPlayerKey(player));
+  final photo = whole ? wholePhoto(url) : url;
+  return cachedShirtColor(photo) ??
+      ref.watch(shirtColorProvider(photo)).valueOrNull ??
+      groundFor(eventPlayerKey(player));
 }
 
 /// One line that gets smaller before it is cut: down to [least] of its size.
-class SnugText extends StatelessWidget {
+class SnugText extends StatefulWidget {
   const SnugText(
     this.text, {
     super.key,
@@ -72,18 +72,31 @@ class SnugText extends StatelessWidget {
   final bool fades;
 
   @override
+  State<SnugText> createState() => _SnugTextState();
+}
+
+class _SnugTextState extends State<SnugText> {
+  final _measured = TextMeasure();
+
+  @override
+  void dispose() {
+    _measured.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final SnugText(:text, :style, :least, :align, :fades) = widget;
       // As Text draws it: the inherited letter spacing counts too.
-      final drawn = DefaultTextStyle.of(context).style.merge(style);
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: drawn),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-        maxLines: 1,
-      )..layout();
-      final width = painter.width;
-      painter.dispose();
+      final width = _measured
+          .line(
+            text,
+            DefaultTextStyle.of(context).style.merge(style),
+            direction: Directionality.of(context),
+            scaler: MediaQuery.textScalerOf(context),
+          )
+          .width;
       final fits = width == 0 || !box.maxWidth.isFinite
           ? 1.0
           : (box.maxWidth / width).clamp(least, 1.0);
@@ -148,8 +161,10 @@ class PlayerGround extends ConsumerWidget {
     return TweenAnimationBuilder<Color?>(
       tween: ColorTween(end: color),
       duration: const Duration(milliseconds: 260),
-      builder: (context, shown, child) =>
-          ColoredBox(color: shown ?? color, child: child),
+      builder: (context, shown, child) => _Ground(
+        color: shown ?? color,
+        child: ColoredBox(color: shown ?? color, child: child),
+      ),
       child: LayoutBuilder(
         builder: (context, box) {
           final width = photoWidth ?? box.maxWidth;
@@ -177,59 +192,80 @@ class PlayerGround extends ConsumerWidget {
             ),
           );
           if (url == null || url.isEmpty) return initials;
-          return ClipRect(
-            child: OverflowBox(
-              alignment: Alignment.topCenter,
-              maxWidth: math.max(width, box.maxWidth),
-              maxHeight: math.max(height, box.maxHeight),
-              child: Align(
+          // The photo's own box can be shorter than the room the initials
+          // stand in: they keep that room, so they do not move while it loads.
+          final standing = OverflowBox(
+            alignment: Alignment.topCenter,
+            minHeight: photoHeight,
+            maxHeight: photoHeight,
+            child: initials,
+          );
+          return RepaintBoundary(
+            child: ClipRect(
+              child: OverflowBox(
                 alignment: Alignment.topCenter,
-                child: SizedBox(
-                  width: width,
-                  height: height,
-                  child: RetryingNetworkImage(
-                    imageUrl: wholePhoto(url),
-                    // One size whatever the width: a ground that grows or
-                    // shrinks must not decode its photo again on every frame.
-                    memCacheWidth: 480,
-                    placeholder: (_) => const SizedBox.shrink(),
-                    errorWidget: (_) => initials,
-                    imageBuilder: (context, provider) {
-                      Widget photo = Image(
-                        image: provider,
-                        width: width,
-                        height: height,
-                        fit: BoxFit.cover,
-                        alignment: const Alignment(0, -.85),
-                        filterQuality: FilterQuality.medium,
-                      );
-                      if (faded) {
-                        photo = ColorFiltered(
-                          colorFilter: _faded,
-                          child: photo,
+                maxWidth: math.max(width, box.maxWidth),
+                maxHeight: math.max(height, box.maxHeight),
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    width: width,
+                    height: height,
+                    child: RetryingNetworkImage(
+                      imageUrl: wholePhoto(url),
+                      // One size whatever the width: a ground that grows or
+                      // shrinks must not decode its photo again on every frame.
+                      memCacheWidth: 480,
+                      placeholder: (_) => standing,
+                      errorWidget: (_) => standing,
+                      imageBuilder: (context, provider) {
+                        Widget photo = Image(
+                          image: provider,
+                          width: width,
+                          height: height,
+                          fit: BoxFit.cover,
+                          alignment: const Alignment(0, -.85),
+                          filterQuality: FilterQuality.medium,
                         );
-                      }
-                      if (!fades) return photo;
-                      return ShaderMask(
-                        blendMode: BlendMode.dstIn,
-                        shaderCallback: (rect) => const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white,
-                            Colors.white,
-                            Color(0x00FFFFFF),
+                        if (faded) {
+                          photo = ColorFiltered(
+                            colorFilter: _faded,
+                            child: photo,
+                          );
+                        }
+                        if (!fades) return photo;
+                        final ground = _Ground.of(context);
+                        // The ground laid over the photo's foot looks as a mask
+                        // on the photo would, without a layer for it.
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            // Clear of the edge: the shade ends between two
+                            // pixels and would leave a thin line of photo there.
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: photo,
+                            ),
+                            Positioned.fill(
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      ground.withValues(alpha: 0),
+                                      ground.withValues(alpha: 0),
+                                      ground,
+                                    ],
+                                    stops: const [0, .6, .98],
+                                  ),
+                                ),
+                              ),
+                            ),
                           ],
-                          stops: [0, .6, .98],
-                        ).createShader(rect),
-                        // Clear of the edge: the shade ends between two pixels
-                        // and would leave a thin line of photo there.
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: photo,
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ),
@@ -239,6 +275,20 @@ class PlayerGround extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The ground under a photo as it stands now, on its way from one colour to
+/// the next: the photo runs out into this very colour.
+class _Ground extends InheritedWidget {
+  const _Ground({required this.color, required super.child});
+
+  final Color color;
+
+  static Color of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_Ground>()!.color;
+
+  @override
+  bool updateShouldNotify(_Ground old) => old.color != color;
 }
 
 /// Name over flag, title and rating.
@@ -335,22 +385,28 @@ class _PlayerHeartState extends ConsumerState<PlayerHeart> {
   @override
   Widget build(BuildContext context) {
     final player = widget.player;
-    final stored =
-        ref
-            .watch(favoritePlayersProviderNew)
-            .maybeWhen(
-              data: (players) => storedFavoriteFor(
-                players,
-                fideId: player.fideId?.toString(),
-                name: player.name,
-                countryCode: player.countryCode,
-              ),
-              orElse: () => null,
-              skipLoadingOnRefresh: true,
-              skipLoadingOnReload: true,
+    // Whether they are followed, and no more: another player's heart changes
+    // the list without building this one again.
+    final followed = favoritePlayersProviderNew.select(
+      (favorites) => favorites.maybeWhen(
+        data: (players) =>
+            storedFavoriteFor(
+              players,
+              fideId: player.fideId?.toString(),
+              name: player.name,
+              countryCode: player.countryCode,
             ) !=
-        null;
-    if (_tapped == stored) _tapped = null;
+            null,
+        orElse: () => false,
+        skipLoadingOnRefresh: true,
+        skipLoadingOnReload: true,
+      ),
+    );
+    final stored = ref.watch(followed);
+    // The stored answer has caught up with the tap; the watch above builds.
+    ref.listen(followed, (_, next) {
+      if (_tapped == next) _tapped = null;
+    });
     final on = _tapped ?? stored;
 
     Future<void> toggle() async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/repository/lichess/fide/fide_player.dart';
 import 'package:chessever2/repository/lichess/fide/lichess_fide_repository.dart';
 import 'package:chessever2/repository/supabase/supabase.dart';
@@ -36,13 +38,19 @@ String _stripTitlePrefix(String playerName) {
 String ratingLookupName(String playerName, {bool searchByName = true}) =>
     searchByName ? _stripTitlePrefix(playerName) : '';
 
+final _nonAlnumSpaceRegex = RegExp(r'[^a-z0-9\s]');
+final _multiSpaceRegex = RegExp(r'\s+');
+final _pgnWhiteTagRegex = RegExp(r'\[White "([^"]+)"\]');
+final _pgnBlackTagRegex = RegExp(r'\[Black "([^"]+)"\]');
+final _pgnWhiteEloTagRegex = RegExp(r'\[WhiteElo "(\d+)"\]');
+final _pgnBlackEloTagRegex = RegExp(r'\[BlackElo "(\d+)"\]');
+
 String _normalizeNameForMatch(String name) {
-  final normalized =
-      name
-          .toLowerCase()
-          .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
-          .replaceAll(RegExp(r'\s+'), ' ')
-          .trim();
+  final normalized = name
+      .toLowerCase()
+      .replaceAll(_nonAlnumSpaceRegex, ' ')
+      .replaceAll(_multiSpaceRegex, ' ')
+      .trim();
   return normalized;
 }
 
@@ -61,10 +69,10 @@ int? _parseRating(dynamic value) {
 /// 3. Lichess FIDE API (if fideId available)
 /// 4. PGN-based ratings from games table
 /// This avoids nested widget issues with autoDispose providers.
-final unifiedRatingProvider = FutureProvider.family.autoDispose<
-  int?,
-  UnifiedRatingRequest
->((ref, request) async {
+final unifiedRatingProvider = FutureProvider.family.autoDispose<int?, UnifiedRatingRequest>((
+  ref,
+  request,
+) async {
   final supabase = ref.read(supabaseProvider);
   final normalizedName = ratingLookupName(
     request.playerName,
@@ -78,12 +86,11 @@ final unifiedRatingProvider = FutureProvider.family.autoDispose<
   if (request.fideId != null && request.fideId! > 0) {
     try {
       // print('📊 UnifiedRating: Trying chess_players by fideId ${request.fideId}');
-      final response =
-          await supabase
-              .from('chess_players')
-              .select('rating, rapid_rating, blitz_rating')
-              .eq('fideid', request.fideId!)
-              .maybeSingle();
+      final response = await supabase
+          .from('chess_players')
+          .select('rating, rapid_rating, blitz_rating')
+          .eq('fideid', request.fideId!)
+          .maybeSingle();
 
       // print('📊 UnifiedRating: chess_players response: $response');
       if (response != null) {
@@ -106,13 +113,12 @@ final unifiedRatingProvider = FutureProvider.family.autoDispose<
   if (normalizedName.isNotEmpty) {
     try {
       // print('📊 UnifiedRating: Trying chess_players by name "$normalizedName"');
-      final response =
-          await supabase
-              .from('chess_players')
-              .select('rating, rapid_rating, blitz_rating')
-              .ilike('name', '%$normalizedName%')
-              .limit(1)
-              .maybeSingle();
+      final response = await supabase
+          .from('chess_players')
+          .select('rating, rapid_rating, blitz_rating')
+          .ilike('name', '%$normalizedName%')
+          .limit(1)
+          .maybeSingle();
 
       // print('📊 UnifiedRating: Name search response: $response');
       if (response != null) {
@@ -364,194 +370,198 @@ class AllRatingsResult {
   bool get hasAnyRating => standard != null || rapid != null || blitz != null;
 }
 
+void _keepRatingsAliveBriefly(Ref ref) {
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() {
+    timer?.cancel();
+    timer = Timer(const Duration(minutes: 2), link.close);
+  });
+  ref.onResume(() {
+    timer?.cancel();
+    timer = null;
+  });
+  ref.onDispose(() {
+    timer?.cancel();
+  });
+}
+
 /// Provider that fetches ALL ratings for a player at once.
 /// This is much more efficient than making 3 separate API calls.
 /// The result is cached by Riverpod since AllRatingsRequest only includes
 /// fideId and playerName (not timeControlType).
-final allRatingsProvider = FutureProvider.family.autoDispose<
-  AllRatingsResult,
-  AllRatingsRequest
->((ref, request) async {
-  final supabase = ref.read(supabaseProvider);
-  final normalizedName = ratingLookupName(
-    request.playerName,
-    searchByName: request.searchByName,
-  );
+final allRatingsProvider = FutureProvider.family
+    .autoDispose<AllRatingsResult, AllRatingsRequest>((ref, request) async {
+      _keepRatingsAliveBriefly(ref);
+      final supabase = ref.read(supabaseProvider);
+      final normalizedName = ratingLookupName(
+        request.playerName,
+        searchByName: request.searchByName,
+      );
 
-  // Source 1: Try Supabase chess_players table by fideId (most reliable)
-  if (request.fideId != null && request.fideId! > 0) {
-    try {
-      final response =
-          await supabase
+      // Source 1: Try Supabase chess_players table by fideId (most reliable)
+      if (request.fideId != null && request.fideId! > 0) {
+        try {
+          final response = await supabase
               .from('chess_players')
-              .select(
-                'rating, rapid_rating, blitz_rating, k, rapid_k, blitz_k',
-              )
+              .select('rating, rapid_rating, blitz_rating, k, rapid_k, blitz_k')
               .eq('fideid', request.fideId!)
               .maybeSingle();
 
-      if (response != null) {
-        final standard = _parseRating(response['rating']);
-        final rapid = _parseRating(response['rapid_rating']);
-        final blitz = _parseRating(response['blitz_rating']);
-        if ((standard != null && standard > 0) ||
-            (rapid != null && rapid > 0) ||
-            (blitz != null && blitz > 0)) {
-          return AllRatingsResult(
-            standard: standard != null && standard > 0 ? standard : null,
-            rapid: rapid != null && rapid > 0 ? rapid : null,
-            blitz: blitz != null && blitz > 0 ? blitz : null,
-            standardK: _parseRating(response['k']),
-            rapidK: _parseRating(response['rapid_k']),
-            blitzK: _parseRating(response['blitz_k']),
-          );
+          if (response != null) {
+            final standard = _parseRating(response['rating']);
+            final rapid = _parseRating(response['rapid_rating']);
+            final blitz = _parseRating(response['blitz_rating']);
+            if ((standard != null && standard > 0) ||
+                (rapid != null && rapid > 0) ||
+                (blitz != null && blitz > 0)) {
+              return AllRatingsResult(
+                standard: standard != null && standard > 0 ? standard : null,
+                rapid: rapid != null && rapid > 0 ? rapid : null,
+                blitz: blitz != null && blitz > 0 ? blitz : null,
+                standardK: _parseRating(response['k']),
+                rapidK: _parseRating(response['rapid_k']),
+                blitzK: _parseRating(response['blitz_k']),
+              );
+            }
+          }
+        } catch (e) {
+          // Continue to next source
         }
       }
-    } catch (e) {
-      // Continue to next source
-    }
-  }
 
-  // Source 2: Try Supabase chess_players table by NAME
-  if (normalizedName.isNotEmpty) {
-    try {
-      final response =
-          await supabase
+      // Source 2: Try Supabase chess_players table by NAME
+      if (normalizedName.isNotEmpty) {
+        try {
+          final response = await supabase
               .from('chess_players')
-              .select(
-                'rating, rapid_rating, blitz_rating, k, rapid_k, blitz_k',
-              )
+              .select('rating, rapid_rating, blitz_rating, k, rapid_k, blitz_k')
               .ilike('name', '%$normalizedName%')
               .limit(1)
               .maybeSingle();
 
-      if (response != null) {
-        final standard = _parseRating(response['rating']);
-        final rapid = _parseRating(response['rapid_rating']);
-        final blitz = _parseRating(response['blitz_rating']);
-        if ((standard != null && standard > 0) ||
-            (rapid != null && rapid > 0) ||
-            (blitz != null && blitz > 0)) {
-          return AllRatingsResult(
-            standard: standard != null && standard > 0 ? standard : null,
-            rapid: rapid != null && rapid > 0 ? rapid : null,
-            blitz: blitz != null && blitz > 0 ? blitz : null,
-            standardK: _parseRating(response['k']),
-            rapidK: _parseRating(response['rapid_k']),
-            blitzK: _parseRating(response['blitz_k']),
-          );
+          if (response != null) {
+            final standard = _parseRating(response['rating']);
+            final rapid = _parseRating(response['rapid_rating']);
+            final blitz = _parseRating(response['blitz_rating']);
+            if ((standard != null && standard > 0) ||
+                (rapid != null && rapid > 0) ||
+                (blitz != null && blitz > 0)) {
+              return AllRatingsResult(
+                standard: standard != null && standard > 0 ? standard : null,
+                rapid: rapid != null && rapid > 0 ? rapid : null,
+                blitz: blitz != null && blitz > 0 ? blitz : null,
+                standardK: _parseRating(response['k']),
+                rapidK: _parseRating(response['rapid_k']),
+                blitzK: _parseRating(response['blitz_k']),
+              );
+            }
+          }
+        } catch (e) {
+          // Continue to next source
         }
       }
-    } catch (e) {
-      // Continue to next source
-    }
-  }
 
-  // Source 3: Try Lichess FIDE API (returns all ratings in one call!)
-  if (request.fideId != null && request.fideId! > 0) {
-    try {
-      final lichessRepo = ref.read(lichessFideRepoProvider);
-      final player = await lichessRepo.getPlayerById(request.fideId!);
-      if (player != null) {
-        return AllRatingsResult(
-          standard:
-              player.standard != null && player.standard! > 0
+      // Source 3: Try Lichess FIDE API (returns all ratings in one call!)
+      if (request.fideId != null && request.fideId! > 0) {
+        try {
+          final lichessRepo = ref.read(lichessFideRepoProvider);
+          final player = await lichessRepo.getPlayerById(request.fideId!);
+          if (player != null) {
+            return AllRatingsResult(
+              standard: player.standard != null && player.standard! > 0
                   ? player.standard
                   : null,
-          rapid:
-              player.rapid != null && player.rapid! > 0 ? player.rapid : null,
-          blitz:
-              player.blitz != null && player.blitz! > 0 ? player.blitz : null,
-        );
-      }
-    } catch (e) {
-      // Continue to next source
-    }
-  }
-
-  // Source 3b: Try Lichess search by name when no fideId
-  if (request.fideId == null && normalizedName.isNotEmpty) {
-    try {
-      final lichessRepo = ref.read(lichessFideRepoProvider);
-      final matches = await lichessRepo.searchPlayersByName(normalizedName);
-      if (matches.isNotEmpty) {
-        final normalizedTarget = _normalizeNameForMatch(normalizedName);
-        FidePlayer? bestMatch;
-        for (final candidate in matches) {
-          final candidateName = _normalizeNameForMatch(candidate.name);
-          if (candidateName == normalizedTarget) {
-            bestMatch = candidate;
-            break;
+              rapid: player.rapid != null && player.rapid! > 0
+                  ? player.rapid
+                  : null,
+              blitz: player.blitz != null && player.blitz! > 0
+                  ? player.blitz
+                  : null,
+            );
           }
-          if (bestMatch == null &&
-              (candidateName.contains(normalizedTarget) ||
-                  normalizedTarget.contains(candidateName))) {
-            bestMatch = candidate;
-          }
+        } catch (e) {
+          // Continue to next source
         }
-        bestMatch ??= matches.first;
-        return AllRatingsResult(
-          standard:
-              bestMatch.standard != null && bestMatch.standard! > 0
+      }
+
+      // Source 3b: Try Lichess search by name when no fideId
+      if (request.fideId == null && normalizedName.isNotEmpty) {
+        try {
+          final lichessRepo = ref.read(lichessFideRepoProvider);
+          final matches = await lichessRepo.searchPlayersByName(normalizedName);
+          if (matches.isNotEmpty) {
+            final normalizedTarget = _normalizeNameForMatch(normalizedName);
+            FidePlayer? bestMatch;
+            for (final candidate in matches) {
+              final candidateName = _normalizeNameForMatch(candidate.name);
+              if (candidateName == normalizedTarget) {
+                bestMatch = candidate;
+                break;
+              }
+              if (bestMatch == null &&
+                  (candidateName.contains(normalizedTarget) ||
+                      normalizedTarget.contains(candidateName))) {
+                bestMatch = candidate;
+              }
+            }
+            bestMatch ??= matches.first;
+            return AllRatingsResult(
+              standard: bestMatch.standard != null && bestMatch.standard! > 0
                   ? bestMatch.standard
                   : null,
-          rapid:
-              bestMatch.rapid != null && bestMatch.rapid! > 0
+              rapid: bestMatch.rapid != null && bestMatch.rapid! > 0
                   ? bestMatch.rapid
                   : null,
-          blitz:
-              bestMatch.blitz != null && bestMatch.blitz! > 0
+              blitz: bestMatch.blitz != null && bestMatch.blitz! > 0
                   ? bestMatch.blitz
                   : null,
-        );
+            );
+          }
+        } catch (e) {
+          // Continue to next source
+        }
       }
-    } catch (e) {
-      // Continue to next source
-    }
-  }
 
-  // Return empty result (no ratings found)
-  return const AllRatingsResult();
-});
+      // Return empty result (no ratings found)
+      return const AllRatingsResult();
+    });
 
 /// Provider to get player rating from chess_players table by FIDE ID
 /// This table has 23k+ players with all their ratings
-final chessPlayerRatingProvider = FutureProvider.family.autoDispose<
-  int?,
-  ChessPlayerRatingRequest
->((ref, request) async {
-  if (request.fideId == null) return null;
+final chessPlayerRatingProvider = FutureProvider.family
+    .autoDispose<int?, ChessPlayerRatingRequest>((ref, request) async {
+      if (request.fideId == null) return null;
 
-  final supabase = ref.read(supabaseProvider);
+      final supabase = ref.read(supabaseProvider);
 
-  try {
-    final response =
-        await supabase
+      try {
+        final response = await supabase
             .from('chess_players')
             .select('rating, rapid_rating, blitz_rating')
             .eq('fideid', request.fideId!)
             .maybeSingle();
 
-    if (response == null) return null;
+        if (response == null) return null;
 
-    // Map time control type to the correct column
-    switch (request.timeControlType) {
-      case 'standard':
-        return response['rating'] as int?;
-      case 'rapid':
-        return response['rapid_rating'] as int?;
-      case 'blitz':
-        return response['blitz_rating'] as int?;
-      default:
-        return response['rating'] as int?;
-    }
-  } catch (e) {
-    print(
-      'Error fetching rating from chess_players for fideId ${request.fideId}: $e',
-    );
-    return null;
-  }
-});
+        // Map time control type to the correct column
+        switch (request.timeControlType) {
+          case 'standard':
+            return response['rating'] as int?;
+          case 'rapid':
+            return response['rapid_rating'] as int?;
+          case 'blitz':
+            return response['blitz_rating'] as int?;
+          default:
+            return response['rating'] as int?;
+        }
+      } catch (e) {
+        print(
+          'Error fetching rating from chess_players for fideId ${request.fideId}: $e',
+        );
+        return null;
+      }
+    });
 
 class ChessPlayerRatingRequest {
   final int? fideId;
@@ -581,8 +591,8 @@ int? _extractRatingFromPGN(String pgn, String playerName) {
       _stripTitlePrefix(playerName),
     );
     // Check if player is White or Black
-    final whiteMatch = RegExp(r'\[White "([^"]+)"\]').firstMatch(pgn);
-    final blackMatch = RegExp(r'\[Black "([^"]+)"\]').firstMatch(pgn);
+    final whiteMatch = _pgnWhiteTagRegex.firstMatch(pgn);
+    final blackMatch = _pgnBlackTagRegex.firstMatch(pgn);
 
     final whiteName = _normalizeNameForMatch(
       _stripTitlePrefix(whiteMatch?.group(1) ?? ''),
@@ -597,10 +607,9 @@ int? _extractRatingFromPGN(String pgn, String playerName) {
     if (isWhite != true && isBlack != true) return null;
 
     // Extract appropriate ELO
-    final pattern =
-        isWhite == true
-            ? RegExp(r'\[WhiteElo "(\d+)"\]')
-            : RegExp(r'\[BlackElo "(\d+)"\]');
+    final pattern = isWhite == true
+        ? _pgnWhiteEloTagRegex
+        : _pgnBlackEloTagRegex;
 
     final match = pattern.firstMatch(pgn);
     if (match != null) {
@@ -614,58 +623,56 @@ int? _extractRatingFromPGN(String pgn, String playerName) {
 }
 
 // Provider to get latest rating for a player by time control type
-final playerLatestRatingProvider = FutureProvider.family.autoDispose<
-  int?,
-  PlayerRatingRequest
->((ref, request) async {
-  final supabase = ref.read(supabaseProvider);
+final playerLatestRatingProvider = FutureProvider.family
+    .autoDispose<int?, PlayerRatingRequest>((ref, request) async {
+      final supabase = ref.read(supabaseProvider);
 
-  try {
-    // Use a simpler approach: query by PGN content and get tours info in one query
-    final response = await supabase
-        .from('games')
-        .select('''
+      try {
+        // Use a simpler approach: query by PGN content and get tours info in one query
+        final response = await supabase
+            .from('games')
+            .select('''
           pgn,
           players,
           last_move_time,
           tours!inner(info)
         ''')
-        .like('pgn', '%${request.playerName}%')
-        .eq('tours.info->>fideTc', request.timeControlType)
-        .order('last_move_time', ascending: false)
-        .limit(1);
+            .like('pgn', '%${request.playerName}%')
+            .eq('tours.info->>fideTc', request.timeControlType)
+            .order('last_move_time', ascending: false)
+            .limit(1);
 
-    if (response.isEmpty) return null;
+        if (response.isEmpty) return null;
 
-    final gameData = response.first;
-    final pgn = gameData['pgn'] as String?;
-    final players = gameData['players'] as List<dynamic>;
+        final gameData = response.first;
+        final pgn = gameData['pgn'] as String?;
+        final players = gameData['players'] as List<dynamic>;
 
-    // First try to get rating from players array
-    for (final player in players) {
-      final playerMap = player as Map<String, dynamic>;
-      if (playerMap['name'] == request.playerName) {
-        final rating = playerMap['rating'] as int?;
-        if (rating != null && rating > 0) {
-          return rating;
+        // First try to get rating from players array
+        for (final player in players) {
+          final playerMap = player as Map<String, dynamic>;
+          if (playerMap['name'] == request.playerName) {
+            final rating = playerMap['rating'] as int?;
+            if (rating != null && rating > 0) {
+              return rating;
+            }
+          }
         }
+
+        // Fallback: extract rating from PGN if not in players array
+        if (pgn != null && pgn.isNotEmpty) {
+          return _extractRatingFromPGN(pgn, request.playerName);
+        }
+
+        return null;
+      } catch (e) {
+        // Log error for debugging and return null
+        print(
+          'Error fetching rating for ${request.playerName} (${request.timeControlType}): $e',
+        );
+        return null;
       }
-    }
-
-    // Fallback: extract rating from PGN if not in players array
-    if (pgn != null && pgn.isNotEmpty) {
-      return _extractRatingFromPGN(pgn, request.playerName);
-    }
-
-    return null;
-  } catch (e) {
-    // Log error for debugging and return null
-    print(
-      'Error fetching rating for ${request.playerName} (${request.timeControlType}): $e',
-    );
-    return null;
-  }
-});
+    });
 
 class PlayerRatingRequest {
   final String playerName;

@@ -5,6 +5,8 @@ import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever2/screens/favorites/story/favorite_stories_provider.dart'
+    show favoriteStoryCacheProvider;
 import 'package:chessever2/screens/my_space/actions/space_player_actions.dart'
     show spaceForgetUnfollowedPlayer;
 import 'package:chessever2/services/analytics/analytics_service.dart';
@@ -102,7 +104,8 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
 
   /// Guards concurrent calls to _loadFavorites so only one Supabase
   /// request + cache write happens at a time.
-  static Completer<List<FavoritePlayer>>? _loadCompleter;
+  Completer<List<FavoritePlayer>>? _loadCompleter;
+  String? _loadCompleterUserId;
   bool _backgroundRefreshRunning = false;
 
   /// How many times [refresh] ran. It follows every heart, so a read that
@@ -130,16 +133,23 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
   }
 
   Future<List<FavoritePlayer>> _loadFavorites() async {
-    // Deduplicate concurrent builds.
-    if (_loadCompleter != null) return _loadCompleter!.future;
+    final userId = _supabase.auth.currentUser?.id;
+    // Deduplicate concurrent builds for the same signed-in user.
+    final pending = _loadCompleter;
+    if (pending != null && _loadCompleterUserId == userId) {
+      return pending.future;
+    }
 
-    _loadCompleter = Completer<List<FavoritePlayer>>();
+    final completer = _loadCompleter = Completer<List<FavoritePlayer>>();
+    _loadCompleterUserId = userId;
     try {
-      final userId = _supabase.auth.currentUser?.id;
       if (userId == null) {
         debugPrint('[FavoritePlayers] No user logged in, returning empty list');
+        if (ref.exists(favoriteStoryCacheProvider)) {
+          ref.read(favoriteStoryCacheProvider).clear();
+        }
         final result = <FavoritePlayer>[];
-        _loadCompleter!.complete(result);
+        completer.complete(result);
         return result;
       }
 
@@ -148,13 +158,13 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
         debugPrint(
           '[FavoritePlayers] Loaded ${cached.length} players from cache (cache-first)',
         );
-        _loadCompleter!.complete(cached);
+        completer.complete(cached);
         unawaited(_refreshInBackground(userId, cached));
         return cached;
       }
 
       final players = await _fetchFromSupabase(userId);
-      _loadCompleter!.complete(players);
+      completer.complete(players);
       return players;
     } catch (e, st) {
       debugPrint('[FavoritePlayers] Error fetching from Supabase: $e');
@@ -162,10 +172,13 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
 
       // Fallback to local cache
       final cached = await _getCachedPlayers();
-      _loadCompleter!.complete(cached);
+      completer.complete(cached);
       return cached;
     } finally {
-      _loadCompleter = null;
+      if (identical(_loadCompleter, completer)) {
+        _loadCompleter = null;
+        _loadCompleterUserId = null;
+      }
     }
   }
 
@@ -705,6 +718,9 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
 
   /// Clear cache (useful on sign out)
   Future<void> clearCache() async {
+    if (ref.exists(favoriteStoryCacheProvider)) {
+      ref.read(favoriteStoryCacheProvider).clear();
+    }
     try {
       final db = AppDatabase.instance;
       final userId = _supabase.auth.currentUser?.id;

@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:ui' show lerpDouble;
+import 'dart:ui' show Shader, lerpDouble;
 
 import 'package:chessever2/screens/home/start_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
@@ -8,6 +8,7 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar_widget.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/widgets/glass_surface.dart';
+import 'package:chessever2/widgets/scroll_chrome.dart';
 import 'package:chessever2/widgets/search_mode/search_count_badge.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -138,6 +139,10 @@ class HomeNavMetrics {
   double widthAt(double shown) =>
       lerpDouble(compactWidth, normalWidth, shown.clamp(0.0, 1.0))!;
 
+  /// One mark's room in the capsule at [shown].
+  double slotWidthAt(double shown) =>
+      math.max(0.0, widthAt(shown) - 2 * padding) / count;
+
   /// The marks' scale at [shown]: drawn at their full size and scaled, so a
   /// photo's cache never changes size as the capsule draws in.
   double markScaleAt(double shown) =>
@@ -229,7 +234,7 @@ class HomeNavDock extends ConsumerWidget {
   /// Under this much of the chrome the dock takes no taps: it is mostly
   /// past the screen's edge and nearly faded, on its way out or only just
   /// arriving.
-  static const double tapFloor = 0.5;
+  static const double tapFloor = RenderChromeSlide.tapFloor;
 
   /// How much of the dock is drawn at [shown] of the chrome: one for one,
   /// so it fades exactly as far as it has slid.
@@ -246,90 +251,89 @@ class HomeNavDock extends ConsumerWidget {
     final m = HomeNavMetrics.of(context, count: items.length);
     final shown = chrome;
     final compact = this.compact && shown != null;
-    final fade = shown == null || compact ? null : _DockFade(shown);
+    final markScale = compact ? _DockMarkScale(shown, m) : null;
+    final slotWidth = items.isEmpty ? 0.0 : m.slotWidthAt(1);
 
-    Widget capsuleAt(double at) {
-      final width = compact ? m.widthAt(at) : m.normalWidth;
-      final height = compact ? m.heightAt(at) : HomeNavMetrics.normalHeight;
-      final markScale = compact ? m.markScaleAt(at) : 1.0;
-      final left = (m.screenWidth - width) / 2;
-      final slotWidth = items.isEmpty
-          ? 0.0
-          : math.max(0.0, width - 2 * HomeNavMetrics.padding) / items.length;
-
-      Widget glass = GlassSurface(
-        key: const ValueKey('home-nav-capsule'),
-        borderRadius: BorderRadius.circular(height / 2),
-        // On Feed even a light-theme dock can sit over a black Short page.
-        // Raise the white plate enough to keep inactive marks readable.
-        tint: this.compact && context.isLightTheme
-            ? const Color(0x33FFFFFF)
-            : null,
-        child: const SizedBox.expand(),
-      );
-      Widget marks = Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final item in items)
-            BottomNavBarWidget(
-              key: bottomNavBarItemKey(item),
-              width: slotWidth,
-              bottomInset: m.gap,
-              markScale: markScale,
-              semanticsValue: switch (item) {
-                BottomNavBarItem.botvinnik when botvinnikUnread > 0 =>
-                  '$botvinnikUnread unread Inbox ${botvinnikUnread == 1 ? 'message' : 'messages'}',
-                BottomNavBarItem.profile when unread => 'Unread Inbox messages',
-                _ => null,
-              },
-              isSelected: selected == item,
-              dotId: item == BottomNavBarItem.botvinnik && botvinnikUnread > 0
-                  ? null
-                  : bottomNavBarDotIds[item],
-              onTap: () => selectBottomNavBarItem(ref, item),
-              glyph: (ink, side) {
-                final mark = bottomNavBarGlyph(
-                  item,
-                  ink: ink,
-                  side: side,
-                  selected: selected == item,
-                );
-                if (item != BottomNavBarItem.botvinnik ||
-                    botvinnikUnread == 0) {
-                  return mark;
-                }
-                return Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    mark,
-                    PositionedDirectional(
-                      top: -6,
-                      end: -10,
-                      child: IgnorePointer(
-                        child: SearchCountBadge(
-                          key: const ValueKey('botvinnik-dock-unread-badge'),
-                          count: botvinnikUnread,
-                          diameter: 16,
-                        ),
-                      ),
+    final Widget glass = GlassSurface(
+      key: const ValueKey('home-nav-capsule'),
+      // Round ends at every height the capsule takes: a radius is never
+      // drawn larger than half the box.
+      borderRadius: BorderRadius.circular(HomeNavMetrics.normalHeight / 2),
+      // On Feed even a light-theme dock can sit over a black Short page.
+      // Raise the white plate enough to keep inactive marks readable.
+      tint: this.compact && context.isLightTheme
+          ? const Color(0x33FFFFFF)
+          : null,
+      child: const SizedBox.expand(),
+    );
+    final marks = <Widget>[
+      for (final item in items)
+        BottomNavBarWidget(
+          key: bottomNavBarItemKey(item),
+          width: slotWidth,
+          bottomInset: m.gap,
+          markScale: markScale,
+          semanticsValue: switch (item) {
+            BottomNavBarItem.botvinnik when botvinnikUnread > 0 =>
+              '$botvinnikUnread unread Inbox ${botvinnikUnread == 1 ? 'message' : 'messages'}',
+            BottomNavBarItem.profile when unread => 'Unread Inbox messages',
+            _ => null,
+          },
+          isSelected: selected == item,
+          dotId: item == BottomNavBarItem.botvinnik && botvinnikUnread > 0
+              ? null
+              : bottomNavBarDotIds[item],
+          onTap: () => selectBottomNavBarItem(ref, item),
+          glyph: (ink, side) {
+            final mark = bottomNavBarGlyph(
+              item,
+              ink: ink,
+              side: side,
+              selected: selected == item,
+            );
+            if (item != BottomNavBarItem.botvinnik || botvinnikUnread == 0) {
+              return mark;
+            }
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                mark,
+                PositionedDirectional(
+                  top: -6,
+                  end: -10,
+                  child: IgnorePointer(
+                    child: SearchCountBadge(
+                      key: const ValueKey('botvinnik-dock-unread-badge'),
+                      count: botvinnikUnread,
+                      diameter: 16,
                     ),
-                  ],
-                );
-              },
-              title: namesBottomNavBarIcons[item]!,
-              onLongPress: () => unawaited(
-                makeStartScreenDefault(context, ref, section: item),
-              ),
-            ),
-        ],
+                  ),
+                ),
+              ],
+            );
+          },
+          title: namesBottomNavBarIcons[item]!,
+          onLongPress: () =>
+              unawaited(makeStartScreenDefault(context, ref, section: item)),
+        ),
+    ];
+
+    // The capsule at its full size, in place or leaving whole.
+    Widget standing() {
+      final fade = shown == null ? null : ChromeFade(shown);
+      Widget capsule = glass;
+      Widget row = Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: marks,
       );
       if (fade != null) {
         // The glass scales its own plate, rim, shadow and frost; the marks,
         // which hold no glass, fade in their own layer.
-        glass = GlassFade(opacity: fade, child: glass);
-        marks = FadeTransition(opacity: fade, child: marks);
+        capsule = GlassFade(opacity: fade, child: capsule);
+        row = FadeTransition(opacity: fade, child: row);
       }
-
+      final width = m.normalWidth;
+      final left = (m.screenWidth - width) / 2;
       return Stack(
         clipBehavior: Clip.none,
         children: [
@@ -337,8 +341,8 @@ class HomeNavDock extends ConsumerWidget {
             left: left,
             width: width,
             bottom: m.gap,
-            height: height,
-            child: glass,
+            height: HomeNavMetrics.normalHeight,
+            child: capsule,
           ),
           // The marks: each target from the capsule's top to the screen's
           // edge, its mark centred in the capsule.
@@ -346,8 +350,8 @@ class HomeNavDock extends ConsumerWidget {
             left: left + HomeNavMetrics.padding,
             width: math.max(0, width - 2 * HomeNavMetrics.padding),
             bottom: 0,
-            height: height + m.gap,
-            child: marks,
+            height: HomeNavMetrics.normalHeight + m.gap,
+            child: row,
           ),
         ],
       );
@@ -373,14 +377,16 @@ class HomeNavDock extends ConsumerWidget {
                 ),
               ),
             if (shown == null)
-              capsuleAt(1)
+              standing()
             else if (compact)
-              AnimatedBuilder(
-                animation: shown,
-                builder: (context, _) => capsuleAt(shown.value),
+              _CompactDock(
+                shown: shown,
+                metrics: m,
+                textDirection: Directionality.of(context),
+                children: [glass, ...marks],
               )
             else
-              _DockSlide(shown: shown, slide: m.slide, child: capsuleAt(1)),
+              _DockSlide(shown: shown, slide: m.slide, child: standing()),
           ],
         ),
       ),
@@ -388,25 +394,17 @@ class HomeNavDock extends ConsumerWidget {
   }
 }
 
-/// The dock's fade as an [Animation], read off the chrome's value
-/// ([HomeNavDock.fadeAt]) for [GlassFade] and [FadeTransition], which then
-/// follow the chrome with no rebuild of the dock. Equal for one chrome, so
-/// a rebuilt dock hands its glass and marks the same fade.
-class _DockFade extends Animation<double> {
-  _DockFade(this.shown);
+/// The marks' scale on Feed's capsule, read off the chrome's value
+/// ([HomeNavMetrics.markScaleAt]).
+@immutable
+class _DockMarkScale implements ValueListenable<double> {
+  const _DockMarkScale(this.shown, this.metrics);
 
   final ValueListenable<double> shown;
+  final HomeNavMetrics metrics;
 
   @override
-  double get value => HomeNavDock.fadeAt(shown.value);
-
-  @override
-  AnimationStatus get status {
-    final v = value;
-    if (v <= 0) return AnimationStatus.dismissed;
-    if (v >= 1) return AnimationStatus.completed;
-    return AnimationStatus.forward;
-  }
+  double get value => metrics.markScaleAt(shown.value);
 
   @override
   void addListener(VoidCallback listener) => shown.addListener(listener);
@@ -414,51 +412,63 @@ class _DockFade extends Animation<double> {
   @override
   void removeListener(VoidCallback listener) => shown.removeListener(listener);
 
-  // Nothing reads the fade's status changes: the glass and the marks follow
-  // its value.
-  @override
-  void addStatusListener(AnimationStatusListener listener) {}
-
-  @override
-  void removeStatusListener(AnimationStatusListener listener) {}
-
   @override
   bool operator ==(Object other) =>
-      other is _DockFade && identical(other.shown, shown);
+      other is _DockMarkScale &&
+      identical(other.shown, shown) &&
+      other.metrics == metrics;
 
   @override
-  int get hashCode => identityHashCode(shown);
+  int get hashCode => Object.hash(identityHashCode(shown), metrics);
 }
 
-/// Moves the dock's capsule down by [slide] times how far the chrome has
-/// gone (`1 - shown`), where it is painted: nothing is laid out or rebuilt
-/// as it moves, and taps and the semantics tree follow it to where it is
-/// drawn. Gone, it paints nothing and is out of the semantics tree; under
-/// [HomeNavDock.tapFloor] it takes no taps, which fall through to the page.
-class _DockSlide extends SingleChildRenderObjectWidget {
-  const _DockSlide({
+/// Feed's capsule: the glass (the first child) and the marks in their slots,
+/// drawn in as far as the chrome has gone. It reads [shown] itself and only
+/// lays its children out in their new boxes; each mark is scaled by its own
+/// layer ([BottomNavBarWidget.markScale]), and nothing is built.
+class _CompactDock extends MultiChildRenderObjectWidget {
+  const _CompactDock({
     required this.shown,
-    required this.slide,
-    required Widget super.child,
+    required this.metrics,
+    required this.textDirection,
+    required super.children,
   });
 
   final ValueListenable<double> shown;
-  final double slide;
+  final HomeNavMetrics metrics;
+  final TextDirection textDirection;
 
   @override
-  _RenderDockSlide createRenderObject(BuildContext context) =>
-      _RenderDockSlide(shown: shown, slide: slide);
+  _RenderCompactDock createRenderObject(BuildContext context) =>
+      _RenderCompactDock(
+        shown: shown,
+        metrics: metrics,
+        textDirection: textDirection,
+      );
 
   @override
-  void updateRenderObject(BuildContext context, _RenderDockSlide renderObject) {
+  void updateRenderObject(
+    BuildContext context,
+    _RenderCompactDock renderObject,
+  ) {
     renderObject
       ..shown = shown
-      ..slide = slide;
+      ..metrics = metrics
+      ..textDirection = textDirection;
   }
 }
 
-class _RenderDockSlide extends RenderProxyBox {
-  _RenderDockSlide({required this._shown, required this._slide});
+class _DockPart extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderCompactDock extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _DockPart>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _DockPart> {
+  _RenderCompactDock({
+    required this._shown,
+    required this._metrics,
+    required this._textDirection,
+  });
 
   ValueListenable<double> _shown;
   set shown(ValueListenable<double> value) {
@@ -471,35 +481,34 @@ class _RenderDockSlide extends RenderProxyBox {
     _moved();
   }
 
-  double _slide;
-  set slide(double value) {
-    if (value == _slide) return;
-    _slide = value;
-    markNeedsPaint();
+  HomeNavMetrics _metrics;
+  set metrics(HomeNavMetrics value) {
+    if (value == _metrics) return;
+    _metrics = value;
+    markNeedsLayout();
   }
 
-  /// Whether the dock was gone at the last move, to tell the semantics tree
-  /// only when that changes.
-  bool _gone = false;
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (value == _textDirection) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
 
-  double get _f => _shown.value.clamp(0.0, 1.0);
+  double get _at => _shown.value.clamp(0.0, 1.0);
 
-  double get _dy => (1 - _f) * _slide;
+  /// [_at] at the last layout.
+  double? _laidOutAt;
 
   void _moved() {
-    markNeedsPaint();
-    final gone = _f <= 0;
-    if (gone != _gone) {
-      _gone = gone;
-      markNeedsSemanticsUpdate();
-    }
+    if (_at != _laidOutAt) markNeedsLayout();
   }
 
   @override
   void attach(PipelineOwner owner) {
     super.attach(owner);
     _shown.addListener(_moved);
-    _gone = _f <= 0;
+    _moved();
   }
 
   @override
@@ -509,65 +518,130 @@ class _RenderDockSlide extends RenderProxyBox {
   }
 
   @override
-  void paint(PaintingContext context, Offset offset) {
-    final child = this.child;
-    if (child == null || _f <= 0) return;
-    context.paintChild(child, offset.translate(0, _dy));
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _DockPart) child.parentData = _DockPart();
+  }
+
+  // The dock's slot is a fixed box: the parts move inside it alone.
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void performLayout() {
+    final at = _laidOutAt = _at;
+    final m = _metrics;
+    final width = m.widthAt(at);
+    final height = m.heightAt(at);
+    final left = (m.screenWidth - width) / 2;
+    final top = size.height - m.gap - height;
+
+    final glass = firstChild;
+    if (glass == null) return;
+    glass.layout(BoxConstraints.tightFor(width: width, height: height));
+    (glass.parentData! as _DockPart).offset = Offset(left, top);
+
+    // The marks: each target from the capsule's top to the screen's edge,
+    // its mark centred in the capsule.
+    final count = childCount - 1;
+    if (count <= 0) return;
+    final slot = math.max(0.0, width - 2 * HomeNavMetrics.padding) / count;
+    final box = BoxConstraints.tightFor(width: slot, height: height + m.gap);
+    var mark = childAfter(glass);
+    for (var i = 0; mark != null; i++) {
+      final place = _textDirection == TextDirection.rtl ? count - 1 - i : i;
+      mark.layout(box);
+      (mark.parentData! as _DockPart).offset = Offset(
+        left + HomeNavMetrics.padding + place * slot,
+        top,
+      );
+      mark = childAfter(mark);
+    }
   }
 
   @override
-  bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (_f < HomeNavDock.tapFloor) return false;
-    return super.hitTest(result, position: position);
+  void paint(PaintingContext context, Offset offset) =>
+      defaultPaint(context, offset);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
+}
+
+/// Moves the dock's capsule down by [slide] times how far the chrome has
+/// gone (`1 - shown`), as one layer ([RenderChromeSlide]): nothing is laid
+/// out, rebuilt or painted again as it moves, and taps and the semantics tree
+/// follow it to where it is drawn. Gone, it paints nothing and is out of the
+/// semantics tree; under [HomeNavDock.tapFloor] it takes no taps, which fall
+/// through to the page.
+class _DockSlide extends SingleChildRenderObjectWidget {
+  const _DockSlide({
+    required this.shown,
+    required this.slide,
+    required Widget super.child,
+  });
+
+  final ValueListenable<double> shown;
+  final double slide;
+
+  @override
+  _RenderDockSlide createRenderObject(BuildContext context) =>
+      _RenderDockSlide(shown, slide: slide);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderDockSlide renderObject) {
+    renderObject
+      ..shown = shown
+      ..slide = slide;
+  }
+}
+
+class _RenderDockSlide extends RenderChromeSlide {
+  _RenderDockSlide(super.shown, {required this._slide});
+
+  double _slide;
+  set slide(double value) {
+    if (value == _slide) return;
+    _slide = value;
+    markNeedsCompositedLayerUpdate();
   }
 
   @override
-  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    final child = this.child;
-    if (child == null) return false;
-    return result.addWithPaintOffset(
-      offset: Offset(0, _dy),
-      position: position,
-      hitTest: (result, transformed) =>
-          child.hitTest(result, position: transformed),
-    );
-  }
-
-  @override
-  void applyPaintTransform(RenderBox child, Matrix4 transform) {
-    transform.translateByDouble(0, _dy, 0, 1);
-  }
-
-  @override
-  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    if (_f > 0) super.visitChildrenForSemantics(visitor);
-  }
+  double get dy => (1 - at) * _slide;
 }
 
 /// The page's ground rising behind the dock: from nothing at its top to
 /// [_strength] at the screen's edge, over many eased steps, so no line or
 /// band shows where it starts. It leaves with the dock, its strength
 /// scaled by the dock's fade where it is painted (no layer, no rebuild).
-class DockScrim extends StatelessWidget {
+class DockScrim extends StatefulWidget {
   const DockScrim({super.key, required this.shown});
 
   /// The chrome the dock follows; null stands the scrim in full.
   final ValueListenable<double>? shown;
 
   @override
+  State<DockScrim> createState() => _DockScrimState();
+}
+
+class _DockScrimState extends State<DockScrim> {
+  final _ScrimShader _shader = _ScrimShader();
+
+  @override
   Widget build(BuildContext context) => CustomPaint(
-    painter: _ScrimPainter(ground: context.colors.background, shown: shown),
+    painter: _ScrimPainter(
+      ground: context.colors.background,
+      shown: widget.shown,
+      shader: _shader,
+    ),
     size: Size.infinite,
   );
 }
 
-class _ScrimPainter extends CustomPainter {
-  _ScrimPainter({required this.ground, required this.shown})
-    : super(repaint: shown);
-
-  final Color ground;
-  final ValueListenable<double>? shown;
-
+/// The scrim's gradient in full, made again only for another size or ground.
+class _ScrimShader {
   static const double _strength = 0.92;
   static const int _steps = 14;
 
@@ -580,25 +654,52 @@ class _ScrimPainter extends CustomPainter {
     for (final t in _stops) t * t * (3 - 2 * t),
   ];
 
+  Shader? _shader;
+  Size? _size;
+  Color? _ground;
+
+  Shader of(Size size, Color ground) {
+    final kept = _shader;
+    if (kept != null && size == _size && ground == _ground) return kept;
+    _size = size;
+    _ground = ground;
+    return _shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        for (final e in _eased)
+          ground.withValues(alpha: ground.a * _strength * e),
+      ],
+      stops: _stops,
+    ).createShader(Offset.zero & size);
+  }
+}
+
+class _ScrimPainter extends CustomPainter {
+  _ScrimPainter({
+    required this.ground,
+    required this.shown,
+    required this.shader,
+  }) : super(repaint: shown);
+
+  final Color ground;
+  final ValueListenable<double>? shown;
+  final _ScrimShader shader;
+
   @override
   void paint(Canvas canvas, Size size) {
     final f = HomeNavDock.fadeAt(shown?.value ?? 1);
     if (f <= 0 || size.isEmpty) return;
-    final rect = Offset.zero & size;
-    final paint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          for (final e in _eased)
-            ground.withValues(alpha: ground.a * _strength * e * f),
-        ],
-        stops: _stops,
-      ).createShader(rect);
-    canvas.drawRect(rect, paint);
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = shader.of(size, ground)
+        // Only the alpha counts over a shader: the dock's fade.
+        ..color = Color.fromRGBO(0, 0, 0, f),
+    );
   }
 
   @override
   bool shouldRepaint(_ScrimPainter oldDelegate) =>
-      oldDelegate.ground != ground || !identical(oldDelegate.shown, shown);
+      oldDelegate.ground != ground || oldDelegate.shown != shown;
 }

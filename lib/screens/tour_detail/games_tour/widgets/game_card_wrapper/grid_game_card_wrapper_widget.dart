@@ -101,21 +101,23 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
       );
     }
 
-    return GridChessBoardFromFENNew(
-      key: ValueKey('grid_game_${liveGame.gameId}'),
-      gamesTourModel: liveGame,
-      liveRoundRow: liveRoundRow,
-      onChanged: () => onChangedWithLiveGames(getUpdatedGamesList()),
-      pinnedIds: pinnedIds,
-      onPinToggle: onPinToggle,
-      fixedBottomSide: fixedBottomSide,
-      allowStockfishFallback: effectiveAllowStockfishFallback,
-      liveBatchKey: effectiveLiveBatchKey,
-      scoreCardViewSource: viewSource,
-      scoreCardGamesContext: getUpdatedGamesList(),
-      playerProfileDataSource: playerProfileDataSource,
-      showPin: showPin,
-      menuActions: menuActions,
+    return RepaintBoundary(
+      child: GridChessBoardFromFENNew(
+        key: ValueKey('grid_game_${liveGame.gameId}'),
+        gamesTourModel: liveGame,
+        liveRoundRow: liveRoundRow,
+        onChanged: () => onChangedWithLiveGames(getUpdatedGamesList()),
+        pinnedIds: pinnedIds,
+        onPinToggle: onPinToggle,
+        fixedBottomSide: fixedBottomSide,
+        allowStockfishFallback: effectiveAllowStockfishFallback,
+        liveBatchKey: effectiveLiveBatchKey,
+        scoreCardViewSource: viewSource,
+        scoreCardGamesContext: getUpdatedGamesList(),
+        playerProfileDataSource: playerProfileDataSource,
+        showPin: showPin,
+        menuActions: menuActions,
+      ),
     );
   }
 }

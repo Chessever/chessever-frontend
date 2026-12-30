@@ -788,32 +788,32 @@ class _CountrymenGamesTabState extends ConsumerState<CountrymenGamesTab>
         onNotification: _onScrollMetrics,
         child: NotificationListener<ScrollStartNotification>(
           onNotification: _onScrollStart,
-          child: CustomScrollView(
-            key: PageStorageKey<String>(
-              'countrymen_games_list_${viewMode.index}',
-            ),
-            controller: _scrollController,
-            scrollCacheExtent: kListScrollCacheExtent,
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            slivers: [
-              // Content. The search field lives in the screen's full-page
-              // search header (Trello #1420), above this same list.
-              SliverLayoutBuilder(
-                builder: (context, constraints) => _buildContentSliver(
+          child: LayoutBuilder(
+            builder: (context, constraints) => CustomScrollView(
+              key: PageStorageKey<String>(
+                'countrymen_games_list_${viewMode.index}',
+              ),
+              controller: _scrollController,
+              scrollCacheExtent: kListScrollCacheExtent,
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              slivers: [
+                // Content. The search field lives in the screen's full-page
+                // search header (Trello #1420), above this same list.
+                _buildContentSliver(
                   state,
                   viewMode,
                   streamEnabled,
-                  constraints.crossAxisExtent,
+                  constraints.maxWidth,
                   liveFirst: liveFirst,
                   liveIds: liveIds,
                 ),
-              ),
 
-              // Bottom padding
-              SliverToBoxAdapter(child: SizedBox(height: 24.h)),
-            ],
+                // Bottom padding
+                SliverToBoxAdapter(child: SizedBox(height: 24.h)),
+              ],
+            ),
           ),
         ),
       ),

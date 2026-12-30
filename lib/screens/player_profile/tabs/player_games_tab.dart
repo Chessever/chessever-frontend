@@ -119,6 +119,9 @@ class PlayerGamesTab extends ConsumerStatefulWidget {
     this.dataSource = PlayerProfileDataSource.supabase,
     this.gamebasePlayerId,
     this.memorialSourceIdentity,
+    this.isActiveTab,
+    this.pinnedBar,
+    this.actionButtons,
   });
 
   final int? fideId;
@@ -126,6 +129,17 @@ class PlayerGamesTab extends ConsumerStatefulWidget {
   final PlayerProfileDataSource dataSource;
   final String? gamebasePlayerId;
   final String? memorialSourceIdentity;
+
+  /// Route-local active flag from [PlayerProfileScreen]. When null, falls back
+  /// to [selectedPlayerProfileTabProvider] for standalone callers/tests.
+  final bool? isActiveTab;
+
+  /// Optional pinned bar (e.g. source picker) shown above the games list.
+  final Widget? pinnedBar;
+
+  /// Optional action buttons row (Build Tree / Save to Library) rendered at
+  /// the head of the games list so switching tabs never jumps the profile chrome.
+  final Widget? actionButtons;
 
   @override
   ConsumerState<PlayerGamesTab> createState() => _PlayerGamesTabState();
@@ -346,8 +360,11 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
         if (!mounted) return;
         final route = ModalRoute.of(context);
         if (route?.isCurrent != true) return;
-        if (ref.read(selectedPlayerProfileTabProvider) !=
-            PlayerProfileTab.games) {
+        final isGamesTab =
+            widget.isActiveTab ??
+            (ref.read(selectedPlayerProfileTabProvider) ==
+                PlayerProfileTab.games);
+        if (!isGamesTab) {
           return;
         }
 
@@ -575,17 +592,30 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
   }
 
   @override
+  void didUpdateWidget(covariant PlayerGamesTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isActiveTab == true && widget.isActiveTab == false) {
+      _stopLiveCardsForHiddenTab();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     super.build(context);
 
-    ref.listen<PlayerProfileTab>(selectedPlayerProfileTabProvider, (_, next) {
-      if (next != PlayerProfileTab.games) {
-        _stopLiveCardsForHiddenTab();
-      }
-    });
-
-    final selectedTab = ref.watch(selectedPlayerProfileTabProvider);
-    if (selectedTab != PlayerProfileTab.games) {
+    final bool isActive;
+    if (widget.isActiveTab != null) {
+      isActive = widget.isActiveTab!;
+    } else {
+      ref.listen<PlayerProfileTab>(selectedPlayerProfileTabProvider, (_, next) {
+        if (next != PlayerProfileTab.games) {
+          _stopLiveCardsForHiddenTab();
+        }
+      });
+      isActive =
+          ref.watch(selectedPlayerProfileTabProvider) == PlayerProfileTab.games;
+    }
+    if (!isActive) {
       return const SizedBox.shrink();
     }
 
@@ -651,63 +681,79 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
           }
           return false;
         },
-        child: CustomScrollView(
-          key: PageStorageKey<String>(_scrollStorageKey),
-          controller: _scrollController,
-          scrollCacheExtent: kListScrollCacheExtent,
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          slivers: [
-            if (isSelectionMode)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    horizontalPadding,
-                    0,
-                    horizontalPadding,
-                    4.h,
+        child: LayoutBuilder(
+          builder: (context, constraints) => CustomScrollView(
+            key: PageStorageKey<String>(_scrollStorageKey),
+            controller: _scrollController,
+            scrollCacheExtent: kListScrollCacheExtent,
+            physics: const AlwaysScrollableScrollPhysics(
+              parent: BouncingScrollPhysics(),
+            ),
+            slivers: [
+              if (widget.actionButtons != null)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.only(top: 4.h, bottom: 4.h),
+                    child: widget.actionButtons!,
                   ),
-                  child: _buildSelectionToolbar(state),
                 ),
-              ),
+              if (isSelectionMode)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontalPadding,
+                      0,
+                      horizontalPadding,
+                      4.h,
+                    ),
+                    child: _buildSelectionToolbar(state),
+                  ),
+                ),
 
-            // Content. While a typed query is asked and not answered, the
-            // rows it will replace step back (still there, still in reach):
-            // TWIC answers after three round trips, and the quiet line over
-            // the list alone read as "typing does nothing".
-            SingleMotionBuilder(
-              motion: _staleMotion,
-              value: _answersAnotherQuery(state) ? 1.0 : 0.0,
-              active: !MediaQuery.disableAnimationsOf(context),
-              child: SliverLayoutBuilder(
-                builder: (context, constraints) => _buildContentSliver(
+              // Content. While a typed query is asked and not answered, the
+              // rows it will replace step back (still there, still in reach):
+              // TWIC answers after three round trips, and the quiet line over
+              // the list alone read as "typing does nothing".
+              SingleMotionBuilder(
+                motion: _staleMotion,
+                value: _answersAnotherQuery(state) ? 1.0 : 0.0,
+                active: !MediaQuery.disableAnimationsOf(context),
+                child: _buildContentSliver(
                   state,
                   viewMode,
                   eventsAsync,
                   isSelectionMode,
-                  constraints.crossAxisExtent,
+                  constraints.maxWidth,
+                ),
+                builder: (context, stale, child) => SliverOpacity(
+                  key: playerGamesStaleRowsKey,
+                  opacity: 1 - _staleDim * stale.clamp(0.0, 1.0),
+                  sliver: child,
                 ),
               ),
-              builder: (context, stale, child) => SliverOpacity(
-                key: playerGamesStaleRowsKey,
-                opacity: 1 - _staleDim * stale.clamp(0.0, 1.0),
-                sliver: child,
-              ),
-            ),
 
-            // Clear of the profile's floating search at the list's end (its
-            // square, and the margin that lifts it over the home indicator);
-            // the button's room gives way on the search's own timeline while
-            // nothing floats.
-            SearchModeListEnd.sliver(
-              base: 24.h + MediaQuery.viewPaddingOf(context).bottom,
-              buttons: InkFabStack.extent(),
-            ),
-          ],
+              // Clear of the profile's floating search at the list's end (its
+              // square, and the margin that lifts it over the home indicator);
+              // the button's room gives way on the search's own timeline while
+              // nothing floats.
+              SearchModeListEnd.sliver(
+                base: 24.h + MediaQuery.viewPaddingOf(context).bottom,
+                buttons: InkFabStack.extent(),
+              ),
+            ],
+          ),
         ),
       ),
     );
+
+    final body = widget.pinnedBar == null
+        ? content
+        : Column(
+            children: [
+              widget.pinnedBar!,
+              Expanded(child: content),
+            ],
+          );
 
     // Cap the width on tablets (contentMaxWidth is unbounded on phones). The
     // wrapper is always present so folding or unfolding an iPhone Duo between
@@ -718,7 +764,7 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
     return Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
-        child: SizedBox.expand(child: content),
+        child: SizedBox.expand(child: body),
       ),
     );
   }

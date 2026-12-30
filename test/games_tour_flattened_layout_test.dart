@@ -7,8 +7,11 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_g
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_scroll_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/widgets/positioned_list_scrollbar.dart';
 import 'package:dartchess/dartchess.dart' show Side;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart'
+    show ItemPosition;
 
 void main() {
   group('selectGamesTourDisplayRounds', () {
@@ -1350,6 +1353,122 @@ items {p4: 2, p3: 2, p2: 3, p1: 3, q2: 5, q1: 5}''');
       ),
       isFalse,
     );
+  });
+
+  group('PositionedListScrollbar math', () {
+    ItemPosition pos(int index, double leading, double trailing) =>
+        ItemPosition(
+          index: index,
+          itemLeadingEdge: leading,
+          itemTrailingEdge: trailing,
+        );
+
+    test('hides when empty or when all items fit inside viewport', () {
+      expect(
+        computePositionedListScrollMetrics(const [], 0).canScroll,
+        isFalse,
+      );
+      expect(
+        computePositionedListScrollMetrics(const [], 10).canScroll,
+        isFalse,
+      );
+      expect(
+        computePositionedListScrollMetrics(
+          [pos(0, 0.0, 0.3), pos(1, 0.3, 0.7), pos(2, 0.7, 1.0)],
+          3,
+        ).canScroll,
+        isFalse,
+      );
+      expect(
+        computePositionedListScrollMetrics([pos(0, 0.0, 0.9999)], 1).canScroll,
+        isFalse,
+      );
+    });
+
+    test('single tall item scrolls monotonically without backward jumps', () {
+      final samples = <double>[];
+      for (final leading in [0.0, -0.25, -0.5, -0.75, -1.0]) {
+        final metrics = computePositionedListScrollMetrics(
+          [pos(0, leading, leading + 2.0)],
+          1,
+        );
+        expect(metrics.canScroll, isTrue);
+        samples.add(metrics.progress);
+      }
+      expect(samples.first, closeTo(0.0, 1e-6));
+      expect(samples.last, closeTo(1.0, 1e-6));
+      for (var i = 1; i < samples.length; i++) {
+        expect(samples[i], greaterThan(samples[i - 1]));
+      }
+    });
+
+    test('is strictly monotonic and C0 continuous across mixed heights', () {
+      // Short header (0.1), tall match card (1.2), medium card (0.5).
+      final beforeSwap = computePositionedListScrollMetrics(
+        [pos(0, -0.0999, 0.0001), pos(1, 0.0001, 1.2001)],
+        3,
+      );
+      final afterSwap = computePositionedListScrollMetrics(
+        [pos(1, 0.0, 1.2)],
+        3,
+      );
+      expect(beforeSwap.canScroll, isTrue);
+      expect(afterSwap.canScroll, isTrue);
+      expect(afterSwap.progress, closeTo(beforeSwap.progress, 0.005));
+
+      final midTall = computePositionedListScrollMetrics(
+        [pos(1, -0.2, 1.0)],
+        3,
+      );
+      final bottom = computePositionedListScrollMetrics(
+        [pos(1, -0.7, 0.5), pos(2, 0.5, 1.0)],
+        3,
+      );
+      expect(midTall.progress, greaterThan(afterSwap.progress));
+      expect(bottom.progress, greaterThan(midTall.progress));
+      expect(bottom.progress, closeTo(1.0, 1e-6));
+    });
+
+    test('maps exact 0.0 at top and 1.0 at bottom', () {
+      final top = computePositionedListScrollMetrics(
+        [pos(0, 0.0, 0.4), pos(1, 0.4, 0.8), pos(2, 0.8, 1.2)],
+        5,
+      );
+      final end = computePositionedListScrollMetrics(
+        [pos(2, -0.2, 0.2), pos(3, 0.2, 0.6), pos(4, 0.6, 1.0)],
+        5,
+      );
+      expect(top.progress, closeTo(0.0, 1e-6));
+      expect(end.progress, closeTo(1.0, 1e-6));
+    });
+
+    test('drag target keeps alignment in [0, 1] and pins bottom cleanly', () {
+      for (var i = 0; i <= 20; i++) {
+        final target = computePositionedListDragTarget(
+          progress: i / 20.0,
+          itemCount: 25,
+          visibleItems: 4.5,
+          lastItemExtent: 0.35,
+        );
+        expect(target.index, inInclusiveRange(0, 24));
+        expect(target.alignment, inInclusiveRange(0.0, 1.0));
+      }
+      final bottom = computePositionedListDragTarget(
+        progress: 1.0,
+        itemCount: 25,
+        visibleItems: 4.5,
+        lastItemExtent: 0.35,
+      );
+      expect(bottom.index, 24);
+      expect(bottom.alignment, closeTo(0.65, 1e-6));
+    });
+
+    test('thumb height handles zero and very short tracks without throwing', () {
+      for (final height in [0.0, 20.0, 80.0, 130.0, 600.0]) {
+        final thumb = computePositionedListThumbHeight(height, 40);
+        expect(thumb, inInclusiveRange(0.0, height));
+      }
+    });
   });
 }
 

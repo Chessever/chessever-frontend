@@ -416,12 +416,17 @@ class _RecentVisual extends ConsumerWidget {
         return _smartPlate(request);
       case SearchRecentKind.collection:
         final cover = pick.collection?.coverUrl;
+        final cacheWidth =
+            (SearchRecentTile.plateWidth *
+                    MediaQuery.devicePixelRatioOf(context))
+                .ceil();
         return _Plate(
           child: cover == null
               ? const CollectionBookPlate()
               : CachedNetworkImage(
                   imageUrl: cover,
                   fit: BoxFit.cover,
+                  memCacheWidth: cacheWidth,
                   placeholder: (_, _) => const CollectionBookPlate(),
                   errorWidget: (_, _, _) => const CollectionBookPlate(),
                 ),

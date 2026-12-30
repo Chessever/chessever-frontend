@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/round/round_repository.dart';
@@ -51,6 +53,27 @@ final _performanceSectionsProvider = FutureProvider.autoDispose
       return ref.watch(tourRepositoryProvider).getTourNamesByGroupId(id);
     });
 
+final _saysKnockoutFormatRegex = RegExp(
+  r'knock\s*-?out|elimination|\bk\.?o\.?\b',
+  caseSensitive: false,
+);
+
+void _keepEventAliveBriefly(Ref ref) {
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref.onCancel(() {
+    timer?.cancel();
+    timer = Timer(const Duration(minutes: 2), link.close);
+  });
+  ref.onResume(() {
+    timer?.cancel();
+    timer = null;
+  });
+  ref.onDispose(() {
+    timer?.cancel();
+  });
+}
+
 /// What the performance card says about its event, once for all players in
 /// it. The key is a tour ID, or several joined by commas for the stages of
 /// one knockout shown together. Null when the event cannot be read: the card
@@ -61,6 +84,7 @@ final performanceEventProvider = Provider.autoDispose
     .family<AsyncValue<PerformanceEvent?>, String>((ref, key) {
       final ids = key.split(',').where((id) => id.isNotEmpty).toList();
       if (ids.isEmpty) return const AsyncData(null);
+      _keepEventAliveBriefly(ref);
       final open = ref.watch(
         tourDetailScreenProvider.select((state) => state.valueOrNull?.tours),
       );
@@ -235,10 +259,7 @@ PerformanceEvent buildPerformanceEvent({
   }
 
   final notKnockout = formatRulesOutKnockout(format);
-  final saysKnockout = RegExp(
-    r'knock\s*-?out|elimination|\bk\.?o\.?\b',
-    caseSensitive: false,
-  ).hasMatch(format ?? '');
+  final saysKnockout = _saysKnockoutFormatRegex.hasMatch(format ?? '');
   final isKnockout = isIndividualKnockoutFromEvidence(
     isTeamEvent: false,
     explicitFormat: saysKnockout,

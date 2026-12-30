@@ -9,6 +9,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/consultation_pair_label.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// The color of the result behind the top of the card. It scrolls away with
@@ -27,39 +28,63 @@ class PerformanceGlow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (tone == PerformanceTone.none) return const SizedBox.shrink();
     final height = 380.sp;
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: controller,
-        builder: (context, glow) {
-          final offset =
-              controller.hasClients && controller.positions.length == 1
-              ? controller.offset
-              : 0.0;
-          if (offset > height) return const SizedBox.shrink();
-          return Transform.translate(
-            offset: Offset(0, offset < 0 ? 0 : -offset),
-            child: glow,
-          );
-        },
+    return RepaintBoundary(
+      child: IgnorePointer(
         child: SizedBox(
           height: height,
           width: double.infinity,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  tone.ink(context).withValues(alpha: .26),
-                  tone.ink(context).withValues(alpha: 0),
-                ],
-              ),
+          child: Flow(
+            delegate: _PerformanceGlowFlowDelegate(
+              controller: controller,
+              height: height,
             ),
+            children: [
+              SizedBox(
+                height: height,
+                width: double.infinity,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        tone.ink(context).withValues(alpha: .26),
+                        tone.ink(context).withValues(alpha: 0),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+class _PerformanceGlowFlowDelegate extends FlowDelegate {
+  _PerformanceGlowFlowDelegate({required this.controller, required this.height})
+    : super(repaint: controller);
+
+  final ScrollController controller;
+  final double height;
+
+  @override
+  void paintChildren(FlowPaintingContext context) {
+    final offset = controller.hasClients && controller.positions.isNotEmpty
+        ? controller.positions.last.pixels
+        : 0.0;
+    if (offset > height) return;
+    context.paintChild(
+      0,
+      transform: Matrix4.translationValues(0, offset < 0 ? 0 : -offset, 0),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_PerformanceGlowFlowDelegate old) =>
+      old.controller != controller || old.height != height;
 }
 
 /// The face in its ring, and the two lines beside it.
@@ -188,6 +213,7 @@ class PerformanceBarTitle extends StatelessWidget {
     required this.name,
     required this.event,
     this.pair,
+    this.reserveEventLine = false,
   });
 
   final String federation;
@@ -198,43 +224,55 @@ class PerformanceBarTitle extends StatelessWidget {
   /// Instead of the name, when two play as one side.
   final Widget? pair;
 
+  /// Keeps the event subtitle line height reserved while the event name is
+  /// still loading so the player name does not shift vertically after frame 1.
+  final bool reserveEventLine;
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      if (pair == null) ...[
-        PerformanceFlag(federation, height: 15.sp),
-        SizedBox(width: 9.sp),
-      ],
-      Expanded(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            pair ??
-                PerformanceName(
-                  title: title,
-                  name: name,
-                  minScale: .75,
-                  style: AppTypography.textMdBold.copyWith(
-                    fontSize: 16.f,
-                    height: 1.25,
-                    color: context.colors.textPrimary,
+  Widget build(BuildContext context) {
+    final eventStyle = AppTypography.textXsMedium.copyWith(
+      fontSize: 13.f,
+      height: 1.25,
+      color: context.colors.textSecondary,
+    );
+    return Row(
+      children: [
+        if (pair == null) ...[
+          PerformanceFlag(federation, height: 15.sp),
+          SizedBox(width: 9.sp),
+        ],
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              pair ??
+                  PerformanceName(
+                    title: title,
+                    name: name,
+                    minScale: .75,
+                    style: AppTypography.textMdBold.copyWith(
+                      fontSize: 16.f,
+                      height: 1.25,
+                      color: context.colors.textPrimary,
+                    ),
+                  ),
+              if (event.isNotEmpty)
+                PerformanceEventLine(event, style: eventStyle)
+              else if (reserveEventLine)
+                ExcludeSemantics(
+                  child: Text(
+                    ' ',
+                    maxLines: 1,
+                    style: eventStyle.copyWith(color: Colors.transparent),
                   ),
                 ),
-            if (event.isNotEmpty)
-              PerformanceEventLine(
-                event,
-                style: AppTypography.textXsMedium.copyWith(
-                  fontSize: 13.f,
-                  height: 1.25,
-                  color: context.colors.textSecondary,
-                ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
+  }
 }
 
 /// The tabs, each with its own number. They stay under the bar while the
@@ -289,45 +327,50 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
     final colors = context.colors;
     final at = tabs.indexOf(tab);
     final still = MediaQuery.disableAnimationsOf(context);
-    return CappedTextScale(
-      maxScale: 1.15,
-      child: ColoredBox(
-        color: overlaps ? under : under.withValues(alpha: 0),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: performanceColumn),
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
-              child: Container(
-                padding: EdgeInsets.all(3.sp),
-                decoration: BoxDecoration(
-                  color: tone.tint(context, colors.surface, .08),
-                  borderRadius: BorderRadius.circular(14.br),
-                ),
-                child: Stack(
-                  children: [
-                    if (tabs.length > 1)
-                      AnimatedAlign(
-                        duration: still
-                            ? Duration.zero
-                            : const Duration(milliseconds: 240),
-                        curve: Curves.easeOutCubic,
-                        alignment: Alignment(at / (tabs.length - 1) * 2 - 1, 0),
-                        child: FractionallySizedBox(
-                          widthFactor: 1 / tabs.length,
-                          heightFactor: 1,
-                          child: _pill(context, tone),
-                        ),
-                      )
-                    else
-                      Positioned.fill(child: _pill(context, tone)),
-                    Row(
-                      children: [
-                        for (final item in tabs)
-                          Expanded(child: _tab(context, item, tone)),
-                      ],
-                    ),
-                  ],
+    return RepaintBoundary(
+      child: CappedTextScale(
+        maxScale: 1.15,
+        child: ColoredBox(
+          color: overlaps ? under : under.withValues(alpha: 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: performanceColumn),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
+                child: Container(
+                  padding: EdgeInsets.all(3.sp),
+                  decoration: BoxDecoration(
+                    color: tone.tint(context, colors.surface, .08),
+                    borderRadius: BorderRadius.circular(14.br),
+                  ),
+                  child: Stack(
+                    children: [
+                      if (tabs.length > 1)
+                        AnimatedAlign(
+                          duration: still
+                              ? Duration.zero
+                              : const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment(
+                            at / (tabs.length - 1) * 2 - 1,
+                            0,
+                          ),
+                          child: FractionallySizedBox(
+                            widthFactor: 1 / tabs.length,
+                            heightFactor: 1,
+                            child: _pill(context, tone),
+                          ),
+                        )
+                      else
+                        Positioned.fill(child: _pill(context, tone)),
+                      Row(
+                        children: [
+                          for (final item in tabs)
+                            Expanded(child: _tab(context, item, tone)),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -408,6 +451,74 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
     );
   }
 
+  String _displayValue(PerformanceTab item) => of(item).tabValue(
+    item,
+    estimate:
+        estimate &&
+        (item == PerformanceTab.rating || item == PerformanceTab.performance),
+  );
+
   @override
-  bool shouldRebuild(PerformanceTabsHeader old) => true;
+  bool shouldRebuild(PerformanceTabsHeader old) {
+    if (old.tab != tab ||
+        old.tone != tone ||
+        old.extent != extent ||
+        old.estimate != estimate ||
+        old.under != under ||
+        !listEquals(old.tabs, tabs)) {
+      return true;
+    }
+    for (final item in tabs) {
+      if (old._displayValue(item) != _displayValue(item)) return true;
+      if (item == PerformanceTab.rating &&
+          (old.of(item).ratingDiff ?? 0) != (of(item).ratingDiff ?? 0)) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
+/// Reserves the exact height of [PerformanceTabsHeader] while the event is
+/// still loading so revealing the tabs does not push the card body downward.
+class PerformanceTabsPlaceholderHeader extends SliverPersistentHeaderDelegate {
+  const PerformanceTabsPlaceholderHeader({
+    required this.extent,
+    required this.under,
+  });
+
+  final double extent;
+  final Color under;
+
+  @override
+  double get minExtent => extent;
+
+  @override
+  double get maxExtent => extent;
+
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlaps) =>
+      RepaintBoundary(
+        child: ColoredBox(
+          color: overlaps ? under : under.withValues(alpha: 0),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: performanceColumn),
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: context.colors.surface,
+                    borderRadius: BorderRadius.circular(14.br),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  @override
+  bool shouldRebuild(PerformanceTabsPlaceholderHeader old) =>
+      old.extent != extent || old.under != under;
 }

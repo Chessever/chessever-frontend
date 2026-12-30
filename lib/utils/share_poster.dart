@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/screens/feed/widgets/feed_format.dart'
@@ -158,12 +159,14 @@ class SharePosterSignature extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = ShareCardPalette.of(context);
+    final dpr = math.max(MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0, 3.0);
     return Row(
       children: [
         Image.asset(
           PngAsset.chesseverMark,
           width: 17,
           height: 17,
+          cacheWidth: (17 * dpr).ceil(),
           filterQuality: FilterQuality.medium,
         ),
         const SizedBox(width: 7),

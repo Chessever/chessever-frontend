@@ -10,6 +10,8 @@ import 'package:intl/intl.dart';
 const _move = Duration(milliseconds: 700);
 const _curve = Cubic(.3, .7, .2, 1);
 
+final _monthYear = DateFormat('MMM yyyy');
+
 /// How often two players met and who won: each side's ground is their share
 /// of all the points. It is the same bar while a game is being played, and
 /// moves when a result comes in; a green +1 marks what this game added.
@@ -92,7 +94,6 @@ class ScoreBar extends StatelessWidget {
     final added = past.added;
     final last = past.last;
     final classical = classicalText(past);
-    final monthYear = DateFormat('MMM yyyy');
 
     final top =
         this.top ??
@@ -104,9 +105,9 @@ class ScoreBar extends StatelessWidget {
         : [
             if (last != null)
               last.points == .5
-                  ? 'Last time a draw, ${monthYear.format(last.day)}'
+                  ? 'Last time a draw, ${_monthYear.format(last.day)}'
                   : 'Last time ${last.points == 1 ? aName : bName} won, '
-                        '${monthYear.format(last.day)}',
+                        '${_monthYear.format(last.day)}',
             ?classical,
           ].join('\n');
 
@@ -244,66 +245,94 @@ class _Ground extends StatelessWidget {
   final int newDraws;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final width = box.maxWidth;
-      final still = MediaQuery.disableAnimationsOf(context);
-      final duration = still ? Duration.zero : _move;
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          ColoredBox(color: right),
-          AnimatedPositioned(
+  Widget build(BuildContext context) {
+    final still = MediaQuery.disableAnimationsOf(context);
+    final duration = still ? Duration.zero : _move;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Painted and not laid out: the bar moves for most of a second.
+        RepaintBoundary(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: share),
             duration: duration,
             curve: _curve,
-            left: 0,
-            top: 0,
-            bottom: 0,
-            width: width * share,
-            child: ColoredBox(color: left),
-          ),
-          AnimatedPositioned(
-            duration: duration,
-            curve: _curve,
-            left: width * share - 1.5,
-            top: 0,
-            bottom: 0,
-            width: 3,
-            child: ColoredBox(color: context.colors.brand),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Row(
-              children: [
-                a,
-                // Between the numbers, near the line, never over either.
-                Expanded(
-                  child: draws == 0
-                      ? const SizedBox.shrink()
-                      : Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          child: AnimatedAlign(
-                            duration: duration,
-                            curve: _curve,
-                            alignment: Alignment(
-                              ((share - .5) * 3).clamp(-1, 1),
-                              0,
-                            ),
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: _Draws(draws: draws, added: newDraws),
-                            ),
-                          ),
-                        ),
-                ),
-                b,
-              ],
+            builder: (context, at, _) => CustomPaint(
+              painter: _BarPainter(
+                share: at,
+                left: left,
+                right: right,
+                line: context.colors.brand,
+              ),
             ),
           ),
-        ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: Row(
+            children: [
+              a,
+              // Between the numbers, near the line, never over either.
+              Expanded(
+                child: draws == 0
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: AnimatedAlign(
+                          duration: duration,
+                          curve: _curve,
+                          alignment: Alignment(
+                            ((share - .5) * 3).clamp(-1, 1),
+                            0,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: _Draws(draws: draws, added: newDraws),
+                          ),
+                        ),
+                      ),
+              ),
+              b,
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Each side's ground up to its share, and the line between them.
+class _BarPainter extends CustomPainter {
+  const _BarPainter({
+    required this.share,
+    required this.left,
+    required this.right,
+    required this.line,
+  });
+
+  final double share;
+  final Color left;
+  final Color right;
+  final Color line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final at = size.width * share;
+    canvas
+      ..drawRect(Offset.zero & size, Paint()..color = right)
+      ..drawRect(Rect.fromLTWH(0, 0, at, size.height), Paint()..color = left)
+      ..drawRect(
+        Rect.fromLTWH(at - 1.5, 0, 3, size.height),
+        Paint()..color = line,
       );
-    },
-  );
+  }
+
+  @override
+  bool shouldRepaint(_BarPainter old) =>
+      old.share != share ||
+      old.left != left ||
+      old.right != right ||
+      old.line != line;
 }
 
 class _Draws extends StatelessWidget {
@@ -393,19 +422,19 @@ class _Plus extends StatelessWidget {
           ? Duration.zero
           : const Duration(milliseconds: 600),
       curve: Curves.easeOutBack,
-      builder: (context, t, child) => Opacity(
-        opacity: t.clamp(0, 1),
-        child: Transform.scale(scale: 2.2 - 1.2 * t, child: child),
-      ),
-      child: Padding(
-        padding: EdgeInsets.only(left: left),
-        child: Text(
-          '+$count',
-          style: AppTypography.textXsBold.copyWith(
-            fontSize: size.f,
-            height: 1,
-            // On the players' own dark grounds in both themes.
-            color: AppColors.dark.success,
+      builder: (context, t, _) => Transform.scale(
+        scale: 2.2 - 1.2 * t,
+        child: Padding(
+          padding: EdgeInsets.only(left: left),
+          child: Text(
+            '+$count',
+            style: AppTypography.textXsBold.copyWith(
+              fontSize: size.f,
+              height: 1,
+              // On the players' own dark grounds in both themes. The ink
+              // itself comes in, with no layer around it.
+              color: AppColors.dark.success.withValues(alpha: t.clamp(0, 1)),
+            ),
           ),
         ),
       ),

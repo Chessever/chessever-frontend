@@ -48,11 +48,9 @@ class SettingsPage extends ConsumerStatefulWidget {
 
 class _SettingsPageState extends ConsumerState<SettingsPage> {
   final Set<Future<void>> _pendingPersists = {};
+  final ValueNotifier<bool> _hasPendingPersists = ValueNotifier<bool>(false);
   SettingsSection? _expanded;
   bool _botvinnikExpanded = false;
-
-  /// Built once first opened: it reads the account and players' photos.
-  bool _notificationsBuilt = false;
   final _notificationsKey = GlobalKey();
 
   @override
@@ -63,9 +61,14 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ? SettingsSection.customization
         : widget.initiallyExpanded;
     if (_expanded == SettingsSection.notifications) {
-      _notificationsBuilt = true;
       unawaited(_startAtNotifications());
     }
+  }
+
+  @override
+  void dispose() {
+    _hasPendingPersists.dispose();
+    super.dispose();
   }
 
   /// A link asks for this section: start at it, once its players are there to
@@ -113,18 +116,21 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     });
   }
 
-  /// Rebuilds for [PopScope.canPop]; after the frame when a save starts
-  /// from within one.
+  /// Rebuilds only the isolated [PopScope] when pending state flips.
   void _pendingChanged() {
     if (!mounted) return;
+    final hasPending = _pendingPersists.isNotEmpty;
+    if (_hasPendingPersists.value == hasPending) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() {});
+        if (mounted) {
+          _hasPendingPersists.value = _pendingPersists.isNotEmpty;
+        }
       });
       return;
     }
-    setState(() {});
+    _hasPendingPersists.value = hasPending;
   }
 
   Future<bool> _onWillPop() async {
@@ -138,9 +144,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     HapticFeedbackService.selection();
     setState(() {
       _expanded = _expanded == section ? null : section;
-      if (_expanded == SettingsSection.notifications) {
-        _notificationsBuilt = true;
-      }
     });
     if (_expanded == SettingsSection.notifications) {
       // A long section above that closes takes this one's title out of view.
@@ -159,151 +162,226 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
       phone: 20.sp,
       tablet: 32.sp,
     );
-    final bottomPadding = MediaQuery.of(context).viewPadding.bottom;
+    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
 
     final canGoBack = ModalRoute.of(context)?.canPop ?? false;
-    return PopScope(
-      // Held only while a save is in flight; it then leaves once the save
-      // lands.
-      canPop: _pendingPersists.isEmpty,
-      onPopInvokedWithResult: (didPop, result) async {
-        if (didPop) return;
-        final canPop = await _onWillPop();
-        if (canPop && context.mounted) {
-          Navigator.of(context).pop();
-        }
-      },
-      child: Scaffold(
-        key: e2eKey(E2eIds.settingsRoot),
-        backgroundColor: context.colors.background,
-        appBar: AppBar(
-          // The way back every pushed page wears, at the one inset.
-          automaticallyImplyLeading: false,
-          leadingWidth: canGoBack
-              ? SearchHeaderMetrics.leadingInset +
-                    SearchHeaderMetrics.backTarget
-              : null,
-          leading: canGoBack
-              ? const Align(
-                  alignment: AlignmentDirectional.centerEnd,
-                  child: PageBackButton(),
-                )
-              : null,
-          title: Text(
-            'Settings',
-            style: AppTypography.textLgMedium.copyWith(
-              color: context.colors.textPrimary,
-              fontSize: 16.f,
-            ),
+    final notificationsExpanded = _expanded == SettingsSection.notifications;
+    final isLight = context.isLightTheme;
+    final notifAccent = isLight ? context.colors.accentText : kPrimaryColor;
+    final notifBorderColor = notificationsExpanded
+        ? (isLight ? notifAccent : notifAccent.withValues(alpha: 0.45))
+        : context.colors.divider.withValues(alpha: 0.4);
+
+    final scaffold = Scaffold(
+      key: e2eKey(E2eIds.settingsRoot),
+      backgroundColor: context.colors.background,
+      appBar: AppBar(
+        // The way back every pushed page wears, at the one inset.
+        automaticallyImplyLeading: false,
+        leadingWidth: canGoBack
+            ? SearchHeaderMetrics.leadingInset + SearchHeaderMetrics.backTarget
+            : null,
+        leading: canGoBack
+            ? const Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: PageBackButton(),
+              )
+            : null,
+        title: Text(
+          'Settings',
+          style: AppTypography.textLgMedium.copyWith(
+            color: context.colors.textPrimary,
+            fontSize: 16.f,
           ),
-          backgroundColor: context.colors.background,
-          foregroundColor: context.colors.textPrimary,
-          centerTitle: false,
         ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: ResponsiveHelper.contentMaxWidth,
-            ),
-            child: ListView(
-              padding: EdgeInsets.only(
-                left: horizontalPadding,
-                right: horizontalPadding,
-                top: 16.sp,
-                bottom: 16.sp + bottomPadding,
+        backgroundColor: context.colors.background,
+        foregroundColor: context.colors.textPrimary,
+        centerTitle: false,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: ResponsiveHelper.contentMaxWidth,
+          ),
+          child: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.only(
+                  left: horizontalPadding,
+                  right: horizontalPadding,
+                  top: 16.sp,
+                ),
+                sliver: SliverList.list(
+                  children: [
+                    _CollapsibleSection(
+                      title: 'Customization',
+                      leading: Icon(
+                        Icons.tune_rounded,
+                        color: context.colors.iconPrimary,
+                        size: 22.ic,
+                      ),
+                      expanded: _expanded == SettingsSection.customization,
+                      onTap: () => _toggle(SettingsSection.customization),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const SettingsAppearanceSection(),
+                          SizedBox(height: 18.h),
+                          AutoPinSettingsBody(trackPersist: _trackPersist),
+                          SizedBox(height: 18.h),
+                          const StartScreenSettingsBody(),
+                          SizedBox(height: 18.h),
+                          const StoryRowSettingsBody(),
+                          SizedBox(height: 18.h),
+                          _CollapsibleSection(
+                            title: 'Botvinnik',
+                            // Keep the icon's own theme-aware tint.
+                            leading: BotvinnikIcon(size: 24.ic),
+                            expanded: _botvinnikExpanded,
+                            onTap: () {
+                              HapticFeedbackService.selection();
+                              setState(() {
+                                _botvinnikExpanded = !_botvinnikExpanded;
+                              });
+                            },
+                            child: BotvinnikSettingsBody(
+                              trackPersist: _trackPersist,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    SizedBox(height: 14.h),
+                    _CollapsibleSection(
+                      title: 'Board Settings',
+                      leading: SvgWidget(
+                        SvgAsset.boardSettings,
+                        height: 22.h,
+                        width: 22.w,
+                        preserveOriginalColors: true,
+                      ),
+                      expanded: _expanded == SettingsSection.board,
+                      onTap: () => _toggle(SettingsSection.board),
+                      child: BoardSettingsBody(trackPersist: _trackPersist),
+                    ),
+                    SizedBox(height: 14.h),
+                    _CollapsibleSection(
+                      title: 'Engine Experience',
+                      leading: Icon(
+                        Icons.memory_outlined,
+                        color: context.colors.iconPrimary,
+                        size: 22.ic,
+                      ),
+                      expanded: _expanded == SettingsSection.engine,
+                      onTap: () => _toggle(SettingsSection.engine),
+                      child: EngineSettingsBody(trackPersist: _trackPersist),
+                    ),
+                    SizedBox(height: 14.h),
+                  ],
+                ),
               ),
-              children: [
-                _CollapsibleSection(
-                  title: 'Customization',
-                  leading: Icon(
-                    Icons.tune_rounded,
-                    color: context.colors.iconPrimary,
-                    size: 22.ic,
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                sliver: DecoratedSliver(
+                  decoration: BoxDecoration(
+                    color: context.colors.surface,
+                    borderRadius: BorderRadius.circular(20.br),
+                    border: Border.all(color: notifBorderColor),
+                    boxShadow: isLight
+                        ? [
+                            BoxShadow(
+                              color: context.colors.shadow,
+                              blurRadius: 8,
+                              offset: const Offset(0, 1),
+                            ),
+                          ]
+                        : notificationsExpanded
+                        ? [
+                            BoxShadow(
+                              color: notifAccent.withValues(alpha: 0.18),
+                              blurRadius: 18,
+                              spreadRadius: -4,
+                              offset: const Offset(0, 6),
+                            ),
+                          ]
+                        : null,
                   ),
-                  expanded: _expanded == SettingsSection.customization,
-                  onTap: () => _toggle(SettingsSection.customization),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const SettingsAppearanceSection(),
-                      SizedBox(height: 18.h),
-                      AutoPinSettingsBody(trackPersist: _trackPersist),
-                      SizedBox(height: 18.h),
-                      const StartScreenSettingsBody(),
-                      SizedBox(height: 18.h),
-                      const StoryRowSettingsBody(),
-                      SizedBox(height: 18.h),
-                      _CollapsibleSection(
-                        title: 'Botvinnik',
-                        // Keep the icon's own theme-aware tint.
-                        leading: BotvinnikIcon(size: 24.ic),
-                        expanded: _botvinnikExpanded,
-                        onTap: () {
-                          HapticFeedbackService.selection();
-                          setState(() {
-                            _botvinnikExpanded = !_botvinnikExpanded;
-                          });
-                        },
-                        child: BotvinnikSettingsBody(
-                          trackPersist: _trackPersist,
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      SliverToBoxAdapter(
+                        child: ClipRRect(
+                          key: _notificationsKey,
+                          borderRadius: notificationsExpanded
+                              ? BorderRadius.vertical(
+                                  top: Radius.circular(20.br),
+                                )
+                              : BorderRadius.circular(20.br),
+                          child: _SectionHeaderTile(
+                            title: 'Notifications',
+                            leading: Icon(
+                              Icons.notifications_active_outlined,
+                              color: context.colors.iconPrimary,
+                              size: 22.ic,
+                            ),
+                            expanded: notificationsExpanded,
+                            accent: notifAccent,
+                            onTap: () => _toggle(SettingsSection.notifications),
+                          ),
                         ),
                       ),
+                      if (notificationsExpanded)
+                        SliverPadding(
+                          padding: EdgeInsets.fromLTRB(
+                            16.sp,
+                            4.sp,
+                            16.sp,
+                            18.sp,
+                          ),
+                          sliver: const NotificationSettingsSliverBody(
+                            open: true,
+                          ),
+                        ),
                     ],
                   ),
                 ),
-                SizedBox(height: 14.h),
-                _CollapsibleSection(
-                  title: 'Board Settings',
-                  leading: SvgWidget(
-                    SvgAsset.boardSettings,
-                    height: 22.h,
-                    width: 22.w,
-                    preserveOriginalColors: true,
+              ),
+              SliverPadding(
+                padding: EdgeInsets.only(
+                  left: horizontalPadding,
+                  right: horizontalPadding,
+                  top: 24.h,
+                  bottom: 16.sp + bottomPadding,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: _DeleteAccountRow(
+                    onTap: () {
+                      HapticFeedbackService.navigation();
+                      showDeleteAccountDialog(context);
+                    },
                   ),
-                  expanded: _expanded == SettingsSection.board,
-                  onTap: () => _toggle(SettingsSection.board),
-                  child: BoardSettingsBody(trackPersist: _trackPersist),
                 ),
-                SizedBox(height: 14.h),
-                _CollapsibleSection(
-                  title: 'Engine Experience',
-                  leading: Icon(
-                    Icons.memory_outlined,
-                    color: context.colors.iconPrimary,
-                    size: 22.ic,
-                  ),
-                  expanded: _expanded == SettingsSection.engine,
-                  onTap: () => _toggle(SettingsSection.engine),
-                  child: EngineSettingsBody(trackPersist: _trackPersist),
-                ),
-                SizedBox(height: 14.h),
-                _CollapsibleSection(
-                  key: _notificationsKey,
-                  title: 'Notifications',
-                  leading: Icon(
-                    Icons.notifications_active_outlined,
-                    color: context.colors.iconPrimary,
-                    size: 22.ic,
-                  ),
-                  expanded: _expanded == SettingsSection.notifications,
-                  onTap: () => _toggle(SettingsSection.notifications),
-                  child: _notificationsBuilt
-                      ? NotificationSettingsBody(
-                          open: _expanded == SettingsSection.notifications,
-                        )
-                      : const SizedBox.shrink(),
-                ),
-                SizedBox(height: 24.h),
-                _DeleteAccountRow(
-                  onTap: () {
-                    HapticFeedbackService.navigation();
-                    showDeleteAccountDialog(context);
-                  },
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
+      ),
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: _hasPendingPersists,
+      child: scaffold,
+      builder: (context, hasPending, child) => PopScope(
+        // Held only while a save is in flight; it then leaves once the save
+        // lands.
+        canPop: !hasPending,
+        onPopInvokedWithResult: (didPop, result) async {
+          if (didPop) return;
+          final canPop = await _onWillPop();
+          if (canPop && context.mounted) {
+            Navigator.of(context).pop();
+          }
+        },
+        child: child!,
       ),
     );
   }
@@ -651,9 +729,91 @@ class _DeleteAccountRow extends StatelessWidget {
   }
 }
 
-class _CollapsibleSection extends StatelessWidget {
+class _SectionHeaderTile extends StatelessWidget {
+  const _SectionHeaderTile({
+    required this.title,
+    required this.leading,
+    required this.expanded,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final String title;
+  final Widget leading;
+  final bool expanded;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isLight = context.isLightTheme;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: accent.withValues(alpha: 0.08),
+        highlightColor: accent.withValues(alpha: 0.04),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16.sp, vertical: 14.sp),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 240),
+                curve: Curves.easeOutCubic,
+                width: 40.w,
+                height: 40.h,
+                // Light never tints the tile; the section border alone carries
+                // the expanded state there.
+                decoration: BoxDecoration(
+                  color: expanded && !isLight
+                      ? accent.withValues(alpha: 0.16)
+                      : context.colors.surfaceRecessed,
+                  borderRadius: BorderRadius.circular(12.br),
+                  border: Border.all(
+                    color: expanded && !isLight
+                        ? accent.withValues(alpha: 0.35)
+                        : Colors.transparent,
+                  ),
+                ),
+                child: Center(
+                  child: SizedBox.square(
+                    dimension: 22.ic,
+                    child: FittedBox(fit: BoxFit.contain, child: leading),
+                  ),
+                ),
+              ),
+              SizedBox(width: 14.w),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTypography.textMdMedium.copyWith(
+                    color: context.colors.textPrimary,
+                    fontSize: 14.f,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              SizedBox(width: 8.w),
+              AnimatedRotation(
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                turns: expanded ? 0.25 : 0.0,
+                child: Icon(
+                  Icons.chevron_right_rounded,
+                  color: expanded ? accent : context.colors.textTertiary,
+                  size: 24.ic,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CollapsibleSection extends StatefulWidget {
   const _CollapsibleSection({
-    super.key,
     required this.title,
     required this.leading,
     required this.expanded,
@@ -668,15 +828,68 @@ class _CollapsibleSection extends StatelessWidget {
   final Widget child;
 
   @override
+  State<_CollapsibleSection> createState() => _CollapsibleSectionState();
+}
+
+class _CollapsibleSectionState extends State<_CollapsibleSection>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final CurvedAnimation _sizeFactor;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+      value: widget.expanded ? 1.0 : 0.0,
+    )..addStatusListener(_onStatusChanged);
+    _sizeFactor = CurvedAnimation(
+      parent: _controller,
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  void _onStatusChanged(AnimationStatus status) {
+    if (status == AnimationStatus.dismissed && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _CollapsibleSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.expanded == oldWidget.expanded) return;
+    final disable = MediaQuery.disableAnimationsOf(context);
+    _controller.duration = disable
+        ? Duration.zero
+        : const Duration(milliseconds: 240);
+    if (widget.expanded) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeStatusListener(_onStatusChanged);
+    _sizeFactor.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final isLight = context.isLightTheme;
     // Paper takes the deep accent-text teal: raw brand cyan reads ~2.3:1
     // on the mint surface, under the 3:1 floor for UI chrome. Dark keeps
     // the brand cyan and its expanded bloom unchanged.
     final accent = isLight ? context.colors.accentText : kPrimaryColor;
-    final borderColor = expanded
+    final borderColor = widget.expanded
         ? (isLight ? accent : accent.withValues(alpha: 0.45))
         : context.colors.divider.withValues(alpha: 0.4);
+    final showChild = widget.expanded || !_controller.isDismissed;
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
@@ -695,7 +908,7 @@ class _CollapsibleSection extends StatelessWidget {
                   offset: const Offset(0, 1),
                 ),
               ]
-            : expanded
+            : widget.expanded
             ? [
                 BoxShadow(
                   color: accent.withValues(alpha: 0.18),
@@ -710,93 +923,24 @@ class _CollapsibleSection extends StatelessWidget {
         borderRadius: BorderRadius.circular(20.br),
         child: Column(
           children: [
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                onTap: onTap,
-                splashColor: accent.withValues(alpha: 0.08),
-                highlightColor: accent.withValues(alpha: 0.04),
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: 16.sp,
-                    vertical: 14.sp,
-                  ),
-                  child: Row(
-                    children: [
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 240),
-                        curve: Curves.easeOutCubic,
-                        width: 40.w,
-                        height: 40.h,
-                        // Light never tints the tile; the section border
-                        // alone carries the expanded state there.
-                        decoration: BoxDecoration(
-                          color: expanded && !isLight
-                              ? accent.withValues(alpha: 0.16)
-                              : context.colors.surfaceRecessed,
-                          borderRadius: BorderRadius.circular(12.br),
-                          border: Border.all(
-                            color: expanded && !isLight
-                                ? accent.withValues(alpha: 0.35)
-                                : Colors.transparent,
-                          ),
-                        ),
-                        child: Center(
-                          child: SizedBox.square(
-                            dimension: 22.ic,
-                            child: FittedBox(
-                              fit: BoxFit.contain,
-                              child: leading,
-                            ),
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 14.w),
-                      Expanded(
-                        child: Text(
-                          title,
-                          style: AppTypography.textMdMedium.copyWith(
-                            color: context.colors.textPrimary,
-                            fontSize: 14.f,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                      SizedBox(width: 8.w),
-                      AnimatedRotation(
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOutCubic,
-                        turns: expanded ? 0.25 : 0.0,
-                        child: Icon(
-                          Icons.chevron_right_rounded,
-                          color: expanded
-                              ? accent
-                              : context.colors.textTertiary,
-                          size: 24.ic,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+            _SectionHeaderTile(
+              title: widget.title,
+              leading: widget.leading,
+              expanded: widget.expanded,
+              accent: accent,
+              onTap: widget.onTap,
             ),
-            ClipRect(
-              child: AnimatedAlign(
-                duration: const Duration(milliseconds: 280),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                heightFactor: expanded ? 1.0 : 0.0,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOutCubic,
-                  opacity: expanded ? 1.0 : 0.0,
+            if (showChild)
+              ClipRect(
+                child: SizeTransition(
+                  sizeFactor: _sizeFactor,
+                  alignment: Alignment.topCenter,
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(16.sp, 4.sp, 16.sp, 18.sp),
-                    child: child,
+                    child: widget.child,
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),

@@ -97,6 +97,16 @@ class VersusResult {
           );
   }
 
+  /// The games [narrowing]'s search and filter sheet leave, counted once for
+  /// every choice the card offers on top of them.
+  VersusFacets facets(VersusPair pair, VersusNarrowing narrowing) =>
+      VersusFacets.of(
+        pair,
+        narrowing,
+        archive: _archive ?? const [],
+        broadcasts: _archive == null ? games : _fresh,
+      );
+
   ({VersusScore score, List<GamesTourModel> games}) narrowed(
     VersusPair pair,
     VersusNarrowing narrowing,

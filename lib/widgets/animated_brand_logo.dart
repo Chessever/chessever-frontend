@@ -43,6 +43,7 @@ class AnimatedBrandLogo extends StatefulWidget {
 class _AnimatedBrandLogoState extends State<AnimatedBrandLogo>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(vsync: this);
+  bool _loaded = false;
 
   // Fraction of the timeline where the assemble finishes and the idle begins.
   // Source animation is 210 frames; the piece-assemble settles by frame ~84,
@@ -56,24 +57,36 @@ class _AnimatedBrandLogoState extends State<AnimatedBrandLogo>
         fontWeight: FontWeight.w700,
       );
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loaded && MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = _idleStart;
+    }
+  }
+
   void _onLoaded(LottieComposition composition) {
+    if (!mounted) return;
+    _loaded = true;
     final total = composition.duration;
     _controller.duration = total;
+
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.value = _idleStart;
+      return;
+    }
+
     // Play ONLY the assemble (0 -> _idleStart) and settle exactly on the idle
     // baseline, then loop the idle from that same point.
-    //
-    // Previously this ran the whole timeline to the end (frame 210) and then
-    // called repeat(min: _idleStart), which snaps the controller value 1.0 ->
-    // _idleStart in a single frame to begin the loop. Frame 210 and frame 84
-    // are pixel-identical, so the loop itself is seamless — but that one-frame
-    // controller reset is what flashed the centre king to "another place".
-    // Stopping the assemble at _idleStart means the loop continues from where
-    // the assemble ended, with no reset and no jump. (Every assemble keyframe —
-    // squares pop, king rise, glow bloom, wordmark fade — has settled by 84.)
     _controller
         .animateTo(_idleStart, duration: total * _idleStart)
         .whenComplete(() {
-      if (!mounted || !widget.repeatIdle) return;
+      if (!mounted ||
+          !widget.repeatIdle ||
+          MediaQuery.disableAnimationsOf(context)) {
+        return;
+      }
       _controller.repeat(
         min: _idleStart,
         max: 1.0,

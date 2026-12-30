@@ -11,7 +11,7 @@ import 'package:motor/motor.dart';
 ///
 /// The fade is a mask on the image (not a colour overlay), eased over many
 /// stops so it never bands into a visible line.
-class NewsCover extends StatelessWidget {
+class NewsCover extends StatefulWidget {
   const NewsCover({
     super.key,
     required this.imageUrl,
@@ -44,7 +44,25 @@ class NewsCover extends StatelessWidget {
   final Duration? fadeInDuration;
 
   @override
+  State<NewsCover> createState() => _NewsCoverState();
+}
+
+class _NewsCoverState extends State<NewsCover> {
+  /// Carries the loaded picture in and out of the mask: a Hero flight starts
+  /// or ends with no fade, and must not load the cover again on the way.
+  final _picture = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
+    final NewsCover(
+      :imageUrl,
+      :fadeTop,
+      :fadeBottom,
+      :scale,
+      :fallback,
+      :pixelWidth,
+      :fadeInDuration,
+    ) = widget;
     final url = imageUrl;
     return ExcludeSemantics(
       child: LayoutBuilder(
@@ -79,6 +97,10 @@ class NewsCover extends StatelessWidget {
               ),
             );
           }
+          picture = KeyedSubtree(key: _picture, child: picture);
+          // Nothing to feather: the mask would be opaque from edge to edge and
+          // still cost its own layer on every frame.
+          if (fadeTop == 0 && fadeBottom == 0) return picture;
           return ShaderMask(
             blendMode: BlendMode.dstIn,
             shaderCallback: (bounds) => newsFeatherGradient(

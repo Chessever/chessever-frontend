@@ -50,6 +50,8 @@ class StoryPlayer {
   String get inSentence => storySurname(name);
 
   static final _titles = RegExp(r'^(GM|IM|FM|CM|NM|WGM|WIM|WFM|WCM)\s+');
+  static final _nameSuffix = RegExp(r'\s+(Jr|Sr)\.?$', caseSensitive: false);
+  static final _whitespace = RegExp(r'\s+');
 
   static String _withoutTitle(String name) =>
       name.trim().replaceFirst(_titles, '');
@@ -62,14 +64,14 @@ class StoryPlayer {
       final first = name
           .substring(comma + 1)
           .trim()
-          .replaceFirst(RegExp(r'\s+(Jr|Sr)\.?$', caseSensitive: false), '');
+          .replaceFirst(_nameSuffix, '');
       // A family name leads in these countries: "Wei Yi", "Le Quang Liem".
       final whole = const {'CHN', 'VIE', 'CN', 'VN'}.contains(fed);
       return whole
           ? (first: '', last: '$last $first'.trim())
           : (first: first, last: last);
     }
-    final words = name.split(RegExp(r'\s+'));
+    final words = name.split(_whitespace);
     // "Gukesh D", "Praggnanandhaa R": an initial is no surname.
     if (words.length < 2 || words.last.replaceAll('.', '').length < 2) {
       return (first: '', last: name);
@@ -87,7 +89,7 @@ String storySurname(String name) {
   if (comma > 0) return name.substring(0, comma).trim();
   return name
       .trim()
-      .split(RegExp(r'\s+'))
+      .split(StoryPlayer._whitespace)
       .lastWhere(
         // Not an initial, and not "Md." or "Jr.".
         (word) => word.length > 1 && !word.endsWith('.'),
@@ -166,12 +168,15 @@ class StoryEvent {
   /// When the next round starts; null once none is left.
   final DateTime? nextRound;
 
+  static final _rankedFormat = RegExp(
+    r'swiss|round[\s-]*robin',
+    caseSensitive: false,
+  );
+
   /// Standings mean a place only where everybody plays for it: a Swiss or a
   /// round-robin, not a knockout, a match or a team league.
   static bool isRanked(String? format, {required bool teams}) =>
-      !teams &&
-      format != null &&
-      RegExp(r'swiss|round[\s-]*robin', caseSensitive: false).hasMatch(format);
+      !teams && format != null && _rankedFormat.hasMatch(format);
 }
 
 /// The one line about a player.
@@ -276,9 +281,16 @@ class StorySuggestion {
   final bool isLive;
 }
 
+final Map<String, DateFormat> _storyDateFormats = {};
+
 /// "December 24", with the year when it is another one.
-String storyDate(DateTime day, DateTime now) =>
-    DateFormat(day.year == now.year ? 'MMMM d' : 'MMMM d, y').format(day);
+String storyDate(DateTime day, DateTime now) {
+  final pattern = day.year == now.year ? 'MMMM d' : 'MMMM d, y';
+  final locale = Intl.defaultLocale ?? '';
+  return _storyDateFormats
+      .putIfAbsent('$locale|$pattern', () => DateFormat(pattern))
+      .format(day);
+}
 
 /// "today", "yesterday" or "on December 24".
 String _when(DateTime day, DateTime now) => switch (_daysAgo(day, now)) {
@@ -295,9 +307,7 @@ int _daysAgo(DateTime day, DateTime now) => DateTime.utc(
 
 /// A result over moves: not a no-show, and not a bare score with no game.
 bool _wasPlayed(StoryGame game) =>
-    game.result != null &&
-    game.game.hasStarted &&
-    !isUnplayedGame(game.game);
+    game.result != null && game.game.hasStarted && !isUnplayedGame(game.game);
 
 String storyVerb(StoryResult result) => switch (result) {
   StoryResult.win => 'Beat',
@@ -314,15 +324,42 @@ String storyPoints(num points) {
 
 String storyPlace(int n) {
   final teen = n % 100 >= 11 && n % 100 <= 13;
-  return '$n${teen
-      ? 'th'
-      : switch (n % 10) {
+  return '$n${teen ? 'th' : switch (n % 10) {
           1 => 'st',
           2 => 'nd',
           3 => 'rd',
           _ => 'th',
         }}';
 }
+
+final _colonSectionRegex = RegExp(
+  r':\s*(Open|Women|Men|Girls|Boys)$',
+  caseSensitive: false,
+);
+final _worldRapidBlitzRegex = RegExp(
+  'world rapid (&|and) blitz',
+  caseSensitive: false,
+);
+final _ageSectionRegex = RegExp(r'\b([og])(\d{1,2})\b');
+final _uAgeNameRegex = RegExp(r'\bU\d');
+final _inBracketsRegex = RegExp(r'\(([A-Za-z][A-Za-z .&-]{5,})\)');
+final _nonAsciiRegex = RegExp(r'[^\x00-\x7F]');
+final _parenYearRegex = RegExp(r'\s*\([^)]*\d{4}[^)]*\)');
+final _monthDayRegex = RegExp(
+  r'\b(January|February|March|April|May|June|July|August|September|October|'
+  r'November|December)\s+\d{1,2}(,)?\b',
+);
+final _yearRangeRegex = RegExp(r'\b(19|20)\d\d(\s*[/–-]\s*\d{2,4})?\b');
+final _dayMonthRegex = RegExp(r'\b\d{1,2}[./]\d{1,2}[./]?(?=\s|$)');
+final _leadingFideRegex = RegExp(r'^\s*FIDE\s+');
+final _multiSpaceRegex = RegExp(r'\s+');
+final _spaceBeforePunctRegex = RegExp(r' ([:,])');
+final _edgePunctRegex = RegExp(r'^[\s,:–-]+|[\s,:–-]+$');
+final _eventArticleRegex = RegExp(
+  r'^World\b|\b(Championships?|Olympiad|Cup|Open|Classic|Memorial|Prix|'
+  r'Candidates|League|Festival|Congress|Tournament|Swiss|Masters)\b',
+);
+final _roundSuffixRegex = RegExp(r'^(.*?)(\d+)$');
 
 /// The event as people say it: "FIDE World Rapid & Blitz Championships 2026 |
 /// Blitz | Open" → "World Blitz", "Titled Tuesday December 22 2026" → "Titled
@@ -332,17 +369,14 @@ String shortEventName(String full) {
     // "FIDE Candidates 2026: Open" names its section after a colon.
     for (final part
         in full
-            .replaceFirstMapped(
-              RegExp(r':\s*(Open|Women|Men|Girls|Boys)$', caseSensitive: false),
-              (match) => '| ${match[1]}',
-            )
+            .replaceFirstMapped(_colonSectionRegex, (match) => '| ${match[1]}')
             .split('|'))
       if (part.trim().isNotEmpty) part.trim(),
   ];
   if (parts.isEmpty) return '';
   final sections = parts.skip(1).join(' ').toLowerCase();
   var name = parts.first;
-  if (RegExp('world rapid (&|and) blitz', caseSensitive: false).hasMatch(name)) {
+  if (_worldRapidBlitzRegex.hasMatch(name)) {
     final speed = sections.contains('blitz')
         ? 'Blitz'
         : sections.contains('rapid')
@@ -350,47 +384,39 @@ String shortEventName(String full) {
         : null;
     // The children's championships are named the same but for the age: "FIDE
     // World Rapid and Blitz U7-U17 Chess Championships 2026 | Rapid | G15".
-    final age = RegExp(r'\b([og])(\d{1,2})\b').firstMatch(sections);
+    final age = _ageSectionRegex.firstMatch(sections);
     if (speed != null && age != null) {
       return 'World U${int.parse(age[2]!)} '
           '${age[1] == 'g' ? 'Girls ' : ''}$speed';
     }
-    if (speed != null && !RegExp(r'\bU\d').hasMatch(name)) {
+    if (speed != null && !_uAgeNameRegex.hasMatch(name)) {
       return "${sections.contains('women') ? 'Women’s ' : ''}World $speed";
     }
   }
   // An English name in brackets beside another language's: "Türkiye Satranç
   // Şampiyonası (Turkish Championship)".
-  final inBrackets = RegExp(r'\(([A-Za-z][A-Za-z .&-]{5,})\)').firstMatch(name);
+  final inBrackets = _inBracketsRegex.firstMatch(name);
   if (inBrackets != null &&
-      RegExp(r'[^\x00-\x7F]').hasMatch(name.substring(0, inBrackets.start))) {
+      _nonAsciiRegex.hasMatch(name.substring(0, inBrackets.start))) {
     name = inBrackets.group(1)!;
   }
-  const months =
-      'January|February|March|April|May|June|July|August|September|October|'
-      'November|December';
   name = name
-      .replaceAll(RegExp(r'\s*\([^)]*\d{4}[^)]*\)'), ' ')
-      .replaceAll(RegExp('\\b($months)\\s+\\d{1,2}(,)?\\b'), ' ')
-      .replaceAll(RegExp(r'\b(19|20)\d\d(\s*[/–-]\s*\d{2,4})?\b'), ' ')
+      .replaceAll(_parenYearRegex, ' ')
+      .replaceAll(_monthDayRegex, ' ')
+      .replaceAll(_yearRangeRegex, ' ')
       // The day and month a club event keeps after its year: "08/08/2026".
-      .replaceAll(RegExp(r'\b\d{1,2}[./]\d{1,2}[./]?(?=\s|$)'), ' ')
-      .replaceFirst(RegExp(r'^\s*FIDE\s+'), '')
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAllMapped(RegExp(r' ([:,])'), (match) => match[1]!)
-      .replaceAll(RegExp(r'^[\s,:–-]+|[\s,:–-]+$'), '')
+      .replaceAll(_dayMonthRegex, ' ')
+      .replaceFirst(_leadingFideRegex, '')
+      .replaceAll(_multiSpaceRegex, ' ')
+      .replaceAllMapped(_spaceBeforePunctRegex, (match) => match[1]!)
+      .replaceAll(_edgePunctRegex, '')
       .trim();
   return name.isEmpty ? parts.first : name;
 }
 
 /// "the World Blitz" but "Titled Tuesday".
 String eventInSentence(String event) =>
-    RegExp(
-      r'^World\b|\b(Championships?|Olympiad|Cup|Open|Classic|Memorial|Prix|'
-      r'Candidates|League|Festival|Congress|Tournament|Swiss|Masters)\b',
-    ).hasMatch(event)
-    ? 'the $event'
-    : event;
+    _eventArticleRegex.hasMatch(event) ? 'the $event' : event;
 
 /// Two or three short lines on a card; a longer event name goes under it.
 const _headlineRoom = 40;
@@ -498,7 +524,8 @@ List<StoryLine> storyLines({
       if (place.rank > 1 && place.rank <= 10 && place.played >= 3) {
         add(
           _withEvent(
-            (e) => '${storyPlace(place.rank)}${e == null ? ' place' : ' in $e'}',
+            (e) =>
+                '${storyPlace(place.rank)}${e == null ? ' place' : ' in $e'}',
             event.name,
             weight: 92,
             next: true,
@@ -576,11 +603,13 @@ List<StoryLine> storyLines({
     if (day.length >= 4) {
       final points = day.fold<double>(
         0,
-        (sum, g) => sum + switch (g.result!) {
-          StoryResult.win => 1,
-          StoryResult.draw => .5,
-          StoryResult.loss => 0,
-        },
+        (sum, g) =>
+            sum +
+            switch (g.result!) {
+              StoryResult.win => 1,
+              StoryResult.draw => .5,
+              StoryResult.loss => 0,
+            },
       );
       add(
         quiet('${storyPoints(points)} out of ${day.length} $when', 80 - step),
@@ -766,7 +795,7 @@ List<StoryGame> _inOrder(List<StoryGame> games) {
         : at(time);
   }
 
-  final round = RegExp(r'^(.*?)(\d+)$');
+  final round = _roundSuffixRegex;
   int order(StoryGame game) {
     final known = moved(game);
     if (known != null) return known;

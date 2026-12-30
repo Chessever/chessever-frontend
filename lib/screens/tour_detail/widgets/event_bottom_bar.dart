@@ -58,6 +58,9 @@ class EventBarAction {
 /// chrome, as the dock does. Under a [SearchModeHost] the whole bar is the
 /// search button's glass: a tap on the search lifts it into the field while
 /// the other marks step back, and closing flies it back.
+///
+/// It is painted on its own: the page scrolling under it never draws it
+/// again.
 class EventBottomBar extends StatefulWidget {
   const EventBottomBar({
     super.key,
@@ -110,6 +113,35 @@ class _EventBottomBarState extends State<EventBottomBar> {
   final GlobalKey _glass = GlobalKey(debugLabel: 'EventBottomBar glass');
   final GlobalKey _magnifier = GlobalKey(debugLabel: 'EventBottomBar search');
   SearchModeScope? _scope;
+
+  /// The bar's width at the last build, and whether it is still growing or
+  /// shrinking to it. Only then do marks reach past the glass.
+  double? _width;
+  bool _resizing = false;
+
+  void _onResized() {
+    if (_resizing && mounted) setState(() => _resizing = false);
+  }
+
+  /// Whether the marks are to be held inside the glass for a bar going to
+  /// [width] now, with [needed] the room its marks take.
+  bool _clips(double width, {required double needed, required bool still}) {
+    final was = _width;
+    _width = width;
+    if (still) {
+      _resizing = false;
+    } else if (was != null && was != width) {
+      _resizing = true;
+    }
+    return _resizing || width < needed;
+  }
+
+  /// The place a mark stands in: its own, but for the three that take turns
+  /// in the first one and cross-fade there.
+  static String _placeOf(String id) => switch (id) {
+    'live_first' || 'alerts' || 'rounds' => 'lead',
+    _ => id,
+  };
 
   @override
   void didChangeDependencies() {
@@ -174,7 +206,11 @@ class _EventBottomBarState extends State<EventBottomBar> {
           ),
         ),
     ];
-    if (marks.isEmpty) return const SizedBox.shrink();
+    if (marks.isEmpty) {
+      _width = null;
+      _resizing = false;
+      return const SizedBox.shrink();
+    }
 
     final scope = _scope;
     final searching = scope?.isSearching ?? false;
@@ -192,19 +228,20 @@ class _EventBottomBarState extends State<EventBottomBar> {
         ? child
         : FadeTransition(opacity: opacity, child: child);
 
-    // From the right, so a bar that gains or loses a mark keeps the others.
-    final row = Row(
+    // Kept by what stands there, so a bar that gains or loses a mark keeps
+    // the others as they are.
+    Widget row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (final (index, action) in marks.indexed) ...[
           if (index > 0) const SizedBox(width: EventBottomBar.step),
           KeyedSubtree(
-            key: ValueKey('event-bar-place-${marks.length - index}'),
+            key: ValueKey('event-bar-place-${_placeOf(action.id)}'),
             child: action.id == 'search'
                 ? Opacity(
                     // The flying glass draws the magnifier meanwhile.
                     opacity: carried ? 0 : 1,
-                    child: shown(_BarMark(action), chrome),
+                    child: _BarMark(action),
                   )
                 : shown(
                     AnimatedSwitcher(
@@ -213,91 +250,100 @@ class _EventBottomBarState extends State<EventBottomBar> {
                           : const Duration(milliseconds: 180),
                       child: _BarMark(key: ValueKey(action.id), action),
                     ),
-                    fade,
+                    siblings,
                   ),
           ),
         ],
       ],
     );
+    // One fade with the chrome for all of them: they never overlap.
+    row = shown(row, chrome);
 
-    return IgnorePointer(
-      ignoring: searching,
-      child: ExcludeSemantics(
-        excluding: searching,
-        child: SizedBox(
-          width: double.infinity,
-          height: widget.gap + EventBottomBar.height,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final room = constraints.maxWidth;
-              final end = math.max(
-                HomeNavMetrics.sideMargin,
-                (room - EventBottomBar.widthOf(EventBottomBar.places)) / 2,
-              );
-              return Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    height:
-                        widget.gap +
-                        EventBottomBar.height +
-                        HomeNavDock.scrimReach,
-                    child: IgnorePointer(child: DockScrim(shown: fade)),
-                  ),
-                  AnimatedPositioned(
-                    duration: still
-                        ? Duration.zero
-                        : const Duration(milliseconds: 240),
-                    curve: Curves.easeOutCubic,
-                    right: end,
-                    bottom: widget.gap,
-                    width: math.min(
-                      EventBottomBar.widthOf(marks.length),
-                      room - 2 * HomeNavMetrics.sideMargin,
+    return RepaintBoundary(
+      child: IgnorePointer(
+        ignoring: searching,
+        child: ExcludeSemantics(
+          excluding: searching,
+          child: SizedBox(
+            width: double.infinity,
+            height: widget.gap + EventBottomBar.height,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final room = constraints.maxWidth;
+                final needed = EventBottomBar.widthOf(marks.length);
+                final width = math.min(
+                  needed,
+                  room - 2 * HomeNavMetrics.sideMargin,
+                );
+                final clips = _clips(width, needed: needed, still: still);
+                final end = math.max(
+                  HomeNavMetrics.sideMargin,
+                  (room - EventBottomBar.widthOf(EventBottomBar.places)) / 2,
+                );
+                return Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height:
+                          widget.gap +
+                          EventBottomBar.height +
+                          HomeNavDock.scrimReach,
+                      child: IgnorePointer(child: DockScrim(shown: fade)),
                     ),
-                    height: EventBottomBar.height,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        // Laid out (the glass flies back to it) but not drawn
-                        // while the search has it.
-                        KeyedSubtree(
-                          key: _glass,
-                          child: Opacity(
-                            opacity: carried ? 0 : 1,
-                            child: GlassSurface(
-                              borderRadius: BorderRadius.circular(
-                                EventBottomBar.height / 2,
+                    AnimatedPositioned(
+                      duration: still
+                          ? Duration.zero
+                          : const Duration(milliseconds: 240),
+                      curve: Curves.easeOutCubic,
+                      onEnd: _onResized,
+                      right: end,
+                      bottom: widget.gap,
+                      width: width,
+                      height: EventBottomBar.height,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          // Laid out (the glass flies back to it) but not drawn
+                          // while the search has it.
+                          KeyedSubtree(
+                            key: _glass,
+                            child: Opacity(
+                              opacity: carried ? 0 : 1,
+                              child: GlassSurface(
+                                borderRadius: BorderRadius.circular(
+                                  EventBottomBar.height / 2,
+                                ),
+                                child: const SizedBox.expand(),
                               ),
-                              child: const SizedBox.expand(),
                             ),
                           ),
-                        ),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(
-                            EventBottomBar.height / 2,
-                          ),
-                          child: OverflowBox(
-                            alignment: Alignment.centerRight,
-                            minWidth: 0,
-                            maxWidth: double.infinity,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: EventBottomBar.padding,
+                          ClipRRect(
+                            clipBehavior: clips ? Clip.antiAlias : Clip.none,
+                            borderRadius: BorderRadius.circular(
+                              EventBottomBar.height / 2,
+                            ),
+                            child: OverflowBox(
+                              alignment: Alignment.centerRight,
+                              minWidth: 0,
+                              maxWidth: double.infinity,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: EventBottomBar.padding,
+                                ),
+                                child: row,
                               ),
-                              child: row,
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
-              );
-            },
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),

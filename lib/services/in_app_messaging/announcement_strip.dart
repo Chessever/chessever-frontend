@@ -37,12 +37,13 @@ class InAppAnnouncementStrip extends StatelessWidget {
       );
     }
     final transparent = content['transparentBackground'] == true;
+    final rawColorHex = content['color'] as String?;
+    final colorRgb = rawColorHex == null
+        ? null
+        : int.tryParse(rawColorHex.replaceFirst('#', ''), radix: 16);
     final color = transparent
         ? Colors.transparent
-        : Color(
-            0xff000000 |
-                int.parse((content['color'] as String).substring(1), radix: 16),
-          );
+        : Color(0xff000000 | (colorRgb ?? 0));
     final textHex = content['textColor'] as String?;
     final textRgb = textHex == null
         ? null
@@ -244,7 +245,7 @@ class _AnnouncementCard extends StatelessWidget {
   }
 }
 
-class _AnnouncementText extends StatelessWidget {
+class _AnnouncementText extends StatefulWidget {
   const _AnnouncementText({
     required this.text,
     required this.color,
@@ -262,51 +263,100 @@ class _AnnouncementText extends StatelessWidget {
   final bool reverse;
 
   @override
+  State<_AnnouncementText> createState() => _AnnouncementTextState();
+}
+
+class _AnnouncementTextState extends State<_AnnouncementText> {
+  String? _measuredText;
+  TextStyle? _measuredStyle;
+  TextDirection? _measuredDirection;
+  TextScaler? _measuredScaler;
+  Locale? _measuredLocale;
+  Size? _measuredSize;
+
+  Size _measure({
+    required String text,
+    required TextStyle style,
+    required TextDirection direction,
+    required TextScaler scaler,
+    required Locale? locale,
+  }) {
+    if (_measuredSize != null &&
+        _measuredText == text &&
+        _measuredStyle == style &&
+        _measuredDirection == direction &&
+        _measuredScaler == scaler &&
+        _measuredLocale == locale) {
+      return _measuredSize!;
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+      locale: locale,
+      maxLines: 1,
+    )..layout();
+    final size = Size(painter.width, painter.height);
+    painter.dispose();
+    _measuredText = text;
+    _measuredStyle = style;
+    _measuredDirection = direction;
+    _measuredScaler = scaler;
+    _measuredLocale = locale;
+    _measuredSize = size;
+    return size;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final defaultStyle = linked
+    final defaultStyle = widget.linked
         ? Theme.of(context).textTheme.labelLarge ??
               DefaultTextStyle.of(context).style
         : DefaultTextStyle.of(context).style;
     final style = defaultStyle.copyWith(
-      color: color,
-      fontSize: fontSize,
-      decoration: linked ? TextDecoration.underline : TextDecoration.none,
+      color: widget.color,
+      fontSize: widget.fontSize,
+      decoration: widget.linked
+          ? TextDecoration.underline
+          : TextDecoration.none,
     );
     final label = Center(
       child: SingleChildScrollView(
         primary: false,
-        child: Text(text, textAlign: TextAlign.center, style: style),
+        child: Text(widget.text, textAlign: TextAlign.center, style: style),
       ),
     );
-    if (!allowScroll ||
+    if (!widget.allowScroll ||
         MediaQuery.disableAnimationsOf(context) ||
         MediaQuery.accessibleNavigationOf(context)) {
       return label;
     }
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
     return LayoutBuilder(
       builder: (context, constraints) {
         if (!constraints.hasBoundedWidth || constraints.maxWidth <= 0) {
           return label;
         }
-        final painter = TextPainter(
-          text: TextSpan(text: text, style: style),
-          textDirection: Directionality.of(context),
-          textScaler: MediaQuery.textScalerOf(context),
-          locale: Localizations.maybeLocaleOf(context),
-          maxLines: 1,
-        )..layout();
-        final width = painter.width;
-        final height = painter.height;
-        painter.dispose();
-        if (width <= constraints.maxWidth) return label;
-        return _ScrollingAnnouncementText(
-          key: ValueKey((text, reverse)),
-          text: text,
+        final size = _measure(
+          text: widget.text,
           style: style,
-          textWidth: width,
-          viewportWidth: constraints.maxWidth,
-          reverse: reverse,
-          height: height,
+          direction: direction,
+          scaler: scaler,
+          locale: locale,
+        );
+        if (size.width <= constraints.maxWidth) return label;
+        return RepaintBoundary(
+          child: _ScrollingAnnouncementText(
+            key: ValueKey((widget.text, widget.reverse)),
+            text: widget.text,
+            style: style,
+            textWidth: size.width,
+            viewportWidth: constraints.maxWidth,
+            reverse: widget.reverse,
+            height: size.height,
+          ),
         );
       },
     );

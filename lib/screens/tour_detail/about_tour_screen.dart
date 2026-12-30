@@ -139,10 +139,8 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 220),
-      layoutBuilder: (current, previous) => Stack(
-        fit: StackFit.expand,
-        children: [...previous, ?current],
-      ),
+      layoutBuilder: (current, previous) =>
+          Stack(fit: StackFit.expand, children: [...previous, ?current]),
       child: page,
     );
   }
@@ -164,6 +162,7 @@ class _LoadingEventPage extends StatelessWidget {
       ),
       onDetails: () {},
       ground: ColoredBox(color: context.colors.skeleton),
+      caption: const ('', ''),
       foot: const SizedBox(height: 50),
     ),
   );
@@ -482,7 +481,7 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
                           ),
                         ],
                         SizedBox(
-                          height: MediaQuery.of(context).viewPadding.bottom,
+                          height: MediaQuery.viewPaddingOf(context).bottom,
                         ),
                       ],
                     ),
@@ -572,7 +571,7 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
       effect: _skeletonEffect(context),
       child: Container(
         padding: EdgeInsets.only(
-          bottom: MediaQuery.of(context).viewPadding.bottom,
+          bottom: MediaQuery.viewPaddingOf(context).bottom,
         ),
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,

@@ -13,41 +13,47 @@ String _one(double value) =>
 
 /// The Performance tab: the points against what the ratings expected, game by
 /// game. Every game adds a block to the right (better) or to the left (worse).
+/// A sliver so long blitz towers build their rungs lazily on scroll.
 class PerformanceTowerView extends StatelessWidget {
   const PerformanceTowerView({
     super.key,
     required this.story,
     required this.actions,
+    this.availableWidth,
   });
 
   final PerformanceStory story;
   final PerformanceActions actions;
+  final double? availableWidth;
 
   @override
-  Widget build(BuildContext context) => CappedTextScale(
-    maxScale: 1.1,
-    child: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: performanceColumn),
-        child: LayoutBuilder(
-          builder: (context, box) {
-            final u = math.min(box.maxWidth / 393, 1.4);
-            // Forty blitz games would be a very tall tower: a knockout is
-            // compared match by match.
-            if (story.isKnockout) {
-              return _Matches(story: story, actions: actions, u: u);
-            }
-            return _Tower(
+  Widget build(BuildContext context) {
+    final width = math.min(
+      availableWidth ?? MediaQuery.sizeOf(context).width,
+      performanceColumn,
+    );
+    final u = math.min(width / 393, 1.4);
+    // Forty blitz games would be a very tall tower: a knockout is
+    // compared match by match.
+    return CappedTextScale(
+      maxScale: 1.1,
+      child: story.isKnockout
+          ? SliverToBoxAdapter(
+              child: Center(
+                child: SizedBox(
+                  width: width,
+                  child: _Matches(story: story, actions: actions, u: u),
+                ),
+              ),
+            )
+          : _TowerSlivers(
               story: story,
               actions: actions,
-              width: box.maxWidth,
+              width: width,
               u: u,
-            );
-          },
-        ),
-      ),
-    ),
-  );
+            ),
+    );
+  }
 }
 
 /// "7.9 expected of a 2594 in these 13 games" and "10 scored, 2.1 above".
@@ -130,8 +136,8 @@ class _Number extends StatelessWidget {
   }
 }
 
-class _Tower extends StatelessWidget {
-  const _Tower({
+class _TowerSlivers extends StatelessWidget {
+  const _TowerSlivers({
     required this.story,
     required this.actions,
     required this.width,
@@ -188,69 +194,94 @@ class _Tower extends StatelessWidget {
           orElse: () => 14 * u,
         );
 
-    return Column(
-      children: [
-        SizedBox(height: 16.sp),
-        Stack(
-          children: [
-            Positioned(
-              left: side,
-              width: middle * 2,
-              top: 0,
-              bottom: 0,
-              child: ColoredBox(color: context.colors.surface),
-            ),
-            Column(
-              children: [
-                SizedBox(
-                  height: context.textExtent(76 * u),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(left: 12 * u, right: 10 * u),
-                          child: _Number(
-                            tower: tower,
-                            expected: up,
-                            u: u,
-                            alignEnd: true,
-                          ),
+    return SliverMainAxisGroup(
+      slivers: [
+        SliverToBoxAdapter(
+          child: Center(
+            child: SizedBox(
+              width: width,
+              child: Column(
+                children: [
+                  SizedBox(height: 16.sp),
+                  SizedBox(
+                    height: context.textExtent(76 * u),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: side,
+                          width: middle * 2,
+                          top: 0,
+                          bottom: 0,
+                          child: ColoredBox(color: context.colors.surface),
                         ),
-                      ),
-                      SizedBox(
-                        width: middle * 2,
-                        child: CustomPaint(
-                          painter: _ArrowPainter(
-                            color: context.colors.textTertiary,
-                            u: u,
-                          ),
-                          child: const SizedBox.expand(),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  left: 12 * u,
+                                  right: 10 * u,
+                                ),
+                                child: _Number(
+                                  tower: tower,
+                                  expected: up,
+                                  u: u,
+                                  alignEnd: true,
+                                ),
+                              ),
+                            ),
+                            SizedBox(
+                              width: middle * 2,
+                              child: CustomPaint(
+                                painter: _ArrowPainter(
+                                  color: context.colors.textTertiary,
+                                  u: u,
+                                ),
+                                child: const SizedBox.expand(),
+                              ),
+                            ),
+                            Expanded(
+                              child: Padding(
+                                padding: EdgeInsets.only(
+                                  left: 10 * u,
+                                  right: 12 * u,
+                                ),
+                                child: _Number(
+                                  tower: tower,
+                                  expected: !up,
+                                  u: u,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      Expanded(
-                        child: Padding(
-                          padding: EdgeInsets.only(left: 10 * u, right: 12 * u),
-                          child: _Number(tower: tower, expected: !up, u: u),
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                for (final rung in tower.rungs)
-                  _Rung(
-                    rung: rung,
-                    actions: actions,
-                    width: width,
-                    side: side,
-                    unit: unit,
-                    u: u,
-                  ),
-              ],
+                ],
+              ),
             ),
-          ],
+          ),
         ),
-        PerformanceLinks(actions: actions),
+        SliverList.builder(
+          itemCount: tower.rungs.length,
+          itemBuilder: (context, index) => Center(
+            child: SizedBox(
+              width: width,
+              child: _Rung(
+                rung: tower.rungs[index],
+                actions: actions,
+                width: width,
+                side: side,
+                middle: middle,
+                unit: unit,
+                u: u,
+              ),
+            ),
+          ),
+        ),
+        SliverToBoxAdapter(child: PerformanceLinks(actions: actions)),
       ],
     );
   }
@@ -267,6 +298,7 @@ class _Rung extends StatelessWidget {
     required this.actions,
     required this.width,
     required this.side,
+    required this.middle,
     required this.unit,
     required this.u,
   });
@@ -277,6 +309,7 @@ class _Rung extends StatelessWidget {
 
   /// The room on each side of the middle column.
   final double side;
+  final double middle;
   final double unit;
   final double u;
 
@@ -353,6 +386,13 @@ class _Rung extends StatelessWidget {
       height: 44 * u,
       child: Stack(
         children: [
+          Positioned(
+            left: side,
+            width: middle * 2,
+            top: 0,
+            bottom: 0,
+            child: ColoredBox(color: colors.surface),
+          ),
           if (kept != 0)
             Positioned.fill(
               child: block(

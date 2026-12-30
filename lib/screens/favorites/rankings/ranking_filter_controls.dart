@@ -1,3 +1,5 @@
+import 'dart:ui' show lerpDouble;
+
 import 'package:chessever2/screens/favorites/rankings/ranking_filters.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
@@ -62,11 +64,39 @@ class _RankingChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Match original outer-pad rules: labeled chips use 0 / 9.h; icon-only
-    // chips use 8.w / 12.h. When expandLabelWhenSelected is on, only the
-    // *selected* chip is treated as labeled for padding so unselected time
-    // controls keep the same footprint as before.
-    final labelVisible = showLabel || (expandLabelWhenSelected && isSelected);
+    Widget chipBody({Widget? expandingLabel}) => AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
+      decoration: BoxDecoration(
+        color: isSelected ? kPrimaryColor : context.colors.surfaceRecessed,
+        borderRadius: BorderRadius.circular(16.br),
+        border: Border.all(
+          color: isSelected ? kPrimaryColor : context.colors.divider,
+          width: 1,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (iconAsset != null) ...[
+            TimeControlGlyph(iconAsset!, size: 14.ic),
+            if (showLabel) SizedBox(width: 4.w),
+          ],
+          if (expandingLabel != null)
+            expandingLabel
+          else if (showLabel)
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.textXsMedium.copyWith(
+                color: isSelected ? kBlackColor : context.colors.textPrimary,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+              ),
+            ),
+        ],
+      ),
+    );
 
     return Semantics(
       label: label,
@@ -76,88 +106,59 @@ class _RankingChip extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: labelVisible ? 0 : 8.w,
-            vertical: labelVisible ? _chipTouchPadding : 12.h,
-          ),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? kPrimaryColor
-                  : context.colors.surfaceRecessed,
-              borderRadius: BorderRadius.circular(16.br),
-              border: Border.all(
-                color: isSelected ? kPrimaryColor : context.colors.divider,
-                width: 1,
+        child: expandLabelWhenSelected
+            ? SingleMotionBuilder(
+                motion: _labelMotion,
+                value: isSelected ? 1.0 : 0.0,
+                builder: (context, t, child) {
+                  final clamped = t.clamp(0.0, 1.0);
+                  return Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: lerpDouble(8.w, 0, clamped)!,
+                      vertical: _chipTouchPadding,
+                    ),
+                    child: chipBody(
+                      expandingLabel: t <= 0.001
+                          ? const SizedBox.shrink()
+                          : ClipRect(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: clamped,
+                                child: Opacity(opacity: clamped, child: child),
+                              ),
+                            ),
+                    ),
+                  );
+                },
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    // Icon already painted; only the icon->label gap animates in.
+                    if (iconAsset != null) SizedBox(width: 4.w),
+                    Text(
+                      label,
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTypography.textXsMedium.copyWith(
+                        color: isSelected
+                            ? kBlackColor
+                            : context.colors.textPrimary,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: showLabel ? 0 : 8.w,
+                  vertical: _chipTouchPadding,
+                ),
+                child: chipBody(),
               ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (iconAsset != null) ...[
-                  TimeControlGlyph(iconAsset!, size: 14.ic),
-                  if (showLabel) SizedBox(width: 4.w),
-                ],
-                if (expandLabelWhenSelected)
-                  SingleMotionBuilder(
-                    motion: _labelMotion,
-                    value: isSelected ? 1.0 : 0.0,
-                    builder: (context, t, child) {
-                      if (t <= 0.001) return const SizedBox.shrink();
-                      return ClipRect(
-                        child: Align(
-                          alignment: Alignment.centerLeft,
-                          widthFactor: t.clamp(0.0, 1.0),
-                          child: Opacity(
-                            opacity: t.clamp(0.0, 1.0),
-                            child: child,
-                          ),
-                        ),
-                      );
-                    },
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // Icon already painted; only the icon→label gap animates in.
-                        if (iconAsset != null) SizedBox(width: 4.w),
-                        Text(
-                          label,
-                          maxLines: 1,
-                          softWrap: false,
-                          overflow: TextOverflow.ellipsis,
-                          style: AppTypography.textXsMedium.copyWith(
-                            color: isSelected
-                                ? kBlackColor
-                                : context.colors.textPrimary,
-                            fontWeight: isSelected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                else if (showLabel)
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTypography.textXsMedium.copyWith(
-                      color: isSelected
-                          ? kBlackColor
-                          : context.colors.textPrimary,
-                      fontWeight: isSelected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
       ),
     );
   }
@@ -193,32 +194,58 @@ class _ChipStrip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ShaderMask(
-      shaderCallback: (bounds) => const LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: [
-          Colors.transparent,
-          Colors.white,
-          Colors.white,
-          Colors.transparent,
-        ],
-        stops: [0.0, 0.03, 0.97, 1.0],
-      ).createShader(bounds),
-      blendMode: BlendMode.dstIn,
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: EdgeInsets.symmetric(horizontal: inset),
-        child: Row(
-          children: [
-            for (var i = 0; i < children.length; i++) ...[
-              if (i > 0) SizedBox(width: _groupGap),
-              children[i],
+    final bg = context.colors.background;
+    final bgTransparent = bg.withValues(alpha: 0);
+    return Stack(
+      children: [
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.symmetric(horizontal: inset),
+          child: Row(
+            children: [
+              for (var i = 0; i < children.length; i++) ...[
+                if (i > 0) SizedBox(width: _groupGap),
+                children[i],
+              ],
             ],
-          ],
+          ),
         ),
-      ),
+        Positioned(
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: 14.w,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                  colors: [bg, bgTransparent],
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          width: 14.w,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.centerRight,
+                  end: Alignment.centerLeft,
+                  colors: [bg, bgTransparent],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -53,13 +53,15 @@ String? _nonEmpty(String? value) {
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
 }
 
+final _shareIdWhitespaceRegex = RegExp(r'\s');
+
 /// True when [id] is a real broadcast / group-broadcast identity, not a
 /// written event name or archive sentinel.
 bool isUrlBackedEventId(String? id) {
   final trimmed = _nonEmpty(id);
   if (trimmed == null) return false;
   if (_kDisplayOnlyTourIds.contains(trimmed.toLowerCase())) return false;
-  if (RegExp(r'\s').hasMatch(trimmed)) return false;
+  if (_shareIdWhitespaceRegex.hasMatch(trimmed)) return false;
   return StringUtils.looksLikeUrlSlug(trimmed) ||
       _uuidPattern.hasMatch(trimmed) ||
       _lichessShortIdPattern.hasMatch(trimmed);
@@ -98,10 +100,9 @@ bool isUrlBackedTourIdentity({String? tourId, String? tourSlug}) {
     resolvedTourSlug = _nonEmpty(contextTourSlug);
   }
 
-  final eventId =
-      isUrlBackedEventId(canonicalEventId)
-          ? _nonEmpty(canonicalEventId)
-          : resolvedTourId;
+  final eventId = isUrlBackedEventId(canonicalEventId)
+      ? _nonEmpty(canonicalEventId)
+      : resolvedTourId;
   if (eventId == null) return null;
   return (eventId: eventId, tourId: resolvedTourId, tourSlug: resolvedTourSlug);
 }

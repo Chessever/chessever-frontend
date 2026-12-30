@@ -984,11 +984,16 @@ class _RenderPortraitFade extends RenderProxyBox {
 
   double get share => _share;
   double _share;
+  LinearGradient? _cachedGradient;
   set share(double value) {
     if (value == _share) return;
     _share = value;
+    _cachedGradient = null;
     markNeedsPaint();
   }
+
+  LinearGradient get _gradient =>
+      _cachedGradient ??= mediaPortraitFade(share: share);
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -997,9 +1002,7 @@ class _RenderPortraitFade extends RenderProxyBox {
     final rect = offset & size;
     if (child.needsCompositing) {
       final mask = (layer as ShaderMaskLayer? ?? ShaderMaskLayer())
-        ..shader = mediaPortraitFade(
-          share: share,
-        ).createShader(Offset.zero & size)
+        ..shader = _gradient.createShader(Offset.zero & size)
         ..maskRect = rect
         ..blendMode = BlendMode.dstIn;
       layer = mask;
@@ -1007,7 +1010,7 @@ class _RenderPortraitFade extends RenderProxyBox {
       return;
     }
     layer = null;
-    final shader = mediaPortraitFade(share: share).createShader(rect);
+    final shader = _gradient.createShader(rect);
     final canvas = context.canvas;
     canvas.saveLayer(rect, Paint());
     context.paintChild(child, offset);
@@ -1142,44 +1145,92 @@ class MediaCardName extends StatelessWidget {
             break;
           }
         }
-        final text = Text(
-          pick,
-          style: style,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.clip,
-          semanticsLabel: name,
-        );
         if (fits || !box.maxWidth.isFinite || box.maxWidth <= fadeWidth) {
-          return text;
+          return Text(
+            pick,
+            style: style,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.clip,
+            semanticsLabel: name,
+          );
         }
+        // Fade the trailing glyphs directly through a foreground Paint shader
+        // instead of wrapping in ShaderMask, avoiding an offscreen saveLayer
+        // per overflowing name card while still working over non-solid
+        // flag/photo backdrops.
         final w = box.maxWidth;
-        return SizedBox(
-          width: w,
-          child: ShaderMask(
-            blendMode: BlendMode.dstIn,
-            shaderCallback: _endFade(
+        final baseColor =
+            style.color ?? DefaultTextStyle.of(context).style.color ?? kMediaOnInk;
+        final fadedStyle = _withForegroundShader(
+          style,
+          Paint()
+            ..shader = _endFade(
+              color: baseColor,
               from: (w - fadeWidth) / w,
               to: (w - clearInset) / w,
-            ).createShader,
-            child: text,
+            ).createShader(Rect.fromLTWH(0, 0, w, 1)),
+        );
+        return SizedBox(
+          width: w,
+          child: Text(
+            pick,
+            style: fadedStyle,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.clip,
+            semanticsLabel: name,
           ),
         );
       },
     );
   }
 
+  static TextStyle _withForegroundShader(TextStyle base, Paint foreground) {
+    return TextStyle(
+      inherit: base.inherit,
+      backgroundColor: base.backgroundColor,
+      fontSize: base.fontSize,
+      fontWeight: base.fontWeight,
+      fontStyle: base.fontStyle,
+      letterSpacing: base.letterSpacing,
+      wordSpacing: base.wordSpacing,
+      textBaseline: base.textBaseline,
+      height: base.height,
+      leadingDistribution: base.leadingDistribution,
+      locale: base.locale,
+      foreground: foreground,
+      background: base.background,
+      shadows: base.shadows,
+      fontFeatures: base.fontFeatures,
+      fontVariations: base.fontVariations,
+      decoration: base.decoration,
+      decorationColor: base.decorationColor,
+      decorationStyle: base.decorationStyle,
+      decorationThickness: base.decorationThickness,
+      debugLabel: base.debugLabel,
+      fontFamily: base.fontFamily,
+      fontFamilyFallback: base.fontFamilyFallback,
+      overflow: base.overflow,
+    );
+  }
+
   /// Opaque up to [from], clear from [to], smootherstep-eased over many
   /// stops between so the fade never shows where it starts.
-  static LinearGradient _endFade({required double from, required double to}) {
+  static LinearGradient _endFade({
+    required Color color,
+    required double from,
+    required double to,
+  }) {
     const steps = 16;
-    final colors = <Color>[const Color(0xFF000000)];
+    final baseAlpha = color.a;
+    final colors = <Color>[color];
     final stops = <double>[0];
     for (var i = 0; i <= steps; i++) {
       final t = i / steps;
       final eased = t * t * t * (t * (t * 6 - 15) + 10);
       stops.add(from + (to - from) * t);
-      colors.add(Color.fromRGBO(0, 0, 0, 1 - eased));
+      colors.add(color.withValues(alpha: baseAlpha * (1 - eased)));
     }
     return LinearGradient(colors: colors, stops: stops);
   }

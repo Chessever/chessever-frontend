@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever2/services/app_package_info.dart';
@@ -70,6 +71,8 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
   String? _account;
   String? _zone;
   String? _visibleStrip;
+  String? _pendingStripPublication;
+  String? _messagesSignature;
   int _request = 0;
   bool _foreground = false;
   bool _ready = false;
@@ -111,6 +114,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
       _foreground = false;
       _request++;
       _launchDeadline = null;
+      _launchRetry?.cancel();
       _poll?.cancel();
       _boundary?.cancel();
     }
@@ -126,7 +130,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
       const Duration(seconds: 30),
       (_) => unawaited(_refresh()),
     );
-    unawaited(_refresh());
+    unawaited(_refresh(refreshZone: true));
     _changed();
   }
 
@@ -137,11 +141,13 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
     _request++;
     _loaded = false;
     _messages = [];
+    _messagesSignature = null;
     _nextBoundary = null;
     _visibleStrip = null;
+    _pendingStripPublication = null;
     _closeDialog();
     _changed();
-    if (_ready && _foreground) unawaited(_refresh());
+    if (_ready && _foreground) unawaited(_refresh(refreshZone: true));
   }
 
   Future<String?> _deviceZone() async {
@@ -152,17 +158,19 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
     }
   }
 
-  Future<void> _refresh() async {
+  Future<void> _refresh({bool refreshZone = false}) async {
     final request = ++_request;
     bool current() => mounted && _foreground && request == _request;
+    var stateChanged = false;
     try {
-      final zone = await _deviceZone();
+      final zone = (refreshZone || _zone == null) ? await _deviceZone() : _zone;
       final package = await _package;
       _stripPreferences = await _preferences;
       if (!current()) return;
       if (zone != _zone) {
         _zone = zone;
         _messages = _messages.where((message) => !message.deviceLocal).toList();
+        _messagesSignature = null;
         _changed();
       }
       final data =
@@ -179,23 +187,35 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
               as MessageJson;
       if (!current()) return;
       final serverTime = DateTime.parse(data['serverTime'] as String);
-      final messages = (data['messages'] as List)
-          .cast<MessageJson>()
-          .map(InAppMessage.fromJson)
-          .toList();
+      final rawMessages = data['messages'] as List;
+      final nextSignature = jsonEncode(rawMessages);
+      final nextBoundary = DateTime.tryParse(
+        data['nextBoundary'] as String? ?? '',
+      );
+      final wasLoaded = _loaded;
+      final launchPending = _launchDeadline != null && !_launchFetched;
       _serverTime = serverTime;
       _anchor = _clock.elapsed;
-      _nextBoundary = DateTime.tryParse(data['nextBoundary'] as String? ?? '');
-      _messages = messages;
+      _nextBoundary = nextBoundary;
       _loaded = true;
       _launchFetched = true;
+      if (!wasLoaded || nextSignature != _messagesSignature) {
+        _messages = rawMessages
+            .cast<MessageJson>()
+            .map(InAppMessage.fromJson)
+            .toList();
+        _messagesSignature = nextSignature;
+        stateChanged = true;
+      } else if (launchPending) {
+        stateChanged = true;
+      }
     } catch (_) {
       // A cached publication can expire offline. Retry on the foreground poll.
       if (!current()) return;
       if (!_launchFetched) _launchDeadline = null;
     }
     _setBoundaryTimer();
-    _changed();
+    if (stateChanged) _changed();
   }
 
   void _setBoundaryTimer() {
@@ -457,12 +477,14 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
     }
   }
 
-  String? _screen() {
+  String? _screen(WidgetRef watchRef) {
     if (inAppMessageRoutes.page?.settings.name != '/home_screen') {
       return inAppMessageRoutes.screen;
     }
-    return switch (ref.watch(selectedBottomNavBarItemProvider)) {
-      BottomNavBarItem.forYou => switch (ref.watch(selectedForYouTabProvider)) {
+    return switch (watchRef.watch(selectedBottomNavBarItemProvider)) {
+      BottomNavBarItem.forYou => switch (watchRef.watch(
+        selectedForYouTabProvider,
+      )) {
         ForYouTab.mySpace => 'home.my-space',
         ForYouTab.today => 'home.today',
         ForYouTab.discovery => 'home.discovery',
@@ -474,60 +496,102 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
     };
   }
 
+  void _scheduleStripShownSync(InAppMessage? strip) {
+    final nextPublication = strip?.publication;
+    if (nextPublication == _pendingStripPublication) return;
+    _pendingStripPublication = nextPublication;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingStripPublication != nextPublication) return;
+      if (_visibleStrip != nextPublication) {
+        _visibleStrip = nextPublication;
+        if (strip != null) _log('Shown', strip);
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!Platform.isIOS && !Platform.isAndroid) {
       return widget.child;
     }
-    final screen = _screen();
-    final strip = _ready && _loaded && inAppMessageRoutes.ordinaryPage
-        ? selectInAppMessage(
-            _messages,
-            InAppMessageKind.strip,
-            _now,
-            (item) =>
-                item.appearsOn(screen) &&
-                !_memorySeen.contains(_key(item)) &&
-                _stripPreferences?.getBool(_key(item)) != true,
-          )
-        : null;
-    if (_visibleStrip != strip?.publication) {
-      _visibleStrip = strip?.publication;
-      if (strip != null) _log('Shown', strip);
-    }
-    // Keep the navigator in the same slot when the strip enters or leaves.
-    return Column(
-      children: [
-        if (strip != null)
-          InAppAnnouncementStrip(
-            message: strip,
-            reduceMotion: widget.reduceMotion,
-            open: (uri) {
-              final navigator = widget.navigatorKey.currentState;
-              if (navigator == null ||
-                  !strip.activeAt(_now) ||
-                  !inAppMessageRoutes.isPageCurrent) {
-                return;
-              }
-              _log('CTA Tapped', strip);
-              unawaited(_open(navigator.context, uri));
-            },
-            dismiss: () {
-              if (!inAppMessageRoutes.isPageCurrent) return;
-              _log('Dismissed', strip);
-              unawaited(_remember(_key(strip)));
-              _changed();
-            },
-          ),
-        Expanded(
-          key: const ValueKey('in-app-navigator'),
-          child: MediaQuery.removePadding(
-            context: context,
-            removeTop: strip != null,
-            child: widget.child,
-          ),
-        ),
-      ],
+    final hasStrips =
+        _ready &&
+        _loaded &&
+        inAppMessageRoutes.ordinaryPage &&
+        _messages.any((m) => m.kind == InAppMessageKind.strip);
+    final reduceMotion =
+        widget.reduceMotion || MediaQuery.disableAnimationsOf(context);
+    // Keep the navigator in the same slot when the strip enters or leaves,
+    // and only subscribe to tab providers inside the inner Consumer when
+    // strip messages actually exist.
+    return Consumer(
+      child: widget.child,
+      builder: (context, stripRef, navigatorChild) {
+        final strip = hasStrips
+            ? selectInAppMessage(
+                _messages,
+                InAppMessageKind.strip,
+                _now,
+                (item) =>
+                    item.appearsOn(_screen(stripRef)) &&
+                    !_memorySeen.contains(_key(item)) &&
+                    _stripPreferences?.getBool(_key(item)) != true,
+              )
+            : null;
+        _scheduleStripShownSync(strip);
+        final removeTop = strip != null;
+        return Column(
+          children: [
+            RepaintBoundary(
+              child: AnimatedSize(
+                duration: reduceMotion
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                clipBehavior: Clip.hardEdge,
+                child: strip == null
+                    ? const SizedBox.shrink()
+                    : InAppAnnouncementStrip(
+                        key: ValueKey(strip.publication),
+                        message: strip,
+                        reduceMotion: reduceMotion,
+                        open: (uri) {
+                          final navigator = widget.navigatorKey.currentState;
+                          if (navigator == null ||
+                              !strip.activeAt(_now) ||
+                              !inAppMessageRoutes.isPageCurrent) {
+                            return;
+                          }
+                          _log('CTA Tapped', strip);
+                          unawaited(_open(navigator.context, uri));
+                        },
+                        dismiss: () {
+                          if (!inAppMessageRoutes.isPageCurrent) return;
+                          _log('Dismissed', strip);
+                          unawaited(_remember(_key(strip)));
+                          _changed();
+                        },
+                      ),
+              ),
+            ),
+            Expanded(
+              key: const ValueKey('in-app-navigator'),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: removeTop,
+                child: Builder(
+                  builder: (innerContext) => MediaQuery.removeViewPadding(
+                    context: innerContext,
+                    removeTop: removeTop,
+                    child: navigatorChild!,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 

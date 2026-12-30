@@ -88,7 +88,8 @@ class VersusTally {
   );
 
   /// This tally seen from the opposite side.
-  VersusTally flipped() => VersusTally(aWins: bWins, draws: draws, bWins: aWins);
+  VersusTally flipped() =>
+      VersusTally(aWins: bWins, draws: draws, bWins: aWins);
 
   /// This tally with [part] of it taken out, never below nothing.
   VersusTally without(VersusTally part) => VersusTally(
@@ -269,23 +270,9 @@ class VersusScore {
     final pools = <String, VersusTally>{};
     final counted = <String>{};
     for (final game in games) {
-      if (!versusCountsGame(game)) continue;
-      final bool aWhite;
-      if (pair.a.holds(game.whitePlayer) && pair.b.holds(game.blackPlayer)) {
-        aWhite = true;
-      } else if (pair.b.holds(game.whitePlayer) &&
-          pair.a.holds(game.blackPlayer)) {
-        aWhite = false;
-      } else {
-        continue;
-      }
-      final outcome = switch (game.gameStatus) {
-        GameStatus.draw => _Outcome.draw,
-        GameStatus.whiteWins => aWhite ? _Outcome.a : _Outcome.b,
-        GameStatus.blackWins => aWhite ? _Outcome.b : _Outcome.a,
-        _ => null,
-      };
-      if (outcome == null || !counted.add(game.gameId)) continue;
+      final read = _read(pair, game);
+      if (read == null || !counted.add(game.gameId)) continue;
+      final (aWhite, outcome) = read;
       total = total._add(outcome);
       if (aWhite) {
         white = white._add(outcome);
@@ -301,6 +288,87 @@ class VersusScore {
       aAsWhite: white,
       aAsBlack: black,
       counted: counted,
+    );
+  }
+
+  /// Side A's colour in [game] and how it ended for them; null when it does
+  /// not count.
+  static (bool, _Outcome)? _read(VersusPair pair, GamesTourModel game) {
+    if (!versusCountsGame(game)) return null;
+    final bool aWhite;
+    if (pair.a.holds(game.whitePlayer) && pair.b.holds(game.blackPlayer)) {
+      aWhite = true;
+    } else if (pair.b.holds(game.whitePlayer) &&
+        pair.a.holds(game.blackPlayer)) {
+      aWhite = false;
+    } else {
+      return null;
+    }
+    return switch (game.gameStatus) {
+      GameStatus.draw => (aWhite, _Outcome.draw),
+      GameStatus.whiteWins => (aWhite, aWhite ? _Outcome.a : _Outcome.b),
+      GameStatus.blackWins => (aWhite, aWhite ? _Outcome.b : _Outcome.a),
+      _ => null,
+    };
+  }
+}
+
+/// A matchup's games counted once by everything the card offers to choose
+/// (format, online, side A's colour), so that the score of any of those
+/// choices is a sum of a few numbers and not another walk through the games.
+/// The search and the rest of the filter sheet are already applied.
+class VersusFacets {
+  VersusFacets._(this._tallies);
+
+  /// Counts [archive] and the [broadcasts] on top of it, as [narrowing]
+  /// leaves them before its own format, online, colour and Chess960 choices.
+  factory VersusFacets.of(
+    VersusPair pair,
+    VersusNarrowing narrowing, {
+    required List<VersusArchiveGame> archive,
+    required List<GamesTourModel> broadcasts,
+  }) {
+    final tallies = <(String, bool, bool?), VersusTally>{};
+    final seen = <String>{};
+    void add((String, bool, bool?) kind, _Outcome outcome) =>
+        tallies[kind] = (tallies[kind] ?? const VersusTally())._add(outcome);
+    for (final game in archive) {
+      if (!narrowing._archiveRest(game) || !seen.add(game.id)) continue;
+      add((game.format, game.card.isOnline, game.aWhite), game._outcome);
+    }
+    for (final game in broadcasts) {
+      final read = VersusScore._read(pair, game);
+      if (read == null || !narrowing._broadcastRest(game)) continue;
+      if (!seen.add(game.gameId)) continue;
+      final (aWhite, outcome) = read;
+      add((versusBroadcastFormat(game), game.isOnline, aWhite), outcome);
+    }
+    return VersusFacets._(tallies);
+  }
+
+  final Map<(String, bool, bool?), VersusTally> _tallies;
+
+  /// The score of [narrowing]'s format, online, colour and Chess960 choices.
+  /// It names no games: [VersusScore.counted] is empty.
+  VersusScore scoreOf(VersusNarrowing narrowing) {
+    var total = const VersusTally();
+    var white = const VersusTally();
+    var black = const VersusTally();
+    final pools = <String, VersusTally>{};
+    for (final MapEntry(key: (format, online, aWhite), value: tally)
+        in _tallies.entries) {
+      if (!narrowing._choice(format, online, aWhite)) continue;
+      total += tally;
+      if (aWhite == true) white += tally;
+      if (aWhite == false) black += tally;
+      pools[format] = (pools[format] ?? const VersusTally()) + tally;
+    }
+    return VersusScore(
+      total: total,
+      byPool: pools,
+      aAsWhite: white,
+      aAsBlack: black,
+      counted: const {},
     );
   }
 }
@@ -368,6 +436,12 @@ class VersusArchiveGame {
 
   bool get bWon => !aWon && !drawn;
 
+  _Outcome get _outcome => aWon
+      ? _Outcome.a
+      : drawn
+      ? _Outcome.draw
+      : _Outcome.b;
+
   /// This archive game seen from side B instead of side A.
   VersusArchiveGame flipped() => VersusArchiveGame(
     card: card,
@@ -400,11 +474,7 @@ VersusScore versusScoreOfArchive(Iterable<VersusArchiveGame> games) {
   final counted = <String>{};
   for (final game in games) {
     if (!counted.add(game.id)) continue;
-    final outcome = game.aWon
-        ? _Outcome.a
-        : game.drawn
-        ? _Outcome.draw
-        : _Outcome.b;
+    final outcome = game._outcome;
     total = total._add(outcome);
     if (game.aWhite == true) white = white._add(outcome);
     if (game.aWhite == false) black = black._add(outcome);
@@ -510,7 +580,7 @@ List<GamesTourModel> versusGamesNotInArchive(
 /// narrow the score and the games under it alike, so the card always
 /// scores what the list shows.
 class VersusNarrowing {
-  const VersusNarrowing({required this.filter, this.query = ''});
+  VersusNarrowing({required this.filter, this.query = ''});
 
   final GameFilter filter;
   final String query;
@@ -524,11 +594,19 @@ class VersusNarrowing {
   /// "Chess960 & unclassified".
   bool get chess960 => filter.addChess960 || filter.eco.isUnknownEco;
 
-  List<String> get _words => query
+  static final _spaces = RegExp(r'\s+');
+
+  /// The search's words, split once and not again for every game.
+  late final List<String> _words = query
       .toLowerCase()
-      .split(RegExp(r'\s+'))
+      .split(_spaces)
       .where((w) => w.isNotEmpty)
       .toList(growable: false);
+
+  /// What the card itself offers to choose, which [VersusFacets] keeps apart
+  /// from the rest.
+  bool _choice(String format, bool online, bool? aWhite) =>
+      _format(format) && _online(online) && _color(aWhite);
 
   bool _format(String format) => switch (filter.timeControl) {
     GameTimeControlFilter.all => chess960 || format != 'freestyle',
@@ -574,15 +652,16 @@ class VersusNarrowing {
     return words.every(text.contains);
   }
 
-  bool archive(VersusArchiveGame game) {
+  bool archive(VersusArchiveGame game) =>
+      _choice(game.format, game.card.isOnline, game.aWhite) &&
+      _archiveRest(game);
+
+  bool _archiveRest(VersusArchiveGame game) {
     final card = game.card;
     final date = card.lastMoveTime;
     final aWhite = game.aWhite;
     final whiteWon = aWhite == null ? false : (aWhite ? game.aWon : game.bWon);
-    return _format(game.format) &&
-        _year(date) &&
-        _online(card.isOnline) &&
-        _color(aWhite) &&
+    return _year(date) &&
         filter.eco.matches(card.eco) &&
         (filter.result == GameResultFilter.all ||
             aWhite != null && _result(whiteWon: whiteWon, drawn: game.drawn)) &&
@@ -601,15 +680,17 @@ class VersusNarrowing {
     final aWhite = pair.a.holds(game.whitePlayer)
         ? true
         : (pair.a.holds(game.blackPlayer) ? false : null);
+    return _choice(versusBroadcastFormat(game), game.isOnline, aWhite) &&
+        _broadcastRest(game);
+  }
+
+  bool _broadcastRest(GamesTourModel game) {
     final day =
         versusPlayedOn(game) ??
         game.dateStart ??
         game.gameDay ??
         game.lastMoveTime;
-    return _format(versusBroadcastFormat(game)) &&
-        _year(day) &&
-        _online(game.isOnline) &&
-        _color(aWhite) &&
+    return _year(day) &&
         filter.eco.matches(game.eco) &&
         filter.result.matches(game.gameStatus) &&
         _hasWords([

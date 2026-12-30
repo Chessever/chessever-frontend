@@ -449,10 +449,47 @@ PlayerCard _cardOf(TournamentPlayer player) => PlayerCard(
   fideId: player.fideId,
 );
 
+/// Structural summary of [gamesTourProvider] for [standingsAreOnlyPlayersProvider].
+///
+/// Move-only and clock-only ticks do not alter game count, begun count, or
+/// distinct rounds, so value equality prevents O(G) raw round/player scans on
+/// every live poll.
+typedef _OnlyPlayersGamesSummary = ({
+  bool hasGames,
+  int gameCount,
+  int begunCount,
+  int distinctRounds,
+});
+
+bool _rawGameHasBegun(Games game) =>
+    GameStatus.fromString(game.status).isFinished ||
+    (game.lastMove?.isNotEmpty == true);
+
+_OnlyPlayersGamesSummary _summarizeRawGamesForOnlyPlayers(
+  AsyncValue<List<Games>> state,
+) {
+  final games = state.valueOrNull;
+  if (games == null) {
+    return (hasGames: false, gameCount: 0, begunCount: 0, distinctRounds: 0);
+  }
+  var begunCount = 0;
+  final roundIds = <String>{};
+  for (final game in games) {
+    if (_rawGameHasBegun(game)) begunCount++;
+    roundIds.add(game.roundId);
+  }
+  return (
+    hasGames: true,
+    gameCount: games.length,
+    begunCount: begunCount,
+    distinctRounds: roundIds.length,
+  );
+}
+
 /// Evaluates whether the event should display "Players" instead of "Standings"
 /// directly from raw [Games] rows (zero `GamesTourModel` parsing).
 bool _onlyPlayersFromRawGames(
-  AsyncValue<List<Games>> state, {
+  List<Games>? games, {
   required Map<String, DateTime?> roundStarts,
   required bool knockout,
   required bool usesExternalStandings,
@@ -460,11 +497,12 @@ bool _onlyPlayersFromRawGames(
   required String? format,
   required bool hasBefore,
 }) {
-  final games = state.valueOrNull;
   if (games == null) return hasBefore;
   final steps = EventSteps.ofRawRounds(
     roundStarts: roundStarts,
-    games: [for (final g in games) (roundId: g.roundId, roundSlug: g.roundSlug)],
+    games: [
+      for (final g in games) (roundId: g.roundId, roundSlug: g.roundSlug),
+    ],
     format: format,
   );
   final byStep = <int, List<Games>>{};
@@ -472,12 +510,9 @@ bool _onlyPlayersFromRawGames(
     final step = steps.ofRoundId(game.roundId);
     if (step != null) (byStep[step] ??= []).add(game);
   }
-  bool begun(Games game) =>
-      GameStatus.fromString(game.status).isFinished ||
-      (game.lastMove?.isNotEmpty == true);
   final started = [
     for (final entry in byStep.entries)
-      if (entry.value.any(begun)) entry.key,
+      if (entry.value.any(_rawGameHasBegun)) entry.key,
   ];
   final int reached = started.isEmpty ? 0 : started.reduce(math.max);
   if (reached == 0) return hasBefore || games.isNotEmpty;
@@ -534,34 +569,29 @@ final standingsAreOnlyPlayersProvider = Provider.autoDispose<bool>((ref) {
       (tour.usesExternalStandings || knockout || related.length > 1)) {
     return false;
   }
+  // Memoize on structural summary of gamesTourProvider so live move/clock
+  // ticks do not re-scan raw games and the initial round preview resolves
+  // the label without waiting for completeGamesTourProvider.
+  final summary = ref.watch(
+    gamesTourProvider(tour.id).select(_summarizeRawGamesForOnlyPlayers),
+  );
+  if (!summary.hasGames) return before != null;
+  if (summary.begunCount == 0) {
+    return before != null || summary.gameCount > 0;
+  }
   // Do not eagerly hydrate sibling board-pagination tours while on Games.
-  if (related.length > 1) {
-    return ref.watch(
-      completeGamesTourProvider(tour.id).select((state) {
-        final games = state.valueOrNull;
-        if (games == null) return before != null;
-        final anyStarted = games.any(
-          (g) =>
-              GameStatus.fromString(g.status).isFinished ||
-              (g.lastMove?.isNotEmpty == true),
-        );
-        if (anyStarted) return false;
-        return before != null || games.isNotEmpty;
-      }),
-    );
+  if (related.length > 1 || knockout || tour.usesExternalStandings) {
+    return false;
   }
   final roundStarts = ref.watch(eventRoundStartsProvider(tour.id));
-  return ref.watch(
-    completeGamesTourProvider(tour.id).select(
-      (state) => _onlyPlayersFromRawGames(
-        state,
-        roundStarts: roundStarts,
-        knockout: knockout,
-        usesExternalStandings: tour.usesExternalStandings,
-        listed: tour.players.length,
-        format: tour.info.format,
-        hasBefore: before != null,
-      ),
-    ),
+  final games = ref.read(gamesTourProvider(tour.id)).valueOrNull;
+  return _onlyPlayersFromRawGames(
+    games,
+    roundStarts: roundStarts,
+    knockout: knockout,
+    usesExternalStandings: tour.usesExternalStandings,
+    listed: tour.players.length,
+    format: tour.info.format,
+    hasBefore: before != null,
   );
 });

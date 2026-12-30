@@ -1,12 +1,16 @@
 import 'dart:async';
 
+import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_flattened_layout.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_place.dart';
@@ -255,6 +259,7 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
   final String _scopeId;
   late ItemPositionsListener _itemPositionsListener;
   Timer? _debounceTimer;
+  Timer? _programmaticEndTimer;
   String? _lastVisibleRoundId;
   bool _isProgrammaticScroll = false;
 
@@ -313,20 +318,16 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
           -1;
     }
 
-    var index = 0;
-    final expansionState = _ref.read(roundExpansionProvider);
-    for (final round in _getVisibleRounds()) {
-      if (round.id == roundId) return index;
-      index += groupEventRoundListItemCount(
-        isExpanded: expansionState[round.id] ?? true,
-        matchupCardCount: _getTeamMatchupCardsInRound(round.id, round.name),
-      );
-    }
-    return -1;
+    return _ref
+            .read(groupEventFlattenedLayoutProvider)
+            .roundHeaderIndices[roundId] ??
+        -1;
   }
 
   /// Set flag to prevent scroll listener from updating dropdown during programmatic scroll
   void startProgrammaticScroll({String? targetRoundId}) {
+    _programmaticEndTimer?.cancel();
+    _programmaticEndTimer = null;
     _isProgrammaticScroll = true;
     if (targetRoundId != null) {
       _lastVisibleRoundId = targetRoundId;
@@ -336,7 +337,9 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
   /// Reset flag after programmatic scroll completes to re-enable scroll sync
   void endProgrammaticScroll() {
     // Add a small delay to ensure the scroll has fully completed
-    Future.delayed(const Duration(milliseconds: 200), () {
+    _programmaticEndTimer?.cancel();
+    _programmaticEndTimer = Timer(const Duration(milliseconds: 200), () {
+      if (!mounted) return;
       _isProgrammaticScroll = false;
     });
   }
@@ -387,7 +390,7 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
     _debounceTimer?.cancel();
     _debounceTimer = Timer(const Duration(milliseconds: 50), () {
       // The rows may have changed under the positions it waited with.
-      if (_isProgrammaticScroll) return;
+      if (!mounted || _isProgrammaticScroll) return;
       final positions = _itemPositionsListener.itemPositions.value;
       if (positions.isEmpty) return;
 
@@ -426,7 +429,7 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
     if (targetIndex == null) return;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!state.isAttached) return;
+      if (!mounted || !state.isAttached) return;
       state.jumpTo(index: targetIndex, alignment: 0.1);
     });
   }
@@ -476,40 +479,9 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
           .roundIdAt(itemIndex);
     }
 
-    final rounds = _getVisibleRounds();
-    final expansionState = _ref.read(roundExpansionProvider);
-
-    int currentIndex = 0;
-    for (final round in rounds) {
-      if (itemIndex == currentIndex) return round.id; // header
-      final itemCount = groupEventRoundListItemCount(
-        isExpanded: expansionState[round.id] ?? true,
-        matchupCardCount: _getTeamMatchupCardsInRound(round.id, round.name),
-      );
-      currentIndex += itemCount;
-      if (itemIndex < currentIndex) return round.id;
-    }
-    return null;
-  }
-
-  int _getTeamMatchupCardsInRound(String roundId, String roundName) {
-    final roundGames = _getGamesForRound(roundId);
-    if (roundGames.isEmpty) return 0;
-
-    // Use the same grouping logic as the UI
-    final grouped = groupTeamGamesByMatchup(
-      selectedRoundId: roundId,
-      games: roundGames,
-      fallbackMatchupTitle: pairingTitleFromRoundName(roundName),
-    );
-
-    // Return the number of team matchup cards
-    return grouped.keys.length;
-  }
-
-  List<GamesTourModel> _getGamesForRound(String roundId) {
-    return _ref.read(gamesTourGroupedProvider).gamesByRound[roundId] ??
-        const <GamesTourModel>[];
+    final entries = _ref.read(groupEventFlattenedLayoutProvider).entries;
+    if (itemIndex < 0 || itemIndex >= entries.length) return null;
+    return entries[itemIndex].roundId;
   }
 
   @override
@@ -518,6 +490,7 @@ class _GamesTourScrollProvider extends StateNotifier<ItemScrollController> {
       _onItemPositionsChanged,
     );
     _debounceTimer?.cancel();
+    _programmaticEndTimer?.cancel();
     super.dispose();
   }
 }
@@ -526,3 +499,210 @@ int groupEventRoundListItemCount({
   required bool isExpanded,
   required int matchupCardCount,
 }) => 1 + (isExpanded ? matchupCardCount : 0);
+
+/// One lazily rendered row in the flattened team-event [ScrollablePositionedList].
+sealed class GroupEventFlattenedEntry {
+  const GroupEventFlattenedEntry({required this.roundId});
+
+  final String roundId;
+}
+
+class GroupEventRoundHeaderEntry extends GroupEventFlattenedEntry {
+  const GroupEventRoundHeaderEntry({
+    required super.roundId,
+    required this.round,
+    required this.roundGames,
+    required this.isExpanded,
+  });
+
+  final GamesAppBarModel round;
+  final List<GamesTourModel> roundGames;
+  final bool isExpanded;
+}
+
+class GroupEventMatchHeaderEntry extends GroupEventFlattenedEntry {
+  const GroupEventMatchHeaderEntry({
+    required super.roundId,
+    required this.roundTitle,
+    required this.games,
+    required this.isExpanded,
+  });
+
+  final String roundTitle;
+  final List<MatchWithComparison> games;
+  final bool isExpanded;
+}
+
+class GroupEventMatchBoardRowEntry extends GroupEventFlattenedEntry {
+  const GroupEventMatchBoardRowEntry({
+    required super.roundId,
+    required this.match1,
+    this.match2,
+    required this.isNamedMatch,
+    required this.isFirstInMatch,
+    required this.isLastInMatch,
+  });
+
+  final MatchWithComparison match1;
+  final MatchWithComparison? match2;
+  final bool isNamedMatch;
+  final bool isFirstInMatch;
+  final bool isLastInMatch;
+}
+
+class GroupEventFlattenedLayout {
+  const GroupEventFlattenedLayout({
+    required this.isLoading,
+    required this.isSearchMode,
+    required this.entries,
+    required this.roundHeaderIndices,
+    required this.orderedGames,
+    required this.liveBatchKeyByGameId,
+  });
+
+  static const loading = GroupEventFlattenedLayout(
+    isLoading: true,
+    isSearchMode: false,
+    entries: <GroupEventFlattenedEntry>[],
+    roundHeaderIndices: <String, int>{},
+    orderedGames: <GamesTourModel>[],
+    liveBatchKeyByGameId: <String, LiveGamesBatchKey>{},
+  );
+
+  final bool isLoading;
+  final bool isSearchMode;
+  final List<GroupEventFlattenedEntry> entries;
+  final Map<String, int> roundHeaderIndices;
+  final List<GamesTourModel> orderedGames;
+  final Map<String, LiveGamesBatchKey> liveBatchKeyByGameId;
+}
+
+/// Pre-computes team matchup grouping, board-switcher order, live batch keys,
+/// and flattened list rows off the widget build path so team lists render
+/// without nested `shrinkWrap: true` `ListView`s.
+final groupEventFlattenedLayoutProvider =
+    Provider.autoDispose<GroupEventFlattenedLayout>((ref) {
+      final groupedData = ref.watch(gamesTourGroupedProvider);
+      if (groupedData.isLoading) {
+        return GroupEventFlattenedLayout.loading;
+      }
+      final visibleRounds = ref.watch(gamesTourDisplayRoundsProvider);
+      final isSearchMode = ref.watch(
+        gamesTourScreenProvider.select(
+          (screen) => screen.valueOrNull?.isSearchMode ?? false,
+        ),
+      );
+      if (visibleRounds.isEmpty) {
+        return GroupEventFlattenedLayout(
+          isLoading: false,
+          isSearchMode: isSearchMode,
+          entries: const <GroupEventFlattenedEntry>[],
+          roundHeaderIndices: const <String, int>{},
+          orderedGames: const <GamesTourModel>[],
+          liveBatchKeyByGameId: const <String, LiveGamesBatchKey>{},
+        );
+      }
+
+      final gamesByRound = groupedData.gamesByRound;
+      final viewMode = ref.watch(gamesListViewModeProvider);
+      final roundExpansionState = ref.watch(roundExpansionProvider);
+      final matchExpansionState = ref.watch(matchExpansionProvider);
+
+      final groupedByRound = <String, Map<String, List<MatchWithComparison>>>{
+        for (final round in visibleRounds)
+          round.id: groupTeamGamesByMatchup(
+            selectedRoundId: round.id,
+            games: gamesByRound[round.id] ?? const <GamesTourModel>[],
+            fallbackMatchupTitle: pairingTitleFromRoundName(round.name),
+          ),
+      };
+      final orderedGames = <GamesTourModel>[
+        for (final round in visibleRounds)
+          ...orderedGamesForTeamMatchups(groupedByRound[round.id]!),
+      ];
+      final liveBatchKeyByGameId = liveBatchKeysForGames(
+        games: orderedGames,
+        scopePrefix: 'group_event_match',
+      );
+
+      final entries = <GroupEventFlattenedEntry>[];
+      final roundHeaderIndices = <String, int>{};
+
+      for (final round in visibleRounds) {
+        final roundGames = gamesByRound[round.id] ?? const <GamesTourModel>[];
+        final grouped = groupedByRound[round.id]!;
+        final isRoundExpanded =
+            isSearchMode || (roundExpansionState[round.id] ?? true);
+
+        roundHeaderIndices[round.id] = entries.length;
+        entries.add(
+          GroupEventRoundHeaderEntry(
+            roundId: round.id,
+            round: round,
+            roundGames: roundGames,
+            isExpanded: isRoundExpanded,
+          ),
+        );
+
+        if (!isRoundExpanded) continue;
+
+        for (final MapEntry(key: header, value: gamesForTeam)
+            in grouped.entries) {
+          final named = isNamedTeamMatchup(header);
+          final isMatchExpanded =
+              !named || resolveMatchExpansionState(matchExpansionState, header);
+          if (named) {
+            entries.add(
+              GroupEventMatchHeaderEntry(
+                roundId: round.id,
+                roundTitle: header,
+                games: gamesForTeam,
+                isExpanded: isMatchExpanded,
+              ),
+            );
+          }
+          if (!isMatchExpanded || gamesForTeam.isEmpty) continue;
+
+          if (viewMode == GamesListViewMode.chessBoardGrid) {
+            final rowCount = (gamesForTeam.length / 2).ceil();
+            for (var row = 0; row < rowCount; row++) {
+              final firstIndex = row * 2;
+              final secondIndex = firstIndex + 1;
+              entries.add(
+                GroupEventMatchBoardRowEntry(
+                  roundId: round.id,
+                  match1: gamesForTeam[firstIndex],
+                  match2: secondIndex < gamesForTeam.length
+                      ? gamesForTeam[secondIndex]
+                      : null,
+                  isNamedMatch: named,
+                  isFirstInMatch: row == 0,
+                  isLastInMatch: row == rowCount - 1,
+                ),
+              );
+            }
+          } else {
+            for (var i = 0; i < gamesForTeam.length; i++) {
+              entries.add(
+                GroupEventMatchBoardRowEntry(
+                  roundId: round.id,
+                  match1: gamesForTeam[i],
+                  isNamedMatch: named,
+                  isFirstInMatch: i == 0,
+                  isLastInMatch: i == gamesForTeam.length - 1,
+                ),
+              );
+            }
+          }
+        }
+      }
+
+      return GroupEventFlattenedLayout(
+        isLoading: false,
+        isSearchMode: isSearchMode,
+        entries: entries,
+        roundHeaderIndices: roundHeaderIndices,
+        orderedGames: orderedGames,
+        liveBatchKeyByGameId: liveBatchKeyByGameId,
+      );
+    });

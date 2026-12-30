@@ -16,18 +16,21 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/screenshot_share_nudge.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Builds the bar over the card. [ground] is what the page scrolls under and
-/// [solid] says when it has.
+/// [solid] notifies when it has without rebuilding the card body.
 typedef PerformanceBarBuilder =
     Widget Function(
       BuildContext context, {
       required Color ground,
-      required bool solid,
+      required ValueListenable<bool> solid,
       required String? eventTitle,
+      required bool reserveEventLine,
+      required bool reserveShareSlot,
       required Future<void> Function()? onShare,
     });
 
@@ -39,6 +42,8 @@ class PerformanceCard extends HookConsumerWidget {
     required this.eventKey,
     required this.tell,
     this.tellPart,
+    this.storyKey,
+    this.partStoryKey,
     required this.tab,
     required this.actions,
     required this.initials,
@@ -55,6 +60,8 @@ class PerformanceCard extends HookConsumerWidget {
     this.photoFile,
     this.estimate = false,
     this.nudge = false,
+    this.activePage,
+    this.pageIndex,
     this.scrollController,
   });
 
@@ -65,6 +72,11 @@ class PerformanceCard extends HookConsumerWidget {
   /// The same for the one time control the reader has picked, else null. The
   /// result, the stage and the place stay the whole event's.
   final PerformanceStory Function(PerformanceEvent? event)? tellPart;
+
+  /// Structural keys for memoizing [PerformanceStory] instances across
+  /// rebuilds that do not change the underlying player/game data.
+  final Object? storyKey;
+  final Object? partStoryKey;
 
   /// The open tab, shared by all the cards that are swiped through.
   final ValueNotifier<PerformanceTab?> tab;
@@ -101,6 +113,11 @@ class PerformanceCard extends HookConsumerWidget {
 
   /// Whether a screenshot of this card offers its picture.
   final bool nudge;
+
+  /// Optional active page notifier from [ScoreCardScreen] so screenshot nudge
+  /// activation updates on swipe without rebuilding [PerformanceCard].
+  final ValueListenable<int>? activePage;
+  final int? pageIndex;
   final ScrollController? scrollController;
 
   @override
@@ -117,8 +134,12 @@ class PerformanceCard extends HookConsumerWidget {
                 (maybeLoading &&
                     (eventKey.isEmpty || !(read.hasValue || read.hasError)))));
 
-    final whole = tell(event);
-    final story = tellPart?.call(event) ?? whole;
+    final whole = useMemoized(() => tell(event), [event, storyKey ?? tell]);
+    final story = useMemoized(() => tellPart?.call(event) ?? whole, [
+      event,
+      whole,
+      tellPart == null ? null : (partStoryKey ?? tellPart),
+    ]);
     bool isWhole(PerformanceTab tab) =>
         tab == PerformanceTab.stage || tab == PerformanceTab.place;
     PerformanceStory of(PerformanceTab tab) => isWhole(tab) ? whole : story;
@@ -128,27 +149,30 @@ class PerformanceCard extends HookConsumerWidget {
     ];
     final own = useScrollController();
     final controller = scrollController ?? own;
-    final solid = useState(false);
+    final solid = useMemoized(() => ValueNotifier<bool>(false));
+    useEffect(() => solid.dispose, [solid]);
     useEffect(() {
       void follow() {
-        if (!controller.hasClients) return;
-        solid.value = controller.positions.last.pixels > 24.sp;
+        if (!controller.hasClients || controller.positions.isEmpty) return;
+        final next = controller.positions.last.pixels > 24.sp;
+        if (solid.value != next) solid.value = next;
       }
 
       controller.addListener(follow);
       return () => controller.removeListener(follow);
-    }, [controller]);
+    }, [controller, solid]);
 
     final hero = useMemoized(GlobalKey.new);
     final chosen = useValueListenable(tab);
     final open = tabs.contains(chosen) ? chosen! : tabs.first;
-    final shown = useState<String?>(null);
+    final shown = useRef<String?>(null);
     void select(PerformanceTab next) {
       tab.value = next;
       // The new tab starts at its own top, right under the tabs.
       final height = hero.currentContext?.size?.height;
       if (height != null &&
           controller.hasClients &&
+          controller.positions.isNotEmpty &&
           controller.positions.last.pixels > height) {
         controller.jumpTo(height);
       }
@@ -208,14 +232,19 @@ class PerformanceCard extends HookConsumerWidget {
             top: 0,
             child: PerformanceGlow(tone: tone, controller: controller),
           ),
-          CustomScrollView(
-            controller: controller,
-            slivers: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final availableWidth = constraints.maxWidth;
+              return CustomScrollView(
+                controller: controller,
+                slivers: [
               bar(
                 context,
                 ground: ground,
-                solid: solid.value,
+                solid: solid,
                 eventTitle: title,
+                reserveEventLine: waiting,
+                reserveShareSlot: waiting,
                 onShare: canShare ? share : null,
               ),
               SliverToBoxAdapter(
@@ -238,12 +267,19 @@ class PerformanceCard extends HookConsumerWidget {
                   ),
                 ),
               ),
-              if (waiting)
+              if (waiting) ...[
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: PerformanceTabsPlaceholderHeader(
+                    extent: PerformanceTabsHeader.extentFor(context),
+                    under: ground,
+                  ),
+                ),
                 const SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(child: CircularProgressIndicator()),
-                )
-              else if (whole.games.isEmpty)
+                ),
+              ] else if (whole.games.isEmpty)
                 SliverToBoxAdapter(
                   child: _NoGames(
                     actions: doing,
@@ -290,12 +326,11 @@ class PerformanceCard extends HookConsumerWidget {
                     SliverToBoxAdapter(child: PerformanceLinks(actions: doing)),
                   ],
                   PerformanceTab.place => [
-                    SliverToBoxAdapter(
-                      child: PerformancePath(
-                        story: whole,
-                        actions: doing,
-                        now: now,
-                      ),
+                    PerformancePath(
+                      story: whole,
+                      actions: doing,
+                      now: now,
+                      availableWidth: availableWidth,
                     ),
                   ],
                   PerformanceTab.stage => [
@@ -311,13 +346,15 @@ class PerformanceCard extends HookConsumerWidget {
                     PerformanceShelf(
                       story: story,
                       actions: doing,
-                      shown: shown.value,
+                      initialShown: shown.value,
                       onShow: (id) => shown.value = id,
                     ),
                   ],
                   PerformanceTab.performance => [
-                    SliverToBoxAdapter(
-                      child: PerformanceTowerView(story: story, actions: doing),
+                    PerformanceTowerView(
+                      story: story,
+                      actions: doing,
+                      availableWidth: availableWidth,
                     ),
                   ],
                 },
@@ -328,18 +365,32 @@ class PerformanceCard extends HookConsumerWidget {
                 ),
               ),
             ],
+              );
+            },
           ),
         ],
       ),
     );
 
+    final scrollHost = scrollController != null
+        ? card
+        : PrimaryScrollController(controller: own, child: card);
+    if (activePage != null && pageIndex != null) {
+      return ValueListenableBuilder<int>(
+        valueListenable: activePage!,
+        builder: (context, current, child) => ScreenshotShareNudge(
+          enabled: nudge && canShare && current == pageIndex,
+          onShare: share,
+          child: child!,
+        ),
+        child: scrollHost,
+      );
+    }
     return ScreenshotShareNudge(
       enabled: nudge && canShare,
       onShare: share,
       // A tap on the status bar scrolls this page, not the one beside it.
-      child: scrollController != null
-          ? card
-          : PrimaryScrollController(controller: own, child: card),
+      child: scrollHost,
     );
   }
 }

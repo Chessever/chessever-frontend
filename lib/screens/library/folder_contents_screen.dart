@@ -149,9 +149,12 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
     final currentScroll = _scrollController.offset;
     // Trigger load more when within 200px of the bottom.
     if (currentScroll >= maxScroll - 200) {
-      ref
-          .read(bookGamesPaginatedProvider(_currentPaginationKey).notifier)
-          .loadMore();
+      final key = _currentPaginationKey;
+      final bookState = ref.read(bookGamesPaginatedProvider(key)).valueOrNull;
+      if (bookState == null || !bookState.hasMore || bookState.isLoadingMore) {
+        return;
+      }
+      ref.read(bookGamesPaginatedProvider(key).notifier).loadMore();
     }
   }
 
@@ -300,7 +303,6 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
     } catch (e, st) {
       talker.handle(e, st);
       if (!mounted) return;
-      _removingIds.remove(analysis.id);
       showAppSnack(
         context,
         userFacingError(
@@ -309,6 +311,8 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
         ),
         tone: AppSnackTone.danger,
       );
+    } finally {
+      _removingIds.remove(analysis.id);
     }
   }
 
@@ -618,6 +622,13 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
     final childFolders = ref.watch(
       childLibraryFoldersProvider(widget.folder.id),
     );
+    final liveTagCounts = _isDatabase
+        ? ref.watch(folderTagCountsProvider(_tagCountsKey)).valueOrNull
+        : null;
+    if (liveTagCounts != null) {
+      _lastTagCounts = liveTagCounts;
+    }
+    final folderTagCounts = liveTagCounts ?? _lastTagCounts;
     if (bookState != null) {
       _searchable = !_isEmptyFolder(bookState, childFolders, filterState);
     }
@@ -693,7 +704,13 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
                   Expanded(
                     child: ScrollChromeRegion(
                       controller: _chrome,
-                      child: _buildSavedGames(bookAsync, query),
+                      child: _buildSavedGames(
+                        bookAsync,
+                        query,
+                        filterState: filterState,
+                        childFolders: childFolders,
+                        folderTagCounts: folderTagCounts,
+                      ),
                     ),
                   ),
                 ],
@@ -807,7 +824,11 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
   /// The top of the list: on a database, how many games it holds (or how
   /// many match the search and filters), and its tag filters, which stay
   /// with the list while it is searched.
-  Widget _buildListHead(AsyncValue<PaginatedBookState> bookAsync) {
+  Widget _buildListHead(
+    AsyncValue<PaginatedBookState> bookAsync, {
+    required FolderFilterState filterState,
+    required Map<String, int> folderTagCounts,
+  }) {
     if (!_isDatabase) return SizedBox(height: 8.h);
     final totalCount = bookAsync.valueOrNull?.totalCount;
     return Column(
@@ -830,22 +851,18 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
               ),
             ),
           ),
-        _buildTagQuickFilters(),
+        _buildTagQuickFilters(
+          selectedTags: filterState.selectedTags,
+          counts: folderTagCounts,
+        ),
       ],
     );
   }
 
-  Widget _buildTagQuickFilters() {
-    final selectedTags = ref
-        .watch(folderFilterProvider(_folderFilterKey))
-        .selectedTags;
-    final liveCounts = ref
-        .watch(folderTagCountsProvider(_tagCountsKey))
-        .valueOrNull;
-    if (liveCounts != null) {
-      _lastTagCounts = liveCounts;
-    }
-    final counts = liveCounts ?? _lastTagCounts;
+  Widget _buildTagQuickFilters({
+    required Set<String> selectedTags,
+    required Map<String, int> counts,
+  }) {
     if (counts.isEmpty && selectedTags.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -929,13 +946,11 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
 
   Widget _buildSavedGames(
     AsyncValue<PaginatedBookState> bookAsync,
-    String query,
-  ) {
-    // Watch child folders (child nodes)
-    final childFolders = ref.watch(
-      childLibraryFoldersProvider(widget.folder.id),
-    );
-
+    String query, {
+    required FolderFilterState filterState,
+    required List<LibraryFolder> childFolders,
+    required Map<String, int> folderTagCounts,
+  }) {
     return RefreshIndicator(
       onRefresh: () async {
         HapticFeedbackService.medium();
@@ -948,11 +963,10 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
           // Search, structured filter, and sort all run SERVER-SIDE
           // (library_repository.getSavedAnalysesPaginated over the denormalized
           // columns), so this page is already the final, ordered slice for the
-          // WHOLE folder — no client-side filtering/sorting here.
+          // WHOLE folder - no client-side filtering/sorting here.
           final filteredAnalyses = _isDatabase
               ? bookState.games
               : const <SavedAnalysis>[];
-          final filterState = ref.watch(folderFilterProvider(_folderFilterKey));
           final hasActiveFilters = filterState.filter.hasActiveFilters;
           final hasActiveTag = filterState.selectedTags.isNotEmpty;
 
@@ -969,7 +983,11 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
           if (filteredAnalyses.isEmpty &&
               filteredFolders.isEmpty &&
               (query.isNotEmpty || hasActiveFilters || hasActiveTag)) {
-            return _buildEmptySearchState(bookAsync, filterState);
+            return _buildEmptySearchState(
+              bookAsync,
+              filterState,
+              folderTagCounts: folderTagCounts,
+            );
           }
 
           // Filtering/sorting is server-side now, so the loading tail works
@@ -985,12 +1003,6 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
               (showLoadingTail ? 1 : 0) +
               1;
 
-          // Folder-wide tag → game-count map. Captured here so each card can
-          // sort its chips so the dominant tag in the database renders first.
-          final folderTagCounts =
-              ref.watch(folderTagCountsProvider(_tagCountsKey)).valueOrNull ??
-              _lastTagCounts;
-
           return ListView.builder(
             controller: _scrollController,
             padding: EdgeInsets.zero,
@@ -1000,7 +1012,11 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
               if (rawIndex == 0) {
                 return Padding(
                   padding: EdgeInsets.only(bottom: 8.h),
-                  child: _buildListHead(bookAsync),
+                  child: _buildListHead(
+                    bookAsync,
+                    filterState: filterState,
+                    folderTagCounts: folderTagCounts,
+                  ),
                 );
               }
               // Last. Clear of the floating search button; the room gives
@@ -1152,8 +1168,9 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
   /// the count and the tags (still there to turn off), with the way back.
   Widget _buildEmptySearchState(
     AsyncValue<PaginatedBookState> bookAsync,
-    FolderFilterState filterState,
-  ) {
+    FolderFilterState filterState, {
+    required Map<String, int> folderTagCounts,
+  }) {
     final filtered =
         filterState.filter.hasActiveFilters ||
         filterState.selectedTags.isNotEmpty;
@@ -1161,7 +1178,11 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
       padding: EdgeInsets.zero,
       physics: const AlwaysScrollableScrollPhysics(),
       children: [
-        _buildListHead(bookAsync),
+        _buildListHead(
+          bookAsync,
+          filterState: filterState,
+          folderTagCounts: folderTagCounts,
+        ),
         SearchNoMatches(
           query: filterState.searchQuery,
           subject: _isDatabase ? 'games' : 'folders',

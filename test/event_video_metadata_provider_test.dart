@@ -73,7 +73,7 @@ class _GamesTab {
   final ProviderContainer container;
 
   void shows(EventVideoKey round, {bool picked = false}) =>
-      container.read(_scope.notifier).state = (
+      container.read(_scope.notifier).state = TournamentStreamScope(
         place: (
           combined: false,
           tourId: round.tourId,
