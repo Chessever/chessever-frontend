@@ -139,18 +139,24 @@ class EventViewShell extends StatefulWidget {
 class _EventViewPageScope extends InheritedWidget {
   const _EventViewPageScope({
     required this.underSearchButton,
+    required this.underButtonAbove,
     required super.child,
   });
 
   final bool underSearchButton;
 
+  /// [EventViewSearch.buttonAbove] stands over the search button.
+  final bool underButtonAbove;
+
   @override
   bool updateShouldNotify(_EventViewPageScope oldWidget) =>
-      oldWidget.underSearchButton != underSearchButton;
+      oldWidget.underSearchButton != underSearchButton ||
+      oldWidget.underButtonAbove != underButtonAbove;
 }
 
 /// The room a list in an [EventViewShell] page leaves after its last row so
-/// the floating search button never covers it: put it last in the list.
+/// the floating search button (and [EventViewSearch.buttonAbove] over it)
+/// never covers it: put it last in the list.
 ///
 /// It gives way with the button as the search opens, on the search mode's
 /// own timeline, and grows back as it closes: a list read to its very end
@@ -160,9 +166,6 @@ class _EventViewPageScope extends InheritedWidget {
 class EventViewSearchButtonGap extends StatelessWidget {
   const EventViewSearchButtonGap({super.key});
 
-  /// Its height while the button floats over the list.
-  static double get extent => InkFabStack.extent();
-
   @override
   Widget build(BuildContext context) {
     final page = context
@@ -171,7 +174,9 @@ class EventViewSearchButtonGap extends StatelessWidget {
     if (page == null || !page.underSearchButton || scope == null) {
       return const SizedBox.shrink();
     }
-    return SearchModeListEnd(buttons: extent);
+    return SearchModeListEnd(
+      buttons: InkFabStack.extent(regularAbove: page.underButtonAbove ? 1 : 0),
+    );
   }
 }
 
@@ -202,6 +207,7 @@ class EventViewSearch {
     this.label = 'Search',
     this.tabs,
     this.badgeCount = 0,
+    this.buttonAbove,
   });
 
   /// The search's state, created and disposed by the page. Null lets the
@@ -255,6 +261,11 @@ class EventViewSearch {
   /// on the search button's shoulder, so a list still narrowed says so
   /// while the search is closed.
   final int badgeCount;
+
+  /// A second full-size floating button (an [InkFab]) stacked over the
+  /// search one, or null while the page has none to offer. The lists end
+  /// clear of both ([EventViewSearchButtonGap]).
+  final Widget? buttonAbove;
 }
 
 /// [list], a list searched in place, with the Games lists' quiet "still
@@ -762,6 +773,7 @@ class _EventViewShellState extends State<EventViewShell>
       child: _EventViewPageScope(
         // Its list ends clear of the button ([EventViewSearchButtonGap]).
         underSearchButton: _searchable && _searchesTab(index),
+        underButtonAbove: widget.search?.buttonAbove != null,
         child: Builder(
           builder: (context) => widget.pageBuilder(context, index),
         ),
@@ -776,6 +788,7 @@ class _EventViewShellState extends State<EventViewShell>
     if (!_searchesTab(_selected)) return const SizedBox.shrink();
     return InkFabStack(
       children: [
+        ?search.buttonAbove,
         SearchInkFab(
           key: const ValueKey('event_view_search_fab'),
           label: search.label,

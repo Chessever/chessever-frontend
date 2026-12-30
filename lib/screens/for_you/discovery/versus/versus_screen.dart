@@ -18,6 +18,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/hub_tile.dart' show hubGutter;
+import 'package:chessever2/widgets/ink_fab.dart' show InkFab;
 import 'package:chessever2/widgets/quick_list_toggles.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_dialog.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
@@ -37,21 +38,23 @@ class VersusScreen extends ConsumerStatefulWidget {
   /// Opens on [featured] already picked, or on two empty sides.
   static Future<void> open(BuildContext context, {VersusPair? featured}) {
     HapticFeedbackService.cardTap();
-    final screen = VersusScreen(featured: featured);
-    return Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => featured == null
-            ? screen
-            : ProviderScope(
-                overrides: [
-                  versusSideProvider(0).overrideWith((ref) => featured.a),
-                  versusSideProvider(1).overrideWith((ref) => featured.b),
-                ],
-                child: screen,
-              ),
-      ),
-    );
+    return Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => page(featured: featured)));
   }
+
+  /// The page with a matchup, filters and search of its own, so every visit
+  /// starts clean: one opened while the last is still sliding away, or from
+  /// a link over a Head to Head already open, shares nothing with it.
+  static Widget page({VersusPair? featured}) => ProviderScope(
+    overrides: [
+      versusSideProvider(0).overrideWith((ref) => featured?.a),
+      versusSideProvider(1).overrideWith((ref) => featured?.b),
+      versusFilterProvider.overrideWith((ref) => GameFilter()),
+      versusQueryProvider.overrideWith((ref) => ''),
+    ],
+    child: VersusScreen(featured: featured),
+  );
 
   @override
   ConsumerState<VersusScreen> createState() => _VersusScreenState();
@@ -87,9 +90,22 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
     ref.read(versusFilterProvider.notifier).state = result;
   }
 
+  /// Back to two empty sides, with nothing filtered or searched. Discovery's
+  /// matchup goes too: it only fills the sides as the page opens.
+  void _reset() {
+    _search.close();
+    for (final slot in const [0, 1]) {
+      ref.read(versusSideProvider(slot).notifier).state = null;
+    }
+    ref.read(versusFilterProvider.notifier).state = GameFilter();
+    ref.read(versusQueryProvider.notifier).state = '';
+  }
+
   @override
   Widget build(BuildContext context) {
     final filter = ref.watch(versusFilterProvider);
+    final a = ref.watch(versusSideProvider(0));
+    final b = ref.watch(versusSideProvider(1));
     ref.watch(versusPickerPlayersProvider);
     return EventViewShell(
       title: 'Head to Head',
@@ -109,6 +125,16 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
             ref.read(versusQueryProvider.notifier).state = value.trim(),
         onFilters: _showFilters,
         onClose: () => ref.read(versusQueryProvider.notifier).state = '',
+        buttonAbove: a == null && b == null
+            ? null
+            : InkFab(
+                key: const ValueKey('versus_reset'),
+                label: 'Reset Head to Head',
+                haptic: HapticFeedbackService.selection,
+                glyph: (color, size) =>
+                    Icon(Icons.restart_alt_rounded, size: size, color: color),
+                onTap: _reset,
+              ),
       ),
       actions: [
         // Every Games list's own board-view button, as on Reports.
@@ -340,7 +366,7 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
         ),
       ),
     );
-    // Room under the last card for the floating search button.
+    // Room under the last card for the floating buttons.
     slivers.add(const SliverToBoxAdapter(child: EventViewSearchButtonGap()));
 
     return RefreshIndicator(

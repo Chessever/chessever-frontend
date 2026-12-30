@@ -8,6 +8,7 @@ import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.da
 import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -100,6 +101,94 @@ void main() {
     await tester.pumpWidget(pairScreen(premium: true));
     await tester.pump();
     expect(find.byKey(const ValueKey('versus_locked')), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 30));
+  });
+
+  testWidgets('Reset empties the page, and each visit starts clean', (
+    tester,
+  ) async {
+    late BuildContext home;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          versusPickerPlayersProvider.overrideWith((ref) async => const []),
+          playerPhotoProvider.overrideWith((ref, fideId) async => null),
+          versusResultProvider.overrideWith(
+            (ref, pair) async => VersusResult.broadcast(pair, const []),
+          ),
+          featureAccessStateProvider.overrideWithValue(
+            SubscriptionState(isSubscribed: true),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              home = context;
+              return const SizedBox();
+            },
+          ),
+        ),
+      ),
+    );
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    final reset = find.byKey(const ValueKey('versus_reset'));
+    ProviderContainer visit() => ProviderScope.containerOf(
+      tester.element(find.byKey(const ValueKey('versus_slot_a'))),
+    );
+    void narrow() {
+      visit().read(versusFilterProvider.notifier).state = GameFilter(
+        color: GameColorFilter.white,
+      );
+      visit().read(versusQueryProvider.notifier).state = 'london';
+    }
+
+    void expectClean() {
+      expect(visit().read(versusSideProvider(0)), isNull);
+      expect(visit().read(versusSideProvider(1)), isNull);
+      expect(visit().read(versusFilterProvider).activeFilterCount, 0);
+      expect(visit().read(versusQueryProvider), '');
+      expect(reset, findsNothing);
+    }
+
+    // Discovery's matchup does not come back after Reset.
+    VersusScreen.open(home, featured: carlsenCaruana);
+    await settle();
+    expect(visit().read(versusSideProvider(0)), carlsenCaruana.a);
+    narrow();
+    await settle();
+    await tester.tap(reset);
+    await settle();
+    expectClean();
+
+    // One side is enough to offer it. A page opened over Head to Head (a
+    // game) leaves the matchup as it was; leaving Head to Head does not.
+    visit().read(versusSideProvider(1).notifier).state = carlsenCaruana.b;
+    narrow();
+    await settle();
+    expect(reset.hitTestable(), findsOneWidget);
+    Navigator.of(home).push(
+      MaterialPageRoute<void>(builder: (_) => const Scaffold()),
+    );
+    await settle();
+    Navigator.of(home).pop();
+    await settle();
+    expect(visit().read(versusSideProvider(1)), carlsenCaruana.b);
+    expect(visit().read(versusQueryProvider), 'london');
+    Navigator.of(home).pop();
+    // Opened again while the last visit is still sliding away.
+    await tester.pump();
+    VersusScreen.open(home);
+    await settle();
+    expectClean();
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 30));
   });

@@ -191,7 +191,7 @@ Future<bool> openAppDestination(
             push(const SearchTabScreen(), routeName: searchRouteName);
         }
       case AppDestinationKind.versus:
-        push(const VersusScreen());
+        push(VersusScreen.page());
       case AppDestinationKind.countrymen:
         final country = destination.query['country'];
         if (country != null && !CountrymenTabScreen.preselect(ref, country)) {

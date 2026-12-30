@@ -411,7 +411,7 @@ void main() {
     expect(await open('/app/my-prep?tab=games'), isTrue);
     expect((opened.last as MyPrepHomeScreen).isMyGames, isTrue);
     expect(await open('/app/versus/countries'), isTrue);
-    expect(opened.last, isA<VersusScreen>());
+    expect((opened.last as ProviderScope).child, isA<VersusScreen>());
     expect(await open('/app/likes/about'), isTrue);
     expect(
       ((opened.last as ProviderScope).child as LikesScreen).showAbout,

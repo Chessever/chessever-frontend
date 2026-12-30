@@ -47,6 +47,7 @@ class InkFab extends StatefulWidget {
     this.size = InkFabSize.regular,
     this.on,
     this.badgeCount = 0,
+    this.haptic = HapticFeedbackService.buttonPress,
   }) : _discKey = null,
        _glyphKey = null,
        _discHidden = false,
@@ -65,7 +66,8 @@ class InkFab extends StatefulWidget {
     required Animation<double> this._badgeOpacity,
     this.badgeCount = 0,
   }) : size = InkFabSize.regular,
-       on = null;
+       on = null,
+       haptic = HapticFeedbackService.buttonPress;
 
   /// The glyph's size, as a share of the disc.
   static const double glyphFraction = 0.42;
@@ -82,6 +84,9 @@ class InkFab extends StatefulWidget {
   /// A count (applied filters) on the button's shoulder; hidden at 0.
   final int badgeCount;
 
+  /// What the finger feels as it taps.
+  final Future<void> Function() haptic;
+
   final GlobalKey? _discKey;
   final GlobalKey? _glyphKey;
   final bool _discHidden;
@@ -95,7 +100,7 @@ class _InkFabState extends State<InkFab> {
   void _activate() {
     final tap = widget.onTap;
     if (tap == null) return;
-    HapticFeedbackService.buttonPress();
+    widget.haptic();
     tap();
   }
 
