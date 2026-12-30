@@ -148,10 +148,15 @@ class StoryEvent {
     required this.places,
     required this.leaderScore,
     this.nextRound,
+    this.decidedLater = false,
   });
 
   final String id;
   final String name;
+
+  /// A knockout or playoff settles the title after this stage: first place
+  /// here won the stage, not the event.
+  final bool decidedLater;
 
   /// By FIDE ID: the published place, score and rating change.
   final Map<int, ({int rank, double score, int played, int? ratingChange})>
@@ -368,6 +373,8 @@ String shortEventName(String full) {
       .replaceAll(RegExp(r'\s*\([^)]*\d{4}[^)]*\)'), ' ')
       .replaceAll(RegExp('\\b($months)\\s+\\d{1,2}(,)?\\b'), ' ')
       .replaceAll(RegExp(r'\b(19|20)\d\d(\s*[/–-]\s*\d{2,4})?\b'), ' ')
+      // The day and month a club event keeps after its year: "08/08/2026".
+      .replaceAll(RegExp(r'\b\d{1,2}[./]\d{1,2}[./]?(?=\s|$)'), ' ')
       .replaceFirst(RegExp(r'^\s*FIDE\s+'), '')
       .replaceAll(RegExp(r'\s+'), ' ')
       .replaceAllMapped(RegExp(r' ([:,])'), (match) => match[1]!)
@@ -437,8 +444,11 @@ List<StoryLine> storyLines({
   final last = played.last;
   final lastDay = last.day;
   final ago = lastDay == null ? 9999 : _daysAgo(lastDay, now);
+  // The line itself says "today": the event says more under it.
   final lastPlayed = lastDay == null
       ? null
+      : ago <= 1 && last.eventName.isNotEmpty
+      ? last.eventName
       : 'Last played ${switch (ago) {
           0 => 'today',
           1 => 'yesterday',
@@ -498,10 +508,10 @@ List<StoryLine> storyLines({
     } else if (place.rank <= 10 && ago <= 14) {
       add(
         _withEvent(
-          (e) => place.rank == 1
+          (e) => place.rank == 1 && !event.decidedLater
               ? (e == null ? 'Finished 1st' : 'Won $e')
               : 'Finished ${storyPlace(place.rank)}${e == null ? '' : ' in $e'}',
-          event.name,
+          event.decidedLater ? '${event.name}, first stage' : event.name,
           weight: (place.rank <= 3 ? 98 : 84) - ago * 3 - place.rank,
           next: false,
           past: switch (ago) {
@@ -634,6 +644,15 @@ List<StoryLine> storyLines({
   return lines;
 }
 
+/// One event, whose knockout is a section of its own: "…-blitz-open" and
+/// "…-blitz-open-knockout".
+bool _sameEvent(StoryGame game, StoryGame last) {
+  if (game.game.tourId == last.game.tourId) return true;
+  final section = game.game.tourSlug ?? '';
+  return section.isNotEmpty &&
+      (last.game.tourSlug ?? '').startsWith('$section-');
+}
+
 /// The scores on a card: the whole day when they played a series today,
 /// otherwise their last games.
 List<StoryGame> storyCardGames(List<StoryGame> games, DateTime now) {
@@ -645,7 +664,7 @@ List<StoryGame> storyCardGames(List<StoryGame> games, DateTime now) {
   final last = shown.last;
   final day = [
     for (final game in shown)
-      if (game.day == last.day && game.game.tourId == last.game.tourId) game,
+      if (game.day == last.day && _sameEvent(game, last)) game,
   ];
   final series =
       day.length >= 4 && last.day != null && _daysAgo(last.day!, now) <= 1;
@@ -670,8 +689,7 @@ List<FavoriteStory> buildFavoriteStories({
   final told =
       <({StoryPlayer player, List<StoryLine> lines, List<StoryGame> games})>[];
   for (final player in players) {
-    final games = [...?gamesByPlayer[player.fideId]]
-      ..sort((a, b) => _order(a).compareTo(_order(b)));
+    final games = _inOrder(gamesByPlayer[player.fideId] ?? const []);
     final last = games.where((g) => g.result != null).lastOrNull;
     told.add((
       player: player,
@@ -734,10 +752,50 @@ List<FavoriteStory> buildFavoriteStories({
   return stories;
 }
 
-int _order(StoryGame game) =>
-    (game.game.lastMoveTime ?? game.game.gameDay ?? game.game.dateStart)
-        ?.millisecondsSinceEpoch ??
-    0;
+/// Oldest first. A game whose feed never sent the time of its last move
+/// carries only its day; it goes where its round belongs, after round 3 and
+/// before round 5.
+List<StoryGame> _inOrder(List<StoryGame> games) {
+  int at(DateTime? time) => time?.millisecondsSinceEpoch ?? 0;
+  int? moved(StoryGame game) {
+    final time = game.game.lastMoveTime;
+    return time == null ||
+            time == game.game.gameDay ||
+            time == game.game.dateStart
+        ? null
+        : at(time);
+  }
+
+  final round = RegExp(r'^(.*?)(\d+)$');
+  int order(StoryGame game) {
+    final known = moved(game);
+    if (known != null) return known;
+    final own = round.firstMatch(game.game.roundSlug ?? '');
+    int? before, after;
+    var under = -1, over = 1 << 30;
+    if (own != null) {
+      final number = int.parse(own[2]!);
+      for (final other in games) {
+        final time = moved(other);
+        if (time == null || other.game.tourId != game.game.tourId) continue;
+        final match = round.firstMatch(other.game.roundSlug ?? '');
+        if (match == null || match[1] != own[1]) continue;
+        final n = int.parse(match[2]!);
+        if (n < number && n > under) {
+          under = n;
+          before = time + number - n;
+        } else if (n > number && n < over) {
+          over = n;
+          after = time - (n - number);
+        }
+      }
+    }
+    return before ?? after ?? at(game.game.gameDay ?? game.game.dateStart);
+  }
+
+  final times = {for (final game in games) game: order(game)};
+  return [...games]..sort((a, b) => times[a]!.compareTo(times[b]!));
+}
 
 /// Who to follow next: people who have just played the reader's players.
 List<StorySuggestion> buildStorySuggestions({
@@ -796,8 +854,11 @@ List<StorySuggestion> buildStorySuggestions({
               '$verb your ${mine.inSentence} '
               '${isLive ? 'now' : _when(day!, now)}',
           standing: rank == 1 && event != null && event.name.length <= 18
-              ? '${event.nextRound == null ? 'Won' : 'Leads'} '
-                    '${eventInSentence(event.name)}'
+              ? event.nextRound != null
+                    ? 'Leads ${eventInSentence(event.name)}'
+                    : event.decidedLater
+                    ? null
+                    : 'Won ${eventInSentence(event.name)}'
               : null,
           via: game,
           mine: mine,
