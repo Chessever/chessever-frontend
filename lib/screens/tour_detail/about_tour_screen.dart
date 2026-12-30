@@ -1,9 +1,12 @@
+import 'package:chessever2/repository/supabase/event_hub/event_rules_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/collections/collection_bindings.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
 import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
+import 'package:chessever2/screens/tour_detail/about/event_plan.dart'
+    show clockInWords;
 import 'package:chessever2/screens/tour_detail/about/event_story.dart'
     show EventMoment;
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart'
@@ -297,6 +300,22 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
                 )
               : null);
 
+    final format = [
+      for (final model
+          in tourDetailAsync.valueOrNull?.tours ?? const <TourModel>[])
+        if (model.tour.id == aboutModel.id) model.tour.info.format?.trim() ?? '',
+    ].firstOrNull ?? '';
+    final rules = isSkeleton
+        ? null
+        : ref
+              .watch(
+                eventRulesProvider((
+                  event: aboutModel.groupBroadcastId,
+                  tour: aboutModel.id,
+                )),
+              )
+              .valueOrNull;
+
     var ratedPlayers = aboutModel.players
         .where((p) => p.rating != null)
         .toList();
@@ -387,9 +406,16 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
                           ),
                           SizedBox(height: 12),
                         ],
+                        if (format.isNotEmpty) ...[
+                          TournamentAboutField(
+                            title: 'Format',
+                            description: format,
+                          ),
+                          SizedBox(height: 12.h),
+                        ],
                         TournamentAboutField(
                           title: 'Time Control',
-                          description: aboutModel.timeControl,
+                          description: clockInWords(aboutModel.timeControl),
                         ),
                         SizedBox(height: 12.h),
                         TournamentAboutField(
@@ -402,6 +428,13 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
                           flag: locationLeading,
                           description: locationDescription,
                         ),
+                        if (rules != null) ...[
+                          SizedBox(height: 12.h),
+                          TournamentAboutField(
+                            title: 'How it works',
+                            description: rules,
+                          ),
+                        ],
                         // The books the team bound to this event, each with
                         // its note, under "Book" or "Books" as they number;
                         // nothing at all for an event without.

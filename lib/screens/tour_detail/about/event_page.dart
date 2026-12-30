@@ -14,6 +14,7 @@ import 'package:chessever2/screens/tour_detail/about/boards_ground.dart';
 import 'package:chessever2/screens/tour_detail/about/event_days.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
 import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
+import 'package:chessever2/screens/tour_detail/about/event_plan_view.dart';
 import 'package:chessever2/screens/tour_detail/about/event_sheets.dart';
 import 'package:chessever2/screens/tour_detail/about/event_story.dart';
 import 'package:chessever2/screens/tour_detail/about/event_wall.dart';
@@ -261,7 +262,27 @@ class _EventPageState extends ConsumerState<EventPage>
     if (tour == null) return;
     HapticFeedbackService.cardTap();
     unawaited(
-      showEventDetails(context, tour: tour, players: _data.players.length),
+      showEventDetails(
+        context,
+        tour: tour,
+        players: _data.players.length,
+        plan: _data.plan,
+      ),
+    );
+  }
+
+  void _howItWorks() {
+    final tour = _data.tour;
+    final plan = _data.plan;
+    if (tour == null || plan == null) return;
+    HapticFeedbackService.cardTap();
+    unawaited(
+      showEventPlan(
+        context,
+        plan: plan,
+        event: tour.groupBroadcastId,
+        tour: tour.id,
+      ),
     );
   }
 
@@ -381,6 +402,15 @@ class _EventPageState extends ConsumerState<EventPage>
     action: action,
     foot: foot,
     clearCorner: clearCorner,
+    plan: switch (_data.plan) {
+      final plan? when !plan.isEmpty => EventPlanStrip(
+        plan: plan,
+        event: _data.tour?.groupBroadcastId,
+        tour: _data.tour?.id ?? '',
+        onTap: _howItWorks,
+      ),
+      _ => null,
+    },
   );
 
   Widget _slider({required List<String> labels, required String name}) => Row(

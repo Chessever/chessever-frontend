@@ -6,6 +6,7 @@ import 'package:chessever2/screens/head_to_head/player_ground.dart'
     show watchGround;
 import 'package:chessever2/screens/tour_detail/about/event_days.dart';
 import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
+import 'package:chessever2/screens/tour_detail/about/event_plan.dart';
 import 'package:chessever2/screens/tour_detail/about/event_words.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_story.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
@@ -23,8 +24,8 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// A sheet that grows with what is in it, up to most of the screen.
-class _Sheet extends StatelessWidget {
-  const _Sheet({required this.children});
+class EventSheet extends StatelessWidget {
+  const EventSheet({super.key, required this.children});
 
   final List<Widget> children;
 
@@ -53,18 +54,25 @@ Future<void> showEventDetails(
   BuildContext context, {
   required Tour tour,
   required int players,
+  EventPlan? plan,
 }) => showGlassModalBottomSheet<void>(
   context: context,
   useSafeArea: true,
   isScrollControlled: true,
-  builder: (_) => EventDetails(tour: tour, players: players),
+  builder: (_) => EventDetails(tour: tour, players: players, plan: plan),
 );
 
 class EventDetails extends ConsumerWidget {
-  const EventDetails({super.key, required this.tour, required this.players});
+  const EventDetails({
+    super.key,
+    required this.tour,
+    required this.players,
+    this.plan,
+  });
 
   final Tour tour;
   final int players;
+  final EventPlan? plan;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -118,7 +126,7 @@ class EventDetails extends ConsumerWidget {
       ),
     );
 
-    return _Sheet(
+    return EventSheet(
       children: [
         AspectRatio(
           aspectRatio: 2,
@@ -145,10 +153,14 @@ class EventDetails extends ConsumerWidget {
                 const SizedBox(height: 8),
               ],
               row('Players', words(players > 0 ? '$players' : 'Not known yet')),
-              if (tour.info.format?.trim() case final format?
-                  when format.isNotEmpty)
+              // The stages say more than the feed's own "Knockout".
+              if (plan != null && plan!.stages.length > 1
+                      ? plan!.summary
+                      : tour.info.format?.trim() ?? ''
+                  case final format when format.isNotEmpty)
                 row('Format', words(format)),
-              if (tour.info.tc?.trim() case final clock? when clock.isNotEmpty)
+              if (clockInWords(tour.info.tc) case final clock
+                  when clock.isNotEmpty)
                 row('Time control', words(clock)),
               if (tour.dateRangeFormatted case final dates
                   when dates.isNotEmpty)
@@ -225,7 +237,7 @@ Future<KnockoutDuel?> showWhoWentOut(
     context: context,
     useSafeArea: true,
     isScrollControlled: true,
-    builder: (context) => _Sheet(
+    builder: (context) => EventSheet(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),

@@ -56,6 +56,9 @@ int? _roundsIn(String? format) {
   return word < 0 ? int.tryParse(text) : word + 1;
 }
 
+/// The rounds a format names: 9 for "9-round Swiss".
+int? roundsSaid(String? format) => _roundsIn(format);
+
 final _roundRobin = RegExp(
   r'round\s*-?\s*robin|rond-?robin|berger|scheveningen',
   caseSensitive: false,

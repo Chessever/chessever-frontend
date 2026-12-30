@@ -345,12 +345,14 @@ class EventRail extends StatelessWidget {
     final count = labels.length - 1;
     final now = math.max(0, math.min((at + .02).floor(), count));
     if (count < 1) return const SizedBox.shrink();
+    // A round without a time has an empty label, which cannot be read out.
+    String said(int i) => labels[i].isEmpty ? '${i + 1}' : labels[i];
     return Semantics(
       slider: true,
       label: name,
-      value: labels[now],
-      increasedValue: labels[math.min(count, now + 1)],
-      decreasedValue: labels[math.max(0, now - 1)],
+      value: said(now),
+      increasedValue: said(math.min(count, now + 1)),
+      decreasedValue: said(math.max(0, now - 1)),
       onIncrease: () => onRelease(math.min(count, now + 1)),
       onDecrease: () => onRelease(math.max(0, now - 1)),
       child: ExcludeSemantics(
@@ -466,6 +468,7 @@ class EventPageFrame extends StatelessWidget {
     this.action,
     this.foot,
     this.clearCorner = false,
+    this.plan,
   });
 
   final String title;
@@ -482,6 +485,9 @@ class EventPageFrame extends StatelessWidget {
 
   /// The floating button of the event sits in the bottom right corner.
   final bool clearCorner;
+
+  /// How the event is played, under the words.
+  final Widget? plan;
 
   /// Below this the page scrolls instead of squeezing its picture.
   static double get leastHeight => sized(430);
@@ -546,6 +552,11 @@ class EventPageFrame extends StatelessWidget {
             ),
           ),
         ),
+        if (plan case final plan?)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: plan,
+          ),
         Expanded(child: ground),
         if (caption != null || action != null)
           SizedBox(
@@ -603,11 +614,14 @@ class EventPageFrame extends StatelessWidget {
     return MediaQuery.withClampedTextScaling(
       maxScaleFactor: 1.15,
       child: LayoutBuilder(
-        builder: (context, box) => box.maxHeight >= leastHeight
-            ? page
-            : SingleChildScrollView(
-                child: SizedBox(height: leastHeight, child: page),
-              ),
+        builder: (context, box) {
+          final least = leastHeight + (plan == null ? 0 : 74);
+          return box.maxHeight >= least
+              ? page
+              : SingleChildScrollView(
+                  child: SizedBox(height: least, child: page),
+                );
+        },
       ),
     );
   }

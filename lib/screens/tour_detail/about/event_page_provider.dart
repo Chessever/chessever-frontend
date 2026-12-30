@@ -3,8 +3,11 @@ import 'dart:math' as math;
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/repository/supabase/tour/tour_repository.dart'
+    show isDecidingStageOf;
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_event.dart';
+import 'package:chessever2/screens/tour_detail/about/event_plan.dart';
 import 'package:chessever2/screens/tour_detail/about/event_story.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_story.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
@@ -38,6 +41,7 @@ class EventPageData {
     this.hidden = false,
     this.ranked = false,
     this.qualifies = false,
+    this.plan,
   });
 
   const EventPageData.plain(this.tour)
@@ -54,7 +58,8 @@ class EventPageData {
       knockout = null,
       hidden = false,
       ranked = false,
-      qualifies = false;
+      qualifies = false,
+      plan = null;
 
   final Tour? tour;
   final EventMoment moment;
@@ -85,6 +90,9 @@ class EventPageData {
 
   /// First place leads into a knockout, not to the title.
   final bool qualifies;
+
+  /// How the event is played, stage by stage.
+  final EventPlan? plan;
 
   bool get over => moment == EventMoment.after;
 }
@@ -289,6 +297,45 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
       before != null ||
       startsAt != null && startsAt.add(kEventStartGrace).isAfter(now);
 
+  final others = [
+    for (final model in detail.tours)
+      if (!ids.contains(model.tour.id)) model.tour,
+  ];
+  final stageGames = StageGames.of(
+    roundsState.valueOrNull ?? const {},
+    tourNames: {for (final tour in tours) tour.id: tour.name},
+    now: now,
+  );
+  // A last day without a time is the whole of that day.
+  final end = tour.dates.lastOrNull;
+  final ended =
+      end != null &&
+      now.isAfter(
+        end.hour == 0 && end.minute == 0
+            ? end.add(const Duration(days: 1))
+            : end,
+      );
+  int gamesIn(String stage) => stageGames.settled(stage, ended: ended);
+  EventPlan plan({KnockoutStory? story, bool over = false}) => planOf(
+    tour: tour,
+    steps: steps,
+    progress: progress,
+    players: players.length,
+    over: over,
+    now: now,
+    knockout: knockout,
+    story: story,
+    before: [
+      for (final other in others)
+        if (isDecidingStageOf(tour.name, other.name)) other,
+    ],
+    later: [
+      for (final other in others)
+        if (isDecidingStageOf(other.name, tour.name)) other,
+    ],
+    games: stageGames,
+  );
+
   final scored = listed.any((player) => (player.score ?? 0) > 0);
   if (progress.reached == 0 && !scored) {
     if (players.isEmpty && !ahead) return EventPageData.plain(tour);
@@ -300,7 +347,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
       final bracket = ref.watch(knockoutBracketProvider);
       if (!bracket.hasValue && !bracket.hasError) return null;
       if (bracket.valueOrNull case final bracket?) {
-        story = KnockoutStory.of(bracket);
+        story = KnockoutStory.of(bracket, gamesIn: gamesIn);
       }
     }
     return EventPageData(
@@ -312,6 +359,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
       players: players,
       startsAt: startsAt,
       knockout: story,
+      plan: plan(story: story),
     );
   }
 
@@ -348,6 +396,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
     race: race,
     boards: boards,
     knockout: story,
+    plan: plan(story: story, over: over ?? finished),
     hidden: spoilers.enabled,
     ranked:
         tour.usesExternalStandings ||
@@ -365,7 +414,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
     final bracket = ref.watch(knockoutBracketProvider);
     if (!bracket.hasValue && !bracket.hasError) return null;
     final story = switch (bracket.valueOrNull) {
-      final bracket? => KnockoutStory.of(bracket),
+      final bracket? => KnockoutStory.of(bracket, gamesIn: gamesIn),
       null => null,
     };
     if (story != null) return page(story: story, over: story.over);

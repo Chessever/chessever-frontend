@@ -1,5 +1,7 @@
 import 'package:chessever2/screens/head_to_head/head_to_head_event.dart'
     show pointsText;
+import 'package:chessever2/screens/tour_detail/about/event_plan.dart'
+    show playersSaid;
 import 'package:chessever2/screens/tour_detail/about/event_story.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_story.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
@@ -71,13 +73,7 @@ String shapeText({
   required String? format,
   required bool knockout,
 }) {
-  final size = int.tryParse(
-    RegExp(
-          r'(\d+)\s*-?\s*players?\b',
-          caseSensitive: false,
-        ).firstMatch(format ?? '')?.group(1) ??
-        '',
-  );
+  final size = playersSaid(format);
   if (knockout) {
     return size == null
         ? 'A knockout, one winner.'
