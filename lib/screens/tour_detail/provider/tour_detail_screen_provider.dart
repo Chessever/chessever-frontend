@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:chessever2/repository/local_storage/tournament/tour_local_storage.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/repository/supabase/tour/tour_repository.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart'
     show visibleEventCategories;
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
@@ -20,6 +22,9 @@ import 'package:chessever2/screens/tour_detail/provider/event_section_visits.dar
 import 'package:chessever2/screens/tour_detail/provider/tour_category_ordering.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_selection_logic.dart';
+import 'package:chessever2/widgets/paywall/past_event_access.dart'
+    show isPastEventWindow;
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -116,18 +121,30 @@ class _TourDetailScreenNotifier
   Timer? _resultRefreshTimer;
   Timer? _aggregateRetryTimer;
 
+  /// Whether this is a real event kept up to date while it is on screen.
+  bool _followsEvent = false;
+  Timer? _liveCheckTimer;
+  DateTime? _lastCategoryCheck;
+  bool _checkingCategories = false;
+
+  /// Categories of this event the picker leaves out (an organizer's own
+  /// Combined section), so a check does not take them for new ones.
+  final Set<String> _unshownTourIds = {};
+
   void _setupMetadataRefresh() {
     // Board updates do not carry tours.players or officialTeamStandings.
     // Those aggregates can land after the final board update, so refresh on
     // a clock even when no further result changes arrive. Scope it to the
     // visible, foreground event just like the game catalog safety net.
     if (isVirtualGamebaseId(groupBroadcast.id)) return;
+    _followsEvent = true;
     void setActive(bool active, {bool refreshNow = false}) {
       _metadataRefreshTimer?.cancel();
       _metadataRefreshTimer = null;
       if (!active) {
         _resultRefreshTimer?.cancel();
         _aggregateRetryTimer?.cancel();
+        _liveCheckTimer?.cancel();
         return;
       }
       if (refreshNow) unawaited(refreshTourDetails());
@@ -145,6 +162,129 @@ class _TourDetailScreenNotifier
       setActive(ref.read(tournamentDataActiveProvider), refreshNow: true);
     });
     setActive(ref.read(tournamentDataActiveProvider));
+  }
+
+  /// The category picker was opened: look for categories added or removed
+  /// since the event was read.
+  void checkCategoriesForPicker() =>
+      unawaited(_checkCategories(const Duration(seconds: 30)));
+
+  /// Boards went live or ended somewhere, which is when an event gets its next
+  /// stage. Every viewer hears that at the same moment, so each waits its own
+  /// few seconds before asking.
+  void _checkCategoriesAfterLiveChange() {
+    if (!_followsEvent ||
+        _liveCheckTimer?.isActive == true ||
+        !ref.read(tournamentDataActiveProvider)) {
+      return;
+    }
+    _liveCheckTimer = Timer(
+      Duration(milliseconds: 2000 + Random().nextInt(6001)),
+      () => unawaited(_checkCategories(const Duration(seconds: 60))),
+    );
+  }
+
+  /// Compares the event's category ids with the ones shown and reads only the
+  /// rows that are new. Asks nothing within [cooldown] of the last check,
+  /// while the whole event is being read anyway, or once the event is past.
+  Future<void> _checkCategories(Duration cooldown) async {
+    if (!mounted || !_followsEvent || _checkingCategories || _loadingTours) {
+      return;
+    }
+    final before = state.valueOrNull;
+    if (before == null || before.tours.isEmpty) return;
+    final now = clock.now();
+    final last = _lastCategoryCheck;
+    if (last != null && now.difference(last).abs() < cooldown) return;
+    if (_isPast(before, now)) return;
+
+    _lastCategoryCheck = now;
+    _checkingCategories = true;
+    try {
+      const timeout = Duration(seconds: 12);
+      final repository = ref.read(tourRepositoryProvider);
+      final shown = _tourIds(before);
+      // The event can be open under the id of one of its categories.
+      final groupId = before.tours.first.tour.groupBroadcastId?.trim() ?? '';
+      final ids = {
+        ...await repository
+            .getTourIdsByGroupId(groupId.isEmpty ? groupBroadcast.id : groupId)
+            .timeout(timeout),
+      };
+      // An empty answer is no reason to blank the event, and a refresh that
+      // changed the categories meanwhile knows better than this answer.
+      if (!mounted || ids.isEmpty || !_shows(shown)) return;
+      final gone = shown.difference(ids);
+      final added = ids.difference(shown).difference(_unshownTourIds);
+      if (gone.isEmpty && added.isEmpty) return;
+
+      final rows = added.isEmpty
+          ? const <Tour>[]
+          : await repository.getToursByIds(added.toList()).timeout(timeout);
+      if (!mounted || !_shows(shown)) return;
+      // A new row that turns out unreadable or hidden is not asked for again.
+      _unshownTourIds.addAll(added);
+      final tourModels = await processTours([
+        for (final model in state.requireValue.tours)
+          if (!gone.contains(model.tour.id)) model.tour,
+        ...rows,
+      ], _currentLiveTourIds);
+      if (!mounted || tourModels.isEmpty) return;
+      if (setEquals({for (final model in tourModels) model.tour.id}, shown)) {
+        return;
+      }
+
+      final liveTourIds = _liveTourIdsForTours(_currentLiveTourIds, tourModels);
+      final selectedId = state.requireValue.aboutTourModel.id;
+      final selected =
+          findTourModel(tourModels, selectedId) ??
+          (gone.contains(selectedId)
+              ? findBestTour(tourModels, liveTourIds)
+              : null);
+      if (selected == null) return;
+      setDataState(createViewModel(selected.tour, tourModels, liveTourIds));
+    } catch (e) {
+      logWarning('Category check failed: $e');
+    } finally {
+      _checkingCategories = false;
+    }
+  }
+
+  Set<String> _tourIds(TourDetailViewModel view) => {
+    for (final model in view.tours) model.tour.id,
+  };
+
+  bool _shows(Set<String> tourIds) {
+    final current = state.valueOrNull;
+    return current != null && setEquals(_tourIds(current), tourIds);
+  }
+
+  /// Whether the event is over, from what is already here: its own dates, or
+  /// its categories' when it carries no end.
+  bool _isPast(TourDetailViewModel view, DateTime now) {
+    if (_tourIds(view).any(_currentLiveTourIds.contains)) return false;
+    final selected = ref.read(selectedBroadcastModelProvider);
+    final event = selected?.id == groupBroadcast.id
+        ? selected!
+        : groupBroadcast;
+    if (event.dateEnd == null) {
+      final dated = view.tours.where((model) => model.tour.dates.isNotEmpty);
+      if (dated.isNotEmpty) {
+        return dated.every((model) {
+          final dates = model.tour.dates;
+          return isPastEventWindow(
+            start: dates.first,
+            end: dates.length > 1 ? dates.last : null,
+            now: now,
+          );
+        });
+      }
+    }
+    return isPastEventWindow(
+      start: event.dateStart,
+      end: event.dateEnd,
+      now: now,
+    );
   }
 
   /// Results and derived rosters are separate writes. Fetch after a burst of
@@ -172,6 +312,7 @@ class _TourDetailScreenNotifier
     _metadataRefreshTimer?.cancel();
     _resultRefreshTimer?.cancel();
     _aggregateRetryTimer?.cancel();
+    _liveCheckTimer?.cancel();
     super.dispose();
   }
 
@@ -190,6 +331,8 @@ class _TourDetailScreenNotifier
         if (currentState != null) {
           updateStateWithNewLiveTourIds(currentState, normalizedLiveTourIds);
         }
+        // The first answer is what is live now, not a change.
+        if (previous?.hasValue == true) _checkCategoriesAfterLiveChange();
       });
     });
   }
@@ -491,8 +634,12 @@ class _TourDetailScreenNotifier
     // chronology (Playoffs landing under its group stage). The dropdown reads
     // this list top to bottom, so settle the display order here — it covers the
     // Supabase, SQLite-cache and virtual-gamebase paths alike.
+    final visible = visibleEventCategories(tourModels);
+    _unshownTourIds
+      ..addAll(tours.map((tour) => tour.id))
+      ..removeAll(visible.map((model) => model.tour.id));
     return sortTourCategoriesForDisplay(
-      visibleEventCategories(tourModels),
+      visible,
       liveTourIds: liveTourIds,
       now: now,
     );

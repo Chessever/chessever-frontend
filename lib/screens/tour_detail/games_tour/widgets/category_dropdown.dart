@@ -114,6 +114,18 @@ void _attemptScroll(
   }
 }
 
+/// Only a real multi-category event repeats its own name across rows. On a
+/// single-category event the chip is the only title in the app bar, so
+/// stripping the parent would delete the event name from the screen entirely.
+Map<String, String> _pickerLabels(
+  List<TourModel> categories,
+  List<TourModel> tours,
+  String? groupName,
+) => categoryPickerLabels(
+  categories,
+  groupName: tours.length > 1 ? groupName : null,
+);
+
 /// A beautiful stadium-chip style combo dropdown with glass morphism effects.
 /// Single vertical ListView with expandable categories containing nested rounds.
 /// Tapping a category or round immediately switches to it (no Save button).
@@ -172,14 +184,7 @@ class CategoryDropdown extends ConsumerWidget {
             selectedCategory: selectedTour,
             rounds: rounds,
             selectedRound: selectedRound,
-            // Only a real multi-category event repeats its own name across
-            // rows. On a single-category event this chip is the only title in
-            // the app bar, so stripping the parent would delete the event name
-            // from the screen entirely.
-            labels: categoryPickerLabels(
-              categories,
-              groupName: tourData.tours.length > 1 ? groupName : null,
-            ),
+            labels: _pickerLabels(categories, tourData.tours, groupName),
             title: title,
             constrainWidth: constrainWidth,
             combinedSelected: combinedSelected,
@@ -343,6 +348,7 @@ class _CategoryDropdownContent extends HookConsumerWidget {
     }
 
     void openDropdown() {
+      ref.read(tourDetailScreenProvider.notifier).checkCategoriesForPicker();
       if (!hasMultipleOptions || entry.value != null) return;
       // A panel still folding from the last close gives way to the new one.
       for (final panel in folding.value.toList()) {
@@ -1011,6 +1017,25 @@ class _DropdownOverlay extends ConsumerWidget {
         (async) => async.valueOrNull?.aboutTourModel.id,
       ),
     );
+    // A category added, renamed or removed meanwhile shows in the open panel.
+    ref.watch(
+      tourDetailScreenProvider.select(
+        (async) => async.valueOrNull?.tours
+            .map((model) => '${model.tour.id}\n${model.tour.name}')
+            .join('\n'),
+      ),
+    );
+    final tours = ref.read(tourDetailScreenProvider).valueOrNull?.tours ?? [];
+    final categories = tours.isEmpty
+        ? this.categories
+        : visibleEventCategories(tours);
+    final labels = tours.isEmpty
+        ? this.labels
+        : _pickerLabels(
+            categories,
+            tours,
+            ref.watch(selectedBroadcastModelProvider.select((b) => b?.name)),
+          );
     final roundsAsync = ref.watch(gamesAppBarProvider);
 
     final selectedCategory = selectedTourId != null

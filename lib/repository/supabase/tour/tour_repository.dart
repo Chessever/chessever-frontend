@@ -8,6 +8,18 @@ final tourRepositoryProvider = AutoDisposeProvider<TourRepository>((ref) {
 });
 
 class TourRepository extends BaseRepository {
+  /// The ids of an event's categories and nothing else: the rows carry whole
+  /// rosters and tables, too much to read only to learn whether one was added.
+  Future<List<String>> getTourIdsByGroupId(String groupId) async {
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('tours')
+          .select('id')
+          .eq('group_broadcast_id', groupId);
+      return [for (final row in rows) row['id'] as String];
+    });
+  }
+
   /// Fetch tours by group_broadcast_id or tour id.
   /// First tries matching by group_broadcast_id.
   /// If no results, falls back to matching by tour id directly.

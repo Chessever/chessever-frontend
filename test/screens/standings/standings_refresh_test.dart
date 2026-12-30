@@ -7,11 +7,13 @@ import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_repo_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen_provider.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -31,6 +33,25 @@ class _Tours extends TourRepository {
     calls++;
     if (failure != null) throw failure!;
     return pending ?? tours;
+  }
+
+  int idReads = 0;
+  final rowReads = <List<String>>[];
+
+  @override
+  Future<List<String>> getTourIdsByGroupId(String groupId) async {
+    idReads++;
+    if (failure != null) throw failure!;
+    return [for (final tour in tours) tour.id];
+  }
+
+  @override
+  Future<List<Tour>> getToursByIds(List<String> tourIds) async {
+    rowReads.add(tourIds);
+    return [
+      for (final tour in tours)
+        if (tourIds.contains(tour.id)) tour,
+    ];
   }
 }
 
@@ -89,7 +110,12 @@ Tour _tour({String id = 'open', bool latest = false}) => Tour.fromJson({
   ],
 });
 
-ProviderContainer _container(_Tours repository, {bool active = true}) {
+ProviderContainer _container(
+  _Tours repository, {
+  bool active = true,
+  DateTime? dateEnd,
+  Stream<List<String>>? liveTourIds,
+}) {
   final tour = _tour();
   return ProviderContainer(
     overrides: [
@@ -102,23 +128,28 @@ ProviderContainer _container(_Tours repository, {bool active = true}) {
           name: 'Olympiad',
           createdAt: DateTime.utc(2026, 9, 16),
           search: [],
+          dateEnd: dateEnd,
         ),
       ),
+      if (liveTourIds != null)
+        liveTourIdProvider.overrideWith((ref) => liveTourIds),
       completeGamesTourFutureProvider('open').overrideWith((ref) async => []),
-      tourDetailScreenProviderOverride(
-        TourDetailViewModel(
-          aboutTourModel: AboutTourModel.fromTour(tour),
-          liveTourIds: [],
-          tours: [
-            TourModel(tour: tour, roundStatus: RoundStatus.completed),
-            TourModel(
-              tour: _tour(id: 'women'),
-              roundStatus: RoundStatus.completed,
-            ),
-          ],
+      // With live ids the event loads for real and listens to them.
+      if (liveTourIds == null)
+        tourDetailScreenProviderOverride(
+          TourDetailViewModel(
+            aboutTourModel: AboutTourModel.fromTour(tour),
+            liveTourIds: [],
+            tours: [
+              TourModel(tour: tour, roundStatus: RoundStatus.completed),
+              TourModel(
+                tour: _tour(id: 'women'),
+                roundStatus: RoundStatus.completed,
+              ),
+            ],
+          ),
+          refreshMetadata: true,
         ),
-        refreshMetadata: true,
-      ),
     ],
   );
 }
@@ -393,4 +424,122 @@ void main() {
       await tester.pump();
     },
   );
+
+  group('categories added or removed while the event is open', () {
+    late _Tours repository;
+    late ProviderContainer container;
+
+    TourDetailViewModel view() =>
+        container.read(tourDetailScreenProvider).requireValue;
+    List<String> ids() => [for (final model in view().tours) model.tour.id];
+    void openPicker(FakeAsync async) {
+      container
+          .read(tourDetailScreenProvider.notifier)
+          .checkCategoriesForPicker();
+      async.flushMicrotasks();
+    }
+
+    void inEvent(void Function(FakeAsync async) body, {DateTime? dateEnd}) {
+      fakeAsync((async) {
+        repository = _Tours()..tours = [_tour(), _tour(id: 'women')];
+        container = _container(repository, dateEnd: dateEnd);
+        container.read(tourDetailScreenProvider);
+        body(async);
+        container.dispose();
+      });
+    }
+
+    test('reads only the new rows and keeps the reader in place', () {
+      inEvent((async) {
+        unawaited(
+          container
+              .read(tourDetailScreenProvider.notifier)
+              .updateSelection('women'),
+        );
+        final initial = view();
+        openPicker(async);
+        expect(view(), same(initial));
+        expect(repository.rowReads, isEmpty);
+
+        repository.tours = [...repository.tours, _tour(id: 'knockout')];
+        openPicker(async);
+        expect(repository.idReads, 1);
+        // Hidden, so the 30 s full refresh does not find it first.
+        container.read(tournamentDetailVisibleProvider.notifier).state = false;
+        async.elapse(const Duration(seconds: 30));
+        openPicker(async);
+        expect(repository.idReads, 2);
+        expect(repository.rowReads, [
+          ['knockout'],
+        ]);
+        expect(ids(), unorderedEquals(['open', 'women', 'knockout']));
+        expect(view().aboutTourModel.id, 'women');
+        expect(repository.calls, 0);
+      });
+    });
+
+    test('a removed one leaves, and only its own readers move', () {
+      inEvent((async) {
+        repository.tours = [_tour(), _tour(id: 'knockout')];
+        openPicker(async);
+        expect(ids(), unorderedEquals(['open', 'knockout']));
+        expect(view().aboutTourModel.id, 'open');
+
+        container.read(tournamentDetailVisibleProvider.notifier).state = false;
+        repository.tours = [_tour(id: 'knockout')];
+        async.elapse(const Duration(seconds: 30));
+        openPicker(async);
+        expect(ids(), ['knockout']);
+        expect(view().aboutTourModel.id, 'knockout');
+        expect(repository.rowReads, hasLength(1));
+      });
+    });
+
+    test('a failed or empty answer changes nothing', () {
+      inEvent((async) {
+        final initial = view();
+        repository.failure = StateError('offline');
+        openPicker(async);
+        container.read(tournamentDetailVisibleProvider.notifier).state = false;
+        repository
+          ..failure = null
+          ..tours = [];
+        async.elapse(const Duration(seconds: 30));
+        openPicker(async);
+        expect(repository.idReads, 2);
+        expect(view(), same(initial));
+      });
+    });
+
+    test('a past event is not asked about', () {
+      inEvent((async) {
+        openPicker(async);
+        expect(repository.idReads, 0);
+      }, dateEnd: DateTime.now().subtract(const Duration(days: 3)));
+    });
+
+    test('a change of what is live asks once, a few seconds later', () {
+      fakeAsync((async) {
+        final live = StreamController<List<String>>();
+        repository = _Tours();
+        container = _container(repository, liveTourIds: live.stream);
+        container.listen(tourDetailScreenProvider, (_, __) {});
+        live.add(['elsewhere']);
+        async.elapse(const Duration(seconds: 9));
+        expect(ids(), hasLength(2));
+        expect(repository.idReads, 0);
+
+        live.add(['elsewhere', 'another']);
+        async.elapse(const Duration(milliseconds: 1900));
+        expect(repository.idReads, 0);
+        async.elapse(const Duration(milliseconds: 6200));
+        expect(repository.idReads, 1);
+        live.add(['another']);
+        async.elapse(const Duration(seconds: 9));
+        expect(repository.idReads, 1);
+        container.dispose();
+        unawaited(live.close());
+      });
+    });
+  });
 }
