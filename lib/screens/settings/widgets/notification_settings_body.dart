@@ -505,15 +505,15 @@ class _NotificationSettingsBodyState
       NotifCard(
         children: [
           NotifSwitchRow(
-            title: 'Your favorites’ week',
-            note: 'Every Sunday: how they did',
+            title: 'Sunday recap',
+            note: 'How your favorite players did each week',
             value: topics.weekly,
             onChanged: (on) =>
                 _save('email_weekly', on, notifier.set(weekly: on)),
           ),
           NotifSwitchRow(
-            title: 'News and offers',
-            note: 'Big events, new features, Premium',
+            title: 'ChessEver updates',
+            note: 'Big events, new features, and Premium perks',
             value: topics.news,
             onChanged: (on) => _save('email_news', on, notifier.set(news: on)),
           ),

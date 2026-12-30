@@ -16,6 +16,7 @@ import '../../widgets/hamburger_menu/hamburger_menu.dart'
 import '../analytics/analytics_service.dart';
 import '../deep_link_service.dart';
 import '../editorial_link_service.dart';
+import '../launch_prompts.dart';
 import 'announcement_strip.dart';
 import 'message.dart';
 import 'modal.dart';
@@ -393,6 +394,7 @@ class _InAppMessagingHostState extends ConsumerState<InAppMessagingHost>
       _sessionSeen.add(key);
     }
     _log('Shown', message);
+    LaunchPrompts.shown(LaunchPrompt.inAppMessage);
     final destination = await navigator.push(route);
     if (!mounted || _dialog != route) return;
     _dialog = null;

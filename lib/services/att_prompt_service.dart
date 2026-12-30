@@ -6,6 +6,7 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:app_tracking_transparency/app_tracking_transparency.dart';
 import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/services/appsflyer_service.dart';
+import 'package:chessever2/services/launch_prompts.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -83,6 +84,7 @@ class AttPromptService {
 
   Future<void> _askSystem() async {
     await _untilAppActive();
+    LaunchPrompts.shown(LaunchPrompt.tracking);
     final status = await AppsflyerService.instance.requestAtt();
     _attempts++;
     if (status != TrackingStatus.notDetermined) {

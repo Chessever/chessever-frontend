@@ -791,7 +791,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       throw Exception('No anonymous session to upgrade.');
     }
 
-    // Their answer to "Can we email you?" goes with them. A new account keeps
+    // Their answer to onboarding's email step goes with them. A new account keeps
     // the guest's id and so the answer; for one that exists already this says
     // whose answer it is.
     signUpEmailAnswers.guestUpgrades(currentUser.id);

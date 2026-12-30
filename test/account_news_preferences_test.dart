@@ -9,6 +9,8 @@ import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/email_consent_prompt.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:flutter/widgets.dart';
@@ -16,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _MemoryCache implements AppDatabase {
@@ -725,6 +728,275 @@ void main() {
       await answers.retry();
       expect(filed, isEmpty);
       expect(phone.values, isEmpty);
+    });
+  });
+
+  group('the question about emails on Home', () {
+    EmailPromptAccount reader(
+      String id, {
+      bool guest = false,
+      String? email = 'reader@example.com',
+      bool confirmed = true,
+    }) => (id: id, guest: guest, email: email, confirmed: confirmed);
+
+    late EmailPromptAccount? account;
+    late Map<String, String> known;
+    late bool offline;
+    late int sessions;
+    late bool onboarded;
+    late bool signUpWaits;
+    late bool calm;
+    late DateTime now;
+    late List<String> calls;
+    late List<(String, bool)> filed;
+    late List<bool> saved;
+    late int asked;
+    late _MemoryCache phone;
+    late EmailConsentPrompt prompt;
+
+    /// The app opened anew on the same phone.
+    void relaunch() => prompt = EmailConsentPrompt(
+      storage: () => phone,
+      account: () => account,
+      sessions: () async => sessions,
+      seenOnboarding: (_) async => onboarded,
+      signUpAnswerWaits: (_) async => signUpWaits,
+      now: () => now,
+      rpc: (name, [params]) async {
+        calls.add(name);
+        final owner = account!.id;
+        await Future<void>.delayed(Duration.zero);
+        if (offline) throw StateError('offline');
+        if (name == 'my_email_choice') return known[owner];
+        expect(params!['p_source'], 'in-app prompt');
+        final yes = params['p_yes'] as bool;
+        filed.add((owner, yes));
+        return known[owner] = yes ? 'yes' : 'no';
+      },
+    );
+
+    setUp(() {
+      account = reader('a');
+      known = {};
+      offline = false;
+      sessions = 5;
+      onboarded = true;
+      signUpWaits = false;
+      calm = true;
+      now = DateTime.utc(2026, 12, 30);
+      calls = [];
+      filed = [];
+      saved = [];
+      asked = 0;
+      phone = _MemoryCache();
+      relaunch();
+    });
+
+    Future<void> offer({
+      bool? answer,
+      void Function()? whileOpen,
+      EmailPromptTrigger trigger = EmailPromptTrigger.routeReturn,
+    }) => prompt.offer(
+      trigger,
+      calm: () => calm,
+      show: () async {
+        asked++;
+        whileOpen?.call();
+        return answer;
+      },
+      onSaved: saved.add,
+    );
+
+    test('does not reach the server while anything speaks against it', () async {
+      final reasons = <void Function()>[
+        () => account = null,
+        () => account = reader('a', guest: true),
+        () => account = reader('a', confirmed: false),
+        () => account = reader('a', email: ' '),
+        () => sessions = 1,
+        () => onboarded = false,
+        () => signUpWaits = true,
+        () => calm = false,
+      ];
+      for (final (i, against) in reasons.indexed) {
+        account = reader('a');
+        sessions = 5;
+        onboarded = calm = true;
+        signUpWaits = false;
+        against();
+        await offer();
+        expect([calls, asked], [isEmpty, 0], reason: 'reason $i');
+      }
+      account = reader('a');
+      calm = true;
+      sessions = 2;
+      await offer(trigger: EmailPromptTrigger.tabReturn);
+      expect(calls, isEmpty);
+      await offer();
+      expect(asked, 1);
+    });
+
+    test('stays closed when the screen or account changed meanwhile', () async {
+      for (final change in <void Function()>[
+        () => calm = false,
+        () => account = reader('b'),
+      ]) {
+        account = reader('a');
+        calm = true;
+        relaunch();
+        calls.clear();
+        final offered = offer(answer: true);
+        while (calls.isEmpty) {
+          await Future<void>.microtask(() {});
+        }
+        change();
+        await offered;
+        expect([asked, filed], [0, isEmpty]);
+      }
+    });
+
+    test('two moments at once open one sheet', () async {
+      await Future.wait([offer(), offer()]);
+      expect([calls, asked], [['my_email_choice'], 1]);
+    });
+
+    test('closing it is final here, sent nowhere, and only theirs', () async {
+      await offer();
+      relaunch();
+      await offer();
+      expect(asked, 1);
+      expect([calls, filed], [['my_email_choice'], isEmpty]);
+      account = reader('b');
+      await offer();
+      expect(asked, 2);
+    });
+
+    for (final yes in [true, false]) {
+      test('a ${yes ? 'yes' : 'no'} is saved once and never asked', () async {
+        await offer(answer: yes);
+        expect([filed, saved], [[('a', yes)], [yes]]);
+        relaunch();
+        await prompt.retry();
+        await offer();
+        expect([asked, filed.length], [1, 1]);
+      });
+    }
+
+    test('an answer given offline goes later, to its account only', () async {
+      await offer(answer: true, whileOpen: () => offline = true);
+      expect([filed, saved], [isEmpty, isEmpty]);
+      offline = false;
+      relaunch();
+      account = reader('b');
+      await prompt.retry();
+      expect(filed, isEmpty);
+      account = reader('a');
+      await prompt.retry();
+      await prompt.retry();
+      expect(filed, [('a', true)]);
+    });
+
+    test('a choice made since wins over an answer that waits', () async {
+      await offer(answer: true, whileOpen: () => offline = true);
+      offline = false;
+      known['a'] = 'no';
+      await prompt.retry();
+      known.clear();
+      await prompt.retry();
+      expect(filed, isEmpty);
+    });
+
+    test('an answer is not given to an account that came since', () async {
+      await offer(answer: true, whileOpen: () => account = reader('b'));
+      expect(filed, isEmpty);
+      relaunch();
+      await offer();
+      expect(asked, 2, reason: 'nor is b settled by it');
+    });
+
+    test('an account that has chosen is looked up once', () async {
+      known['a'] = 'no';
+      await offer();
+      relaunch();
+      await offer();
+      expect([calls, asked], [['my_email_choice'], 0]);
+    });
+
+    test('a failed look-up waits a day', () async {
+      offline = true;
+      await offer();
+      await offer();
+      offline = false;
+      now = now.add(const Duration(hours: 23));
+      relaunch();
+      await offer();
+      expect([calls, asked], [['my_email_choice'], 0]);
+      now = now.add(const Duration(hours: 1));
+      await offer();
+      expect(asked, 1);
+    });
+
+    test('an answer at sign-up settles it', () async {
+      final kept = _MemoryCache();
+      final answers = SignUpEmailAnswers(
+        storage: () => kept,
+        account: () => (id: 'a', guest: false, isNew: true),
+        rpc: (_, [_]) async => throw StateError('offline'),
+        onSettled: prompt.resolve,
+      );
+      await answers.finish(true);
+      expect(await answers.waitsFor('a'), isTrue);
+      relaunch();
+      await offer();
+      expect([calls, asked], [isEmpty, 0]);
+    });
+
+    test('a switch moved in Settings settles it', () async {
+      SharedPreferences.setMockInitialValues({});
+      await Supabase.initialize(
+        url: 'https://fixture.invalid',
+        publishableKey: 'synthetic-public-key',
+        httpClient: MockClient(
+          (request) async => http.Response(
+            '{"weekly":false,"news":false}',
+            200,
+            headers: {'content-type': 'application/json'},
+            request: request,
+          ),
+        ),
+      );
+      addTearDown(Supabase.instance.dispose);
+      final c = ProviderContainer(
+        overrides: [
+          emailConsentPromptProvider.overrideWithValue(prompt),
+          currentUserProvider.overrideWithValue(
+            AppUser(id: 'a', createdAt: DateTime.utc(2026)),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      c.listen(emailTopicsProvider, (_, _) {});
+      await c.read(emailTopicsProvider.future);
+      await c.read(emailTopicsProvider.notifier).set(weekly: true);
+      relaunch();
+      await offer();
+      expect([calls, asked], [isEmpty, 0]);
+    });
+
+    test('analytics hear one question and one outcome', () async {
+      final events = <TelemetryEvent>[];
+      Telemetry.debugReset();
+      Telemetry.debugSink = events.add;
+      addTearDown(Telemetry.debugReset);
+      await offer();
+      await offer();
+      await pumpEventQueue();
+      expect(events.map((e) => e.name), [
+        'Email Choice Prompt Shown',
+        'Email Choice Resolved',
+      ]);
+      expect(events.last.properties, containsPair('choice', 'dismissed'));
+      expect(events.toString(), isNot(contains('example.com')));
     });
   });
 

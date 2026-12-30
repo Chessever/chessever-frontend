@@ -1,12 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/services/email_consent_prompt.dart';
+import 'package:chessever2/services/review_prompt_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Which emails the account gets: "Your favorites' week", and news and offers.
+/// Which emails the account gets: the Sunday recap, and ChessEver updates.
 typedef EmailTopics = ({bool weekly, bool news});
 
 /// Null for a guest or an address that is not confirmed: nothing to switch.
@@ -55,6 +59,9 @@ class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
     final owner = writes.owner;
     final before = state.valueOrNull;
     if (before == null || owner == null) return Future.value();
+    // Whoever sets these has made up their mind: Home need not ask.
+    final prompt = ref.read(emailConsentPromptProvider);
+    unawaited(prompt.resolve(owner, EmailPromptResolution.settingsTouched));
     if (writes.waiting++ == 0) writes.saved = before;
     EmailTopics changed(EmailTopics topics) =>
         (weekly: weekly ?? topics.weekly, news: news ?? topics.news);
@@ -78,8 +85,9 @@ class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
               )
               .timeout(const Duration(seconds: 20)),
         );
-        // Older than this choice, whatever sign-up left on the phone.
+        // Older than this choice, whatever else still waits on the phone.
         await signUpEmailAnswers.forget(owner);
+        await prompt.forget(owner);
       } finally {
         if (--writes.waiting == 0 && writes.shown) {
           state = AsyncData(writes.saved);
@@ -94,11 +102,11 @@ class EmailTopicsNotifier extends AutoDisposeAsyncNotifier<EmailTopics?> {
 /// Who is signed in. [isNew]: this sign-in is the one that made the account.
 typedef EmailAnswerAccount = ({String id, bool guest, bool isNew});
 
-/// The answer to "Can we email you?". Consent is only ever the person's own:
-/// it is filed for the account that finishes the sign-up it was given in, or
-/// for the one a guest makes of theirs ([guestUpgrades]). Any other sign-in
+/// The answer to onboarding's email step. Consent is only ever the person's
+/// own: it is filed for the account that finishes the sign-up it was given in,
+/// or for the one a guest makes of theirs ([guestUpgrades]). Any other sign-in
 /// drops it.
-final signUpEmailAnswers = SignUpEmailAnswers(
+final SignUpEmailAnswers signUpEmailAnswers = SignUpEmailAnswers(
   storage: () => AppDatabase.instance,
   account: () {
     final user = Supabase.instance.client.auth.currentUser;
@@ -117,6 +125,31 @@ final signUpEmailAnswers = SignUpEmailAnswers(
   },
   rpc: (name, [params]) =>
       Supabase.instance.client.rpc<Object?>(name, params: params),
+  onSettled: (user, reason) => emailConsentPrompt.resolve(user, reason),
+);
+
+final emailConsentPromptProvider = Provider((_) => emailConsentPrompt);
+
+/// Home's one question about the emails, for accounts older than
+/// onboarding's email step.
+final EmailConsentPrompt emailConsentPrompt = EmailConsentPrompt(
+  storage: () => AppDatabase.instance,
+  account: () {
+    final user = Supabase.instance.client.auth.currentUser;
+    if (user == null) return null;
+    return (
+      id: user.id,
+      guest: user.isAnonymous,
+      email: user.email,
+      confirmed: user.emailConfirmedAt != null,
+    );
+  },
+  rpc: (name, [params]) =>
+      Supabase.instance.client.rpc<Object?>(name, params: params),
+  sessions: () => ReviewPromptService.instance.sessionCount(),
+  seenOnboarding: (user) =>
+      OnboardingRepository().hasSeenOnboarding(userId: user),
+  signUpAnswerWaits: (user) => signUpEmailAnswers.waitsFor(user),
 );
 
 class SignUpEmailAnswers {
@@ -124,10 +157,15 @@ class SignUpEmailAnswers {
     required this.storage,
     required this.account,
     required this.rpc,
+    this.onSettled,
   });
 
   final AppDatabase Function() storage;
   final EmailAnswerAccount? Function() account;
+
+  /// This account has answered, here or before: nothing else need ask.
+  final Future<void> Function(String user, EmailPromptResolution reason)?
+  onSettled;
   final Future<Object?> Function(String name, [Map<String, dynamic>? params])
   rpc;
 
@@ -167,10 +205,16 @@ class SignUpEmailAnswers {
       }
       if (owner.guest || account()?.id != owner.id) return;
       // Any choice the account already made stands.
-      if (await rpc('my_email_choice') != null) return _remove(owner.id);
+      if (await rpc('my_email_choice') != null) {
+        await onSettled?.call(owner.id, EmailPromptResolution.serverKnown);
+        return _remove(owner.id);
+      }
       await _file(owner.id, yes);
     });
   });
+
+  /// Whether [user]'s answer is still on the phone, not sent yet.
+  Future<bool> waitsFor(String user) async => (await _waiting())?.user == user;
 
   /// [owner] chose for themselves since.
   Future<void> forget(String owner) => _inTurn(() => _remove(owner));
@@ -178,6 +222,8 @@ class SignUpEmailAnswers {
   Future<void> _file(String owner, bool yes) async {
     // A reply that took too long must not bring back an older answer.
     if (await _waiting() != (user: owner, yes: yes)) return;
+    if (account()?.id != owner) return;
+    await onSettled?.call(owner, EmailPromptResolution.onboardingAnswered);
     if (account()?.id != owner) return;
     final saved = await rpc('set_my_email_choice', {
       'p_yes': yes,

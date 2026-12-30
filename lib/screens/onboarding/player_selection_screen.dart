@@ -503,6 +503,7 @@ Future<void> markOnboardingComplete(
       }
     }
 
+    journey?.emailResolved(emailAnswer);
     if (emailAnswer != null) await signUpEmailAnswers.finish(emailAnswer);
     await container.read(onboardingRepositoryProvider).markCompleted(user.id);
     final favoritePlayers = container.read(favoritePlayersProviderNew);

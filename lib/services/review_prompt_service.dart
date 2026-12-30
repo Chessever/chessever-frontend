@@ -6,6 +6,7 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/services/app_package_info.dart';
 import 'package:chessever2/services/code_version.dart';
+import 'package:chessever2/services/launch_prompts.dart';
 import 'package:chessever2/services/telegram_notification_service.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/review_prompt/direct_feedback_dialog.dart';
@@ -126,6 +127,9 @@ class ReviewPromptService {
     await _db.setInt(_keySessionCount, current + 1);
   }
 
+  /// How many times the app was opened, this one included.
+  Future<int> sessionCount() async => await _db.getInt(_keySessionCount) ?? 0;
+
   /// Shows the review/feedback flow.
   ///
   /// Flow for HIGH ratings (4-5 stars):
@@ -154,6 +158,8 @@ class ReviewPromptService {
       debugPrint('[Feedback] BLOCKED: prompt already active');
       return;
     }
+    // One question a launch: the emails were this one's.
+    if (!force && LaunchPrompts.had(LaunchPrompt.email)) return;
     if (!context.mounted) {
       debugPrint('[Feedback] BLOCKED: context not mounted (1)');
       return;
@@ -169,6 +175,7 @@ class ReviewPromptService {
 
     debugPrint('[Feedback] Showing dialog...');
     _promptActive = true;
+    LaunchPrompts.shown(LaunchPrompt.review);
     try {
       // Step 1: Show the unified review flow dialog
       final result = await showReviewFlowDialog(

@@ -27,6 +27,7 @@ class OnboardingTelemetry {
   OnboardingPath? _path;
   int? _handoffEpoch;
   int _selected = 0;
+  bool _emailAsked = false;
 
   void start({int selected = 0}) {
     if (_last != null) return;
@@ -59,6 +60,31 @@ class OnboardingTelemetry {
           : step.index > previous.index
           ? 'forward'
           : 'back',
+    });
+    if (step == OnboardingStep.email && !_emailAsked) {
+      _emailAsked = true;
+      Telemetry.log(TelemetryEvents.emailChoicePromptShown, _emailStep);
+    }
+  }
+
+  static const _emailStep = {
+    'surface': 'onboarding',
+    'trigger': 'onboarding_step',
+  };
+
+  /// Onboarding ended with [yes], or null when the email step was passed
+  /// without an answer. An answer changed on the way back counts once, as it
+  /// ended.
+  void emailResolved(bool? yes) {
+    if (!_emailAsked) return;
+    _emailAsked = false;
+    Telemetry.log(TelemetryEvents.emailChoiceResolved, {
+      ..._emailStep,
+      'choice': switch (yes) {
+        true => 'yes',
+        false => 'no',
+        null => 'dismissed',
+      },
     });
   }
 

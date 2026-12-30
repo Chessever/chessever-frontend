@@ -2,10 +2,11 @@ import 'package:chessever2/screens/onboarding/notification_permission_step.dart'
     show NotificationStepPlayer;
 import 'package:chessever2/screens/onboarding/widgets/onboarding_player_photo.dart';
 import 'package:chessever2/screens/onboarding/widgets/scene_step.dart';
+import 'package:chessever2/widgets/even_lines.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:flutter/material.dart';
 
-/// "Can we email you?", with what would come and two answers of one size.
+/// The emails: what would come and two answers of one size.
 /// Nothing is chosen for the reader: swiping past is no answer.
 class EmailChoiceStep extends StatefulWidget {
   const EmailChoiceStep({
@@ -43,12 +44,12 @@ class _EmailChoiceStepState extends State<EmailChoiceStep> {
     topPadding: widget.topPadding,
     bottomPadding: widget.bottomPadding + 16,
     // The email stands in the room the words leave; a short window has none.
-    picture: (context, room) => room.height < 230
+    picture: (context, room) => room.height < 200
         ? const SizedBox.shrink()
         : Align(
             alignment: Alignment.bottomCenter,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(28, 24, 28, 14),
+              padding: const EdgeInsets.fromLTRB(28, 16, 28, 14),
               child: FittedBox(
                 child: ExcludeSemantics(
                   child: MediaQuery.withNoTextScaling(
@@ -62,26 +63,45 @@ class _EmailChoiceStepState extends State<EmailChoiceStep> {
             ),
           ),
     children: [
-      const PremiumHeadline('Their week,', 'in your inbox.', size: 48),
+      // Two lines at any text size: a third pushes the answers off screen.
+      const FittedBox(
+        fit: BoxFit.scaleDown,
+        child: PremiumHeadline('Their week,', 'in your inbox.', size: 48),
+      ),
+      const SizedBox(height: 10),
+      EvenLines(
+        TextSpan(
+          text: 'We keep our emails quiet and worth opening:',
+          style: PremiumInk.text(
+            16,
+            height: 1.4,
+            color: const Color(0xFFE3EEF4),
+          ),
+        ),
+        align: TextAlign.center,
+      ),
       const SizedBox(height: 14),
-      const SceneSentence('Can we email you? You would get:'),
-      const SizedBox(height: 12),
-      const _Promise('Every Sunday:', 'how your players did'),
-      const _Promise('Big events', 'before they start'),
-      const _Promise('New features', 'and Premium offers'),
+      const _Promise('Sunday recap:', 'how your favorite players did'),
+      const _Promise(
+        'Big events:',
+        'a heads-up before major tournaments start',
+      ),
+      const _Promise('ChessEver updates:', 'new features and Premium perks'),
       const SizedBox(height: 13),
       _AnswerButton(
-        label: 'Yes, email me',
+        label: 'Yes, send them',
         filled: true,
         onTap: () => _answer(true),
       ),
       const SizedBox(height: 10),
       _AnswerButton(label: 'No thanks', onTap: () => _answer(false)),
-      const SizedBox(height: 14),
-      Text(
-        'Stop any time, in Settings or from any email.',
-        textAlign: TextAlign.center,
-        style: PremiumInk.text(14, height: 1.4, color: const Color(0xFFC9D6DF)),
+      const SizedBox(height: 12),
+      EvenLines(
+        TextSpan(
+          text: 'Change or stop anytime in Settings, or from any email.',
+          style: PremiumInk.text(13, height: 1.4, color: PremiumInk.muted),
+        ),
+        align: TextAlign.center,
       ),
     ],
   );
@@ -99,27 +119,35 @@ class _Promise extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Icon(Icons.check_rounded, size: 21, color: Color(0xFF2CC4F2)),
+        // As tall as a line of the words, so it stands on the first one.
+        Icon(
+          Icons.check_rounded,
+          size: MediaQuery.textScalerOf(context).scale(15) * 1.38,
+          color: PremiumInk.accent,
+        ),
         const SizedBox(width: 10),
         Expanded(
-          child: Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: '$what ',
-                  style: PremiumInk.text(
-                    16,
-                    height: 1.38,
-                    weight: FontWeight.w600,
-                  ),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: EvenLines(
+              TextSpan(
+                style: PremiumInk.text(
+                  15,
+                  height: 1.38,
+                  color: const Color(0xFFE3EEF4),
                 ),
-                TextSpan(text: rest),
-              ],
-            ),
-            style: PremiumInk.text(
-              16,
-              height: 1.38,
-              color: const Color(0xFFE3EEF4),
+                children: [
+                  TextSpan(
+                    text: '$what ',
+                    style: PremiumInk.text(
+                      15,
+                      height: 1.38,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+                  TextSpan(text: rest),
+                ],
+              ),
             ),
           ),
         ),
@@ -144,6 +172,7 @@ class _AnswerButton extends StatelessWidget {
     onPressed: onTap,
     style: FilledButton.styleFrom(
       minimumSize: const Size.fromHeight(54),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
       shape: const StadiumBorder(),
       backgroundColor: filled ? Colors.white : const Color(0x14FFFFFF),
       side: filled

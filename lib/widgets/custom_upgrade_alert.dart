@@ -5,6 +5,7 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/code_version.dart';
 import 'package:chessever2/services/forced_update_policy.dart';
+import 'package:chessever2/services/launch_prompts.dart';
 import 'package:chessever2/services/pending_patch.dart';
 import 'package:chessever2/services/phone_update_reminder.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -394,6 +395,7 @@ class CustomUpgradeAlertState extends State<CustomUpgradeAlert>
           ),
         );
         _storeRoute = route;
+        LaunchPrompts.shown(LaunchPrompt.update);
         choice = await Navigator.of(
           navigatorContext,
           rootNavigator: true,

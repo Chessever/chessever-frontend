@@ -137,6 +137,7 @@ class AuthStateListener extends ConsumerWidget {
                 PushNotificationsService.instance.loginUser(currentUserId),
               );
               unawaited(signUpEmailAnswers.retry());
+              unawaited(emailConsentPrompt.retry());
             }
           } else if (authState.status == AppAuthStatus.unauthenticated) {
             unawaited(AnalyticsService.instance.clearUser());
@@ -176,12 +177,13 @@ class AuthStateListener extends ConsumerWidget {
             );
           }
 
-          // The answer to "Can we email you?" goes with a guest who makes an
+          // The answer to onboarding's email step goes with a guest who makes an
           // account, whether that keeps their id or gives them another.
           final madeAccount =
               previousState?.user?.isAnonymous == true && !isAnonymous;
           if (shouldRunSync || madeAccount) {
             unawaited(signUpEmailAnswers.retry());
+            unawaited(emailConsentPrompt.retry());
           }
 
           if (shouldRunSync && currentUserId != null) {

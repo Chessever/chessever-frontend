@@ -9,6 +9,7 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/feed/feed_screen.dart';
+import 'package:chessever2/screens/home/widget/email_consent_sheet.dart';
 import 'package:chessever2/screens/group_event/directory/events_directory_screen.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/screens/my_profile/profile_hub_screen.dart';
@@ -130,6 +131,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   /// away while Home's strip is in view.
   final Map<BottomNavBarItem, ScrollChromeController> _chromes = {};
 
+  /// When the emails may be offered.
+  late final _emailMoments = EmailConsentMoments(context, ref);
+
+  /// Android's back is bringing Home up, not a tap on the bar.
+  bool _backToHome = false;
+
   ScrollChromeController _chromeFor(BottomNavBarItem item) =>
       _chromes.putIfAbsent(item, () => ScrollChromeController(vsync: this));
 
@@ -157,6 +164,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   void initState() {
     super.initState();
     forgetForYouPageForLaunch();
+    _emailMoments.start();
     if (!E2eConfig.suppressInterruptivePrompts) {
       unawaited(ReviewPromptService.instance.incrementSessionCount());
     }
@@ -229,6 +237,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   @override
   void dispose() {
     unregisterHomeShellRoute(_route);
+    _emailMoments.dispose();
     for (final chrome in _chromes.values) {
       chrome.dispose();
     }
@@ -347,6 +356,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       _chromeFor(next).show(animate: false);
       FocusManager.instance.primaryFocus?.unfocus();
       _trackSection(next, 'nav');
+      final back = _backToHome;
+      _backToHome = false;
+      // Only a tap on the bar: a page that closes onto Home is still over it.
+      if (next == BottomNavBarItem.forYou &&
+          !back &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        _emailMoments.returnedToHomeTab();
+      }
     });
     // A link or push that lands on the section already open changes no
     // section, so it asks for the bars by itself: the reader must never
@@ -501,11 +518,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     return HomeBackScope(
       chrome: chrome,
       atHome: section == BottomNavBarItem.forYou,
-      onGoHome: () => selectBottomNavBarItem(
-        ref,
-        BottomNavBarItem.forYou,
-        navigationType: 'back',
-      ),
+      onGoHome: () {
+        _backToHome = true;
+        selectBottomNavBarItem(
+          ref,
+          BottomNavBarItem.forYou,
+          navigationType: 'back',
+        );
+      },
       child: child,
     );
   }

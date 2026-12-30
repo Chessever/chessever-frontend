@@ -104,6 +104,8 @@ abstract final class TelemetryEvents {
   // Notifications.
   static const notificationOpened = 'Notification Opened';
   static const inboxItemOpened = 'Inbox Item Opened';
+  static const emailChoicePromptShown = 'Email Choice Prompt Shown';
+  static const emailChoiceResolved = 'Email Choice Resolved';
 
   // Botvinnik.
   static const botvinnikOpened = 'Botvinnik Opened';
@@ -182,6 +184,8 @@ abstract final class TelemetryEvents {
     deepLinkOpened: 'sharing',
     notificationOpened: 'notifications',
     inboxItemOpened: 'notifications',
+    emailChoicePromptShown: 'notifications',
+    emailChoiceResolved: 'notifications',
     botvinnikOpened: 'botvinnik',
     botvinnikMessageSent: 'botvinnik',
     botvinnikResponseRated: 'botvinnik',

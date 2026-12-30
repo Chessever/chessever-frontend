@@ -130,7 +130,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
     final leaving =
         useRef<({List<NotificationStepPlayer> players, int count})?>(null);
     final guestEntry = useMemoized(SingleRun.new);
-    // The answer to "Can we email you?" lives and ends with this sign-up.
+    // The answer to the email step lives and ends with this sign-up.
     final emailAnswer = useRef<bool?>(null);
     final isAuthenticated =
         leaving.value == null && user != null && user.isAnonymous != true;

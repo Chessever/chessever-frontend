@@ -519,7 +519,7 @@ void main() {
               }
               final action = find.text(switch (page) {
                 0 => 'Get started',
-                4 => 'Yes, email me',
+                4 => 'Yes, send them',
                 5 => 'Continue with Google',
                 _ => 'Continue',
               });

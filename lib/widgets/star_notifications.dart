@@ -13,6 +13,7 @@ import 'package:chessever2/screens/settings/widgets/notification_rows.dart';
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/services/launch_prompts.dart';
 import 'package:chessever2/services/push_notifications_service.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -49,6 +50,7 @@ Future<bool> askStarNotifications(
   required StarNotificationSubject subject,
 }) async {
   if (!context.mounted) return false;
+  LaunchPrompts.shown(LaunchPrompt.starAlerts);
   final choice = await showSmoothConfirmDialog(
     context: context,
     title: 'Get notifications for this ${subject.name}?',
@@ -73,6 +75,7 @@ Future<EventAlerts> askStarredEventAlerts(
   EventAlerts current,
 ) async {
   var alerts = current;
+  LaunchPrompts.shown(LaunchPrompt.starAlerts);
   final done = await showAlertModal<bool>(
     context: context,
     child: StatefulBuilder(
