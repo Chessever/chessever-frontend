@@ -65,6 +65,7 @@ abstract final class TelemetryEvents {
   static const roundChanged = 'Round Changed';
   static const tournamentDetailViewed = 'Tournament Detail Viewed';
   static const tournamentFollowChanged = 'Tournament Follow Changed';
+  static const eventBarButtonTapped = 'Event Bar Button Tapped';
   static const playerProfileViewed = 'Player Profile Viewed';
   static const starAlertChoiceResolved = 'Star Alert Choice Resolved';
   static const trophyOpened = 'Trophy Opened';
@@ -157,6 +158,7 @@ abstract final class TelemetryEvents {
     roundChanged: 'live',
     tournamentDetailViewed: 'live',
     tournamentFollowChanged: 'live',
+    eventBarButtonTapped: 'live',
     playerProfileViewed: 'players',
     trophyOpened: 'players',
     trophyEventOpened: 'players',

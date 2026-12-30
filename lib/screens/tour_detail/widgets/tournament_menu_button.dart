@@ -6,12 +6,12 @@ import 'package:chessever2/providers/event_mute_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
 import 'package:chessever2/providers/starred_events_provider.dart';
+import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/group_event/widget/appbar_icons_widget.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
@@ -39,6 +39,8 @@ import 'package:chessever2/widgets/space_shortcut_drafts.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
+import 'package:chessever2/screens/tour_detail/widgets/event_bar_lead.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -55,6 +57,51 @@ enum TournamentMenuAction {
   shareStandings,
   shareTeamStandings,
   shareBrackets,
+}
+
+String _eventFallbackId(AboutTourModel about) {
+  final groupId = about.groupBroadcastId;
+  return groupId != null && groupId.isNotEmpty ? groupId : about.id;
+}
+
+/// The event page's link on chessever.com, or null for an event without one:
+/// a gamebase-only virtual event (a historical event opened from a player
+/// profile) has no page and no deep-link route, so its link would be dead.
+///
+/// The active tour (id + slug) builds the Lichess-mirror URL
+/// `<tour.slug>/<tour.id>` directly, without a database round-trip. The
+/// group's id is only the fallback path when slug or tour id are missing
+/// (legacy events).
+String? eventPageLink(AboutTourModel about, {String? tab}) {
+  final fallbackId = _eventFallbackId(about);
+  if (fallbackId.isEmpty || about.name.isEmpty) return null;
+  if (isVirtualGamebaseId(about.id)) return null;
+  return buildEventShareUrl(
+    id: fallbackId,
+    title: about.name,
+    tourId: about.id,
+    tourSlug: about.slug,
+    tab: tab,
+  );
+}
+
+/// Opens the system's share sheet with the event page's link.
+void shareEventPage(BuildContext context, AboutTourModel about) {
+  final url = eventPageLink(about);
+  if (url == null) return;
+  final box = context.mounted ? context.findRenderObject() as RenderBox? : null;
+  final origin = box != null && box.hasSize
+      ? box.localToGlobal(Offset.zero) & box.size
+      : const Rect.fromLTWH(0, 0, 1, 1);
+  Share.share(url, sharePositionOrigin: origin).then(
+    (shared) => logContentShared(
+      object: 'event',
+      method: 'system_sheet',
+      contentKind: 'link',
+      status: shared.status,
+    ),
+    onError: (Object _) {},
+  );
 }
 
 class TournamentMenuButton extends ConsumerWidget {
@@ -99,16 +146,6 @@ class TournamentMenuButton extends ConsumerWidget {
       ref.watch(eventMuteProvider(groupBroadcastId));
       ref.watch(notificationPreferencesProvider);
     }
-    final isGamesTab =
-        ref.watch(selectedTourModeProvider) == TournamentDetailScreenMode.games;
-    if (isGamesTab) {
-      ref.watch(
-        eventNoSpoilersProvider(
-          tourData.aboutTourModel.id,
-        ).select((state) => state.enabled),
-      );
-    }
-
     // The shared focus menu, anchored to this button: the same menu, rows
     // and motion as every long-press in the app. Rows are built when it
     // opens, so every label reads live state.
@@ -148,13 +185,20 @@ class TournamentMenuButton extends ConsumerWidget {
         : false;
     final combinedSelected = ref.read(combinedCategorySelectedProvider);
 
+    // The Games tab's bar holds No Spoilers and Share, and the event's alerts
+    // or Collapse all when their moment comes: what stands there is not
+    // listed here again. There is no bar before the first pairings.
+    final lead = isGamesTab && !ref.read(eventAwaitsGamesProvider)
+        ? ref.read(eventBarLeadProvider).lead
+        : null;
+
     return [
-      if (isGamesTab)
-        ...(combinedSelected
-            ? _combinedGamesTabActions(ref)
-            : _gamesTabActions(ref)),
+      if (isGamesTab) ...[
+        if (lead != EventBarLead.rounds) ..._foldActions(ref),
+        combinedSelected ? _combinedPinAction(ref) : _pinAction(ref),
+      ],
       // Notifications + share are shared across tabs.
-      ..._sharedActions(ref, context, isMuted),
+      ..._sharedActions(ref, context, isMuted, lead: lead),
       ..._spaceActions(ref, context, isGamesTab),
     ];
   }
@@ -179,104 +223,60 @@ class TournamentMenuButton extends ConsumerWidget {
     ];
   }
 
-  /// The Games-tab rows while the list is Combined: the same rows as a
-  /// single category, each acting on every merged category where the
-  /// single-category rows act on the selected one. Live first floats over
-  /// the list (event_games_quick_actions.dart).
-  List<LibraryMenuAction> _combinedGamesTabActions(WidgetRef ref) {
+  /// Pins while the list is Combined: every merged category's.
+  LibraryMenuAction _combinedPinAction(WidgetRef ref) {
     final tourIds = ref.read(combinedCategoriesProvider).tourIds;
-
-    final spoilerStates = [
-      for (final tourId in tourIds) ref.read(eventNoSpoilersProvider(tourId)),
-    ];
-    final noSpoilersEnabled =
-        spoilerStates.isNotEmpty &&
-        spoilerStates.every((state) => state.enabled);
     final isAnyPinned = tourIds.any(
       (tourId) => ref.read(gamesPinprovider(tourId)).allPins.isNotEmpty,
     );
-
-    return [
-      ..._foldActions(ref),
-      LibraryMenuAction(
-        icon: noSpoilersEnabled
-            ? Icons.visibility_off_outlined
-            : Icons.visibility_outlined,
-        label: noSpoilersEnabled ? "Disable No Spoilers" : "No Spoilers",
-        onSelected: () {
-          final enabled = eventNoSpoilersNextEnabled(spoilerStates);
-          for (final tourId in tourIds) {
-            unawaited(
-              ref
-                  .read(eventNoSpoilersProvider(tourId).notifier)
-                  .setEnabled(enabled),
-            );
+    return LibraryMenuAction(
+      icon: isAnyPinned ? Icons.push_pin : Icons.push_pin_outlined,
+      label: isAnyPinned ? "Unpin all" : "Pin all",
+      onSelected: () async {
+        for (final tourId in tourIds) {
+          final pins = ref.read(gamesPinprovider(tourId).notifier);
+          if (isAnyPinned) {
+            // Manual pins and auto-pins are two separate stores.
+            await pins.disableAutoPin();
+            await pins.clearManualPins();
+          } else {
+            await pins.enableAutoPin();
           }
-        },
-      ),
-      LibraryMenuAction(
-        icon: isAnyPinned ? Icons.push_pin : Icons.push_pin_outlined,
-        label: isAnyPinned ? "Unpin all" : "Pin all",
-        onSelected: () async {
-          for (final tourId in tourIds) {
-            final pins = ref.read(gamesPinprovider(tourId).notifier);
-            if (isAnyPinned) {
-              // Manual pins and auto-pins are two separate stores.
-              await pins.disableAutoPin();
-              await pins.clearManualPins();
-            } else {
-              await pins.enableAutoPin();
-            }
-          }
-        },
-      ),
-    ];
+        }
+      },
+    );
   }
 
-  /// The Games-tab rows for one category. Live first floats over the list
-  /// (event_games_quick_actions.dart).
-  List<LibraryMenuAction> _gamesTabActions(WidgetRef ref) {
+  /// Pins of the category in view.
+  LibraryMenuAction _pinAction(WidgetRef ref) {
     final tourId = tourData.aboutTourModel.id;
-    final noSpoilersEnabled = ref.read(eventNoSpoilersProvider(tourId)).enabled;
     final isAnyPinned = ref.read(gamesPinprovider(tourId)).allPins.isNotEmpty;
-
-    return [
-      ..._foldActions(ref),
-      LibraryMenuAction(
-        icon: noSpoilersEnabled
-            ? Icons.visibility_off_outlined
-            : Icons.visibility_outlined,
-        label: noSpoilersEnabled ? "Disable No Spoilers" : "No Spoilers",
-        onSelected: () {
-          unawaited(
-            ref.read(eventNoSpoilersProvider(tourId).notifier).toggle(),
-          );
-        },
-      ),
-      LibraryMenuAction(
-        icon: isAnyPinned ? Icons.push_pin : Icons.push_pin_outlined,
-        label: isAnyPinned ? "Unpin all" : "Pin all",
-        onSelected: () {
-          if (isAnyPinned) {
-            ref.read(gamesTourScreenProvider.notifier).unpinAllGames();
-          } else {
-            ref.read(gamesTourScreenProvider.notifier).enableAutoPin();
-          }
-        },
-      ),
-    ];
+    return LibraryMenuAction(
+      icon: isAnyPinned ? Icons.push_pin : Icons.push_pin_outlined,
+      label: isAnyPinned ? "Unpin all" : "Pin all",
+      onSelected: () {
+        if (isAnyPinned) {
+          ref.read(gamesTourScreenProvider.notifier).unpinAllGames();
+        } else {
+          ref.read(gamesTourScreenProvider.notifier).enableAutoPin();
+        }
+      },
+    );
   }
 
   List<LibraryMenuAction> _sharedActions(
     WidgetRef ref,
     BuildContext context,
-    bool isMuted,
-  ) {
+    bool isMuted, {
+    required EventBarLead? lead,
+  }) {
     final actions = <LibraryMenuAction>[];
 
     // Notifications
     final groupBroadcastId = tourData.aboutTourModel.groupBroadcastId;
-    if (groupBroadcastId != null && groupBroadcastId.isNotEmpty) {
+    if (groupBroadcastId != null &&
+        groupBroadcastId.isNotEmpty &&
+        lead != EventBarLead.alerts) {
       final event = ref.read(selectedBroadcastModelProvider);
       final star = eventStarFor(
         ref.read(favoriteEventsProvider).valueOrNull ?? const [],
@@ -354,56 +354,21 @@ class TournamentMenuButton extends ConsumerWidget {
       );
     }
 
-    // Share event
-    // We have the active tour (id + slug) in hand here, so we can build the
-    // Lichess-mirror URL `<tour.slug>/<tour.id>` directly without an extra
-    // database round-trip. `groupBroadcastId` is passed only as the fallback
-    // path id used when slug/tourId are missing (legacy events).
     final aboutModel = tourData.aboutTourModel;
-    final fallbackId = aboutModel.groupBroadcastId?.isNotEmpty == true
-        ? aboutModel.groupBroadcastId!
-        : aboutModel.id;
-    if (fallbackId.isEmpty || aboutModel.name.isEmpty) return actions;
+    if (_eventFallbackId(aboutModel).isEmpty || aboutModel.name.isEmpty) {
+      return actions;
+    }
 
-    // A gamebase-only virtual event (historical event opened from a player
-    // profile) has no page on chessever.com and no deep-link route, so its
-    // `/broadcast/<slug>/<gamebasev2::...>` link is dead. Same rule as the
-    // event card and board menus: no "Share event" row, and the standings /
-    // bracket images below go out without a link.
-    final hasEventPage = !isVirtualGamebaseId(aboutModel.id);
-    String? eventLink({String? tab}) => hasEventPage
-        ? buildEventShareUrl(
-            id: fallbackId,
-            title: aboutModel.name,
-            tourId: aboutModel.id,
-            tourSlug: aboutModel.slug,
-            tab: tab,
-          )
-        : null;
+    // The standings / bracket images below go out without a link where the
+    // event has no page.
+    String? eventLink({String? tab}) => eventPageLink(aboutModel, tab: tab);
 
-    if (hasEventPage) {
+    if (lead == null && eventLink() != null) {
       actions.add(
         LibraryMenuAction(
           icon: Icons.ios_share_rounded,
           label: "Share event",
-          onSelected: () {
-            final url = eventLink()!;
-            final box = context.mounted
-                ? context.findRenderObject() as RenderBox?
-                : null;
-            final origin = box != null && box.hasSize
-                ? box.localToGlobal(Offset.zero) & box.size
-                : const Rect.fromLTWH(0, 0, 1, 1);
-            Share.share(url, sharePositionOrigin: origin).then(
-              (shared) => logContentShared(
-                object: 'event',
-                method: 'system_sheet',
-                contentKind: 'link',
-                status: shared.status,
-              ),
-              onError: (Object _) {},
-            );
-          },
+          onSelected: () => shareEventPage(context, aboutModel),
         ),
       );
     }

@@ -5,6 +5,7 @@ import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.
 import 'package:chessever2/providers/live_game_ids_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_live_game_ids.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/game_display_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
@@ -12,17 +13,19 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_l
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding;
 import 'package:flutter/widgets.dart' show BuildContext, ModalRoute;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-// The event Games tab's list controls (Trello #1420): Live first (a floating
-// capsule while something is live or while it is on; it reorders, never
-// hides, so it reads `LiveFirstMode.reorder`) and Collapse all (a row in the
-// event ⋮ menu). The rules are the same for the single-category list and
-// for Combined alike.
+// The event Games tab's list controls (Trello #1420): Live first (on the bar
+// under the list while something is live or while it is on; it reorders, never
+// hides, so it reads `LiveFirstMode.reorder`), Collapse all (on the bar once
+// the event is over, a row in the event ⋮ menu before) and No Spoilers (on the
+// bar). The rules are the same for the single-category list and for Combined
+// alike.
 
 /// `ref.read` of a widget or a [ProviderContainer].
 typedef EventProviderReader = T Function<T>(ProviderListenable<T> provider);
@@ -361,4 +364,32 @@ void toggleEventGamesSections(EventProviderReader read) {
       matches.collapseAll(sections.foldMatchKeys);
     }
   }
+}
+
+/// The categories No Spoilers acts on: the one in view, or every one Combined
+/// lists.
+List<String> _spoilerTourIds(EventProviderReader read) =>
+    read(combinedCategorySelectedProvider)
+    ? read(combinedCategoriesProvider).tourIds
+    : [?read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id];
+
+/// Whether the event's Games list hides its results: in Combined, only while
+/// every category does.
+final eventGamesNoSpoilersProvider = Provider.autoDispose<bool>((ref) {
+  final states = [
+    for (final tourId in _spoilerTourIds(ref.watch))
+      ref.watch(eventNoSpoilersProvider(tourId)),
+  ];
+  return states.isNotEmpty && states.every((state) => state.enabled);
+});
+
+/// Hides the results of the event's Games list, or shows them again. Answers
+/// whether they are hidden now.
+bool toggleEventGamesNoSpoilers(EventProviderReader read) {
+  final tourIds = _spoilerTourIds(read);
+  final hide = !read(eventGamesNoSpoilersProvider);
+  for (final tourId in tourIds) {
+    unawaited(read(eventNoSpoilersProvider(tourId).notifier).setEnabled(hide));
+  }
+  return hide;
 }

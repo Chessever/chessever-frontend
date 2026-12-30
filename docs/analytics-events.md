@@ -81,6 +81,7 @@ cohort definitions, limitations, changed legacy properties and verification.
 | `Onboarding Players Retried` | Retry after a failed or empty list | `reason`, `search_active`, `selected_count` in `player_selection_screen.dart` |
 | `Tournament Detail Viewed` | First visible frame with resolved tournament data per route | Group `tournament_id`, child `tour_id`, `initial_tab` in `tournament_detail_screen.dart` |
 | `Tournament Follow Changed` | Observed membership change after the save flow, excluding other kinds of stars | `is_favorited`, `from_alias`, optional canonical `tournament_id` in `favorite_events_provider.dart` |
+| `Event Bar Button Tapped` | A tap on the event page's bottom bar | `button` (live_first, alerts, rounds, watch_stream, hide_stream, add_stream, no_spoilers, share, search, botvinnik), `tab`, and for a switch `is_on` after the tap, in `tournament_detail_screen.dart` |
 | `Player Profile Viewed` | Visible profile route on first frame | `profile_kind`, `initial_tab` in `player_profile_screen.dart`. No profile identifier |
 | `Star Alert Choice Resolved` | Result of the initial star dialog, or of a button that answers it ("Star and remind me", `method: button`) | `subject`, `choice` (notify, just_star, dismissed), `method` in `star_notifications.dart`. This precedes saving and OS permission |
 | `Board Interaction Started` | First counted action on one board visit | `board_visit_number`, `action`, `foreground_ms`, initial `source`, `is_live`, `game_kind` in `board_session_telemetry.dart` |

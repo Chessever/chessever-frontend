@@ -3,18 +3,25 @@ import 'dart:math' as math;
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/services/analytics/tournament_telemetry.dart';
 import 'package:chessever2/chat/botvinnik_chat_button.dart';
 import 'package:chessever2/chat/chat_api.dart';
+import 'package:chessever2/chat/chat_screen.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/main.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dart';
+import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
+import 'package:chessever2/screens/inbox/inbox_provider.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_scroll_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_stage_round_resolver.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
@@ -48,26 +55,32 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_app_bar_
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/tournament_stream_panel.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/category_dropdown.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
+import 'package:chessever2/screens/tour_detail/widgets/event_bar_lead.dart';
+import 'package:chessever2/screens/tour_detail/widgets/event_bottom_bar.dart';
+import 'package:chessever2/screens/tour_detail/widgets/tournament_menu_button.dart'
+    show eventPageLink, shareEventPage;
 import 'package:chessever2/screens/tour_detail/widgets/event_search_placeholder.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/foreground_task_scheduler.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/segmented_switcher.dart';
 import 'package:chessever2/widgets/skeleton_widget.dart';
+import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/foundation.dart';
 import 'package:chessever2/providers/game_list_live_first_provider.dart'
     show kNoLiveGamesRightNowMessage;
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart'
     show botvinnikTabAvailableProvider;
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/home_top_bar.dart'
     show HomeTopBarMetrics, PageTitle;
 import 'package:chessever2/widgets/live_first_capsule.dart';
+import 'package:chessever2/widgets/live_glyph.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
@@ -568,15 +581,15 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
             child: ScreenWrapper(
               child: Scaffold(
                 key: e2eKey(E2eIds.tournamentDetailRoot),
-                // Per tab, in the thumb's reach: Games has its search and,
-                // while something is live, Live first; Standings its search
-                // and Botvinnik; About Botvinnik. The Bracket canvas keeps its
-                // corner for its own zoom controls. Searching, the search
-                // button's glass becomes the field and the others step back.
+                // Per tab, in the thumb's reach, on one bar ([_EventBar]).
+                // Searching, its glass becomes the field.
+                floatingActionButtonLocation: const EventBottomBarLocation(),
                 floatingActionButton: SlidingFabs(
                   controller: _chrome,
-                  child: _EventFabs(
+                  child: _EventBar(
                     mode: effectiveMode,
+                    gap: EventBottomBar.gapOf(context),
+                    inset: MediaQuery.viewPaddingOf(context).bottom,
                     searchLabel: searchLabel,
                     onLiveFirstOn: _showLiveFirst,
                     onStreamOn: _chrome.show,
@@ -1106,28 +1119,26 @@ bool _listHoldsSearchHits(EventProviderReader read) =>
       ),
     );
 
-/// The event's floating buttons for the tab in view.
+/// The event's bar for the tab in view ([EventBottomBar]).
 ///
-/// Games: the search (the tab's full-page search), the event's stream right
-/// above it (or, with none yet, the way to add one) and over them, while a
-/// game is in play or while it is on, Live first. Standings: the search and
-/// Botvinnik above it, the smaller button over the main one as everywhere.
-/// Players: the search. About: Botvinnik, the page's main button. Bracket
-/// keeps its corner for the canvas's zoom controls. Botvinnik stays on
-/// About and Standings only (Trello #1420); everywhere else it has its own
+/// Games: five marks. The first goes by the moment ([EventBarLead]): Live
+/// first while a game is in play, the event's alerts between rounds, Collapse
+/// all once the event is over. Then the event's stream (or, with none yet,
+/// the way to add one), No Spoilers, Share, and the search at the end.
+/// Standings: Botvinnik and the search. Players: the search. About keeps
+/// Botvinnik alone in the corner, where its round strip leaves room for it;
+/// Bracket keeps that corner for the canvas's zoom controls. Botvinnik stays
+/// on About and Standings only (Trello #1420); everywhere else it has its own
 /// tab.
 ///
-/// Searching, they all stay: the search page's host flies the search
-/// button's glass into the field (and back on close) and steps the others
-/// back meanwhile.
-///
-/// Every button sits on the same right edge, the search at the foot, so the
-/// search holds its corner whichever tab is in view and whatever floats
-/// above it: the wide Live first capsule grows leftward from that edge
-/// instead of pulling the disc off it.
-class _EventFabs extends ConsumerWidget {
-  const _EventFabs({
+/// The search holds its place whichever tab is in view and however many
+/// marks stand before it. Searching, the bar stays: the search page's host
+/// flies its glass into the field, and back on close.
+class _EventBar extends ConsumerStatefulWidget {
+  const _EventBar({
     required this.mode,
+    required this.gap,
+    required this.inset,
     required this.searchLabel,
     required this.onLiveFirstOn,
     required this.onStreamOn,
@@ -1135,6 +1146,13 @@ class _EventFabs extends ConsumerWidget {
   });
 
   final TournamentDetailScreenMode mode;
+
+  /// Space under the bar ([EventBottomBar.gapOf]).
+  final double gap;
+
+  /// The system's own strip at the screen's foot, which the Scaffold has
+  /// taken away inside its button slot.
+  final double inset;
   final String searchLabel;
 
   /// Live first was turned on: the list goes to its top, where the live
@@ -1146,7 +1164,26 @@ class _EventFabs extends ConsumerWidget {
   final ChatScreenContext chatContext;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_EventBar> createState() => _EventBarState();
+}
+
+class _EventBarState extends ConsumerState<_EventBar> {
+  /// The first place as it was before a search: what is live among the hits
+  /// says nothing of the event.
+  ({EventBarLead lead, bool ready})? _lead;
+
+  /// The bell's change is being saved.
+  bool _alertsBusy = false;
+
+  /// A tap, counted: which mark, and whether it is on after it.
+  void _log(String button, {bool? on}) => Telemetry.log(
+    TelemetryEvents.eventBarButtonTapped,
+    {'button': button, 'tab': widget.mode.name, 'is_on': ?on},
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final mode = widget.mode;
     // The Games list's live-game polls (Live first keeps them running from
     // its kept-alive tab) wait while another tab is in front or a board
     // covers the event, whichever tab it was opened from.
@@ -1155,119 +1192,257 @@ class _EventFabs extends ConsumerWidget {
       ref,
       gamesInView: mode == TournamentDetailScreenMode.games,
     );
-    final botvinnik = ref.watch(botvinnikTabAvailableProvider);
-    Widget chat(InkFabSize size) => BotvinnikChatButton(
-      screenContext: chatContext,
-      iconOnly: true,
-      size: size,
-    );
-    // The host opens the search from it: no tap of its own.
-    final search = SearchInkFab(
-      key: const ValueKey('event_search_fab'),
-      label: searchLabel,
-    );
+    final List<EventBarAction> actions;
     switch (mode) {
       case TournamentDetailScreenMode.bracket:
         return const SizedBox.shrink();
       case TournamentDetailScreenMode.about:
-        // Through the same stack as on Standings, so Botvinnik stays the
-        // same button as the reader moves between the two.
-        return botvinnik
-            ? InkFabStack(children: [chat(InkFabSize.regular)])
-            : const SizedBox.shrink();
+        return _aboutCorner();
       case TournamentDetailScreenMode.players:
-        return InkFabStack(children: [search]);
+        actions = const [];
       case TournamentDetailScreenMode.standings:
-        return InkFabStack(
-          children: [if (botvinnik) chat(InkFabSize.small), search],
-        );
+        actions = [?_botvinnik()];
       case TournamentDetailScreenMode.games:
         // Nothing to search before the first pairings.
         if (ref.watch(eventAwaitsGamesProvider)) return const SizedBox.shrink();
-        final liveFirst = ref.watch(eventGamesLiveFirstProvider);
-        final anyLive = ref.watch(eventGamesAnyLiveProvider);
-        // Just after the search closes the list still holds its hits. Live
-        // first waits for every game: what is live among the hits says
-        // nothing of the event, and a press would run the closed query again.
-        final holdsHits = _listHoldsSearchHits(ref.watch);
-        // As on every list with Live first: there while a game is in play
-        // (Trello #1420), or while it is on, so a Live first left on can
-        // always be seen and turned off. It only reorders (every game stays
-        // listed), so left on with nothing live it changes nothing.
-        final offered = (anyLive || liveFirst) && !holdsHits;
-        // The tooltip and accessibility label use the server's live count
-        // once it arrives.
-        final liveCount = offered
-            ? ref.watch(eventGamesLiveCountProvider)
-            : null;
-        final streamScope = ref.watch(gamesTourScrollScopeProvider);
-        final streamAction = ref.watch(
-          tournamentStreamActionProvider(streamScope),
-        );
-        return InkFabStack(
-          children: [
-            if (offered)
-              LiveFirstCapsule(
-                key: const ValueKey('event_live_first_fab'),
-                on: liveFirst,
-                liveCount: liveCount,
-                mode: LiveFirstMode.reorder,
-                onTap: () {
-                  switch (pressEventGamesLiveFirst(ref.read)) {
-                    case EventLiveFirstPress.nothingLive:
-                      showAppSnack(context, kNoLiveGamesRightNowMessage);
-                    case EventLiveFirstPress.turnedOn:
-                      onLiveFirstOn();
-                    case EventLiveFirstPress.turnedOff:
-                      break;
-                  }
-                },
-              ),
-            if (streamAction != null)
-              InkFab(
-                key: const ValueKey('event_stream_fab'),
-                label: switch (streamAction) {
-                  TournamentStreamAction.watch => 'Watch stream',
-                  TournamentStreamAction.hide => 'Hide stream',
-                  TournamentStreamAction.add => 'Add stream',
-                },
-                on: streamAction == TournamentStreamAction.add
-                    ? null
-                    : streamAction == TournamentStreamAction.hide,
-                haptic: HapticFeedbackService.selection,
-                // The board bar's own camera marks.
-                glyph: (color, size) => Icon(
-                  switch (streamAction) {
-                    TournamentStreamAction.watch => Icons.videocam_outlined,
-                    TournamentStreamAction.hide => Icons.videocam_off_outlined,
-                    TournamentStreamAction.add => Icons.video_call_outlined,
-                  },
-                  color: color,
-                  size: size,
+        final archive = isVirtualGamebaseId(
+          ref.watch(
+                tourDetailScreenProvider.select(
+                  (detail) => detail.valueOrNull?.aboutTourModel.id,
                 ),
-                onTap: () {
-                  final stream = ref.read(
-                    tournamentStreamProvider(streamScope).notifier,
-                  );
-                  switch (streamAction) {
-                    case TournamentStreamAction.watch:
-                      onStreamOn();
-                      stream.open();
-                    case TournamentStreamAction.hide:
-                      stream.close();
-                    case TournamentStreamAction.add:
-                      final round = ref
-                          .read(tournamentStreamScopeProvider)
-                          ?.rounds
-                          .firstOrNull;
-                      if (round == null) return;
-                      unawaited(addTournamentStream(context, ref, round));
-                  }
+              ) ??
+              '',
+        );
+        actions = [
+          _leadAction(),
+          ?_stream(),
+          // Archive games have no results to hide and no page to share.
+          if (!archive) ...[_noSpoilers(), ?_share()],
+        ];
+    }
+    return EventBottomBar(
+      gap: widget.gap,
+      actions: actions,
+      searchLabel: widget.searchLabel,
+      onSearch: () => _log('search'),
+    );
+  }
+
+  Widget _aboutCorner() {
+    if (!ref.watch(botvinnikTabAvailableProvider)) {
+      return const SizedBox.shrink();
+    }
+    return Align(
+      alignment: Alignment.bottomRight,
+      heightFactor: 1,
+      child: Padding(
+        padding: EdgeInsets.only(
+          right: kFloatingActionButtonMargin,
+          bottom: kFloatingActionButtonMargin + widget.inset,
+        ),
+        child: BotvinnikChatButton(
+          screenContext: widget.chatContext,
+          iconOnly: true,
+        ),
+      ),
+    );
+  }
+
+  EventBarAction _leadAction() {
+    final holdsHits = _listHoldsSearchHits(ref.watch);
+    final current = ref.watch(eventBarLeadProvider);
+    final (:lead, :ready) = holdsHits
+        ? _lead ?? (lead: current.lead, ready: false)
+        : _lead = current;
+    switch (lead) {
+      case EventBarLead.live:
+        final on = ref.watch(eventGamesLiveFirstProvider);
+        return EventBarAction(
+          id: 'live_first',
+          // The server's live count joins the words once it arrives.
+          label: LiveFirstCapsule.semanticsLabelFor(
+            on: on,
+            liveCount: ref.watch(eventGamesLiveCountProvider),
+          ),
+          on: on,
+          haptic: HapticFeedbackService.toggle,
+          glyph: (color, size) => LiveGlyph(
+            size: size + 1,
+            dotColor: context.colors.accentText,
+            waveColor: color,
+          ),
+          onTap: ready ? _pressLiveFirst : null,
+        );
+      case EventBarLead.alerts:
+        final event = ref.watch(selectedBroadcastModelProvider)!;
+        final on = watchEventAlertsOn(ref, event);
+        return EventBarAction(
+          id: 'alerts',
+          label: on ? 'Turn off event alerts' : 'Alert me when rounds start',
+          on: on,
+          haptic: HapticFeedbackService.toggle,
+          glyph: (color, size) => Icon(
+            on
+                ? Icons.notifications_active_rounded
+                : Icons.notifications_none_rounded,
+            color: color,
+            size: size + 2,
+          ),
+          onTap: () => unawaited(_pressAlerts(event, on: on)),
+        );
+      case EventBarLead.rounds:
+        final sections = ref.watch(eventGamesSectionsProvider);
+        // Watched, so the mark turns as the last round folds.
+        ref
+          ..watch(roundExpansionProvider)
+          ..watch(matchExpansionProvider);
+        final folded = eventGamesSectionsCollapsed(ref.read, sections);
+        return EventBarAction(
+          id: 'rounds',
+          label: folded ? kExpandAllRoundsLabel : kCollapseAllRoundsLabel,
+          on: folded,
+          glyph: (color, size) => Icon(
+            folded ? Icons.unfold_more_rounded : Icons.unfold_less_rounded,
+            color: color,
+            size: size + 5,
+          ),
+          onTap: sections.isEmpty || !ready
+              ? null
+              : () {
+                  toggleEventGamesSections(ref.read);
+                  _log('rounds', on: !folded);
                 },
-              ),
-            search,
-          ],
         );
     }
+  }
+
+  void _pressLiveFirst() {
+    final press = pressEventGamesLiveFirst(ref.read);
+    switch (press) {
+      case EventLiveFirstPress.nothingLive:
+        showAppSnack(context, kNoLiveGamesRightNowMessage);
+      case EventLiveFirstPress.turnedOn:
+        widget.onLiveFirstOn();
+        showAppSnack(context, 'Live games first');
+      case EventLiveFirstPress.turnedOff:
+        showAppSnack(context, 'Usual order');
+    }
+    _log('live_first', on: press == EventLiveFirstPress.turnedOn);
+  }
+
+  Future<void> _pressAlerts(GroupBroadcast event, {required bool on}) async {
+    if (_alertsBusy) return;
+    _alertsBusy = true;
+    _log('alerts', on: !on);
+    try {
+      await toggleEventAlerts(context, ref, event, on: on);
+    } finally {
+      _alertsBusy = false;
+    }
+  }
+
+  EventBarAction? _stream() {
+    final scope = ref.watch(gamesTourScrollScopeProvider);
+    final action = ref.watch(tournamentStreamActionProvider(scope));
+    if (action == null) return null;
+    final on = action == TournamentStreamAction.add
+        ? null
+        : action == TournamentStreamAction.hide;
+    return EventBarAction(
+      id: 'stream',
+      label: switch (action) {
+        TournamentStreamAction.watch => 'Watch stream',
+        TournamentStreamAction.hide => 'Hide stream',
+        TournamentStreamAction.add => 'Add stream',
+      },
+      on: on,
+      haptic: HapticFeedbackService.selection,
+      // The board bar's own camera marks.
+      glyph: (color, size) => Icon(
+        switch (action) {
+          TournamentStreamAction.watch => Icons.videocam_outlined,
+          TournamentStreamAction.hide => Icons.videocam_off_outlined,
+          TournamentStreamAction.add => Icons.video_call_outlined,
+        },
+        color: color,
+        size: size + 4,
+      ),
+      onTap: () {
+        final stream = ref.read(tournamentStreamProvider(scope).notifier);
+        _log('${action.name}_stream');
+        switch (action) {
+          case TournamentStreamAction.watch:
+            widget.onStreamOn();
+            stream.open();
+          case TournamentStreamAction.hide:
+            stream.close();
+          case TournamentStreamAction.add:
+            final round = ref
+                .read(tournamentStreamScopeProvider)
+                ?.rounds
+                .firstOrNull;
+            if (round == null) return;
+            unawaited(addTournamentStream(context, ref, round));
+        }
+      },
+    );
+  }
+
+  EventBarAction _noSpoilers() {
+    final on = ref.watch(eventGamesNoSpoilersProvider);
+    return EventBarAction(
+      id: 'no_spoilers',
+      label: on ? 'Show results' : 'No Spoilers: hide results',
+      on: on,
+      haptic: HapticFeedbackService.toggle,
+      glyph: (color, size) => Icon(
+        on ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+        color: color,
+        size: size + 1,
+      ),
+      onTap: () {
+        final hidden = toggleEventGamesNoSpoilers(ref.read);
+        showAppSnack(context, hidden ? 'Results hidden' : 'Results shown');
+        _log('no_spoilers', on: hidden);
+      },
+    );
+  }
+
+  EventBarAction? _share() {
+    final about = ref.watch(
+      tourDetailScreenProvider.select(
+        (detail) => detail.valueOrNull?.aboutTourModel,
+      ),
+    );
+    if (about == null || eventPageLink(about) == null) return null;
+    return EventBarAction(
+      id: 'share',
+      label: 'Share event',
+      glyph: (color, size) =>
+          Icon(Icons.ios_share_rounded, color: color, size: size - 1),
+      onTap: () {
+        shareEventPage(context, about);
+        _log('share');
+      },
+    );
+  }
+
+  EventBarAction? _botvinnik() {
+    if (!ref.watch(botvinnikTabAvailableProvider)) return null;
+    return EventBarAction(
+      id: 'botvinnik',
+      label: BotvinnikChatButton.label,
+      badgeCount: ref.watch(inboxUnreadCountProvider),
+      glyph: (color, size) => SvgWidget(
+        SvgAsset.botvinnikNavIcon,
+        height: size + 2,
+        width: size + 2,
+        colorFilter: ColorFilter.mode(color, BlendMode.srcIn),
+      ),
+      onTap: () {
+        _log('botvinnik');
+        ChatScreen.show(context, screenContext: widget.chatContext);
+      },
+    );
   }
 }

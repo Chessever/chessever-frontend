@@ -369,7 +369,7 @@ class HomeNavDock extends ConsumerWidget {
                 bottom: 0,
                 height: m.extent + scrimReach,
                 child: IgnorePointer(
-                  child: _DockScrim(shown: compact ? null : shown),
+                  child: DockScrim(shown: compact ? null : shown),
                 ),
               ),
             if (shown == null)
@@ -548,8 +548,8 @@ class _RenderDockSlide extends RenderProxyBox {
 /// [_strength] at the screen's edge, over many eased steps, so no line or
 /// band shows where it starts. It leaves with the dock, its strength
 /// scaled by the dock's fade where it is painted (no layer, no rebuild).
-class _DockScrim extends StatelessWidget {
-  const _DockScrim({required this.shown});
+class DockScrim extends StatelessWidget {
+  const DockScrim({super.key, required this.shown});
 
   /// The chrome the dock follows; null stands the scrim in full.
   final ValueListenable<double>? shown;
