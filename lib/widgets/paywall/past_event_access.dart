@@ -7,6 +7,7 @@ import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart'
     show PaywallTrigger;
@@ -111,6 +112,9 @@ Iterable<String> _liveEventIds(ProviderContainer container) {
 /// Opening a past event is Premium: the Watch ad / Upgrade chooser every
 /// Premium surface shows. [past] is the caller's own verdict, so a card from
 /// the Past list asks even where its dates alone would not say so.
+///
+/// Without Premium this asks the server, and a second tap can land meanwhile:
+/// once the first has opened the event (or the prompt), the rest get false.
 Future<bool> ensurePastEventAccess(
   BuildContext context, {
   required GroupBroadcast broadcast,
@@ -120,10 +124,10 @@ Future<bool> ensurePastEventAccess(
   final container = ProviderScope.containerOf(context, listen: false);
   if (container.read(premiumAccessProvider)) return true;
   if (await _isPastViewEvent(container, broadcast.id)) {
-    if (!context.mounted) return false;
+    if (!context.mounted || !isPageOnTop(context)) return false;
     return _askForPastEvent(context);
   }
-  if (!context.mounted) return false;
+  if (!context.mounted || !isPageOnTop(context)) return false;
   if (_liveEventIds(container).contains(broadcast.id)) return true;
   if (!past) {
     var start = broadcast.dateStart;
@@ -149,12 +153,13 @@ Future<bool> ensurePastEventAccess(
       } finally {
         subscription.close();
       }
-      if (!context.mounted) return false;
+      if (!context.mounted || !isPageOnTop(context)) return false;
     }
     if (!isPastEventWindow(start: start, end: end)) return true;
   }
-  if (await _isCurrentEvent(container, broadcast.id) != false) return true;
-  if (!context.mounted) return false;
+  final current = await _isCurrentEvent(container, broadcast.id);
+  if (!context.mounted || !isPageOnTop(context)) return false;
+  if (current != false) return true;
   return _askForPastEvent(context);
 }
 
@@ -196,10 +201,10 @@ Future<bool> ensureEventGameAccess(
     return true;
   }
   if (await _isPastViewEvent(container, selected.id)) {
-    if (!context.mounted) return false;
+    if (!context.mounted || !isPageOnTop(context)) return false;
     return _askForPastEventGame(context);
   }
-  if (!context.mounted) return false;
+  if (!context.mounted || !isPageOnTop(context)) return false;
   if (_liveEventIds(container).contains(selected.id)) {
     return true;
   }
@@ -235,7 +240,8 @@ Future<bool> ensureEventGameAccess(
     }
   }
   if (!past) return true;
-  if (await _isCurrentEvent(container, selected.id) != false) return true;
-  if (!context.mounted) return false;
+  final current = await _isCurrentEvent(container, selected.id);
+  if (!context.mounted || !isPageOnTop(context)) return false;
+  if (current != false) return true;
   return _askForPastEventGame(context);
 }

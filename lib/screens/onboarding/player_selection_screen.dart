@@ -23,6 +23,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/paywall/premium_showcase.dart'
     show PremiumHeadline, PremiumInk;
@@ -306,6 +307,7 @@ class PlayerSelectionContent extends HookConsumerWidget {
                                         SizedBox(width: 10.w),
                                         Expanded(
                                           child: TextField(
+                                            inputFormatters: shortTextOnly,
                                             key: e2eKey(
                                               E2eIds.playerSelectionSearchField,
                                             ),

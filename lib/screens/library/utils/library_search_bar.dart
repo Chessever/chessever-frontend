@@ -1,6 +1,7 @@
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -177,6 +178,7 @@ class SearchBarWidget extends StatelessWidget {
           SizedBox(width: 12.w),
           Expanded(
             child: TextField(
+              inputFormatters: shortTextOnly,
               controller: controller,
               focusNode: focusNode,
               autofocus: autoFocus,

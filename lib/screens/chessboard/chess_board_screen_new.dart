@@ -137,6 +137,7 @@ import 'package:chessever2/providers/pip_mode_provider.dart';
 // import 'package:chessever2/utils/keyboard_animation_builder.dart'; // UNUSED: Removed with old dialog
 // import 'package:chessever2/providers/keyboard_total_height_provider.dart'; // UNUSED: Removed with old dialog
 import 'package:chessever2/utils/figurine_notation.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart';
 import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart';
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart'
@@ -13631,12 +13632,9 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
         if (trimmed == normalizedInitial) {
           return;
         }
-        final limited = trimmed.length > _variationCommentMaxChars
-            ? trimmed.substring(0, _variationCommentMaxChars)
-            : trimmed;
         notifier.updateVariationComment(
           variationId: pointerId,
-          comment: limited,
+          comment: trimmed,
         );
       },
     );
@@ -14091,14 +14089,11 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           _showInfoSnack(hostContext, 'No changes');
           return;
         }
-        final limited = trimmed.length > _variationCommentMaxChars
-            ? trimmed.substring(0, _variationCommentMaxChars)
-            : trimmed;
         notifier.updateVariationComment(
           variationId: pointerId,
-          comment: limited,
+          comment: trimmed,
         );
-        if (limited.isEmpty) {
+        if (trimmed.isEmpty) {
           _showInfoSnack(hostContext, 'Comment removed');
         } else {
           _showInfoSnack(hostContext, 'Comment added');
@@ -14287,14 +14282,11 @@ class _MovesDisplayState extends ConsumerState<_MovesDisplay> {
           _showInfoSnack(hostContext, 'No changes');
           return;
         }
-        final limited = trimmed.length > _variationCommentMaxChars
-            ? trimmed.substring(0, _variationCommentMaxChars)
-            : trimmed;
         notifier.updateVariationComment(
           variationId: variation.id,
-          comment: limited,
+          comment: trimmed,
         );
-        if (limited.isEmpty) {
+        if (trimmed.isEmpty) {
           _showInfoSnack(hostContext, 'Comment removed');
         } else {
           _showInfoSnack(hostContext, 'Comment added');
@@ -14485,7 +14477,6 @@ class _DirectCommentSheet extends ConsumerWidget {
 }
 
 const int _variationCommentPreviewChars = 80;
-const int _variationCommentMaxChars = 1000;
 
 class _PrincipalVariationList extends ConsumerStatefulWidget {
   final int index;
@@ -16212,10 +16203,10 @@ class _NotationCommentPageState extends ConsumerState<_NotationCommentPage> {
       await Future.sync(
         () => widget.config.onSubmit(widget.hostContext, _controller.text),
       );
-      if (!mounted) return;
+      if (!mounted || !isPageOnTop(context)) return;
       Navigator.of(context, rootNavigator: true).pop();
     } catch (error, stackTrace) {
-      setState(() => _isSaving = false);
+      if (mounted) setState(() => _isSaving = false);
       FlutterError.reportError(
         FlutterErrorDetails(
           exception: error,
@@ -16292,7 +16283,7 @@ class _NotationCommentPageState extends ConsumerState<_NotationCommentPage> {
               focusNode: _focusNode,
               maxLines: null,
               minLines: 4,
-              maxLength: _variationCommentMaxChars,
+              maxLength: kVariationCommentMaxChars,
               style: AppTypography.textSmRegular.copyWith(
                 color: context.colors.textPrimary,
               ),
@@ -16354,10 +16345,12 @@ class _NotationCommentPageState extends ConsumerState<_NotationCommentPage> {
                                 '',
                               ),
                             );
-                            if (!context.mounted) return;
+                            if (!context.mounted || !isPageOnTop(context)) {
+                              return;
+                            }
                             Navigator.of(context, rootNavigator: true).pop();
                           } catch (error, stackTrace) {
-                            setState(() => _isSaving = false);
+                            if (mounted) setState(() => _isSaving = false);
                             FlutterError.reportError(
                               FlutterErrorDetails(
                                 exception: error,

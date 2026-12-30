@@ -105,6 +105,13 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
   static Completer<List<FavoritePlayer>>? _loadCompleter;
   bool _backgroundRefreshRunning = false;
 
+  /// How many times [refresh] ran. It follows every heart, so a read that
+  /// began before the last one may miss a player and is not shown.
+  int _refreshes = 0;
+
+  /// The last heart on its way to the server; the next one waits for it.
+  Future<void> _lastAdd = Future<void>.value();
+
   /// Get user-specific cache key to prevent cross-user cache pollution
   String get _cacheKey {
     final userId = _supabase.auth.currentUser?.id;
@@ -119,13 +126,11 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
   Future<List<FavoritePlayer>> build() async {
     _alive = true;
     ref.onDispose(() => _alive = false);
-    return await _loadFavorites(preferCacheFirst: true);
+    return await _loadFavorites();
   }
 
-  Future<List<FavoritePlayer>> _loadFavorites({
-    required bool preferCacheFirst,
-  }) async {
-    // Deduplicate concurrent calls (e.g. build() + refresh() racing)
+  Future<List<FavoritePlayer>> _loadFavorites() async {
+    // Deduplicate concurrent builds.
     if (_loadCompleter != null) return _loadCompleter!.future;
 
     _loadCompleter = Completer<List<FavoritePlayer>>();
@@ -138,16 +143,14 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
         return result;
       }
 
-      if (preferCacheFirst) {
-        final cached = await _getCachedPlayers();
-        if (cached.isNotEmpty) {
-          debugPrint(
-            '[FavoritePlayers] Loaded ${cached.length} players from cache (cache-first)',
-          );
-          _loadCompleter!.complete(cached);
-          unawaited(_refreshInBackground(userId, cached));
-          return cached;
-        }
+      final cached = await _getCachedPlayers();
+      if (cached.isNotEmpty) {
+        debugPrint(
+          '[FavoritePlayers] Loaded ${cached.length} players from cache (cache-first)',
+        );
+        _loadCompleter!.complete(cached);
+        unawaited(_refreshInBackground(userId, cached));
+        return cached;
       }
 
       final players = await _fetchFromSupabase(userId);
@@ -197,8 +200,15 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
   ) async {
     if (_backgroundRefreshRunning) return;
     _backgroundRefreshRunning = true;
+    final refreshes = _refreshes;
     try {
-      final fresh = await _fetchFromSupabase(userId);
+      final fresh = await _readFromSupabase(userId);
+      if (refreshes != _refreshes ||
+          !_alive ||
+          _supabase.auth.currentUser?.id != userId) {
+        return;
+      }
+      unawaited(_cachePlayers(fresh));
       if (_hasDifferentPlayers(currentPlayers, fresh)) {
         state = AsyncValue.data(fresh);
       }
@@ -255,6 +265,39 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
         ),
       );
     }
+    // One at a time: the free limit is counted on the server, and two hearts
+    // tapped together each counted without the other.
+    final add = _lastAdd.then(
+      (_) => _addFavorite(
+        fideId: fideId,
+        playerName: playerName,
+        countryCode: countryCode,
+        rating: rating,
+        title: title,
+        gamebasePlayerId: gamebasePlayerId,
+        memorialSourceIdentity: memorialSourceIdentity,
+        memorialRouteId: memorialRouteId,
+        notificationsEnabled: notificationsEnabled,
+      ),
+    );
+    // The next one waits for its answer, but not for ever.
+    _lastAdd = add
+        .timeout(const Duration(seconds: 15))
+        .catchError((Object _) {});
+    return add;
+  }
+
+  Future<void> _addFavorite({
+    required String? fideId,
+    required String playerName,
+    required String? countryCode,
+    required int? rating,
+    required String? title,
+    required String? gamebasePlayerId,
+    required String? memorialSourceIdentity,
+    required String? memorialRouteId,
+    required bool? notificationsEnabled,
+  }) async {
     try {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) {
@@ -580,9 +623,24 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     state = const AsyncValue<List<FavoritePlayer>>.loading().copyWithPrevious(
       state,
     );
-    state = await AsyncValue.guard(
-      () => _loadFavorites(preferCacheFirst: false),
-    );
+    final read = ++_refreshes;
+    final userId = _supabase.auth.currentUser?.id;
+    List<FavoritePlayer> players;
+    try {
+      players = userId == null ? const [] : await _readFromSupabase(userId);
+      // Another account signed in meanwhile: its own list is on the way.
+      if (read != _refreshes ||
+          !_alive ||
+          _supabase.auth.currentUser?.id != userId) {
+        return;
+      }
+      if (userId != null) unawaited(_cachePlayers(players));
+    } catch (e) {
+      debugPrint('[FavoritePlayers] Not refreshed: $e');
+      players = await _getCachedPlayers();
+      if (read != _refreshes || !_alive) return;
+    }
+    state = AsyncValue.data(players);
   }
 
   /// Shows what another device changed. The list stays as it is until then,

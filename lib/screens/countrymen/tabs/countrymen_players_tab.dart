@@ -717,6 +717,7 @@ class _CountrymenPlayersTabState extends ConsumerState<CountrymenPlayersTab>
         }
       } catch (e) {
         debugPrint('Error toggling favorite: $e');
+        if (mounted) showFavoriteFailed(context, e);
       }
     });
   }

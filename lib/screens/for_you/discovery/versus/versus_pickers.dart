@@ -7,6 +7,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/material.dart';
@@ -185,6 +186,7 @@ class _VersusPickerSheetState extends ConsumerState<_VersusPickerSheet> {
         Padding(
           padding: EdgeInsets.symmetric(horizontal: 16.w),
           child: TextField(
+            inputFormatters: shortTextOnly,
             key: ValueKey('versus_picker_search_${widget.kind.name}'),
             controller: _field,
             autofocus: true,

@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
@@ -27,6 +28,10 @@ enum AppSnackTone { neutral, danger, success }
 /// * **One capsule per theme, never per message.** Dark: the app's ink, a
 ///   layer floating over the product. Light: a paper capsule with an ink edge
 ///   and a short ink shadow — a black slab on mint paper was far too loud.
+/// * **Never behind a sheet.** Asked for from inside an open sheet or dialog,
+///   it is drawn over it. A [SnackBar] belongs to the page underneath, so
+///   "No internet connection" was said where nobody could read it. There is no
+///   [SnackBar] to control then, and the answer is null.
 ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showAppSnack(
   BuildContext context,
   String message, {
@@ -37,6 +42,20 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showAppSnack(
 }) {
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return null;
+  if (_isInOpenPopup(context)) {
+    messenger.hideCurrentSnackBar();
+    _SnackOverPopup.show(
+      context,
+      message,
+      tone: tone,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      life:
+          duration ??
+          _defaultDuration(tone: tone, hasAction: actionLabel != null),
+    );
+    return null;
+  }
   return showAppSnackOn(
     messenger,
     message,
@@ -47,8 +66,25 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showAppSnack(
   );
 }
 
+/// Whether [context] is in a sheet or dialog that is open and has no
+/// [Scaffold] of its own to show a [SnackBar] on.
+bool _isInOpenPopup(BuildContext context) {
+  if (!isPageOnTop(context) || Scaffold.maybeOf(context) != null) return false;
+  var route = ModalRoute.of(context);
+  while (route != null) {
+    if (!route.opaque) return true;
+    // A paged sheet: its pages are routes of a navigator inside the sheet.
+    final navigator = route.navigator;
+    route = navigator == null ? null : ModalRoute.of(navigator.context);
+  }
+  return false;
+}
+
 /// [showAppSnack] for callers that captured the messenger before an `await`
 /// (the safe pattern when the originating widget can unmount mid-flight).
+///
+/// Lands on the page, so behind a sheet that is still open: say what concerns
+/// an open sheet with [showAppSnack] and its context.
 ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackOn(
   ScaffoldMessengerState messenger,
   String message, {
@@ -62,6 +98,7 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackOn(
   // Replace rather than queue: a message that has to wait its turn is stale by
   // the time it lands.
   messenger.hideCurrentSnackBar();
+  _SnackOverPopup.close();
 
   final width = _capsuleWidth(messenger.context);
 
@@ -109,6 +146,127 @@ double? _capsuleWidth(BuildContext context) {
   final screenWidth = MediaQuery.sizeOf(context).width;
   if (screenWidth < 560) return null;
   return math.min(520, screenWidth - 96);
+}
+
+/// The snack of an open sheet or dialog, drawn over it. It enters, waits and
+/// leaves as the [SnackBar] does, and outlives the sheet if that closes first.
+class _SnackOverPopup extends StatefulWidget {
+  const _SnackOverPopup({required this.capsule, required this.onDone});
+
+  final AppSnackCapsule capsule;
+  final VoidCallback onDone;
+
+  /// The one on screen: a new snack replaces it.
+  static OverlayEntry? _shown;
+
+  /// Forgets the entry first: it may be removed only once. One that was shown
+  /// this very frame is not mounted yet and has to go all the same.
+  static void close() {
+    final entry = _shown;
+    _shown = null;
+    entry
+      ?..remove()
+      ..dispose();
+  }
+
+  static void show(
+    BuildContext context,
+    String message, {
+    required AppSnackTone tone,
+    required String? actionLabel,
+    required FutureOr<void> Function()? onAction,
+    required Duration life,
+  }) {
+    close();
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (_) => _SnackOverPopup(
+        capsule: AppSnackCapsule(
+          message: message,
+          tone: tone,
+          actionLabel: actionLabel,
+          onAction: onAction,
+          life: life,
+        ),
+        onDone: () {
+          if (identical(_shown, entry)) close();
+        },
+      ),
+    );
+    Overlay.of(context, rootOverlay: true).insert(entry);
+    _shown = entry;
+  }
+
+  @override
+  State<_SnackOverPopup> createState() => _SnackOverPopupState();
+}
+
+class _SnackOverPopupState extends State<_SnackOverPopup>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _motion = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 250),
+  );
+  Timer? _leave;
+
+  @override
+  void initState() {
+    super.initState();
+    _motion.forward();
+    _leave = Timer(
+      widget.capsule.life + const Duration(milliseconds: 250),
+      () => _motion.reverse().whenComplete(widget.onDone),
+    );
+  }
+
+  @override
+  void dispose() {
+    _leave?.cancel();
+    _motion.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final width = _capsuleWidth(context);
+    final enter = CurvedAnimation(parent: _motion, curve: Curves.easeOutCubic);
+    return Positioned(
+      left: 12.sp,
+      right: 12.sp,
+      bottom:
+          math.max(media.viewInsets.bottom, media.viewPadding.bottom) + 12.sp,
+      child: Center(
+        heightFactor: 1,
+        child: SizedBox(
+          width: width ?? double.infinity,
+          child: FadeTransition(
+            opacity: enter,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.4),
+                end: Offset.zero,
+              ).animate(enter),
+              child: Dismissible(
+                key: ObjectKey(widget.capsule),
+                direction: DismissDirection.down,
+                resizeDuration: null,
+                onDismissed: (_) => widget.onDone(),
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: widget.capsule,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 // Ink. Pure neutral black — no blue-slate, no theme surface.
@@ -324,6 +482,7 @@ class _SnackActionLabel extends StatelessWidget {
           ScaffoldMessenger.of(
             context,
           ).hideCurrentSnackBar(reason: SnackBarClosedReason.action);
+          _SnackOverPopup.close();
           onPressed?.call();
         },
         // 44dp minimum: the label is small, the thing you press is not. Raw

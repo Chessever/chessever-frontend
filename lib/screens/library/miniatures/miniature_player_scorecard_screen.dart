@@ -20,6 +20,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
@@ -448,6 +449,7 @@ class _MiniaturePlayerScorecardScreenState
           SizedBox(width: 8.w),
           Expanded(
             child: TextField(
+              inputFormatters: shortTextOnly,
               controller: _searchController,
               focusNode: _searchFocusNode,
               style: AppTypography.textSmRegular.copyWith(

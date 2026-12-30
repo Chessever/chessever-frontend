@@ -58,6 +58,7 @@ import 'package:chessever2/screens/player_profile/utils/player_menu_actions.dart
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
@@ -309,6 +310,13 @@ Future<void> toggleCollectionFavorite({
       settled(false);
     } catch (e) {
       debugPrint('[CollectionCard] Error removing favorite: $e');
+      if (messenger != null && messenger.mounted) {
+        showAppSnackOn(
+          messenger,
+          userFacingError(e, fallback: "Couldn't update your favorites."),
+          tone: AppSnackTone.danger,
+        );
+      }
     }
     return;
   }
@@ -331,6 +339,13 @@ Future<void> toggleCollectionFavorite({
     );
   } catch (e) {
     debugPrint('[CollectionCard] Error adding favorite: $e');
+    if (messenger != null && messenger.mounted) {
+      showAppSnackOn(
+        messenger,
+        userFacingError(e, fallback: "Couldn't update your favorites."),
+        tone: AppSnackTone.danger,
+      );
+    }
     return;
   }
   settled(true);

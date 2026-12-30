@@ -3,6 +3,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
@@ -380,6 +381,7 @@ class _BookGamesFilterDialogState extends State<BookGamesFilterDialog> {
         border: Border.all(color: context.colors.divider),
       ),
       child: TextField(
+        inputFormatters: shortTextOnly,
         controller: controller,
         style: AppTypography.textSmMedium.copyWith(
           color: context.colors.textPrimary,

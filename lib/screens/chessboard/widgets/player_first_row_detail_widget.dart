@@ -28,6 +28,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
@@ -43,6 +44,7 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:flutter_svg/svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 
 enum PlayerView { listView, gridView, boardView }
@@ -753,7 +755,7 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
         }
       }
 
-      if (!context.mounted) return;
+      if (!context.mounted || !isPageOnTop(context)) return;
 
       ref.read(selectedPlayerProvider.notifier).state = playerStanding;
 
@@ -1298,6 +1300,7 @@ void _showEditNameDialog(
             ),
             SizedBox(height: 16.h),
             TextField(
+              inputFormatters: shortTextOnly,
               controller: controller,
               autofocus: true,
               style: AppTypography.textSmRegular.copyWith(

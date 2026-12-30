@@ -302,6 +302,49 @@ void main() {
       );
       expect(results, [true]);
     });
+    testWidgets('two quick taps open an event once', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            premiumAccessProvider.overrideWithValue(false),
+            liveBroadcastIdsProvider.overrideWith((_) => ['event']),
+            // Every tap of a free reader asks the server first.
+            pastEventMembershipProvider.overrideWith((_, _) async {
+              await Future<void>.delayed(const Duration(milliseconds: 400));
+              return false;
+            }),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  final open = await ensurePastEventAccess(
+                    context,
+                    broadcast: _event(),
+                  );
+                  if (!open || !context.mounted) return;
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const Text('The event'),
+                    ),
+                  );
+                },
+                child: const Text('Go'),
+              ),
+            ),
+          ),
+        ),
+      );
+      final button = tester.getCenter(find.text('Go'));
+      await tester.tapAt(button);
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tapAt(button);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+
+      expect(find.text('The event', skipOffstage: false), findsOneWidget);
+    });
+
     testWidgets('a current event opens without asking', (tester) async {
       final results = await _runGate(
         tester,

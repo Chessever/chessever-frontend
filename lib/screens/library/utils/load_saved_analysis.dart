@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -10,6 +11,7 @@ import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart'
     show ChessColor, ChessMove;
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -28,10 +30,10 @@ Future<void> loadSavedAnalysis(
   bool showSaveAnalysisOnLoad = false,
 }) async {
   var resolvedAnalysis = analysis;
+  final container = ProviderScope.containerOf(context, listen: false);
 
   // Update last opened timestamp but don't block navigation on errors
   try {
-    final container = ProviderScope.containerOf(context, listen: false);
     final repository = container.read(libraryRepositoryProvider);
     final latest = await repository.getSavedAnalysis(analysis.id);
     if (latest != null) {
@@ -42,7 +44,13 @@ Future<void> loadSavedAnalysis(
     // Best-effort update; proceed even if we cannot write
   }
 
-  if (!context.mounted) return;
+  [resolvedAnalysis] = await container
+      .read(savedGameEditsProvider)
+      .overAll([resolvedAnalysis], opened: 0);
+
+  // A second tap can land while the row is read: one board per game, since
+  // two of them save over each other.
+  if (!context.mounted || !isPageOnTop(context)) return;
 
   // Convert SavedAnalysis to GamesTourModel format
   final game = convertSavedAnalysisToGame(resolvedAnalysis);
@@ -76,13 +84,13 @@ Future<void> loadSavedAnalysisWithSwiping(
   int tappedIndex, {
   bool readOnly = false,
 }) async {
-  final analysesForNavigation = List<SavedAnalysis>.from(allAnalyses);
+  var analysesForNavigation = List<SavedAnalysis>.from(allAnalyses);
+  final container = ProviderScope.containerOf(context, listen: false);
   var tappedAnalysis = analysesForNavigation[tappedIndex];
 
   // Update last opened timestamp but don't block navigation on errors
   if (!readOnly) {
     try {
-      final container = ProviderScope.containerOf(context, listen: false);
       final repository = container.read(libraryRepositoryProvider);
       final latest = await repository.getSavedAnalysis(tappedAnalysis.id);
       if (latest != null) {
@@ -95,7 +103,13 @@ Future<void> loadSavedAnalysisWithSwiping(
     }
   }
 
-  if (!context.mounted) return;
+  if (!readOnly) {
+    analysesForNavigation = await container
+        .read(savedGameEditsProvider)
+        .overAll(analysesForNavigation, opened: tappedIndex);
+  }
+
+  if (!context.mounted || !isPageOnTop(context)) return;
 
   // Convert all analyses to GamesTourModel with PGN populated for swiping
   final games = analysesForNavigation.map(convertSavedAnalysisToGame).toList();

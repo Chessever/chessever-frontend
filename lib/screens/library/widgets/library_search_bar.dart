@@ -9,6 +9,7 @@ import 'package:chessever2/screens/library/widgets/library_search_overlay.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/home_top_bar.dart' show HomeTopBarMetrics;
@@ -473,6 +474,7 @@ class _LibrarySearchBarState extends ConsumerState<LibrarySearchBar> {
                 _buildHint(),
                 // CSS: 12px, Inter, rgba(255,255,255,0.7)
                 TextField(
+                  inputFormatters: shortTextOnly,
                   key: widget.textFieldKey,
                   controller: widget.controller,
                   focusNode: _effectiveFocusNode,

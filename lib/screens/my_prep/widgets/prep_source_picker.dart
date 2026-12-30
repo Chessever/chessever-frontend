@@ -15,6 +15,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/app_button.dart' show TappableScale;
 import 'package:chessever2/widgets/figma_player_card.dart';
 import 'package:chessever2/widgets/main_button.dart';
@@ -558,6 +559,7 @@ class _SourcePickerState extends ConsumerState<_SourcePicker> {
         Padding(
           padding: EdgeInsets.fromLTRB(inset, 16.h, inset, 0),
           child: TextField(
+            inputFormatters: shortTextOnly,
             // One field across every source: a per-source key remounts
             // it, dropping focus and bouncing the keyboard on tab switch.
             key: const ValueKey('prep_source_query'),

@@ -12,6 +12,7 @@ import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/scroll_cache.dart';
 import 'package:chessever2/widgets/figma_player_card.dart';
@@ -438,7 +439,7 @@ class _MiniaturePlayerRow extends ConsumerWidget {
         miniature = null;
       }
     }
-    if (!context.mounted) return;
+    if (!context.mounted || !isPageOnTop(context)) return;
 
     final resolved = miniature;
     Navigator.of(context).push(

@@ -3,12 +3,12 @@ import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'dart:math' as math;
 
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
 import 'package:chessever2/screens/library/providers/library_folders_provider.dart';
@@ -18,13 +18,12 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
-import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/save_to_library_guard.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
@@ -68,6 +67,22 @@ Future<bool> showImportPgnToFolderSheet({
   );
   await Navigator.of(context).push(route);
   return result.saved;
+}
+
+/// How far each list of games was imported.
+final _unfinishedImports = Expando<_UnfinishedImport>();
+
+class _UnfinishedImport {
+  /// How many of the games each folder has got.
+  final into = <String, int>{};
+
+  /// Goes on in the next try: a new one would list the rest of the file above
+  /// its beginning.
+  SavedGameFileOrder? order;
+
+  /// An import goes on when its sheet is closed. A second one, from a new
+  /// sheet, would start at the same game and import the rest twice.
+  bool isRunning = false;
 }
 
 /// Mutable flag shared between the sheet and its caller to signal whether
@@ -157,6 +172,13 @@ class _ImportPgnToFolderPageState
   bool _isSaving = false;
   int _savedEntries = 0;
 
+  /// How many of the games each folder already has. An import that was cut
+  /// off keeps it for as long as its games are on screen, so the next try, in
+  /// this sheet or a new one, imports the rest and nothing twice.
+  late final _UnfinishedImport _unfinished =
+      _unfinishedImports[widget.games] ??= _UnfinishedImport();
+  Map<String, int> get _importedInto => _unfinished.into;
+
   @override
   void initState() {
     super.initState();
@@ -180,22 +202,7 @@ class _ImportPgnToFolderPageState
   Future<void> _handleCreateNewBook() async {
     if (_isSaving) return;
 
-    final isPremium = ref.read(subscriptionProvider).isSubscribed;
-    if (!isPremium) {
-      final folders = await ref.read(libraryFoldersStreamProvider.future);
-      final ownedBookCount = ownedDatabaseCount(folders);
-      if (ownedBookCount >= kFreeBookCreationLimit) {
-        if (!mounted) return;
-        await showPremiumPaywallSheet(
-          context: context,
-          allowRewarded: false,
-          trigger: PaywallTrigger.database,
-        );
-        return;
-      }
-    }
-
-    if (!mounted) return;
+    if (!await canCreateMoreDatabases(context) || !mounted) return;
     final data = await showCreateFolderDialog(context, defaultToDatabase: true);
     if (data == null || data.name.trim().isEmpty) return;
 
@@ -251,15 +258,24 @@ class _ImportPgnToFolderPageState
     if (!await ensurePgnImportAccess(context) || !mounted) return;
 
     // Pre-flight used games.length only; actual rows = games × folders.
+    final alreadyIn = selected.fold(
+      0,
+      (sum, folder) => sum + (_importedInto[folder.id] ?? 0),
+    );
     final allowed = await canSaveMoreGames(
       context,
-      gamesToAdd: widget.games.length * selected.length,
+      gamesToAdd: widget.games.length * selected.length - alreadyIn,
     );
     if (!allowed || !mounted) return;
+    if (_unfinished.isRunning) {
+      showAppSnack(context, 'These games are still being imported.');
+      return;
+    }
 
+    _unfinished.isRunning = true;
     setState(() {
       _isSaving = true;
-      _savedEntries = 0;
+      _savedEntries = alreadyIn;
     });
     final clock = Stopwatch()..start();
     void logImport(String result) =>
@@ -273,56 +289,62 @@ class _ImportPgnToFolderPageState
           'duration_ms': clock.elapsedMilliseconds,
         });
 
+    // The import goes on when the reader closes the sheet, and `ref` does not
+    // outlive it.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      final repository = ref.read(libraryRepositoryProvider);
+      final repository = container.read(libraryRepositoryProvider);
       final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) throw Exception('User not authenticated');
 
       final now = DateTime.now();
-      final order = await repository.startFileOrder();
+      final order = _unfinished.order ??= await repository.startFileOrder();
       const chunkSize = 250;
-      final buffer = <SavedAnalysis>[];
 
-      for (final game in widget.games) {
-        for (final folder in selected) {
-          buffer.add(
-            SavedAnalysis(
-              id: '',
-              userId: userId,
-              folderId: folder.id,
-              title: _titleForGame(game),
-              sourceGameId: null,
-              sourceTournamentId: null,
-              chessGame: game,
-              analysisState: const {},
-              variationComments: const {},
-              lastViewedPosition: -1,
-              tags: const [],
-              notes: null,
-              isFavorite: false,
-              createdAt: order.next(),
-              updatedAt: now,
-            ),
-          );
+      for (final folder in selected) {
+        while ((_importedInto[folder.id] ?? 0) < widget.games.length) {
+          final start = _importedInto[folder.id] ?? 0;
+          final end = math.min(start + chunkSize, widget.games.length);
+          await repository.createSavedAnalysesBulk([
+            for (final game in widget.games.getRange(start, end))
+              SavedAnalysis(
+                id: '',
+                userId: userId,
+                folderId: folder.id,
+                title: _titleForGame(game),
+                sourceGameId: null,
+                sourceTournamentId: null,
+                chessGame: game,
+                analysisState: const {},
+                variationComments: const {},
+                lastViewedPosition: -1,
+                tags: const [],
+                notes: null,
+                isFavorite: false,
+                createdAt: order.next(),
+                updatedAt: now,
+              ),
+          ]);
+          _importedInto[folder.id] = end;
+          _savedEntries += end - start;
+          if (mounted) setState(() {});
         }
       }
 
-      for (var i = 0; i < buffer.length; i += chunkSize) {
-        final end = math.min(i + chunkSize, buffer.length);
-        final chunk = buffer.sublist(i, end);
-        await repository.createSavedAnalysesBulk(chunk);
-        if (mounted) setState(() => _savedEntries += chunk.length);
+      // Another folder may still wait for the rest from an earlier try.
+      for (final folder in selected) {
+        _importedInto.remove(folder.id);
       }
-
-      ref.invalidate(libraryFoldersStreamProvider);
+      if (_importedInto.isEmpty) _unfinished.order = null;
+      container.invalidate(libraryFoldersStreamProvider);
 
       widget.result.saved = _savedEntries > 0;
       logImport(_savedEntries > 0 ? 'success' : 'empty');
 
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      showAppSnack(
-        context,
+      if (mounted) popOwnRoute(context);
+      showAppSnackOn(
+        messenger,
         _savedEntries > 0
         ? 'Imported $_savedEntries entries into your folders'
         : 'No games were imported',
@@ -331,13 +353,15 @@ class _ImportPgnToFolderPageState
     } catch (e, st) {
       logImport('failed');
       talker.handle(e, st);
-      if (!mounted) return;
-      showAppSnack(
-        context,
-        userFacingError(e, fallback: 'Could not import this PGN. Please try again.'),
-        tone: AppSnackTone.danger,
+      final message = userFacingError(
+        e,
+        fallback: 'Could not import this PGN. Please try again.',
       );
+      mounted
+          ? showAppSnack(context, message, tone: AppSnackTone.danger)
+          : showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
     } finally {
+      _unfinished.isRunning = false;
       if (mounted) {
         setState(() => _isSaving = false);
       }

@@ -1,11 +1,329 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
+import 'package:chessever2/repository/library/library_repository.dart';
+import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
+import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart';
+import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
+import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
+import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
+import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/library/providers/library_auth_provider.dart';
 import 'package:chessever2/screens/library/providers/library_cloud_changes_provider.dart';
+import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
+import 'package:chessever2/utils/unsaved_columns.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+const _pgn = '[White "A"]\n[Black "B"]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 *';
+
+/// The saved game as the server holds it. A PATCH changes the columns it
+/// carries and no others.
+class _Server {
+  bool offline = false;
+
+  /// Deleted on another device, or not this account's.
+  bool gone = false;
+  int writes = 0;
+  final row = <String, dynamic>{
+    'id': 'saved',
+    'user_id': 'reader',
+    'folder_id': 'openings',
+    'title': 'A vs B',
+    'chess_game': jsonDecode(
+      jsonEncode(ChessGame.fromPgn('game', _pgn).toJson()),
+    ),
+    'analysis_state': {
+      'move_pointer': [0],
+      'is_board_flipped': false,
+    },
+    'variation_comments': <String, dynamic>{},
+    'move_nags': <String, dynamic>{},
+    'last_viewed_position': 0,
+    'tags': ['Endgame'],
+    'notes': 'A note',
+    'is_favorite': true,
+    'created_at': '2026-01-01T00:00:00Z',
+    'updated_at': '2026-01-01T00:00:00Z',
+  };
+
+  SavedAnalysis get saved => SavedAnalysis.fromSupabase(
+    jsonDecode(jsonEncode(row)) as Map<String, dynamic>,
+  );
+
+  Future<http.Response> answer(http.Request request) async {
+    if (offline) throw http.ClientException('Failed host lookup');
+    if (request.method == 'PATCH') {
+      writes++;
+      if (!gone) row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
+    }
+    return http.Response(
+      jsonEncode([if (!gone) row]),
+      200,
+      headers: {'content-type': 'application/json'},
+      request: request,
+    );
+  }
+}
+
+class _Disk implements AppDatabase {
+  final values = <String, String>{};
+  @override
+  Future<String?> getString(String key) async => values[key];
+  @override
+  Future<void> setString(String key, String value) async => values[key] = value;
+  @override
+  Future<void> remove(String key) async => values.remove(key);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Games implements GameRepository {
+  @override
+  Future<String?> getGamePgn(String gameId) async => _pgn;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _Gamebase extends GamebaseRepository {
+  _Gamebase() : super(Dio(), baseUrl: 'http://localhost', apiKey: 'test');
+  @override
+  Future<GamebaseGameWithPgn?> getGameWithPgn(String id) async => null;
+}
+
+class _NoStream implements GameStreamRepository {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => switch (invocation
+      .memberName) {
+    #subscribeToGameUpdates => const Stream<Map<String, dynamic>?>.empty(),
+    _ => const Stream<String?>.empty(),
+  };
+}
+
+class _Settings extends AsyncNotifier<EngineSettings>
+    implements EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async => const EngineSettings();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// The saved game open on the board of one device.
+class _Device {
+  _Device(SavedAnalysis opened, {_Disk? disk})
+    : edits = SavedGameEdits(() => _theDisk(disk)) {
+    _params = ChessBoardProviderParams(
+      game: convertSavedAnalysisToGame(opened),
+      index: 0,
+      savedAnalysisData: createSavedAnalysisData(opened),
+    );
+    _container = ProviderContainer(
+      overrides: [
+        engineSettingsProviderNew.overrideWith(_Settings.new),
+        gameRepositoryProvider.overrideWithValue(_Games()),
+        gamebaseRepositoryProvider.overrideWithValue(_Gamebase()),
+        gameStreamRepositoryProvider.overrideWithValue(_NoStream()),
+        savedGameEditsProvider.overrideWithValue(edits),
+        cascadeEvalProviderForBoard.overrideWith(
+          (ref, params) async =>
+              CloudEval(fen: params.fen, knodes: 0, depth: 0, pvs: const []),
+        ),
+      ],
+    );
+    _container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+    _container.listen(chessBoardScreenProviderNew(_params), (_, _) {});
+  }
+
+  static _Disk _theDisk(_Disk? disk) => disk ?? _Disk();
+
+  final SavedGameEdits edits;
+  late final ChessBoardProviderParams _params;
+  late final ProviderContainer _container;
+
+  ChessBoardScreenNotifierNew get board =>
+      _container.read(chessBoardScreenProviderNew(_params).notifier);
+
+  ChessBoardStateNew get state =>
+      _container.read(chessBoardScreenProviderNew(_params)).requireValue;
+
+  void close() => _container.dispose();
+}
+
+Future<void> _signIn(String id) =>
+    Supabase.instance.client.auth.recoverSession(
+      jsonEncode(
+        Session(
+          accessToken: 'token',
+          tokenType: 'bearer',
+          expiresIn: 3600,
+          user: User(
+            id: id,
+            appMetadata: const {},
+            userMetadata: const {},
+            aud: 'authenticated',
+            createdAt: '2026-01-01T00:00:00Z',
+          ),
+        ).toJson(),
+      ),
+    );
+
+/// Longer than the pause before a board saves.
+Future<void> _untilSaved(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 4));
+  await tester.pump(const Duration(seconds: 4));
+}
 
 void main() {
+  group('a saved game on the board', () {
+    late _Server server;
+    setUp(() async {
+      SharedPreferences.setMockInitialValues({});
+      server = _Server();
+      await Supabase.initialize(
+        url: 'https://fixture.invalid',
+        publishableKey: 'fixture-publishable-key',
+        authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
+        httpClient: MockClient((request) => server.answer(request)),
+      );
+      await _signIn('reader');
+    });
+    tearDown(() => Supabase.instance.dispose());
+
+    test('unsent edits stay with their account', () async {
+      final disk = _Disk();
+      final edits = SavedGameEdits(() => disk);
+      final repository = LibraryRepository();
+      server.offline = true;
+      await expectLater(
+        edits.save(
+          repository,
+          userId: 'reader',
+          id: 'saved',
+          columns: {
+            'variation_comments': {'0': 'Mine'},
+          },
+        ),
+        throwsA(anything),
+      );
+      server.offline = false;
+
+      await _signIn('somebody-else');
+      await SavedGameEdits(() => disk).sendWaiting(repository);
+      final theirs = server.saved.copyWith(userId: 'somebody-else');
+      final [shown] = await edits.overAll([theirs], opened: 0);
+      expect(server.writes, 0);
+      expect(shown.variationComments, isEmpty);
+
+      await _signIn('reader');
+      await SavedGameEdits(() => disk).sendWaiting(repository);
+      expect(server.row['variation_comments'], {'0': 'Mine'});
+    });
+
+    test('an edit of a game that is gone is not sent for ever', () async {
+      final disk = _Disk();
+      final edits = SavedGameEdits(() => disk);
+      final repository = LibraryRepository();
+      server.gone = true;
+      await expectLater(
+        edits.save(
+          repository,
+          userId: 'reader',
+          id: 'saved',
+          columns: {
+            'variation_comments': {'0': 'Too late'},
+          },
+        ),
+        throwsA(isA<UnsavedRowGone>()),
+      );
+      expect(edits.waits('reader', 'saved'), isFalse);
+      await edits.sendWaiting(repository);
+      expect(server.writes, 1);
+      expect(disk.values.values, ['[]'], reason: 'nothing left to send');
+    });
+
+    testWidgets('writes back only what changed on this board', (tester) async {
+      final tablet = _Device(server.saved);
+      await tester.pump(const Duration(seconds: 1));
+
+      // Meanwhile, on the phone.
+      server.row.addAll({
+        'folder_id': 'endgames',
+        'title': 'My best game',
+        'tags': ['Brilliancy'],
+        'variation_comments': {'1': 'From the phone'},
+      });
+      tablet.board.toggleMoveNag(pointerId: '0', nag: 1);
+      await _untilSaved(tester);
+
+      expect(server.row['move_nags'], {
+        '0': [1],
+      });
+      expect(server.row['folder_id'], 'endgames');
+      expect(server.row['title'], 'My best game');
+      expect(server.row['tags'], ['Brilliancy']);
+      expect(server.row['variation_comments'], {'1': 'From the phone'});
+      expect(server.row['notes'], 'A note');
+      expect(server.row['is_favorite'], isTrue);
+      tablet.close();
+      await tester.pump(const Duration(minutes: 1));
+    });
+
+    testWidgets('keeps a comment written offline until it is sent', (
+      tester,
+    ) async {
+      final disk = _Disk();
+      final phone = _Device(server.saved, disk: disk);
+      await tester.pump(const Duration(seconds: 1));
+      server.offline = true;
+      phone.board.updateVariationComment(
+        variationId: '0',
+        comment: 'Written on a plane',
+      );
+      phone.board.toggleMoveNag(pointerId: '0', nag: 1);
+      await _untilSaved(tester);
+      // Second thoughts, still on the plane: the mark must not come back.
+      phone.board.toggleMoveNag(pointerId: '0', nag: 1);
+      await _untilSaved(tester);
+      phone.close();
+      await tester.pump(const Duration(minutes: 1));
+      expect(server.row['variation_comments'], isEmpty);
+
+      // The app was closed. Still offline, the game shows the comment.
+      final nextRun = SavedGameEdits(() => disk);
+      final [shown] = await nextRun.overAll([server.saved], opened: 0);
+      expect(shown.variationComments, {'0': 'Written on a plane'});
+
+      server.offline = false;
+      await nextRun.sendWaiting(LibraryRepository());
+      expect(server.row['variation_comments'], {'0': 'Written on a plane'});
+      expect(server.row['move_nags'], isEmpty);
+      expect(disk.values.values, ['[]'], reason: 'nothing left to send');
+    });
+
+    testWidgets('keeps a long comment whole', (tester) async {
+      final phone = _Device(server.saved);
+      await tester.pump(const Duration(seconds: 1));
+      // As many characters as the comment field takes, an emoji being one.
+      final comment = '♟️' * kVariationCommentMaxChars;
+      phone.board.updateVariationComment(variationId: '0', comment: comment);
+      expect(phone.state.variationComments['0'], comment);
+      phone.close();
+      await tester.pump(const Duration(minutes: 1));
+    });
+  });
+
   testWidgets('two clients coalesce a bulk import into one refresh each', (
     tester,
   ) async {

@@ -9,6 +9,7 @@ import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -92,6 +93,7 @@ class _RoundedSearchBarState extends ConsumerState<RoundedSearchBar> {
 
                 Expanded(
                   child: TextField(
+                    inputFormatters: shortTextOnly,
                     key: widget.textFieldKey,
                     controller: widget.controller,
                     onChanged: widget.onChanged,

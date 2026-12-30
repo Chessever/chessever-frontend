@@ -26,8 +26,10 @@ String userFacingError(Object? error, {String? fallback}) {
   // Only ever inspect the raw text for classification — never forward it.
   final raw = error.toString().toLowerCase();
 
-  // Connectivity / offline.
-  if (raw.contains('socketexception') ||
+  // Connectivity / offline. The first is what the repositories throw for it
+  // (NetworkException).
+  if (raw.contains('no internet connection') ||
+      raw.contains('socketexception') ||
       raw.contains('clientexception') ||
       raw.contains('failed host lookup') ||
       raw.contains('network is unreachable') ||

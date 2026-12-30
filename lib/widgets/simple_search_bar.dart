@@ -7,6 +7,7 @@ import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/search/search_motion.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
@@ -257,6 +258,7 @@ class _SimpleSearchBarState extends State<SimpleSearchBar> {
           SizedBox(width: 8.w),
           Expanded(
             child: TextField(
+              inputFormatters: shortTextOnly,
               key: widget.textFieldKey,
               controller: widget.controller,
               focusNode: widget.focusNode,

@@ -2,8 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
+
+/// The row is no longer this account's to write: deleted, say, or left behind
+/// by a guest who signed in to an account.
+class UnsavedRowGone implements Exception {
+  const UnsavedRowGone();
+}
 
 /// The columns of an account's settings row that the reader changed and the
 /// server has not confirmed.
@@ -22,10 +29,15 @@ import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 /// saw there, and the row was written after the change was made. Without both
 /// signs the change made here is kept, because it is the reader's own choice.
 class UnsavedColumns {
-  UnsavedColumns(this._name, this._database);
+  UnsavedColumns(this._name, this._database, {this.keepOnlyUnsaved = false});
 
   /// Tells apart the settings that share a row.
   final String _name;
+
+  /// Leaves nothing on the disk once everything is saved. For rows an account
+  /// has many of ([SavedGameEdits]); a settings row is one, and what this
+  /// phone last saw on it is worth keeping.
+  final bool keepOnlyUnsaved;
   final AppDatabase Function() _database;
 
   final _records = <String, _Record>{};
@@ -93,10 +105,11 @@ class UnsavedColumns {
           await write(sent).timeout(_timeout);
         } catch (e) {
           record.waited = true;
-          // The database refused a value itself. Sending it again would fail
-          // for ever, and every later change with it.
-          if (e is PostgrestException &&
-              RegExp(r'^2[23]\w{3}$').hasMatch(e.code ?? '')) {
+          // The database refused a value itself, or has no such row. Sending
+          // it again would fail for ever, and every later change with it.
+          if (e is UnsavedRowGone ||
+              e is PostgrestException &&
+                  RegExp(r'^2[23]\w{3}$').hasMatch(e.code ?? '')) {
             record.confirm(sent);
             await _store(owner, record);
           }
@@ -124,6 +137,9 @@ class UnsavedColumns {
     await _store(owner, record);
   }
 
+  /// Whether nothing of [owner]'s waits, as far as this run of the app knows.
+  bool allSaved(String owner) => _records[owner]?.changes.isEmpty ?? true;
+
   String _key(String owner) => 'unsaved_settings:$_name:$owner';
 
   _Record _open(String owner) => _records.putIfAbsent(owner, () {
@@ -148,12 +164,19 @@ class UnsavedColumns {
     if (!record.restored) await _restore(owner, record);
     if (!record.restored) return;
     try {
+      if (keepOnlyUnsaved && record.changes.isEmpty) {
+        await _database().remove(_key(owner));
+        return;
+      }
       await _database().setString(_key(owner), jsonEncode(record.toJson()));
     } catch (e) {
       debugPrint('[UnsavedColumns] $_name: not stored: $e');
     }
   }
 }
+
+/// Columns can hold JSON, whose maps and lists are never `==`.
+bool _same(Object? a, Object? b) => const DeepCollectionEquality().equals(a, b);
 
 /// What one account has not saved yet.
 class _Record {
@@ -183,7 +206,7 @@ class _Record {
   /// The server has [saved]. A column changed again meanwhile is still unsaved.
   void confirm(Map<String, Object?> saved) => changes.removeWhere(
     (column, change) =>
-        saved.containsKey(column) && saved[column] == change.value,
+        saved.containsKey(column) && _same(saved[column], change.value),
   );
 
   /// Drops the changes another device replaced on [row], and remembers [row].
@@ -195,9 +218,9 @@ class _Record {
       final theirs = row[column];
       return row.containsKey(column) &&
           seen.containsKey(column) &&
-          theirs != seen[column] &&
-          theirs != change.value &&
-          !(sent.containsKey(column) && theirs == sent[column]) &&
+          !_same(theirs, seen[column]) &&
+          !_same(theirs, change.value) &&
+          !(sent.containsKey(column) && _same(theirs, sent[column])) &&
           written != null &&
           written.isAfter(change.at);
     });

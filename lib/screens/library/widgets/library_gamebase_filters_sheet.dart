@@ -4,6 +4,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
@@ -571,6 +572,7 @@ class _TextInput extends StatelessWidget {
         border: Border.all(color: context.colors.textPrimary.withValues(alpha: 0.08)),
       ),
       child: TextField(
+        inputFormatters: shortTextOnly,
         controller: controller,
         keyboardType: keyboardType,
         style: AppTypography.textSmRegular.copyWith(color: context.colors.textPrimary),

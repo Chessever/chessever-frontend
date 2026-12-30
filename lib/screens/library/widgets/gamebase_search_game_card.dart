@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
@@ -17,14 +18,12 @@ import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_short
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
     show withLiveRoundRow;
-import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/utils/own_route.dart';
+import 'package:chessever2/widgets/loading_popup.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/paywall/past_game_access.dart';
-import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -227,7 +226,7 @@ class GamebaseSearchGameCard extends ConsumerWidget {
     ref.read(chessboardViewFromProviderNew.notifier).state = viewSource;
 
     final savedAnalysisData = await _resolveSavedAnalysisData(ref, game);
-    if (!context.mounted) return;
+    if (!context.mounted || !isPageOnTop(context)) return;
 
     // Check if PGN has actual moves (not just headers)
     // Search results only return metadata, so we need to fetch the full game
@@ -247,15 +246,7 @@ class GamebaseSearchGameCard extends ConsumerWidget {
 
     // Show loading indicator while fetching PGN
     if (!context.mounted) return;
-    showAlertModal<void>(
-      context: context,
-      barrierDismissible: false,
-      child: PopupGlass(
-        padding: EdgeInsets.all(20.sp),
-        borderRadius: BorderRadius.circular(16.br),
-        child: CircularProgressIndicator(color: context.colors.textPrimary),
-      ),
-    );
+    final loading = LoadingPopup.show(context);
 
     try {
       final gamebaseRepo = ref.read(gamebaseRepositoryProvider);
@@ -293,8 +284,7 @@ class GamebaseSearchGameCard extends ConsumerWidget {
         }
       }
 
-      if (!context.mounted) return;
-      Navigator.of(context).pop(); // Dismiss loading
+      if (!loading.close() || !context.mounted) return;
 
       // Fallback to header-only PGN if we couldn't get moves
       if (pgn == null) {
@@ -323,8 +313,7 @@ class GamebaseSearchGameCard extends ConsumerWidget {
       );
     } catch (e) {
       debugPrint('[GamebaseSearchGameCard] Error fetching PGN: $e');
-      if (!context.mounted) return;
-      Navigator.of(context).pop(); // Dismiss loading
+      if (!loading.close() || !context.mounted) return;
 
       // Fallback to header-only PGN on error
       final patched = List<GamesTourModel>.from(allGames);
@@ -362,7 +351,10 @@ class GamebaseSearchGameCard extends ConsumerWidget {
         sourceTournamentId: game.tourId,
       );
       if (saved == null) return null;
-      return createSavedAnalysisData(saved);
+      final [shown] = await ref.read(savedGameEditsProvider).overAll([
+        saved,
+      ], opened: 0);
+      return createSavedAnalysisData(shown);
     } catch (_) {
       return null;
     }

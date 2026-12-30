@@ -6,6 +6,7 @@ import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
 import 'package:chessever2/screens/favorites/rankings/ranking_filters.dart';
 import 'package:chessever2/screens/standings/standings_search_text.dart';
 import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/utils/text_limits.dart';
 
 // --- Model ---
 
@@ -232,8 +233,7 @@ class ChessPlayerRepository extends BaseRepository {
     int offset = 0,
   }) async {
     final words =
-        query
-            .trim()
+        clipSearchText(query)
             .replaceAll(',', ' ')
             .split(RegExp(r'\s+'))
             .where((word) => word.length >= 2)

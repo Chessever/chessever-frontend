@@ -352,6 +352,7 @@ class _PlayerList extends ConsumerWidget {
       }
     } catch (e) {
       debugPrint('Error updating Supabase favorites: $e');
+      if (context.mounted) showFavoriteFailed(context, e);
     }
   }
 }

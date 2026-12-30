@@ -6,6 +6,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/game_filter/eco_filter_dropdown.dart';
 import 'package:chessever2/widgets/game_filter/filter_popup_components.dart';
@@ -321,6 +322,7 @@ class _ReportsFilterDialogState extends State<ReportsFilterDialog> {
                   ),
                   SizedBox(height: 8.h),
                   TextField(
+                    inputFormatters: shortTextOnly,
                     key: const ValueKey('reports_filter_eco'),
                     controller: _ecoText,
                     onChanged: (_) {
@@ -398,6 +400,7 @@ class _ReportsFilterDialogState extends State<ReportsFilterDialog> {
                   const FilterSectionLabel('Federation'),
                   SizedBox(height: 8.h),
                   TextField(
+                    inputFormatters: shortTextOnly,
                     key: const ValueKey('reports_filter_feds'),
                     controller: _fedsText,
                     textCapitalization: TextCapitalization.characters,

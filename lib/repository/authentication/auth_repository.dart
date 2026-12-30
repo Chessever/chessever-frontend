@@ -9,6 +9,8 @@ import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/error_logger_provider.dart';
 import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/repository/authentication/guest_carrier.dart';
+import 'package:chessever2/repository/library/library_repository.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/repository/authentication/model/exceptions.dart';
@@ -751,6 +753,12 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
   }) async {
     _signingInGuest = true;
     try {
+      // What the guest changed on saved games offline: once an existing
+      // account is signed in, nobody can send it any more.
+      await ref
+          .read(savedGameEditsProvider)
+          .sendWaiting(ref.read(libraryRepositoryProvider))
+          .timeout(const Duration(seconds: 5), onTimeout: () {});
       return await ref
           .read(guestCarrierProvider)
           .signIn(

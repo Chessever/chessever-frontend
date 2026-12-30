@@ -76,6 +76,7 @@ import 'package:chessever2/screens/chessboard/utils/legible_ink.dart';
 import 'package:chessever2/widgets/paywall/pgn_copy_access.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:chessever2/utils/tablet_safe_menu.dart';
+import 'package:chessever2/utils/text_limits.dart';
 
 /// Main screen for exploring the Gamebase opening database.
 /// Displays a chess board, move statistics, and navigation controls.
@@ -1767,6 +1768,7 @@ class _ExplorerFilterSheetState extends ConsumerState<ExplorerFilterSheet> {
 
   Widget _buildPlayerSearchField({required bool canUsePlayerFilter}) {
     final field = TextField(
+      inputFormatters: shortTextOnly,
       controller: _playerSearchController,
       focusNode: _playerSearchFocusNode,
       readOnly: !canUsePlayerFilter,

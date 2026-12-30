@@ -30,6 +30,13 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   /// Guards concurrent fetches so only one Supabase request + cache write
   /// happens at a time.
   Completer<List<FavoriteEvent>>? _fetchCompleter;
+
+  /// Counts the stars given and taken, each when it is tapped and again when
+  /// the server has it. A read that began before the last one may miss it.
+  int _writes = 0;
+
+  /// [_writes] when [_fetchCompleter]'s read began.
+  int _fetchWrites = 0;
   int _confirmedEditEpoch = 0;
   int _confirmedEdits = 0;
   String? _confirmedEditUserId;
@@ -64,16 +71,19 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
 
   Future<List<FavoriteEvent>> _fetchFavoritesFromSupabase() async {
     final editEpoch = _confirmedEditEpoch;
-    // Deduplicate concurrent calls (build + unawaited refresh racing)
-    if (_fetchCompleter != null) return _fetchCompleter!.future;
+    // Deduplicate concurrent calls (build + unawaited refresh racing), but
+    // never answer a read after a write with one from before it.
+    final running = _fetchCompleter;
+    if (running != null && _fetchWrites == _writes) return running.future;
 
-    _fetchCompleter = Completer<List<FavoriteEvent>>();
+    final completer = _fetchCompleter = Completer<List<FavoriteEvent>>();
+    final writes = _fetchWrites = _writes;
     try {
       final userId = _getCurrentUserId();
       if (userId == null) {
         debugPrint('[FavoriteEvents] No user logged in, returning empty list');
         final result = <FavoriteEvent>[];
-        _fetchCompleter!.complete(result);
+        completer.complete(result);
         return result;
       }
 
@@ -89,29 +99,34 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
           .toList();
 
       // Cache locally in background (Supabase stays primary path)
-      if (_confirmedEdits == 0 && editEpoch == _confirmedEditEpoch) {
+      if (_confirmedEdits == 0 &&
+          editEpoch == _confirmedEditEpoch &&
+          writes == _writes) {
         unawaited(_cacheEvents(events, userId));
       }
 
       debugPrint(
         '[FavoriteEvents] Fetched ${events.length} events from Supabase',
       );
-      _fetchCompleter!.complete(events);
+      completer.complete(events);
       return events;
     } catch (e) {
       final cached = await _getCachedEvents();
-      _fetchCompleter!.complete(cached);
+      completer.complete(cached);
       return cached;
     } finally {
-      _fetchCompleter = null;
+      if (identical(_fetchCompleter, completer)) _fetchCompleter = null;
     }
   }
 
   Future<void> _refreshFromSupabase() async {
     final epoch = _confirmedEditEpoch;
+    final writes = _writes;
     try {
       final events = await _fetchFavoritesFromSupabase();
       if (_confirmedEdits > 0 || epoch != _confirmedEditEpoch) return;
+      // A star given or taken since: the refresh after it shows the list.
+      if (writes != _writes || !_alive) return;
       state = AsyncValue.data(events);
       _syncFavoriteCountAnalytics(events.length);
     } catch (e, st) {
@@ -255,6 +270,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
         ? null
         : withoutAliases.length != currentEvents.length;
     final updatedEvents = [...withoutAliases, optimisticEvent];
+    _writes++;
     state = AsyncValue.data(updatedEvents);
 
     // Cache immediately
@@ -293,6 +309,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
         '(requested=$eventId)',
       );
 
+      _writes++;
       // STEP 3: Fetch fresh data from Supabase (without loading state)
       final freshEvents = await _loadFavorites();
       state = AsyncValue.data(freshEvents);
@@ -310,9 +327,13 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       debugPrint('[FavoriteEvents] Error adding event: $e');
       debugPrint('[FavoriteEvents] Stack: $st');
 
-      // STEP 4: Revert optimistic update on error
-      state = AsyncValue.data(currentEvents);
-      await _cacheEvents(currentEvents, userId);
+      // STEP 4: Take this star back on error, and only this one: others may
+      // have been given or taken since.
+      await _putBack(
+        currentEvents.where((event) => !withoutAliases.contains(event)),
+        instead: optimisticEvent,
+        userId: userId,
+      );
       rethrow;
     }
   }
@@ -337,6 +358,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     final updatedEvents = currentEvents
         .where((e) => !_matchesFavorite(e, eventId, eventName: eventName))
         .toList();
+    _writes++;
     state = AsyncValue.data(updatedEvents);
 
     // Cache immediately
@@ -373,6 +395,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       debugPrint('[FavoriteEvents] Removed event $eventId from Supabase');
       WatchCompanionService.instance.scheduleSync();
 
+      _writes++;
       // STEP 3: Fetch fresh data from Supabase (without loading state)
       final freshEvents = await _loadFavorites();
       state = AsyncValue.data(freshEvents);
@@ -389,11 +412,31 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       debugPrint('[FavoriteEvents] Error removing event: $e');
       debugPrint('[FavoriteEvents] Stack: $st');
 
-      // STEP 4: Revert optimistic update on error
-      state = AsyncValue.data(currentEvents);
-      await _cacheEvents(currentEvents, userId);
+      // STEP 4: Give this star back on error
+      await _putBack(removed, userId: userId);
       rethrow;
     }
+  }
+
+  /// Undoes one star that did not reach the server: [events] are back, but
+  /// for those starred again meanwhile, and [instead] is gone.
+  Future<void> _putBack(
+    Iterable<FavoriteEvent> events, {
+    FavoriteEvent? instead,
+    required String userId,
+  }) async {
+    if (!_alive || _getCurrentUserId() != userId) return;
+    final now = [
+      for (final event in state.valueOrNull ?? const <FavoriteEvent>[])
+        if (event.eventId != instead?.eventId) event,
+    ];
+    now.addAll([
+      for (final event in events)
+        if (!now.any((other) => other.eventId == event.eventId)) event,
+    ]);
+    _writes++;
+    state = AsyncValue.data(now);
+    await _cacheEvents(now, userId);
   }
 
   final _metadataWrites = FavoriteMetadataWrites();

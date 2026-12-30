@@ -1,4 +1,3 @@
-import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/library/utils/library_telemetry.dart';
 import 'dart:math' as math;
 
@@ -7,6 +6,7 @@ import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
@@ -21,13 +21,12 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
-import 'package:chessever2/utils/library_utils.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/save_to_library_guard.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:smooth_sheets/smooth_sheets.dart';
@@ -121,11 +120,16 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
   int _skippedEntries = 0;
   int _failedGames = 0;
 
+  /// Goes on when the save is tried again: a new one would list the rest of
+  /// the selection above its beginning.
+  SavedGameFileOrder? _order;
+
   Future<({ChessGame chessGame, String? sourceTournamentId})> _resolveChessGame(
+    ProviderContainer container,
     GamesTourModel game,
   ) async {
-    final gameRepository = ref.read(gameRepositoryProvider);
-    final gamebaseRepository = ref.read(gamebaseRepositoryProvider);
+    final gameRepository = container.read(gameRepositoryProvider);
+    final gamebaseRepository = container.read(gamebaseRepositoryProvider);
 
     String? pgn = game.pgn;
     final hasMoves = pgn != null && pgnHasMoves(pgn);
@@ -184,7 +188,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
     if (game.blackPlayer.rating > 0) {
       meta['BlackElo'] = game.blackPlayer.rating.toString();
     }
-    final canonicalEvent = await ref
+    final canonicalEvent = await container
         .read(libraryRepositoryProvider)
         .resolveCanonicalGameEvent(
           sourceGameId: game.gameId,
@@ -230,22 +234,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
   Future<void> _handleCreateNewBook() async {
     if (_isSaving) return;
 
-    final isPremium = ref.read(subscriptionProvider).isSubscribed;
-    if (!isPremium) {
-      final folders = await ref.read(libraryFoldersStreamProvider.future);
-      final ownedBookCount = ownedDatabaseCount(folders);
-      if (ownedBookCount >= kFreeBookCreationLimit) {
-        if (!mounted) return;
-        await showPremiumPaywallSheet(
-          context: context,
-          allowRewarded: false,
-          trigger: PaywallTrigger.database,
-        );
-        return;
-      }
-    }
-
-    if (!mounted) return;
+    if (!await canCreateMoreDatabases(context) || !mounted) return;
     final data = await showCreateFolderDialog(context, defaultToDatabase: true);
     if (data == null || data.name.trim().isEmpty) return;
 
@@ -308,8 +297,12 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
       _failedGames = 0;
     });
 
+    // The save goes on when the reader closes the sheet, and `ref` does not
+    // outlive it: every game left used to fail then, without a word.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
     try {
-      final repository = ref.read(libraryRepositoryProvider);
+      final repository = container.read(libraryRepositoryProvider);
       final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) throw Exception('User not authenticated');
 
@@ -333,7 +326,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
             );
       }
 
-      final order = await repository.startFileOrder();
+      final order = _order ??= await repository.startFileOrder();
       const gameConcurrency = 4;
       const insertChunkSize = 250;
       var insertBuffer = <SavedAnalysis>[];
@@ -363,7 +356,7 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
         final resolved = await Future.wait(
           gamesRequiringResolve.map((game) async {
             try {
-              final resolvedGame = await _resolveChessGame(game);
+              final resolvedGame = await _resolveChessGame(container, game);
               return (
                 game: game,
                 chessGame: resolvedGame.chessGame,
@@ -433,28 +426,33 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
         foldersCount: selected.length,
       );
 
-      ref.invalidate(libraryFoldersStreamProvider);
+      container.invalidate(libraryFoldersStreamProvider);
 
-      if (!mounted) return;
-      Navigator.of(context, rootNavigator: true).pop();
-      showAppSnack(
-        context,
-        _savedEntries > 0
-        ? 'Added $_savedEntries entries to your folders'
-        : 'No new games were added',
-      );
+      final added = _savedEntries > 0
+          ? 'Added $_savedEntries entries to your folders'
+          : 'No new games were added';
+      if (_failedGames > 0) {
+        // The sheet stays up: adding again skips the games already there.
+        final message =
+            '$added. ${countLabel(_failedGames, 'game')} could not be loaded. '
+            'Please try again.';
+        mounted
+            ? showAppSnack(context, message, tone: AppSnackTone.danger)
+            : showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
+        return;
+      }
+      if (mounted) popOwnRoute(context);
+      showAppSnackOn(messenger, added);
       HapticFeedbackService.success();
     } catch (e, st) {
       talker.handle(e, st);
-      if (!mounted) return;
-      showAppSnack(
-        context,
-        userFacingError(
-          e,
-          fallback: 'Could not add these games. Please try again.',
-          ),
-        tone: AppSnackTone.danger,
+      final message = userFacingError(
+        e,
+        fallback: 'Could not add these games. Please try again.',
       );
+      mounted
+          ? showAppSnack(context, message, tone: AppSnackTone.danger)
+          : showAppSnackOn(messenger, message, tone: AppSnackTone.danger);
     } finally {
       if (mounted) {
         setState(() => _isSaving = false);

@@ -9,6 +9,8 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/utils/user_error_message.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
@@ -80,6 +82,13 @@ Future<void> toggleCollectionAuthorStar({
       settled(false);
     } catch (e) {
       debugPrint('[CollectionAuthorStar] Error removing star: $e');
+      if (messenger != null && messenger.mounted) {
+        showAppSnackOn(
+          messenger,
+          userFacingError(e, fallback: "Couldn't update your favorites."),
+          tone: AppSnackTone.danger,
+        );
+      }
     }
     return;
   }
@@ -102,6 +111,13 @@ Future<void> toggleCollectionAuthorStar({
     );
   } catch (e) {
     debugPrint('[CollectionAuthorStar] Error adding star: $e');
+    if (messenger != null && messenger.mounted) {
+      showAppSnackOn(
+        messenger,
+        userFacingError(e, fallback: "Couldn't update your favorites."),
+        tone: AppSnackTone.danger,
+      );
+    }
     return;
   }
   settled(true, alerts: wantsAlerts);

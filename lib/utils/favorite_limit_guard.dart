@@ -1,12 +1,22 @@
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/utils/favorite_constants.dart';
+import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Checks whether the user can add another favorite player.
+/// Says that a heart could not be given or taken back.
+void showFavoriteFailed(BuildContext context, Object error) => showAppSnack(
+  context,
+  userFacingError(error, fallback: "Couldn't update your favorites."),
+  tone: AppSnackTone.danger,
+);
+
+/// Checks whether the user can add another favorite player. Never throws: a
+/// limit that cannot be read is said, and the answer is false.
 ///
 /// Onboarding enforces a hard cap of [kFreeFavoriteLimit] with a friendly
 /// toast that names the limit, never a paywall, because there's no account
@@ -49,10 +59,19 @@ Future<bool> canAddMoreFavorites(
     final supabase = Supabase.instance.client;
     final userId = supabase.auth.currentUser?.id;
     if (userId == null) return false;
-    currentCount = await supabase
-        .from('user_favorite_players')
-        .count(CountOption.exact)
-        .eq('user_id', userId);
+    try {
+      currentCount = await supabase
+          .from('user_favorite_players')
+          .count(CountOption.exact)
+          .eq('user_id', userId)
+          .timeout(const Duration(seconds: 15));
+    } catch (error, stackTrace) {
+      // Most hearts ask here before their own error handling begins: without
+      // a connection they did nothing at all, and said nothing.
+      talker.handle(error, stackTrace);
+      if (context.mounted) showFavoriteFailed(context, error);
+      return false;
+    }
   }
 
   if (currentCount < kFreeFavoriteLimit) return true;

@@ -6,6 +6,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
@@ -387,6 +388,7 @@ class _UsernameDialog extends HookConsumerWidget {
         title: 'Change username',
         children: [
           TextField(
+            inputFormatters: shortTextOnly,
             controller: input,
             enabled: !saving.value,
             autofocus: true,

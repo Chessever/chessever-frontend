@@ -112,6 +112,8 @@ import 'theme/theme_provider.dart';
 
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
+import 'package:chessever2/repository/library/library_repository.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/screens/chessboard/video/page_cover_observer.dart';
 
 final RouteObserver<ModalRoute<void>> routeObserver =
@@ -981,6 +983,16 @@ void _initializePostStartupServices(WidgetRef ref) {
     // [kAudioWarmupDelay].
     delay: kAudioWarmupDelay,
     task: () => AudioPlayerService.instance.initializeAndLoadAllAssets(),
+  );
+
+  // Edits of saved games that could not be sent before the app was closed.
+  // From here on the provider tries again on every return to the app.
+  ForegroundTaskScheduler.schedule(
+    key: 'startup_saved_game_edits',
+    delay: kStartupWarmupDelay,
+    task: () => ref
+        .read(savedGameEditsProvider)
+        .sendWaiting(ref.read(libraryRepositoryProvider)),
   );
 
   if (!Platform.isAndroid) {

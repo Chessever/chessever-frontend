@@ -10,6 +10,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:chessever2/widgets/dismiss_keyboard.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/search/search_cancel_button.dart';
@@ -305,6 +306,7 @@ class _PgnImportPreviewScreenState
           SizedBox(width: 8.w),
           Expanded(
             child: TextField(
+              inputFormatters: shortTextOnly,
               controller: _searchController,
               focusNode: _searchFocusNode,
               style: AppTypography.textSmRegular.copyWith(

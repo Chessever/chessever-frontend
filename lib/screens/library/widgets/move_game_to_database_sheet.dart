@@ -7,6 +7,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -113,19 +114,41 @@ class _MoveGamePageState extends ConsumerState<_MoveGamePage> {
     // One tap commits, so the origin is kept for an undo rather than making the
     // user hunt back through the tree to reverse a mis-tap.
     final origin = widget.analysis.folderId;
+    // Undo is tapped when this sheet is gone, and its `ref` with it.
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    final analysisId = widget.analysis.id;
+    final onMoved = widget.onMoved;
 
     try {
-      final repository = ref.read(libraryRepositoryProvider);
-      await repository.moveAnalysisToFolder(widget.analysis.id, target.id);
+      final repository = container.read(libraryRepositoryProvider);
+      await repository.moveAnalysisToFolder(analysisId, target.id);
 
-      ref.invalidate(libraryFoldersStreamProvider);
-      ref.invalidate(folderAnalysisCountProvider);
+      container.invalidate(libraryFoldersStreamProvider);
+      container.invalidate(folderAnalysisCountProvider);
+
+      Future<void> undo() async {
+        try {
+          await repository.moveAnalysisToFolder(analysisId, origin!);
+          container.invalidate(libraryFoldersStreamProvider);
+          container.invalidate(folderAnalysisCountProvider);
+          onMoved?.call();
+          HapticFeedbackService.success();
+        } catch (e, st) {
+          talker.handle(e, st);
+          if (!messenger.mounted) return;
+          showAppSnackOn(
+            messenger,
+            userFacingError(e, fallback: 'Could not move the game back.'),
+            tone: AppSnackTone.danger,
+            actionLabel: 'Try again',
+            onAction: undo,
+          );
+        }
+      }
 
       if (!mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      final analysisId = widget.analysis.id;
-      final onMoved = widget.onMoved;
-      Navigator.of(context, rootNavigator: true).pop();
+      popOwnRoute(context);
       onMoved?.call();
       HapticFeedbackService.success();
       showAppSnackOn(
@@ -133,20 +156,7 @@ class _MoveGamePageState extends ConsumerState<_MoveGamePage> {
         'Moved to "${target.displayName}"',
         tone: AppSnackTone.success,
         actionLabel: origin == null ? null : 'Undo',
-        onAction:
-            origin == null
-                ? null
-                : () async {
-                  try {
-                    await repository.moveAnalysisToFolder(analysisId, origin);
-                    ref.invalidate(libraryFoldersStreamProvider);
-                    ref.invalidate(folderAnalysisCountProvider);
-                    onMoved?.call();
-                    HapticFeedbackService.success();
-                  } catch (e, st) {
-                    talker.handle(e, st);
-                  }
-                },
+        onAction: origin == null ? null : undo,
       );
     } catch (e, st) {
       talker.handle(e, st);

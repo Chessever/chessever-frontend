@@ -438,6 +438,29 @@ class BoardEditorNotifier extends StateNotifier<BoardEditorState> {
   }
 }
 
+/// One game pasted into the editor: where its main line ends, and whether it
+/// has any move to look at. Null for text that is no game: without a legal
+/// move or a start position of its own it would only be the starting position,
+/// put over the one being set up.
+({PgnGame<PgnNodeData> game, String finalFen, bool hasMoves})? readPastedPgn(
+  String text,
+) {
+  final game = PgnGame.parsePgn(text);
+  final fen = game.headers['FEN'];
+  Position position = fen == null
+      ? Chess.initial
+      : Chess.fromSetup(Setup.parseFen(fen));
+  var hasMoves = false;
+  for (final node in game.moves.mainline()) {
+    final move = position.parseSan(node.san);
+    if (move == null) break;
+    position = position.play(move);
+    hasMoves = true;
+  }
+  if (!hasMoves && fen == null) return null;
+  return (game: game, finalFen: position.fen, hasMoves: hasMoves);
+}
+
 /// The position a board editor opens on, set for one editor by
 /// `boardEditorAt`. Null (the default) is the starting position.
 final boardEditorInitialFenProvider = Provider<String?>((ref) => null);

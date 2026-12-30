@@ -4,7 +4,7 @@ import 'package:chessever2/screens/chessboard/utils/move_hold_repeater.dart';
 import 'package:chessever2/screens/chessboard/provider/initial_fen_mainline.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
-import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/lichess/cloud_eval/cloud_eval.dart';
 import 'package:chessever2/repository/local_storage/local_eval/local_eval_cache.dart';
@@ -2554,10 +2554,11 @@ class ChessBoardScreenNotifierNew
     if (currentState == null) {
       return;
     }
-    final trimmed = comment.trim();
-    final limited = trimmed.length > kVariationCommentMaxChars
-            ? trimmed.substring(0, kVariationCommentMaxChars)
-            : trimmed;
+    final limited = comment
+        .trim()
+        .characters
+        .take(kVariationCommentMaxChars)
+        .toString();
     final nextComments = Map<String, String>.from(
       currentState.variationComments,
     );
@@ -4149,7 +4150,7 @@ class ChessBoardScreenNotifierNew
   }
 
   /// Called after the save-analysis sheet creates a new row in Supabase.
-  /// Sets the analysis ID so that auto-save and manual update start working.
+  /// Sets the analysis ID so that auto-save starts working.
   /// [movesOnly]: the row holds a moves-only copy (copy level `moves`), and
   /// every later write to it stays moves-only ([savedAnalysisWrite]).
   void attachSavedAnalysisId({
@@ -4178,6 +4179,7 @@ class ChessBoardScreenNotifierNew
       folderId: folderId,
       tags: tags,
     );
+    _unsentColumns.clear();
     // Snapshot current game tree so auto-save doesn't immediately re-save
     final analysisGame = currentState?.analysisState.game;
     if (analysisGame != null) {
@@ -4202,11 +4204,12 @@ class ChessBoardScreenNotifierNew
   }
 
   /// Forget the library analysis this board was editing. Used when the game is
-  /// removed from its database via the save sheet: auto-save and manual update
-  /// both key off `savedAnalysisData?.analysisId`, so nulling it (and cancelling
-  /// the pending timer) stops them targeting the now-deleted row.
+  /// removed from its database via the save sheet: auto-save keys off
+  /// `savedAnalysisData?.analysisId`, so nulling it (and cancelling the pending
+  /// timer) stops it targeting the now-deleted row.
   void detachSavedAnalysis() {
     _autoSaveTimer?.cancel();
+    _unsentColumns.clear();
     savedAnalysisData = null;
     _savedRowMovesOnly = false;
     final currentState = state.valueOrNull;
@@ -4237,88 +4240,6 @@ class ChessBoardScreenNotifierNew
     );
   }
 
-  /// Performs an immediate save update to the existing library analysis.
-  /// Returns true on success, false on failure.
-  Future<bool> performManualUpdate() async {
-    _autoSaveTimer?.cancel();
-    final analysisId = savedAnalysisData?.analysisId;
-    if (analysisId == null) return false;
-
-    final currentState = state.valueOrNull;
-    if (currentState == null) return false;
-
-    final analysisGame = currentState.analysisState.game;
-    if (analysisGame == null) return false;
-
-    try {
-      final repository = ref.read(libraryRepositoryProvider);
-      final userId = repository.supabase.auth.currentUser?.id;
-      if (userId == null) return false;
-
-      final write = savedAnalysisWrite(
-        game: analysisGame,
-        variationComments: currentState.variationComments,
-        moveNags: currentState.moveNags,
-        movePointer: currentState.analysisState.movePointer,
-        currentMoveIndex: currentState.analysisState.currentMoveIndex,
-        movesOnly: _savedRowMovesOnly,
-      );
-      final analysisStateJson = <String, dynamic>{
-        'move_pointer': write.movePointer,
-        'is_board_flipped': currentState.isBoardFlipped,
-      };
-
-      final savedAnalysis = SavedAnalysis(
-        id: analysisId,
-        userId: userId,
-        folderId: savedAnalysisData?.folderId,
-        title:
-            savedAnalysisData?.title ??
-            '${currentState.game.whitePlayer.name} vs ${currentState.game.blackPlayer.name}',
-        chessGame: write.chessGame,
-        analysisState: analysisStateJson,
-        variationComments: write.variationComments,
-        moveNags: write.moveNags,
-        lastViewedPosition: write.lastViewedPosition,
-        tags: savedAnalysisData?.tags ?? const <String>[],
-        isFavorite: false,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-
-      await repository.updateSavedAnalysis(savedAnalysis);
-      _refreshAutoSaveBaseline(
-        gameJson: analysisGame.toJson().toString(),
-        analysisGame: analysisGame,
-        variationComments: currentState.variationComments,
-        moveNags: currentState.moveNags,
-        isBoardFlipped: currentState.isBoardFlipped,
-        lastViewedPosition: currentState.analysisState.currentMoveIndex,
-      );
-
-      if (!mounted) return true;
-      final s = state.valueOrNull;
-      if (s != null) {
-        state = AsyncValue.data(
-          s.copyWith(autoSaveStatus: AutoSaveStatus.saved),
-        );
-        Future.delayed(const Duration(milliseconds: 1500), () {
-          if (!mounted) return;
-          final s2 = state.valueOrNull;
-          if (s2 != null && s2.autoSaveStatus == AutoSaveStatus.saved) {
-            state = AsyncValue.data(
-              s2.copyWith(autoSaveStatus: AutoSaveStatus.idle),
-            );
-          }
-        });
-      }
-      return true;
-    } catch (e) {
-      debugPrint('⚠️ Manual update failed: $e');
-      return false;
-    }
-  }
-
   /// Whether the reader put anything on this board a restart would lose: a
   /// line, a comment or a mark of their own, or a save on its way. A game
   /// whose own PGN has some counts too; it is only left alone longer.
@@ -4344,7 +4265,19 @@ class ChessBoardScreenNotifierNew
     _autoSaveTimer = Timer(const Duration(seconds: 3), _performAutoSave);
   }
 
+  /// How soon a save that failed is tried again while the board is open.
+  static const Duration _autoSaveRetry = Duration(seconds: 15);
+
+  /// The columns of a save that is on its way or did not get through. The next
+  /// save brings them too, even when the board is back to what the server has:
+  /// a comment deleted again offline would otherwise still be sent.
+  final _unsentColumns = <String>{};
+
   /// Perform the actual auto-save by updating the existing row in Supabase.
+  ///
+  /// Sends only the columns that changed on this board. The rest of its copy
+  /// may be old by now: the game moved to another database, tagged, or edited
+  /// on another device. What cannot be sent is kept ([SavedGameEdits]).
   Future<void> _performAutoSave() async {
     final analysisId = savedAnalysisData?.analysisId;
     if (analysisId == null || !mounted) return;
@@ -4356,7 +4289,8 @@ class ChessBoardScreenNotifierNew
     if (analysisGame == null) return;
 
     final currentJson = analysisGame.toJson().toString();
-    if (!_hasUnsavedChanges(currentState, currentJson)) {
+    if (_unsentColumns.isEmpty &&
+        !_hasUnsavedChanges(currentState, currentJson)) {
       return;
     }
 
@@ -4365,10 +4299,14 @@ class ChessBoardScreenNotifierNew
       currentState.copyWith(autoSaveStatus: AutoSaveStatus.saving),
     );
 
+    var sending = const <String>{};
+    bool Function() waits = () => true;
     try {
       final repository = ref.read(libraryRepositoryProvider);
+      final edits = ref.read(savedGameEditsProvider);
       final userId = repository.supabase.auth.currentUser?.id;
       if (userId == null) return;
+      waits = () => edits.waits(userId, analysisId);
 
       final write = savedAnalysisWrite(
         game: analysisGame,
@@ -4378,30 +4316,40 @@ class ChessBoardScreenNotifierNew
         currentMoveIndex: currentState.analysisState.currentMoveIndex,
         movesOnly: _savedRowMovesOnly,
       );
-      final analysisStateJson = <String, dynamic>{
-        'move_pointer': write.movePointer,
-        'is_board_flipped': currentState.isBoardFlipped,
+      final baseline = savedAnalysisData;
+      final columns = <String, Object?>{
+        if (_unsentColumns.contains('chess_game') ||
+            currentJson != _lastAutoSavedGameJson)
+          'chess_game': plainJson(write.chessGame.toJson()),
+        if (_unsentColumns.contains('variation_comments') ||
+            !_autoSaveEquality.equals(
+              currentState.variationComments,
+              baseline?.variationComments,
+            ))
+          'variation_comments': plainJson(write.variationComments),
+        if (_unsentColumns.contains('move_nags') ||
+            !_autoSaveEquality.equals(
+              currentState.moveNags,
+              baseline?.moveNags,
+            ))
+          'move_nags': plainJson(write.moveNags),
+        'analysis_state': plainJson({
+          'move_pointer': write.movePointer,
+          'is_board_flipped': currentState.isBoardFlipped,
+        }),
+        'last_viewed_position': write.lastViewedPosition,
       };
-
-      final savedAnalysis = SavedAnalysis(
-        id: analysisId,
+      sending = columns.keys.toSet();
+      _unsentColumns.addAll(sending);
+      await edits.save(
+        repository,
         userId: userId,
-        folderId: savedAnalysisData?.folderId,
-        title:
-            savedAnalysisData?.title ??
-            '${currentState.game.whitePlayer.name} vs ${currentState.game.blackPlayer.name}',
-        chessGame: write.chessGame,
-        analysisState: analysisStateJson,
-        variationComments: write.variationComments,
-        moveNags: write.moveNags,
-        lastViewedPosition: write.lastViewedPosition,
-        tags: savedAnalysisData?.tags ?? const <String>[],
-        isFavorite: false,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
+        id: analysisId,
+        columns: columns,
       );
-
-      await repository.updateSavedAnalysis(savedAnalysis);
+      // The board may belong to another copy by now, or to none.
+      if (savedAnalysisData?.analysisId != analysisId) return;
+      _unsentColumns.removeAll(sending);
       _refreshAutoSaveBaseline(
         gameJson: currentJson,
         analysisGame: analysisGame,
@@ -4431,7 +4379,16 @@ class ChessBoardScreenNotifierNew
       });
     } catch (e) {
       debugPrint('⚠️ Auto-save failed: $e');
-      if (!mounted) return;
+      if (!mounted || savedAnalysisData?.analysisId != analysisId) return;
+      if (waits()) {
+        _unsentColumns.addAll(sending);
+        if (!(_autoSaveTimer?.isActive ?? false)) {
+          _autoSaveTimer = Timer(_autoSaveRetry, _performAutoSave);
+        }
+      } else {
+        // Refused for good, or the game is gone: not again and again.
+        _unsentColumns.removeAll(sending);
+      }
       final s = state.valueOrNull;
       if (s != null) {
         state = AsyncValue.data(
@@ -9119,7 +9076,9 @@ List<Map<String, dynamic>> _analysisLinesWorker(Map<String, dynamic> payload) {
   }
 }
 
-const int kVariationCommentMaxChars = 280;
+/// The longest comment on a move, in characters as the comment field counts
+/// them: an emoji is one.
+const int kVariationCommentMaxChars = 1000;
 
 /// A PGN identity tag (`WhiteFed`, `BlackFed`) as a value, or [fallback] when
 /// the feed wrote a placeholder. `-` is what DGT LiveChess and the FIDE relay

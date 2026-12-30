@@ -3,6 +3,7 @@ import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/repository/supabase/fetch_all_pages.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/utils/text_limits.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -752,7 +753,8 @@ class GroupBroadcastRepository extends BaseRepository {
   Future<List<GroupBroadcast>> searchGroupBroadcastsFromSupabase(
     String query,
   ) async {
-    final trimmedQuery = query.trim();
+    // A link can carry a search too, past the search box and its limit.
+    final trimmedQuery = clipSearchText(query);
     if (trimmedQuery.isEmpty) return [];
 
     try {
@@ -1113,11 +1115,8 @@ class GroupBroadcastRepository extends BaseRepository {
 
     final tokens = _extractSearchTokens(trimmed);
     if (tokens.length >= 2) {
-      for (final token in tokens) {
-        if (token.length >= 6) {
-          variants.add(token);
-        }
-      }
+      // One request each, one after the other.
+      variants.addAll(tokens.where((token) => token.length >= 6).take(4));
     }
 
     return variants.toList(growable: false);
