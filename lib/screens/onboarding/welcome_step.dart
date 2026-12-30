@@ -31,7 +31,8 @@ class OnboardingWelcomeStep extends StatelessWidget {
         topPadding: topPadding,
         bottomPadding: bottomPadding + (compact ? 8 : 12),
         minPictureHeight: 150,
-        picture: (context, room) => WelcomeGame(room: room),
+        picture: (context, room) =>
+            WelcomeGame(room: room, fillsNarrowRoom: true),
         children: [
           FittedBox(
             fit: BoxFit.scaleDown,

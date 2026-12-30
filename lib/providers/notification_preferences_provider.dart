@@ -315,145 +315,169 @@ class NotificationPreferencesNotifier
   /// The account whose choices the state shows, read from the server or this
   /// phone's cache. While it is not the reader, the state is only defaults.
   String? _knownOwner;
-  static const Duration _resumeRefreshCooldown = Duration(minutes: 2);
-  DateTime? _lastFetchAt;
-  bool _refreshingSilently = false;
-  bool _disposed = false;
+
+  /// Counts the reads after a return to the app: only the latest one counts.
+  int _refreshes = 0;
+
+  /// Counts the reader's changes, and those the account has not answered yet.
+  /// What was read around one may be older than it.
+  int _changes = 0;
+  int _saving = 0;
+
+  /// Whether a return to the app still has its read to do, after the saves.
+  bool _refreshOwed = false;
 
   @override
   Future<NotificationPreferences> build() async {
     // Rebuild on account replacement so an older account's in-flight fetch
     // cannot become the new account's displayed preference.
     ref.watch(currentUserProvider.select((user) => user?.id));
-    _disposed = false;
     WidgetsBinding.instance.addObserver(this);
     ref.onDispose(() {
-      _disposed = true;
+      _refreshes++;
+      _refreshOwed = false;
       WidgetsBinding.instance.removeObserver(this);
     });
-    return _fetchPreferences();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) return;
-    final last = _lastFetchAt;
-    if (_refreshingSilently ||
-        (last != null &&
-            DateTime.now().difference(last) < _resumeRefreshCooldown)) {
-      return;
-    }
-    unawaited(_refreshSilently());
-  }
-
-  Future<void> _refreshSilently() async {
-    if (_disposed || _refreshingSilently) return;
-    final owner = _currentUserId();
-    if (owner == null) return;
-    _refreshingSilently = true;
-    try {
-      final next = await _fetchPreferences(writeCacheIfUnchanged: false);
-      if (_disposed || _currentUserId() != owner) return;
-      if (state.valueOrNull != next) {
-        state = AsyncData(next);
-      }
-    } finally {
-      _refreshingSilently = false;
-    }
-  }
-
-  String? _currentUserId() => ref.read(currentUserProvider)?.id;
-
-  Future<NotificationPreferences> _fetchPreferences({
-    bool writeCacheIfUnchanged = true,
-  }) async {
     final userId = _currentUserId();
-    if (userId == null) {
-      return NotificationPreferences.defaults;
-    }
-    _lastFetchAt = DateTime.now();
-
+    if (userId == null) return NotificationPreferences.defaults;
     try {
-      final row = await _read(userId);
-
+      final prefs = await _load(userId);
       _knownOwner = userId;
-      if (row != null) _rowOwner = userId;
-      // With no row every choice is a default, but for one not sent yet.
-      final response = await _unsaved.over(userId, row ?? const {});
-      unawaited(
-        _save(userId, const {}).catchError((Object e) {
-          debugPrint('[NotificationPreferences] Unsaved change not sent: $e');
-        }),
-      );
-
-      final prefs = NotificationPreferences(
-        favoriteEventAlerts:
-            response['favorite_event_alerts'] as bool? ??
-            NotificationPreferences.defaults.favoriteEventAlerts,
-        favoritePlayerAlerts:
-            response['favorite_player_alerts'] as bool? ??
-            NotificationPreferences.defaults.favoritePlayerAlerts,
-        favoritePlayerNewsAlerts:
-            response['favorite_player_news_alerts'] as bool? ??
-            NotificationPreferences.defaults.favoritePlayerNewsAlerts,
-        headsUpAlerts:
-            response['heads_up_alerts'] as bool? ??
-            NotificationPreferences.defaults.headsUpAlerts,
-        dailyDigest:
-            response['daily_digest'] as bool? ??
-            NotificationPreferences.defaults.dailyDigest,
-        callToActionAlerts:
-            response['call_to_action_alerts'] as bool? ??
-            NotificationPreferences.defaults.callToActionAlerts,
-        bookUpdateAlerts:
-            response['book_update_alerts'] as bool? ??
-            NotificationPreferences.defaults.bookUpdateAlerts,
-        repertoireAlerts:
-            response['repertoire_alerts'] as bool? ??
-            NotificationPreferences.defaults.repertoireAlerts,
-        fpClassical:
-            response['fp_classical'] as bool? ??
-            NotificationPreferences.defaults.fpClassical,
-        fpRapid:
-            response['fp_rapid'] as bool? ??
-            NotificationPreferences.defaults.fpRapid,
-        fpBlitz:
-            response['fp_blitz'] as bool? ??
-            NotificationPreferences.defaults.fpBlitz,
-        seClassical:
-            response['se_classical'] as bool? ??
-            NotificationPreferences.defaults.seClassical,
-        seRapid:
-            response['se_rapid'] as bool? ??
-            NotificationPreferences.defaults.seRapid,
-        seBlitz:
-            response['se_blitz'] as bool? ??
-            NotificationPreferences.defaults.seBlitz,
-        headsUpLeadMinutes:
-            response['heads_up_lead_minutes'] as int? ??
-            NotificationPreferences.defaults.headsUpLeadMinutes,
-        fpResult:
-            response['fp_result'] as bool? ??
-            NotificationPreferences.defaults.fpResult,
-        fpEveryGame:
-            response['fp_every_game'] as bool? ??
-            NotificationPreferences.defaults.fpEveryGame,
-        fpReminderMinutes: response['fp_reminder_minutes'] as int?,
-        seStart: response['se_start'] as bool?,
-        seResult: response['se_result'] as bool?,
-        seReminderMinutes: response['se_reminder_minutes'] as int?,
-        eventChoices: _hasEventChoices,
-      );
-
-      if (writeCacheIfUnchanged || state.valueOrNull != prefs) {
-        unawaited(_cachePreferences(prefs, userId));
-      }
+      unawaited(_cachePreferences(prefs, userId));
+      _sendUnsaved(userId);
       return prefs;
     } catch (e, st) {
       debugPrint('[NotificationPreferences] Error: $e');
       debugPrintStack(stackTrace: st);
       return await _getCachedPreferences(userId);
     }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refreshSilently());
+  }
+
+  /// Reads the account's choices again, because another device may have
+  /// changed them. What is shown stays until they differ, and when the
+  /// account cannot be read.
+  Future<void> _refreshSilently() async {
+    final owner = _currentUserId();
+    if (owner == null) return;
+    // Nothing is shown yet: start that read over.
+    if (state.isLoading) return ref.invalidateSelf();
+    if (_saving > 0) {
+      _refreshOwed = true;
+      return;
+    }
+    final refresh = ++_refreshes;
+    final changes = _changes;
+    try {
+      final next = await _load(owner);
+      if (refresh != _refreshes || _currentUserId() != owner) return;
+      // The reader changed something meanwhile, and this may be from before.
+      if (changes != _changes) return await _refreshSilently();
+      if (state.valueOrNull != next || _knownOwner != owner) {
+        _knownOwner = owner;
+        state = AsyncData(next);
+        unawaited(_cachePreferences(next, owner));
+      }
+      _sendUnsaved(owner);
+    } catch (e) {
+      debugPrint('[NotificationPreferences] Not reloaded: $e');
+    }
+  }
+
+  /// Runs [save] for a change the state shows.
+  Future<void> _whileSaving(Future<void> Function() save) async {
+    _changes++;
+    _saving++;
+    try {
+      await save();
+    } finally {
+      if (--_saving == 0 && _refreshOwed) {
+        _refreshOwed = false;
+        unawaited(_refreshSilently());
+      }
+    }
+  }
+
+  /// Sends what an earlier save could not.
+  void _sendUnsaved(String userId) {
+    if (_unsaved.allSaved(userId)) return;
+    unawaited(
+      _whileSaving(() => _save(userId, const {})).catchError((Object e) {
+        debugPrint('[NotificationPreferences] Unsaved change not sent: $e');
+      }),
+    );
+  }
+
+  String? _currentUserId() => ref.read(currentUserProvider)?.id;
+
+  /// The account's choices, with those not sent yet over them.
+  Future<NotificationPreferences> _load(String userId) async {
+    final row = await _read(userId);
+    if (row != null) _rowOwner = userId;
+    // With no row every choice is a default, but for one not sent yet.
+    final response = await _unsaved.over(userId, row ?? const {});
+    return NotificationPreferences(
+      favoriteEventAlerts:
+          response['favorite_event_alerts'] as bool? ??
+          NotificationPreferences.defaults.favoriteEventAlerts,
+      favoritePlayerAlerts:
+          response['favorite_player_alerts'] as bool? ??
+          NotificationPreferences.defaults.favoritePlayerAlerts,
+      favoritePlayerNewsAlerts:
+          response['favorite_player_news_alerts'] as bool? ??
+          NotificationPreferences.defaults.favoritePlayerNewsAlerts,
+      headsUpAlerts:
+          response['heads_up_alerts'] as bool? ??
+          NotificationPreferences.defaults.headsUpAlerts,
+      dailyDigest:
+          response['daily_digest'] as bool? ??
+          NotificationPreferences.defaults.dailyDigest,
+      callToActionAlerts:
+          response['call_to_action_alerts'] as bool? ??
+          NotificationPreferences.defaults.callToActionAlerts,
+      bookUpdateAlerts:
+          response['book_update_alerts'] as bool? ??
+          NotificationPreferences.defaults.bookUpdateAlerts,
+      repertoireAlerts:
+          response['repertoire_alerts'] as bool? ??
+          NotificationPreferences.defaults.repertoireAlerts,
+      fpClassical:
+          response['fp_classical'] as bool? ??
+          NotificationPreferences.defaults.fpClassical,
+      fpRapid:
+          response['fp_rapid'] as bool? ??
+          NotificationPreferences.defaults.fpRapid,
+      fpBlitz:
+          response['fp_blitz'] as bool? ??
+          NotificationPreferences.defaults.fpBlitz,
+      seClassical:
+          response['se_classical'] as bool? ??
+          NotificationPreferences.defaults.seClassical,
+      seRapid:
+          response['se_rapid'] as bool? ??
+          NotificationPreferences.defaults.seRapid,
+      seBlitz:
+          response['se_blitz'] as bool? ??
+          NotificationPreferences.defaults.seBlitz,
+      headsUpLeadMinutes:
+          response['heads_up_lead_minutes'] as int? ??
+          NotificationPreferences.defaults.headsUpLeadMinutes,
+      fpResult:
+          response['fp_result'] as bool? ??
+          NotificationPreferences.defaults.fpResult,
+      fpEveryGame:
+          response['fp_every_game'] as bool? ??
+          NotificationPreferences.defaults.fpEveryGame,
+      fpReminderMinutes: response['fp_reminder_minutes'] as int?,
+      seStart: response['se_start'] as bool?,
+      seResult: response['se_result'] as bool?,
+      seReminderMinutes: response['se_reminder_minutes'] as int?,
+      eventChoices: _hasEventChoices,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -547,27 +571,30 @@ class NotificationPreferencesNotifier
     _eventsBefore ??= shown;
     final change = ++_eventChanges;
     state = AsyncData(chosen(shown));
-    final write = _eventWrites.catchError((Object _) {}).then((_) async {
-      if (_currentUserId() != owner) return;
-      try {
-        await _updatePreferences(
-          // A later tap is already shown: this one is only sent.
-          (prefs) => prefs,
-          columns,
-          confirmed: true,
-          values: _columns(chosen(shown)),
-        );
-        _eventsBefore = chosen(shown);
-      } catch (_) {
-        if (change == _eventChanges && _currentUserId() == owner) {
-          final latest = state.valueOrNull ?? shown;
-          state = AsyncData(latest._withColumns(_eventsBefore!, columns));
+    final earlier = _eventWrites.catchError((Object _) {});
+    final write = _whileSaving(
+      () => earlier.then((_) async {
+        if (_currentUserId() != owner) return;
+        try {
+          await _updatePreferences(
+            // A later tap is already shown: this one is only sent.
+            (prefs) => prefs,
+            columns,
+            confirmed: true,
+            values: _columns(chosen(shown)),
+          );
+          _eventsBefore = chosen(shown);
+        } catch (_) {
+          if (change == _eventChanges && _currentUserId() == owner) {
+            final latest = state.valueOrNull ?? shown;
+            state = AsyncData(latest._withColumns(_eventsBefore!, columns));
+          }
+          rethrow;
+        } finally {
+          if (change == _eventChanges) _eventsBefore = null;
         }
-        rethrow;
-      } finally {
-        if (change == _eventChanges) _eventsBefore = null;
-      }
-    });
+      }),
+    );
     _eventWrites = write;
     return write;
   }
@@ -764,12 +791,11 @@ class NotificationPreferencesNotifier
       ..._legacyFilters(updated, columns, userId),
     };
     try {
-      if (confirmed) {
+      await _whileSaving(() async {
+        if (!confirmed) return _save(userId, changes);
         await _write(userId, changes);
         await _unsaved.saved(userId, changes);
-      } else {
-        await _save(userId, changes);
-      }
+      });
       if (known && _currentUserId() == userId) {
         unawaited(_cachePreferences(state.valueOrNull ?? updated, userId));
       }

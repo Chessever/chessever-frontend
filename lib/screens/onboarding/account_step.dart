@@ -78,8 +78,11 @@ class _OnboardingAccountStepState extends State<OnboardingAccountStep> {
           bottomPadding: widget.bottomPadding + 4,
           sides: 20,
           minPictureHeight: widget.players.isEmpty ? 0 : 120,
-          picture: (context, room) =>
-              OnboardingLineup(players: widget.players, room: room),
+          picture: (context, room) => OnboardingLineup(
+            players: widget.players,
+            room: room,
+            minHeight: 90,
+          ),
           children: [
             FittedBox(
               fit: BoxFit.scaleDown,

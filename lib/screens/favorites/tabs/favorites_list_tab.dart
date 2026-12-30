@@ -80,6 +80,9 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
   bool _covered = false;
   bool _subscribed = false;
 
+  /// The reader came back to the app while this list was out of sight.
+  bool _resumedUnseen = false;
+
   Timer? _scrollIdleTimer;
   bool _liveCardsPausedForScroll = false;
   late final StateController<Set<String>> _liveGameCardsPauseReasons;
@@ -151,18 +154,27 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     _coveredPoll = null;
     _livePoll.uncover(ref, favoriteStoryLivePoll(ref), ask: true);
     if (mounted) setState(() => _covered = false);
+    _askAfterUnseenResume();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Asks only for what is no longer fresh, and only when this tab is visible.
-    if (state == AppLifecycleState.resumed &&
-        mounted &&
-        !_covered &&
-        ref.read(selectedFavoritesModeProvider) ==
+    if (state != AppLifecycleState.resumed || !mounted) return;
+    _resumedUnseen = true;
+    _askAfterUnseenResume();
+  }
+
+  /// Asks only for what is no longer fresh, once this list is in sight.
+  void _askAfterUnseenResume() {
+    if (!_resumedUnseen ||
+        !mounted ||
+        _covered ||
+        ref.read(selectedFavoritesModeProvider) !=
             FavoritesScreenMode.favorites) {
-      ref.invalidate(favoriteStoriesProvider);
+      return;
     }
+    _resumedUnseen = false;
+    ref.invalidate(favoriteStoriesProvider);
   }
 
   @override
@@ -183,6 +195,10 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    ref.listen(
+      selectedFavoritesModeProvider,
+      (_, _) => _askAfterUnseenResume(),
+    );
     // The page's search (its floating button) narrows this list; there is
     // no field of its own on the list (Trello #1420).
     final query = ref.watch(favoritesListSearchQueryProvider).trim();

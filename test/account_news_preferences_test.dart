@@ -41,6 +41,7 @@ void main() {
   late bool failWrite;
   late bool failRead;
   Completer<void>? blockedWrite;
+  Completer<void>? blockedRead;
   setUp(() {
     accounts = {
       'account-a': {
@@ -54,6 +55,7 @@ void main() {
     failWrite = false;
     failRead = false;
     blockedWrite = null;
+    blockedRead = null;
     client = SupabaseClient(
       'https://fixture.invalid',
       'synthetic-public-key',
@@ -68,8 +70,10 @@ void main() {
             );
           }
           final owner = request.url.queryParameters['user_id']!.substring(3);
+          final row = jsonEncode(accounts[owner]);
+          await blockedRead?.future;
           return http.Response(
-            jsonEncode(accounts[owner]),
+            row,
             200,
             headers: {'content-type': 'application/json'},
             request: request,
@@ -254,6 +258,7 @@ void main() {
       c
           .read(notificationPreferencesProvider.notifier)
           .didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await pumpEventQueue();
       expect(
         (await c.read(
           notificationPreferencesProvider.future,
@@ -263,6 +268,25 @@ void main() {
       expect(writes, isEmpty);
     },
   );
+  test('a read that began before a change does not undo it', () async {
+    final c = device();
+    addTearDown(c.dispose);
+    await c.read(notificationPreferencesProvider.future);
+    final n = c.read(notificationPreferencesProvider.notifier);
+    blockedRead = Completer<void>();
+    n.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    await pumpEventQueue();
+    await n.setFavoritePlayerNewsAlerts(false);
+    await n.setHeadsUpAlerts(true);
+    accounts['account-a']!['daily_digest'] = true;
+    blockedRead!.complete();
+    await pumpEventQueue();
+    final prefs = c.read(notificationPreferencesProvider).requireValue;
+    expect(prefs.favoritePlayerNewsAlerts, isFalse);
+    expect(prefs.headsUpAlerts, isTrue);
+    // Read once more after the change, so another device's is there too.
+    expect(prefs.dailyDigest, isTrue);
+  });
   test(
     'an unrelated game preference save cannot restore stale News state from another device',
     () async {

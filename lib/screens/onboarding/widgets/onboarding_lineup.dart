@@ -16,10 +16,14 @@ class OnboardingLineup extends StatelessWidget {
     super.key,
     required this.players,
     required this.room,
+    this.minHeight = 120,
   });
 
   final List<NotificationStepPlayer> players;
   final Size room;
+
+  /// Under this the cards are left out. The paywall keeps the default.
+  final double minHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +39,9 @@ class OnboardingLineup extends StatelessWidget {
       final fewer => [for (final player in fewer) _card(player, 126)],
     };
     // The scene alone says more than cards too small to read.
-    if (cards.isEmpty || room.height < 90) return const SizedBox.shrink();
+    if (cards.isEmpty || room.height < minHeight) {
+      return const SizedBox.shrink();
+    }
     return Center(
       child: SizedBox(
         width: math.min(room.width - 36, 460),

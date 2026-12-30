@@ -104,12 +104,20 @@ const _row = 32.0;
 /// position; that one is there from the start when the reader wants less
 /// motion.
 class WelcomeGame extends StatefulWidget {
-  const WelcomeGame({super.key, required this.room, this.margin = 0});
+  const WelcomeGame({
+    super.key,
+    required this.room,
+    this.margin = 0,
+    this.fillsNarrowRoom = false,
+  });
 
   final Size room;
 
   /// See [SceneGame.margin].
   final double margin;
+
+  /// See [SceneGame.fillsNarrowRoom].
+  final bool fillsNarrowRoom;
 
   @override
   State<WelcomeGame> createState() => _WelcomeGameState();
@@ -154,6 +162,7 @@ class _WelcomeGameState extends State<WelcomeGame> {
     return SceneGame(
       room: widget.room,
       margin: widget.margin,
+      fillsNarrowRoom: widget.fillsNarrowRoom,
       fen: moment.fen,
       move: moment.move,
       cp: moment.cp,
@@ -173,6 +182,7 @@ class SceneGame extends StatelessWidget {
     required this.move,
     required this.cp,
     this.margin = 0,
+    this.fillsNarrowRoom = false,
     this.above,
     this.below,
   });
@@ -187,22 +197,29 @@ class SceneGame extends StatelessWidget {
 
   /// Kept free at both sides, for controls that stand beside the picture.
   final double margin;
+
+  /// Onboarding's sizes: wider in a narrow room, and still there in a small
+  /// one. The paywall and the Premium welcome keep the smaller board.
+  final bool fillsNarrowRoom;
   final Widget? above;
   final Widget? below;
 
   @override
   Widget build(BuildContext context) {
     final widthShare =
-        room.width / math.max(1.0, room.height) < 1.35 ? 0.82 : 0.58;
+        fillsNarrowRoom && room.width / math.max(1.0, room.height) < 1.35
+        ? .82
+        : .58;
     final widest = math.min(
       math.min(room.width * widthShare, 400.0),
       room.width - margin * 2 - _bar - _sides * 2,
     );
     // A small phone shows the board without its players, or the scene alone.
     var size = math.min(widest, room.height - _row * 2 - 18);
-    final players = above != null && below != null && size >= 165;
+    final players =
+        above != null && below != null && size >= (fillsNarrowRoom ? 165 : 190);
     if (!players) size = math.min(widest, room.height - _sides * 2 - 12);
-    if (size < 88) return const SizedBox.shrink();
+    if (size < (fillsNarrowRoom ? 88 : 110)) return const SizedBox.shrink();
     return ExcludeSemantics(
       child: Center(
         child: MediaQuery.withNoTextScaling(

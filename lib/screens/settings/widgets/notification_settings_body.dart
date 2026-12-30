@@ -94,10 +94,10 @@ class _NotificationSettingsBodyState
     if (state == AppLifecycleState.resumed && widget.open) _reload();
   }
 
-  /// Favorite players are shown directly here; starred events refresh lazily
-  /// only when the user edits starred-event settings.
+  /// A choice is saved whole, so it must start from the account's newest.
   void _reload() {
     unawaited(ref.read(favoritePlayersProviderNew.notifier).fetchChanges());
+    unawaited(ref.read(favoriteEventsProvider.notifier).fetchChanges());
   }
 
   Future<void> _save(String key, Object? value, Future<void> write) =>
@@ -159,8 +159,10 @@ class _NotificationSettingsSliverBodyState
     if (state == AppLifecycleState.resumed && widget.open) _reload();
   }
 
+  /// A choice is saved whole, so it must start from the account's newest.
   void _reload() {
     unawaited(ref.read(favoritePlayersProviderNew.notifier).fetchChanges());
+    unawaited(ref.read(favoriteEventsProvider.notifier).fetchChanges());
   }
 
   Future<void> _save(String key, Object? value, Future<void> write) =>
@@ -669,19 +671,6 @@ class _StarredEventsSection extends ConsumerWidget {
 
   final _SaveSetting save;
 
-  /// Refreshes starred events lazily right before saving account-wide choices.
-  Future<void> _saveStarredEventAlerts(
-    ProviderContainer container,
-    EventAlerts next,
-  ) async {
-    try {
-      await container.read(favoriteEventsProvider.notifier).fetchChanges();
-    } catch (_) {
-      // Proceed with currently cached starred events if refresh fails.
-    }
-    await setStarredEventAlerts(container, next);
-  }
-
   /// Off is kept with the choices, because the account's older switch also
   /// silences collections, authors and Smart Events. Until the account can
   /// keep choices that switch is all there is.
@@ -692,7 +681,7 @@ class _StarredEventsSection extends ConsumerWidget {
   ) async {
     if (prefs.eventChoices) {
       final alerts = prefs.eventAlerts;
-      await _saveStarredEventAlerts(
+      await setStarredEventAlerts(
         container,
         !on
             ? const EventAlerts(start: false, result: false)
@@ -768,7 +757,7 @@ class _StarredEventsSection extends ConsumerWidget {
                               onChoose: (next) => save(
                                 'event_alerts',
                                 null,
-                                _saveStarredEventAlerts(container, next),
+                                setStarredEventAlerts(container, next),
                               ),
                             ),
                           )
