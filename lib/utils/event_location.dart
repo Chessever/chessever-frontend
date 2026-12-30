@@ -1,4 +1,5 @@
 import 'package:chessever2/utils/location_service_provider.dart';
+import 'package:chessever2/utils/place_country.dart';
 
 /// What an event card does with its location line: the flag it may show and
 /// the words it prints.
@@ -11,6 +12,8 @@ import 'package:chessever2/utils/location_service_provider.dart';
 /// labelled by its site.
 
 const Set<String> _onlineWords = {'online', 'internet', 'virtual', 'int'};
+
+final RegExp _startsOnline = RegExp(r'^online\b');
 
 final LocationService _platforms = LocationService();
 
@@ -27,6 +30,8 @@ bool isOnlineEventLocation(String? location) {
   if (value == null) return false;
   final lower = value.toLowerCase();
   if (_onlineWords.contains(lower)) return true;
+  // "Online; live finals at 180 Studios, London" is not a London event.
+  if (_startsOnline.hasMatch(lower)) return true;
   if (lower.startsWith('www.')) return true;
   if (lower.contains('chess.com') || lower.contains('lichess')) return true;
   return _platforms.isOnlinePlatform(value);
@@ -43,6 +48,7 @@ String? eventLocationLabel(String? location) {
   final lower = value.toLowerCase();
   if (lower.contains('chess.com')) return 'Chess.com';
   if (lower.contains('lichess')) return 'Lichess';
+  if (_startsOnline.hasMatch(lower)) return 'Online';
   final platform = _platforms.prettifyPlatformName(value);
   // An unknown host or a URL is not a name to print.
   return platform.isEmpty || platform.contains('.') || platform.contains('/')
@@ -50,34 +56,10 @@ String? eventLocationLabel(String? location) {
       : platform;
 }
 
-/// The ISO alpha-2 country code of a real place in [location], or null.
-///
-/// Null for online locations, and a piece with a digit in it is never read
-/// as a country (round numbers, years and ids are not ISO numeric codes).
-String? eventLocationCountryCode(LocationService service, String? location) {
-  final value = _nonEmpty(location);
-  if (value == null || isOnlineEventLocation(value)) return null;
-
-  String? read(String text) {
-    if (text.contains(RegExp(r'\d'))) return null;
-    final fromCode = service.getValidCountryCode(text);
-    if (fromCode.isNotEmpty) return fromCode.toUpperCase();
-    final fromName = service.getValidCountryCodeFromName(text);
-    if (fromName.isNotEmpty) return fromName.toUpperCase();
-    return null;
-  }
-
-  final direct = read(value);
-  if (direct != null) return direct;
-
-  for (final part in value.split(RegExp(r'[,|/]'))) {
-    final trimmed = part.trim();
-    if (trimmed.isEmpty) continue;
-    final code = read(trimmed);
-    if (code != null) return code;
-  }
-  return null;
-}
+/// The ISO alpha-2 country code of a real place in [location], or null: for
+/// an online event, and for words that name no country ([placeCountryCode]).
+String? eventLocationCountryCode(String? location) =>
+    isOnlineEventLocation(location) ? null : placeCountryCode(location);
 
 const Set<String> _months = {
   'january',

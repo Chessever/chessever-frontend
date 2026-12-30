@@ -8,11 +8,13 @@
 
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 
+final _notIdCharacter = RegExp(r'[^\w\-]');
+
 /// Sanitize an event display name the same way calendar cards build their id.
 String sanitizeEventNameForFavoriteId(String name) {
   return name
       .replaceAll(' ', '_')
-      .replaceAll(RegExp(r'[^\w\-]'), '')
+      .replaceAll(_notIdCharacter, '')
       .toLowerCase();
 }
 

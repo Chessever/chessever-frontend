@@ -108,4 +108,43 @@ void main() {
       container.dispose();
     });
   });
+
+  // Real venues. A wrong flag is worse than none.
+  test('an event without a picture gets the flag of where it is played', () {
+    String? flag(String? place, [List<String> feds = const []]) =>
+        eventFallbackCountryCode(
+          locations: [place],
+          players: [
+            for (final fed in feds)
+              TournamentPlayer(name: 'x', federation: fed, played: 0),
+          ],
+        );
+    for (final (place, code) in const [
+      ('Yerevan, Armenia', 'AM'),
+      ('Budapest, HUN', 'HU'),
+      ('Riga (LAT)', 'LV'),
+      ('Bahrain, BRN', 'BH'),
+      ('Gorgonzola (MI), ITA', 'IT'),
+      ('Capolago (TI), SUI', 'CH'),
+      ('Akron, OH USA', 'US'),
+      ('Dulles, VA', 'US'),
+      ('Hong Kong, China', 'HK'),
+      ('Kayseri, Türkiye', 'TR'),
+      ('Haryana', 'IN'),
+      ('Wrocław', 'PL'),
+      ('San Vicente del Raspeig, Alicante (Spain)., ESP', 'ES'),
+      ('Germany · final weekend in Neuwied', 'DE'),
+      ('TBD', null),
+      ('Norwegian Bliss, ALL', null),
+      ('Perth', null),
+      ('Online; live finals at 180 Studios, London, England', null),
+      ('https://www.chess.com/events/2026-3-0-thursday/04/x', null),
+    ]) {
+      expect(flag(place), code, reason: place);
+    }
+    expect(flag('Sports View Hotel', ['KEN', 'KEN', 'UGA']), 'KE');
+    expect(flag(null, ['FID', 'FID']), isNull);
+    // Mostly Americans playing online are not in America.
+    expect(flag('Chess.com', ['USA', 'USA']), isNull);
+  });
 }

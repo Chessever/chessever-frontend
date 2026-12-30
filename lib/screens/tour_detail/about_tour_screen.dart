@@ -17,6 +17,11 @@ import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:chessever2/widgets/retrying_network_image.dart';
 import 'package:chessever2/widgets/whole_narrow_picture.dart';
+import 'package:chessever2/utils/event_location.dart';
+import 'package:chessever2/widgets/event_card/event_card.dart'
+    show EventPlaceholderArtwork;
+import 'package:chessever2/widgets/event_card/event_image_provider.dart'
+    show eventFallbackCountryCode;
 import 'package:flutter/material.dart';
 import 'package:heroine/heroine.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -152,7 +157,7 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
     );
     final countryCode = isOnlineLocation
         ? ''
-        : locationService.getCountryCode(aboutModel.location);
+        : eventLocationCountryCode(aboutModel.location) ?? '';
     final locationTitle = isOnlineLocation ? 'Online' : 'Location';
     final locationDescription = isOnlineLocation
         ? locationService.prettifyPlatformName(aboutModel.location)
@@ -351,11 +356,11 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
         memCacheWidth: cacheWidth,
         imageBuilder: WholeNarrowPicture.builder(cacheWidth),
         placeholder: (_) => _buildHeroPlaceholder(),
-        errorWidget: (_) => _buildHeroError(),
+        errorWidget: (_) => _buildHeroError(aboutModel),
       );
     }
 
-    return _buildHeroPlaceholder();
+    return isSkeleton ? _buildHeroPlaceholder() : _buildHeroError(aboutModel);
   }
 
   Widget _buildHeroPlaceholder() {
@@ -372,11 +377,22 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
     );
   }
 
-  Widget _buildHeroError() {
+  /// No picture, or one that does not load: the host country's flag, as on
+  /// the event's card, else the app's own pattern.
+  Widget _buildHeroError(AboutTourModel aboutModel) {
+    final country = eventFallbackCountryCode(
+      locations: [aboutModel.location],
+      players: aboutModel.players,
+    );
     return SizedBox(
       height: 240.h,
       width: double.infinity,
-      child: const LogoPatternFallback(),
+      child: country == null
+          ? const LogoPatternFallback()
+          : EventPlaceholderArtwork(
+              title: aboutModel.name,
+              countryCode: country,
+            ),
     );
   }
 

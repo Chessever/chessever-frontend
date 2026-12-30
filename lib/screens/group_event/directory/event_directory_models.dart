@@ -74,6 +74,15 @@ class EventCardData {
       nextRoundAt = json['nextRoundAt'] as String?,
       nextRoundDateOnly = json['nextRoundDateOnly'] == true;
 
+  // Read once: a long list is sorted and grouped by these again and again.
+  late final DateTime? startDay = eventDirectoryCalendarDay(start ?? startsAt);
+  late final DateTime? endDay = eventDirectoryCalendarDay(end);
+  late final DateTime? nextRound = DateTime.tryParse(nextRoundAt ?? '');
+  late final String sortTitle = title.trim().toLowerCase();
+
+  /// Which event it is, whatever feed it came in.
+  (String, String?) get address => (slug, edition);
+
   /// The card as the website sent it, kept for the offline cache.
   final Map<String, dynamic> raw;
 
@@ -130,8 +139,8 @@ class EventCardData {
   /// The card as the app's shared event model, for favorites and the
   /// long-press menu.
   GroupEventCardModel toCardModel({bool? live}) {
-    final startDate = eventDirectoryCalendarDay(start ?? startsAt);
-    final endDate = eventDirectoryCalendarDay(end);
+    final startDate = startDay;
+    final endDate = endDay;
     final isLive = live ?? state == 'live';
     return GroupEventCardModel(
       id: appId,
@@ -235,50 +244,143 @@ class EventDirectoryPage {
 List<Map<String, dynamic>> _objects(Object? json) =>
     (json as List? ?? const []).cast<Map<String, dynamic>>();
 
-/// One page of every event, in the three baked groups the list shows:
-/// Major Events, Chess.com and everything else (the FIDE calendar and
-/// community entries).
-class EventDirectoryMergedPage {
-  const EventDirectoryMergedPage({
-    required this.major,
-    required this.chesscom,
-    required this.other,
-    this.nextPage,
-    this.completeUntil,
-  });
+/// What has been read of the website's three lists: Major Events (`all`),
+/// Chess.com, and `fide`, which here is every broadcast and the whole
+/// calendar. Each pages on its own.
+class EventDirectoryFeeds {
+  EventDirectoryFeeds(this.period, this.pages, {this.failed = const {}});
 
-  final List<EventCardData> major;
-  final List<EventCardData> chesscom;
-  final List<EventCardData> other;
-  final int? nextPage;
+  final EventPeriod period;
+  final Map<EventDirectoryFilter, List<EventDirectoryPage>> pages;
 
-  /// The calendar day every feed with more pages has reached. Cards past it
-  /// wait for the next page so nothing lands above what is already shown.
-  final DateTime? completeUntil;
+  /// Lists whose first page could not be read. The rest still shows.
+  final Set<EventDirectoryFilter> failed;
 
-  factory EventDirectoryMergedPage.fromJson(Map<String, dynamic> json) {
-    List<EventCardData> cards(String key) => [
-      for (final card in _objects(json[key])) EventCardData(card),
-    ];
-    return EventDirectoryMergedPage(
-      major: cards('major'),
-      chesscom: cards('chesscom'),
-      other: cards('other'),
-      nextPage: json['nextPage'] as int?,
-      completeUntil: eventDirectoryCalendarDay(
-        json['completeUntil'] as String?,
-      ),
-    );
+  EventDirectoryFeeds plus(
+    Map<EventDirectoryFilter, EventDirectoryPage> more,
+  ) => EventDirectoryFeeds(period, {
+    for (final filter in EventDirectoryFilter.values)
+      filter: [...?pages[filter], ?more[filter]],
+  }, failed: failed.difference(more.keys.toSet()));
+
+  int? nextPage(EventDirectoryFilter filter) =>
+      failed.contains(filter) ? 0 : pages[filter]?.lastOrNull?.nextPage;
+
+  Iterable<EventCardData> cardsOf(EventDirectoryFilter filter) sync* {
+    for (final page in pages[filter] ?? const <EventDirectoryPage>[]) {
+      for (final cards in page.groups.values) {
+        yield* cards;
+      }
+    }
   }
 
-  Map<String, dynamic> toJson() => {
-    'major': [for (final card in major) card.raw],
-    'chesscom': [for (final card in chesscom) card.raw],
-    'other': [for (final card in other) card.raw],
-    if (nextPage case final next?) 'nextPage': next,
-    if (completeUntil case final day?)
-      'completeUntil': _dayOnly(day).toIso8601String(),
+  /// Every event once, under Major or Other.
+  late final Map<EventDirectoryGroup, List<EventCardData>> groups =
+      eventDirectoryGroups(
+        major: cardsOf(EventDirectoryFilter.all),
+        chesscom: cardsOf(EventDirectoryFilter.chesscom),
+        other: cardsOf(EventDirectoryFilter.fide),
+      );
+
+  /// The lists that must have reached a day before [group] can show it: an
+  /// event of the full calendar is Other only once Major Events has got as
+  /// far without it.
+  static List<EventDirectoryFilter> _sources(EventDirectoryGroup group) =>
+      switch (group) {
+        EventDirectoryGroup.major => const [
+          EventDirectoryFilter.all,
+          EventDirectoryFilter.chesscom,
+        ],
+        EventDirectoryGroup.other => EventDirectoryFilter.values,
+      };
+
+  bool hasMore(EventDirectoryGroup group) => switch (group) {
+    EventDirectoryGroup.major => nextPage(EventDirectoryFilter.all) != null,
+    EventDirectoryGroup.other => EventDirectoryFilter.values.any(
+      (filter) => nextPage(filter) != null,
+    ),
   };
+
+  /// The last day a list with more to come has sent.
+  DateTime? _reached(EventDirectoryFilter filter) {
+    if (period == EventPeriod.current ||
+        failed.contains(filter) ||
+        nextPage(filter) == null) {
+      return null;
+    }
+    final past = period == EventPeriod.past;
+    for (final page in pages[filter]!.reversed) {
+      for (final cards in page.groups.values.toList().reversed) {
+        for (final card in cards.reversed) {
+          if (card.pinnedAt != null) continue;
+          final day = _dateKey(card, past: past);
+          if (day != null) return _dayOnly(day);
+        }
+      }
+    }
+    return null;
+  }
+
+  /// The day up to which [group] is known to be whole; null when all of it is
+  /// here. Cards past it wait, so none lands above what is already shown.
+  DateTime? completeUntil(EventDirectoryGroup group) {
+    if (!hasMore(group)) return null;
+    DateTime? until;
+    for (final filter in _sources(group)) {
+      final day = _reached(filter);
+      if (day == null) continue;
+      if (until == null ||
+          (period == EventPeriod.past
+              ? day.isAfter(until)
+              : day.isBefore(until))) {
+        until = day;
+      }
+    }
+    return until;
+  }
+
+  /// The lists to read on for more of [group]: only those holding it back.
+  List<EventDirectoryFilter> toReadFor(EventDirectoryGroup group) {
+    if (!hasMore(group)) return const [];
+    final open = [
+      for (final filter in _sources(group))
+        if (nextPage(filter) != null) filter,
+    ];
+    final until = completeUntil(group);
+    final behind = [
+      for (final filter in open)
+        if (failed.contains(filter) || _reached(filter) == until) filter,
+    ];
+    return behind.isEmpty ? open : behind;
+  }
+
+  /// For the offline copy of the first pages.
+  Map<String, dynamic> toJson() => {
+    for (final filter in EventDirectoryFilter.values)
+      filter.name: [for (final card in cardsOf(filter)) card.raw],
+  };
+
+  /// An offline copy: what was live then may be over, so nothing in it says
+  /// it is.
+  factory EventDirectoryFeeds.fromJson(
+    EventPeriod period,
+    Map<String, dynamic> json,
+  ) => EventDirectoryFeeds(period, {
+    for (final filter in EventDirectoryFilter.values)
+      filter: [
+        EventDirectoryPage({
+          'groups': [
+            {
+              'title': '',
+              'cards': [
+                for (final card in _objects(json[filter.name]))
+                  {...card, if (card['state'] == 'live') 'state': 'current'},
+              ],
+            },
+          ],
+        }),
+      ],
+  });
 }
 
 /// Reads the calendar date part of an event timestamp, so a UTC instant
@@ -289,7 +391,7 @@ DateTime? eventDirectoryCalendarDay(String? raw) =>
 DateTime _dayOnly(DateTime day) => DateTime(day.year, day.month, day.day);
 
 int _compareTitleSlugEdition(EventCardData a, EventCardData b) {
-  final byTitle = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  final byTitle = a.sortTitle.compareTo(b.sortTitle);
   if (byTitle != 0) return byTitle;
   final bySlug = a.slug.compareTo(b.slug);
   if (bySlug != 0) return bySlug;
@@ -305,11 +407,7 @@ int _compareRating(EventCardData a, EventCardData b) {
 
 /// The directory's date key for Past (finish) or Upcoming (start).
 DateTime? _dateKey(EventCardData card, {required bool past}) =>
-    eventDirectoryCalendarDay(
-      past
-          ? (card.end ?? card.start ?? card.startsAt)
-          : (card.start ?? card.startsAt ?? card.end),
-    );
+    past ? card.endDay ?? card.startDay : card.startDay ?? card.endDay;
 
 /// Inside a month: Past newest finish first, Upcoming soonest start first.
 /// On one day the strongest event leads, then title.
@@ -416,7 +514,7 @@ Map<String, List<EventCardData>> currentEventGroups(
     } else if (isLive(card)) {
       live.add(card);
     } else {
-      final next = DateTime.tryParse(card.nextRoundAt ?? '');
+      final next = card.nextRound;
       if (next != null && card.isLateAt(next, now)) {
         today.add(card);
       } else if (next != null &&
@@ -437,8 +535,8 @@ Map<String, List<EventCardData>> currentEventGroups(
   }
 
   int byNextRound(EventCardData a, EventCardData b) {
-    final nextA = DateTime.tryParse(a.nextRoundAt ?? '');
-    final nextB = DateTime.tryParse(b.nextRoundAt ?? '');
+    final nextA = a.nextRound;
+    final nextB = b.nextRound;
     if (nextA == null && nextB != null) return 1;
     if (nextA != null && nextB == null) return -1;
     final byNext = nextA == null ? 0 : nextA.compareTo(nextB!);
@@ -529,4 +627,128 @@ Map<String, List<EventCardData>> monthSections(
       ),
     if (undated.isNotEmpty) 'Dates to be confirmed': undated,
   };
+}
+
+/// The outer layer of the Events lists: each holds its own activity or month
+/// sections and folds with everything under it.
+enum EventDirectoryGroup {
+  major('Major Events'),
+  other('Other Events');
+
+  const EventDirectoryGroup(this.label);
+  final String label;
+}
+
+final _speedChess = RegExp('speed chess championship', caseSensitive: false);
+final _women = RegExp(r"\bwomen", caseSensitive: false);
+
+/// An official FIDE event is major even when Chess.com hosts it: the FIDE
+/// Freestyle World Championship's qualifiers.
+final _fideEvent = RegExp(r'^FIDE\b');
+
+/// Chess.com's own series, as the website's Chess.com list knows them.
+final _chesscomSeries = [
+  for (final name in [
+    'titled tuesday',
+    'freestyle friday',
+    'bullet brawl',
+    r'3.0 thursday',
+    r'chess\.com',
+  ])
+    RegExp(name, caseSensitive: false),
+];
+
+int _seriesOf(EventCardData card) =>
+    _chesscomSeries.indexWhere((name) => name.hasMatch(card.title));
+
+/// Every event of the three lists once, under Major or Other.
+///
+/// Major is the website's Major Events without its Chess.com events; of those
+/// only the Speed Chess Championship and FIDE's own are major. The other two
+/// lists hold Chess.com broadcasts too, sometimes under another address, so
+/// they are told by address, by title and by name. Chess.com's own card stays,
+/// since it names the winner.
+Map<EventDirectoryGroup, List<EventCardData>> eventDirectoryGroups({
+  required Iterable<EventCardData> major,
+  required Iterable<EventCardData> chesscom,
+  required Iterable<EventCardData> other,
+}) {
+  final byAddress = {for (final card in chesscom) card.address: card};
+  final byTitle = <String, List<EventCardData>>{};
+  final bySeries = <int, List<EventCardData>>{};
+  final speedChess = <EventCardData>[];
+  for (final card in byAddress.values) {
+    (byTitle[card.sortTitle] ??= []).add(card);
+    final series = _seriesOf(card);
+    if (series >= 0) (bySeries[series] ??= []).add(card);
+    if (_speedChess.hasMatch(card.title)) speedChess.add(card);
+  }
+
+  // The clock of Chess.com's dates is American, so a day apart is one event.
+  bool sameDays(EventCardData a, EventCardData b) {
+    final dayA = a.startDay, dayB = b.startDay;
+    return dayA != null &&
+        dayB != null &&
+        dayA.difference(dayB).inDays.abs() <= 1;
+  }
+
+  final groups = {
+    for (final group in EventDirectoryGroup.values) group: <EventCardData>[],
+  };
+  final seen = <(String, String?)>{};
+  final majorSpeedChess = <EventCardData>[];
+
+  void add(EventCardData card, {required bool inMajor}) {
+    if (!seen.add(card.address)) return;
+    if (_speedChess.hasMatch(card.title)) {
+      majorSpeedChess.add(card);
+      groups[EventDirectoryGroup.major]!.add(card);
+      return;
+    }
+    final own = byAddress[card.address];
+    final titled = byTitle[card.sortTitle] ?? const [];
+    final series = _seriesOf(card);
+    if (own == null && titled.isEmpty && series < 0) {
+      groups[inMajor ? EventDirectoryGroup.major : EventDirectoryGroup.other]!
+          .add(card);
+      return;
+    }
+    if (_fideEvent.hasMatch(card.title)) {
+      groups[EventDirectoryGroup.major]!.add(own ?? card);
+      return;
+    }
+    // Chess.com's list has this very event under its own address.
+    if (own == null &&
+        [...titled, ...?bySeries[series]].any((twin) => sameDays(twin, card))) {
+      return;
+    }
+    groups[EventDirectoryGroup.other]!.add(own ?? card);
+  }
+
+  for (final card in major) {
+    add(card, inMajor: true);
+  }
+  for (final card in other) {
+    add(card, inMajor: false);
+  }
+  for (final card in byAddress.values) {
+    // The same season under its own page is already among the major ones.
+    if (speedChess.contains(card) &&
+        majorSpeedChess.any(
+          (known) =>
+              _women.hasMatch(known.title) == _women.hasMatch(card.title) &&
+              (sameDays(known, card) ||
+                  known.groupIds.any(card.groupIds.contains)),
+        )) {
+      continue;
+    }
+    if (_fideEvent.hasMatch(card.title) &&
+        groups[EventDirectoryGroup.major]!.any(
+          (known) => known.sortTitle == card.sortTitle,
+        )) {
+      continue;
+    }
+    add(card, inMajor: false);
+  }
+  return groups;
 }

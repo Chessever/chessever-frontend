@@ -13,15 +13,19 @@ import 'package:http/http.dart' as http;
 ///
 /// The page always shows every event: Major Events (`filter=all`),
 /// Chess.com (`filter=chesscom`) and everything else from the FIDE calendar
-/// and broadcasts (`filter=fide&include=broadcasts`), merged into the three
-/// groups the list draws.
+/// and broadcasts (`filter=fide&include=broadcasts`), which
+/// [EventDirectoryFeeds] puts into the two groups the list draws.
 class EventDirectoryReader {
   EventDirectoryReader(this._client);
   final http.Client _client;
 
   /// The last good page of all Current events, so the dock's Events tab
   /// still opens with its list when the website cannot be reached.
-  static const _offlineCacheKey = 'events_directory_all_current_v2';
+  static const _offlineCacheKey = 'events_directory_current_v3';
+  static const _oldCacheKey = 'events_directory_all_current_v2';
+
+  /// How old an offline copy may be to stand in while the list loads.
+  static const _freshCopy = Duration(hours: 6);
 
   Uri _endpoint(Map<String, String> query) =>
       Uri.https('chessever.com', '/api/events/directory', query);
@@ -35,15 +39,16 @@ class EventDirectoryReader {
 
   Future<EventDirectoryPage> readFilter(
     EventDirectoryFilter filter,
-    EventDirectorySelection selection,
-  ) async {
+    EventDirectorySelection selection, {
+    int? page,
+  }) async {
     final response = await _client
         .get(
           _endpoint({
             'filter': filter.name,
             'status': selection.period.name,
             'view': 'timeline',
-            'page': '${selection.page}',
+            'page': '${page ?? selection.page}',
             if (filter == EventDirectoryFilter.fide) 'include': 'broadcasts',
             if (selection.query.isNotEmpty) 'q': selection.query,
             if (selection.date case final date?) 'date': date,
@@ -59,96 +64,84 @@ class EventDirectoryReader {
     return EventDirectoryPage.forPeriod(data, selection.period);
   }
 
-  Future<EventDirectoryMergedPage> directoryAll(
+  /// The first page of every list. Major Events has to answer; without
+  /// another list the page still opens, and "Retry" reads that one.
+  Future<EventDirectoryFeeds> firstPages(
     EventDirectorySelection selection,
   ) async {
-    final prefs = SharedPreferencesService.instance.prefsOrNull;
-    try {
-      final pages = await Future.wait([
-        readFilter(EventDirectoryFilter.all, selection),
-        readFilter(EventDirectoryFilter.fide, selection),
-        readFilter(EventDirectoryFilter.chesscom, selection),
-      ]);
-      List<EventCardData> cards(EventDirectoryPage page) => [
-        for (final group in page.groups.values) ...group,
-      ];
-      final seen = <(String, String?)>{};
-      final major = <EventCardData>[];
-      for (final card in cards(pages[0])) {
-        if (seen.add((card.slug, card.edition))) major.add(card);
-      }
-      final chesscom = <EventCardData>[];
-      for (final card in cards(pages[2])) {
-        if (seen.add((card.slug, card.edition))) chesscom.add(card);
-      }
-      final other = <EventCardData>[];
-      for (final card in cards(pages[1])) {
-        if (seen.add((card.slug, card.edition))) other.add(card);
-      }
-      int? next;
-      for (final page in pages) {
-        final pageNext = page.nextPage;
-        if (pageNext != null && (next == null || pageNext > next)) {
-          next = pageNext;
-        }
-      }
-      DateTime? completeUntil;
-      if (selection.period == EventPeriod.past ||
-          selection.period == EventPeriod.upcoming) {
-        final past = selection.period == EventPeriod.past;
-        DateTime? lastDay(List<EventCardData> feed) {
-          for (final card in feed.reversed) {
-            if (card.pinnedAt != null) continue;
-            final raw = past
-                ? (card.end ?? card.start ?? card.startsAt)
-                : (card.start ?? card.startsAt ?? card.end);
-            final day = eventDirectoryCalendarDay(raw);
-            if (day != null) return DateTime(day.year, day.month, day.day);
-          }
-          return null;
-        }
-
-        // Each feed as it was sent: one that only repeats another feed's
-        // events on this page still has more to come.
-        for (final page in pages) {
-          if (page.nextPage == null) continue;
-          final day = lastDay(cards(page));
-          if (day == null) continue;
-          if (completeUntil == null ||
-              (past
-                  ? day.isAfter(completeUntil)
-                  : day.isBefore(completeUntil))) {
-            completeUntil = day;
-          }
-        }
-      }
-      final merged = EventDirectoryMergedPage(
-        major: major,
-        chesscom: chesscom,
-        other: other,
-        nextPage: next,
-        completeUntil: completeUntil,
-      );
-      if (_cacheable(selection)) {
-        unawaited(
-          prefs?.setString(_offlineCacheKey, jsonEncode(merged.toJson())),
-        );
-      }
-      return merged;
-    } catch (_) {
-      if (_cacheable(selection)) {
-        final cached = prefs?.getString(_offlineCacheKey);
-        if (cached != null) {
+    final pages = <EventDirectoryFilter, List<EventDirectoryPage>>{};
+    final failed = <EventDirectoryFilter>{};
+    Object? error;
+    await Future.wait([
+      for (final filter in EventDirectoryFilter.values)
+        () async {
           try {
-            return EventDirectoryMergedPage.fromJson(
-              jsonDecode(cached) as Map<String, dynamic>,
-            );
-          } catch (_) {
-            // Fall through to the original error.
+            pages[filter] = [await readFilter(filter, selection)];
+          } catch (e) {
+            failed.add(filter);
+            if (filter == EventDirectoryFilter.all) error = e;
           }
-        }
-      }
-      rethrow;
+        }(),
+    ]);
+    if (error != null) {
+      final copy = offlineCopy(selection, anyAge: true);
+      if (copy != null) return copy;
+      throw error!;
+    }
+    final feeds = EventDirectoryFeeds(selection.period, pages, failed: failed);
+    if (failed.isEmpty && _cacheable(selection)) {
+      final prefs = SharedPreferencesService.instance.prefsOrNull;
+      unawaited(prefs?.remove(_oldCacheKey));
+      unawaited(
+        prefs?.setString(
+          _offlineCacheKey,
+          jsonEncode({
+            'savedAt': DateTime.now().millisecondsSinceEpoch,
+            'feeds': feeds.toJson(),
+          }),
+        ),
+      );
+    }
+    return feeds;
+  }
+
+  /// The next pages of [filters], read together.
+  Future<EventDirectoryFeeds> readOn(
+    EventDirectoryFeeds feeds,
+    List<EventDirectoryFilter> filters,
+    EventDirectorySelection selection,
+  ) async {
+    final more = await Future.wait([
+      for (final filter in filters)
+        readFilter(filter, selection, page: feeds.nextPage(filter)),
+    ]);
+    return feeds.plus({
+      for (final (index, filter) in filters.indexed) filter: more[index],
+    });
+  }
+
+  /// The last good Current list kept on the phone, or null.
+  EventDirectoryFeeds? offlineCopy(
+    EventDirectorySelection selection, {
+    bool anyAge = false,
+  }) {
+    if (!_cacheable(selection)) return null;
+    final saved = SharedPreferencesService.instance.prefsOrNull?.getString(
+      _offlineCacheKey,
+    );
+    if (saved == null) return null;
+    try {
+      final json = jsonDecode(saved) as Map<String, dynamic>;
+      final age = DateTime.now().difference(
+        DateTime.fromMillisecondsSinceEpoch(json['savedAt'] as int),
+      );
+      if (!anyAge && (age.isNegative || age > _freshCopy)) return null;
+      return EventDirectoryFeeds.fromJson(
+        selection.period,
+        json['feeds'] as Map<String, dynamic>,
+      );
+    } catch (_) {
+      return null;
     }
   }
 }
@@ -160,10 +153,10 @@ final eventDirectoryReaderProvider = Provider<EventDirectoryReader>((ref) {
 });
 
 final eventDirectoryPageProvider = FutureProvider.autoDispose
-    .family<EventDirectoryMergedPage, EventDirectorySelection>((
+    .family<EventDirectoryFeeds, EventDirectorySelection>((
       ref,
       selection,
-    ) {
+    ) async {
       // The incoming page of a swipe should still be available when its
       // preview becomes the active list. Keep recently visited lists briefly.
       final link = ref.keepAlive();
@@ -173,7 +166,15 @@ final eventDirectoryPageProvider = FutureProvider.autoDispose
       );
       ref.onResume(() => expiry?.cancel());
       ref.onDispose(() => expiry?.cancel());
-      return ref.watch(eventDirectoryReaderProvider).directoryAll(selection);
+      try {
+        return await ref
+            .watch(eventDirectoryReaderProvider)
+            .firstPages(selection);
+      } catch (_) {
+        // Not kept: coming back to the list asks again.
+        link.close();
+        rethrow;
+      }
     });
 
 /// The month picked on Past and Upcoming, kept per list so swiping through

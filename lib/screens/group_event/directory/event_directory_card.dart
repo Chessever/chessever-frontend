@@ -10,8 +10,9 @@ import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/app_button.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart'
-    show EventFallbackArtwork, EventMenuTrigger;
+    show EventMenuTrigger, EventPlaceholderArtwork;
 import 'package:chessever2/widgets/event_card/event_context_menu.dart';
+import 'package:chessever2/widgets/event_card/event_image_provider.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart'
     show lateRoundLabel;
 import 'package:chessever2/widgets/federation_flag.dart';
@@ -155,7 +156,7 @@ class _DirectoryCardBody extends ConsumerWidget {
               child: SizedBox(
                 width: coverWidth,
                 height: coverHeight,
-                child: _cover(context, cacheWidth),
+                child: _DirectoryCover(card: card, cacheWidth: cacheWidth),
               ),
             ),
           ),
@@ -244,9 +245,44 @@ class _DirectoryCardBody extends ConsumerWidget {
     );
   }
 
-  Widget _cover(BuildContext context, int cacheWidth) {
-    final url = eventDirectoryArtworkUrl(card.image);
-    final fallback = EventFallbackArtwork(title: card.title);
+  static double _coverWidth(BuildContext context, bool enlarged) {
+    var width = enlarged ? 84.w : 120.w;
+    if (MediaQuery.sizeOf(context).width < 360) {
+      width = width.clamp(72.0, 108.0);
+    }
+    if (ResponsiveHelper.isTablet) width = enlarged ? 80.w : 96.w;
+    return width;
+  }
+}
+
+/// The event's picture, else the flag of where it is played. When the card
+/// says neither, our own record of the event may: another section's picture,
+/// a venue, or where most of its players are from.
+class _DirectoryCover extends ConsumerWidget {
+  const _DirectoryCover({required this.card, required this.cacheWidth});
+
+  final EventCardData card;
+  final int cacheWidth;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    var url = eventDirectoryArtworkUrl(card.image);
+    final place = card.location ?? card.venue;
+    var country = eventLocationCountryCode(place);
+    if (url == null &&
+        country == null &&
+        card.groupIds.isNotEmpty &&
+        !isOnlineEventLocation(place)) {
+      final known = ref
+          .watch(eventImageProvider(card.groupIds.first))
+          .valueOrNull;
+      url = eventDirectoryArtworkUrl(known?.imageUrl);
+      country = known?.fallbackCountryCode;
+    }
+    final fallback = EventPlaceholderArtwork(
+      title: card.title,
+      countryCode: country,
+    );
     if (url == null) return fallback;
     return RetryingNetworkImage(
       imageUrl: url,
@@ -265,15 +301,6 @@ class _DirectoryCardBody extends ConsumerWidget {
       ),
     );
   }
-
-  static double _coverWidth(BuildContext context, bool enlarged) {
-    var width = enlarged ? 84.w : 120.w;
-    if (MediaQuery.sizeOf(context).width < 360) {
-      width = width.clamp(72.0, 108.0);
-    }
-    if (ResponsiveHelper.isTablet) width = enlarged ? 80.w : 96.w;
-    return width;
-  }
 }
 
 class _DirectoryStar extends ConsumerWidget {
@@ -283,12 +310,15 @@ class _DirectoryStar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final favoritesAsync = ref.watch(favoriteEventsProvider);
-    final isStarred = favoritesAsync.maybeWhen(
-      data: (events) => eventIsFavorited(events, model),
-      orElse: () => false,
-      skipLoadingOnRefresh: true,
-      skipLoadingOnReload: true,
+    final isStarred = ref.watch(
+      favoriteEventsProvider.select(
+        (favorites) => favorites.maybeWhen(
+          data: (events) => eventIsFavorited(events, model),
+          orElse: () => false,
+          skipLoadingOnRefresh: true,
+          skipLoadingOnReload: true,
+        ),
+      ),
     );
     return Semantics(
       button: true,

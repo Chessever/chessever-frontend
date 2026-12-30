@@ -13,7 +13,6 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/event_location.dart';
-import 'package:chessever2/utils/location_service_provider.dart';
 import 'package:chessever2/utils/owned_stream.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
@@ -820,36 +819,13 @@ class _EventImage extends ConsumerWidget {
     );
   }
 
-  /// Builds a fallback widget - country flag if available, otherwise generic icon
-  Widget _buildFallbackFlag(BuildContext context, String? countryCode) {
-    if (countryCode != null && countryCode.isNotEmpty) {
-      // Use the same flag style as community events
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          Container(
-            decoration: BoxDecoration(gradient: _thumbnailGround(context)),
-          ),
-          CountryFlag.fromCountryCode(
-            countryCode,
-            theme: ImageTheme(height: double.infinity, width: double.infinity),
-          ),
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(gradient: _thumbnailScrim(context)),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return EventFallbackArtwork(title: event.title);
-  }
+  Widget _buildFallbackFlag(BuildContext context, String? countryCode) =>
+      EventPlaceholderArtwork(title: event.title, countryCode: countryCode);
 
   // An online event (a chess.com or Lichess URL, "Online") has no country:
   // never read a round number in its URL as one (Trello: 3+0 Thursday).
   String? _extractCountryCode(WidgetRef ref, String? location) =>
-      eventLocationCountryCode(ref.read(locationServiceProvider), location);
+      eventLocationCountryCode(location);
 }
 
 class _FlagEventImage extends StatelessWidget {
@@ -946,6 +922,47 @@ LinearGradient _thumbnailScrim(BuildContext context) {
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
   );
+}
+
+/// What stands where an event's picture would: the flag of the country it is
+/// played in, else its initials ([EventFallbackArtwork]).
+class EventPlaceholderArtwork extends StatelessWidget {
+  const EventPlaceholderArtwork({
+    super.key,
+    required this.title,
+    required this.countryCode,
+  });
+
+  final String title;
+
+  /// ISO alpha-2, or null when nothing says where the event is.
+  final String? countryCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final code = countryCode ?? '';
+    if (code.isEmpty) return EventFallbackArtwork(title: title);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(gradient: _thumbnailGround(context)),
+        ),
+        CountryFlag.fromCountryCode(
+          code,
+          theme: const ImageTheme(
+            height: double.infinity,
+            width: double.infinity,
+          ),
+        ),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: _thumbnailScrim(context)),
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// What an event card shows when its event has no photo and no flag: the
@@ -1127,7 +1144,7 @@ class _TabletEventBackground extends ConsumerWidget {
   // An online event (a chess.com or Lichess URL, "Online") has no country:
   // never read a round number in its URL as one (Trello: 3+0 Thursday).
   String? _extractCountryCode(WidgetRef ref, String? location) =>
-      eventLocationCountryCode(ref.read(locationServiceProvider), location);
+      eventLocationCountryCode(location);
 }
 
 class _StarWidget extends ConsumerWidget {

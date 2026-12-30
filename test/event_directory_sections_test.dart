@@ -336,66 +336,205 @@ void main() {
     });
   });
 
-  group('paging without jumps', () {
-    test(
-      'Past holds cards behind the latest reached day until no feed has more',
-      () async {
-        final reader = EventDirectoryReader(
-          MockClient((request) async {
-            final query = request.url.queryParameters;
-            final body =
-                _responses['past:${query['filter']}:${query['page']}'] ??
-                _feed(const [], nextPage: null);
-            return _jsonResponse(body);
-          }),
-        );
-        final first = await reader.directoryAll((
-          period: EventPeriod.past,
-          query: '',
-          date: null,
-          month: null,
-          page: 0,
-        ));
-        expect(first.completeUntil, DateTime(2026, 12, 18));
-        final firstCards = [...first.major, ...first.chesscom, ...first.other];
-        final shownFirst = orderEventDirectoryCardsByDate(
-          shownDirectoryCards(
-            EventPeriod.past,
-            firstCards,
-            first.completeUntil,
-          ),
-          past: true,
-        );
-        expect(_slugs(shownFirst), ['m20']);
+  group('Major and Other', () {
+    Map<String, List<String>> split({
+      List<EventCardData> major = const [],
+      List<EventCardData> chesscom = const [],
+      List<EventCardData> other = const [],
+    }) => {
+      for (final MapEntry(:key, :value) in eventDirectoryGroups(
+        major: major,
+        chesscom: chesscom,
+        other: other,
+      ).entries)
+        key.name: _slugs(value),
+    };
 
-        final second = await reader.directoryAll((
-          period: EventPeriod.past,
-          query: '',
-          date: null,
-          month: null,
-          page: 1,
-        ));
-        expect(second.completeUntil, isNull);
-        final allCards = _collect([
-          firstCards,
-          [...second.major, ...second.chesscom, ...second.other],
-        ]);
-        final shownSecond = orderEventDirectoryCardsByDate(
-          shownDirectoryCards(EventPeriod.past, allCards, second.completeUntil),
-          past: true,
-        );
-        expect(_slugs(shownSecond), [
-          'm20',
-          'm18',
-          'm17',
-          'm16',
-          'c15',
-          'c14',
-          'o10',
-        ]);
-        expect(_slugs(shownSecond).take(shownFirst.length), _slugs(shownFirst));
-      },
+    test('of Chess.com only Speed Chess and FIDE events are major', () {
+      final league = _card(slug: 'ccl', title: 'Collegiate Chess League');
+      expect(
+        split(
+          major: [
+            _card(slug: 'tata', title: 'Tata Steel Chess 2027'),
+            _card(slug: 'tt', title: 'Titled Tuesday December 22 2026'),
+            league,
+            _card(slug: 'fq', title: 'FIDE Freestyle Championship Qualifiers'),
+          ],
+          chesscom: [
+            _card(slug: 'scc', title: 'Speed Chess Championship XI (2026–27)'),
+            // The very card the Major feed has.
+            league,
+            _card(slug: 'fq', title: 'FIDE Freestyle Championship Qualifiers'),
+            _card(slug: 'bullet-brawl', title: 'Bullet Brawl'),
+          ],
+          other: [
+            _card(slug: 'tata', title: 'Tata Steel Chess 2027'),
+            _card(slug: 'local', title: 'Local Open'),
+          ],
+        ),
+        {
+          'major': ['tata', 'fq', 'scc'],
+          'other': ['tt', 'ccl', 'local', 'bullet-brawl'],
+        },
+      );
+    });
+
+    test('one event under two addresses shows once, with its winner', () {
+      final groups = eventDirectoryGroups(
+        major: [
+          _card(
+            slug: 'scc-hub',
+            title: 'Speed Chess Championship 2026 (XI)',
+            start: '2026-11-16',
+          ),
+          _card(
+            slug: 'tt-dec-22',
+            title: 'Titled Tuesday December 22 2026',
+            start: '2026-12-22',
+          ),
+        ],
+        chesscom: [
+          _card(
+            slug: 'speed-chess',
+            title: 'Speed Chess Championship',
+            start: '2026-11-16',
+          ),
+          _card(
+            slug: 'womens',
+            title: 'Women’s Speed Chess Championship',
+            start: '2026-11-16',
+          ),
+          _card(
+            slug: 'titled-tuesday',
+            title: 'Titled Tuesday',
+            start: '2026-12-22',
+            editionId: 'x',
+          ),
+          _card(
+            slug: 'titled-tuesday',
+            title: 'Titled Tuesday',
+            start: '2026-12-15',
+            editionId: 'w',
+          ),
+        ],
+        other: const [],
+      );
+      expect(_slugs(groups[EventDirectoryGroup.major]!), ['scc-hub', 'womens']);
+      expect(
+        [for (final card in groups[EventDirectoryGroup.other]!) card.edition],
+        ['x', 'w'],
+      );
+    });
+  });
+
+  group('paging without jumps', () {
+    EventDirectoryReader reader(
+      Map<String, String> feeds, [
+      List<String>? log,
+    ]) => EventDirectoryReader(
+      MockClient((request) async {
+        final query = request.url.queryParameters;
+        final key = '${query['filter']}:${query['page']}';
+        log?.add(key);
+        final body = feeds[key];
+        return body == null ? http.Response('', 503) : _jsonResponse(body);
+      }),
     );
+    EventDirectorySelection of(EventPeriod period) =>
+        (period: period, query: '', date: null, month: null, page: 0);
+    List<String> shown(EventDirectoryFeeds feeds, EventDirectoryGroup group) =>
+        _slugs(
+          shownDirectoryCards(
+            feeds.period,
+            feeds.groups[group]!,
+            feeds.completeUntil(group),
+          ),
+        );
+
+    test('the calendar’s pages never hide or page Major Events', () async {
+      final log = <String>[];
+      final source = reader({
+        'all:0': _feed([
+          _card(slug: 'm16', start: '2027-01-16'),
+          _card(slug: 'm25', start: '2027-02-25'),
+        ], nextPage: null),
+        'chesscom:0': _feed(const [], nextPage: null),
+        'fide:0': _feed([
+          _card(slug: 'o02', start: '2027-01-02'),
+          _card(slug: 'o04', start: '2027-01-04'),
+        ], nextPage: 1),
+        'fide:1': _feed([
+          _card(slug: 'm16', start: '2027-01-16'),
+          _card(slug: 'o20', start: '2027-01-20'),
+        ], nextPage: null),
+      }, log);
+      final selection = of(EventPeriod.upcoming);
+      final first = await source.firstPages(selection);
+      expect(shown(first, EventDirectoryGroup.major), ['m16', 'm25']);
+      expect(first.hasMore(EventDirectoryGroup.major), isFalse);
+      expect(shown(first, EventDirectoryGroup.other), ['o02']);
+
+      log.clear();
+      final next = await source.readOn(
+        first,
+        first.toReadFor(EventDirectoryGroup.other),
+        selection,
+      );
+      expect(log, ['fide:1']);
+      expect(shown(next, EventDirectoryGroup.major), ['m16', 'm25']);
+      expect(shown(next, EventDirectoryGroup.other), ['o02', 'o04', 'o20']);
+      expect(next.hasMore(EventDirectoryGroup.other), isFalse);
+    });
+
+    test('Other waits for Major Events to get as far', () async {
+      final source = reader({
+        'all:0': _feed([_card(slug: 'm20', end: '2026-12-20')], nextPage: 1),
+        'all:1': _feed([_card(slug: 'm10', end: '2026-12-10')], nextPage: null),
+        'chesscom:0': _feed(const [], nextPage: null),
+        'fide:0': _feed([
+          _card(slug: 'o22', end: '2026-12-22'),
+          _card(slug: 'm20', end: '2026-12-20'),
+          _card(slug: 'm10', end: '2026-12-10'),
+        ], nextPage: null),
+      });
+      final selection = of(EventPeriod.past);
+      final first = await source.firstPages(selection);
+      // Not "m10" as one of the others, before its own list has it.
+      expect(shown(first, EventDirectoryGroup.other), ['o22']);
+      expect(first.toReadFor(EventDirectoryGroup.other), [
+        EventDirectoryFilter.all,
+      ]);
+      final next = await source.readOn(first, [
+        EventDirectoryFilter.all,
+      ], selection);
+      expect(shown(next, EventDirectoryGroup.major), ['m20', 'm10']);
+      expect(shown(next, EventDirectoryGroup.other), ['o22']);
+    });
+
+    test('a list that cannot be read leaves the others standing', () async {
+      final feeds = {
+        'all:0': _feed([_card(slug: 'm')], nextPage: null),
+        'chesscom:0': _feed(const [], nextPage: null),
+      };
+      final source = reader(feeds);
+      final selection = of(EventPeriod.past);
+      final first = await source.firstPages(selection);
+      expect(_slugs(first.groups[EventDirectoryGroup.major]!), ['m']);
+      expect(first.hasMore(EventDirectoryGroup.other), isTrue);
+      feeds['fide:0'] = _feed([_card(slug: 'o')], nextPage: null);
+      final next = await source.readOn(
+        first,
+        first.toReadFor(EventDirectoryGroup.other),
+        selection,
+      );
+      expect(_slugs(next.groups[EventDirectoryGroup.other]!), ['o']);
+      expect(next.failed, isEmpty);
+
+      await expectLater(
+        reader(const {}).firstPages(selection),
+        throwsStateError,
+      );
+    });
 
     test('a day still loading shows alone, and starred events always do', () {
       final until = DateTime(2027, 1, 2);
@@ -420,98 +559,6 @@ void main() {
         'far_star',
       ]);
     });
-
-    test('a feed that only repeats another one still counts', () async {
-      final reader = EventDirectoryReader(
-        MockClient(
-          (request) async => _jsonResponse(
-            request.url.queryParameters['filter'] == 'chesscom'
-                ? _feed(const [], nextPage: null)
-                : _feed([
-                    _card(slug: 'same', end: '2026-12-20'),
-                    if (request.url.queryParameters['filter'] == 'all')
-                      _card(slug: 'older', end: '2026-11-01'),
-                  ], nextPage: 1),
-          ),
-        ),
-      );
-      final page = await reader.directoryAll((
-        period: EventPeriod.past,
-        query: '',
-        date: null,
-        month: null,
-        page: 0,
-      ));
-      expect(page.completeUntil, DateTime(2026, 12, 20));
-    });
-
-    test(
-      'Upcoming holds cards behind the earliest reached day, pins always show',
-      () async {
-        final reader = EventDirectoryReader(
-          MockClient((request) async {
-            final query = request.url.queryParameters;
-            final body =
-                _responses['upcoming:${query['filter']}:${query['page']}'] ??
-                _feed(const [], nextPage: null);
-            return _jsonResponse(body);
-          }),
-        );
-        final first = await reader.directoryAll((
-          period: EventPeriod.upcoming,
-          query: '',
-          date: null,
-          month: null,
-          page: 0,
-        ));
-        expect(first.completeUntil, DateTime(2027, 1, 10));
-        final firstCards = [...first.major, ...first.chesscom, ...first.other];
-        final shownFirst = shownDirectoryCards(
-          EventPeriod.upcoming,
-          firstCards,
-          first.completeUntil,
-        );
-        expect(_slugs(shownFirst), containsAll(['m05', 'pinned30']));
-        expect(_slugs(shownFirst), isNot(contains('m10')));
-
-        final second = await reader.directoryAll((
-          period: EventPeriod.upcoming,
-          query: '',
-          date: null,
-          month: null,
-          page: 1,
-        ));
-        expect(second.completeUntil, isNull);
-        final allCards = _collect([
-          firstCards,
-          [...second.major, ...second.chesscom, ...second.other],
-        ]);
-        final shownSecond = shownDirectoryCards(
-          EventPeriod.upcoming,
-          allCards,
-          second.completeUntil,
-        );
-        final sections = monthSections(EventPeriod.upcoming, shownSecond);
-        expect(sections.keys, ['Pinned', 'January 2027']);
-        expect(_slugs(sections['Pinned']!), ['pinned30']);
-        expect(_slugs(sections['January 2027']!), [
-          'm05',
-          'm10',
-          'm12',
-          'm15',
-          'c20',
-          'c22',
-          'o25',
-        ]);
-        final nonPinnedFirst = _slugs(
-          shownFirst.where((card) => card.pinnedAt == null).toList(),
-        );
-        expect(
-          _slugs(sections['January 2027']!).take(nonPinnedFirst.length),
-          nonPinnedFirst,
-        );
-      },
-    );
   });
 }
 
@@ -533,56 +580,3 @@ http.Response _jsonResponse(String body) => http.Response(
   200,
   headers: const {'content-type': 'application/json; charset=utf-8'},
 );
-
-List<EventCardData> _collect(List<List<EventCardData>> pages) {
-  final out = <EventCardData>[];
-  final seen = <(String, String?)>{};
-  for (final page in pages) {
-    for (final card in page) {
-      if (seen.add((card.slug, card.edition))) out.add(card);
-    }
-  }
-  return out;
-}
-
-final Map<String, String> _responses = {
-  'past:all:0': _feed([
-    _card(slug: 'm20', end: '2026-12-20'),
-    _card(slug: 'm18', end: '2026-12-18'),
-  ], nextPage: 1),
-  'past:chesscom:0': _feed([
-    _card(slug: 'c15', end: '2026-12-15'),
-  ], nextPage: 1),
-  'past:fide:0': _feed([_card(slug: 'o10', end: '2026-12-10')], nextPage: null),
-  'past:all:1': _feed([
-    _card(slug: 'm17', end: '2026-12-17'),
-    _card(slug: 'm16', end: '2026-12-16'),
-  ], nextPage: null),
-  'past:chesscom:1': _feed([
-    _card(slug: 'c14', end: '2026-12-14'),
-  ], nextPage: null),
-  'past:fide:1': _feed(const [], nextPage: null),
-  'upcoming:all:0': _feed([
-    _card(slug: 'm05', start: '2027-01-05'),
-    _card(slug: 'm10', start: '2027-01-10'),
-    _card(
-      slug: 'pinned30',
-      start: '2027-01-30',
-      pinnedAt: DateTime(2026, 12, 20),
-    ),
-  ], nextPage: 1),
-  'upcoming:chesscom:0': _feed([
-    _card(slug: 'c20', start: '2027-01-20'),
-  ], nextPage: 1),
-  'upcoming:fide:0': _feed([
-    _card(slug: 'o25', start: '2027-01-25'),
-  ], nextPage: null),
-  'upcoming:all:1': _feed([
-    _card(slug: 'm12', start: '2027-01-12'),
-    _card(slug: 'm15', start: '2027-01-15'),
-  ], nextPage: null),
-  'upcoming:chesscom:1': _feed([
-    _card(slug: 'c22', start: '2027-01-22'),
-  ], nextPage: null),
-  'upcoming:fide:1': _feed(const [], nextPage: null),
-};
