@@ -17,6 +17,8 @@ import 'package:chessever2/widgets/time_control_glyph.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/alert_dialog/alert_modal.dart'
+    show showSmoothConfirmDialog;
 import 'package:chessever2/widgets/hub_tile.dart' show hubGutter;
 import 'package:chessever2/widgets/ink_fab.dart' show InkFab;
 import 'package:chessever2/widgets/quick_list_toggles.dart';
@@ -66,6 +68,9 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
   /// tab, narrowing the score and the games as the reader types.
   final SearchModeController _search = SearchModeController();
 
+  /// The Reset question is up: a second tap does not ask it twice.
+  bool _confirmingReset = false;
+
   @override
   void dispose() {
     _search.dispose();
@@ -90,9 +95,25 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
     ref.read(versusFilterProvider.notifier).state = result;
   }
 
-  /// Back to two empty sides, with nothing filtered or searched. Discovery's
-  /// matchup goes too: it only fills the sides as the page opens.
-  void _reset() {
+  /// Asks first, then goes back to two empty sides, with nothing filtered or
+  /// searched. Discovery's matchup goes too: it only fills the sides as the
+  /// page opens. Anything but a yes leaves the page as it was.
+  Future<void> _reset() async {
+    if (_confirmingReset) return;
+    _confirmingReset = true;
+    final bool? confirmed;
+    try {
+      confirmed = await showSmoothConfirmDialog(
+        context: context,
+        title: 'Reset Head to Head?',
+        message: 'This clears both players, your filters and your search.',
+        confirmText: 'Reset',
+        isDangerous: true,
+      );
+    } finally {
+      _confirmingReset = false;
+    }
+    if (confirmed != true || !mounted) return;
     _search.close();
     for (final slot in const [0, 1]) {
       ref.read(versusSideProvider(slot).notifier).state = null;

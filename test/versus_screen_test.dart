@@ -105,7 +105,7 @@ void main() {
     await tester.pump(const Duration(seconds: 30));
   });
 
-  testWidgets('Reset empties the page, and each visit starts clean', (
+  testWidgets('Reset asks, then empties the page, and each visit starts clean', (
     tester,
   ) async {
     late BuildContext home;
@@ -164,7 +164,27 @@ void main() {
     expect(visit().read(versusSideProvider(0)), carlsenCaruana.a);
     narrow();
     await settle();
+    // Two quick taps ask once. Cancel, or a tap outside, keeps everything.
+    final confirm = find.text('Reset');
+    for (final dismiss in [
+      () => tester.tap(find.text('Cancel')),
+      () => tester.tapAt(const Offset(5, 5)),
+    ]) {
+      await tester.tap(reset);
+      await tester.tap(reset);
+      await settle();
+      expect(confirm, findsOneWidget);
+      await dismiss();
+      await settle();
+      expect(confirm, findsNothing);
+      expect(visit().read(versusSideProvider(0)), carlsenCaruana.a);
+      expect(visit().read(versusSideProvider(1)), carlsenCaruana.b);
+      expect(visit().read(versusFilterProvider).activeFilterCount, 1);
+      expect(visit().read(versusQueryProvider), 'london');
+    }
     await tester.tap(reset);
+    await settle();
+    await tester.tap(confirm);
     await settle();
     expectClean();
 
