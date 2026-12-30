@@ -128,7 +128,7 @@ cohort definitions, limitations, changed legacy properties and verification.
 
 | Event | Properties | Fires when | Where |
 |---|---|---|---|
-| `Content Card Opened` | `card_type` (tile, game, collection, a My Space kind), `list` (discovery, my_space, feed, story), `position`, ids | A card is opened | `discovery_view.dart`, `discovery_game_cards.dart`, `space_shortcut_navigator.dart`, `feed_clip.dart`, `feed_screen.dart`, `feed_collection_page.dart` |
+| `Content Card Opened` | `card_type` (tile, game, collection, a My Space kind), `list` (discovery, my_space, feed, story), `position`, ids; for a Discovery `tile` also `source` (title: its name was tapped, content: its picture, which also logs the section's own screen, opened under it so Back lands there; count taps here, not by that screen; from 40.18.3) | A card is opened | `discovery_hub.dart`, `discovery_game_cards.dart`, `space_shortcut_navigator.dart`, `feed_clip.dart`, `feed_screen.dart`, `feed_collection_page.dart` |
 | `My Space Edited` | `action` (add, remove, reorder, resize, edit_mode_entered), `tile_type`, `count` | Each My Space edit | `my_space/actions/space_telemetry.dart` and its callers |
 | `Story Opened` | `story_kind`, `collection_id`, `source` (story_row, link), `position`, `collections_count` | The story viewer opens | `stories/story_viewer.dart` `initState` |
 | `Story Session Ended` | `duration_ms`, `stories_viewed_count`, `tap_skip_count`, `tap_back_count`, `swipe_skip_count`, `exit_method` | The viewer closes | `story_viewer.dart` `dispose` |

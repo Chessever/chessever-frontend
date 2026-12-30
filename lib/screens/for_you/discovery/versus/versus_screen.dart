@@ -37,15 +37,41 @@ import 'package:intl/intl.dart';
 /// as the other Discovery destinations: one tab per kind of
 /// matchup, each a picker over its score and its games.
 class VersusScreen extends ConsumerStatefulWidget {
-  const VersusScreen({super.key, this.initialKind = VersusKind.players});
+  const VersusScreen({
+    super.key,
+    this.initialKind = VersusKind.players,
+    this.featured,
+  });
 
   final VersusKind initialKind;
 
-  static Future<void> open(BuildContext context) {
+  /// Discovery's matchup of the day. Its score is free for everyone; any
+  /// other pair, and opening a game, stay Premium.
+  final VersusPair? featured;
+
+  /// Opens on [featured] already picked, or on two empty sides.
+  static Future<void> open(BuildContext context, {VersusPair? featured}) {
     HapticFeedbackService.cardTap();
-    return Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const VersusScreen()));
+    final screen = VersusScreen(featured: featured);
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => featured == null
+            ? screen
+            : ProviderScope(
+                overrides: [
+                  versusSideProvider((
+                    VersusKind.players,
+                    0,
+                  )).overrideWith((ref) => featured.a),
+                  versusSideProvider((
+                    VersusKind.players,
+                    1,
+                  )).overrideWith((ref) => featured.b),
+                ],
+                child: screen,
+              ),
+      ),
+    );
   }
 
   @override
@@ -119,9 +145,10 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
         ),
       ],
       pageBuilder: (context, index) => switch (index) {
-        0 => const _VersusPage(
-          key: ValueKey('versus_players_page'),
+        0 => _VersusPage(
+          key: const ValueKey('versus_players_page'),
           kind: VersusKind.players,
+          featured: widget.featured,
         ),
         _ => const _VersusPage(
           key: ValueKey('versus_countries_page'),
@@ -134,9 +161,10 @@ class _VersusScreenState extends ConsumerState<VersusScreen> {
 
 /// One kind of matchup: its two sides, then their score and games.
 class _VersusPage extends ConsumerStatefulWidget {
-  const _VersusPage({super.key, required this.kind});
+  const _VersusPage({super.key, required this.kind, this.featured});
 
   final VersusKind kind;
+  final VersusPair? featured;
 
   @override
   ConsumerState<_VersusPage> createState() => _VersusPageState();
@@ -158,9 +186,20 @@ class _VersusPageState extends ConsumerState<_VersusPage>
   /// Picking sides is free; the score and the games of a full pair are
   /// Premium (a subscription, or a rewarded ad's pass).
   bool _lockedFor(VersusPair? pair) =>
-      pair != null &&
-      !_unlocked &&
-      !ref.read(featureAccessStateProvider.select((s) => s.isSubscribed));
+      pair != null && pair != widget.featured && !_hasAccess;
+
+  bool get _hasAccess =>
+      _unlocked ||
+      ref.read(featureAccessStateProvider.select((s) => s.isSubscribed));
+
+  /// The featured pair shows its games to everyone; opening one is Premium.
+  Future<void> _openFeaturedGame(List<GamesTourModel> games, int index) async {
+    if (!_hasAccess) {
+      await _unlock();
+      if (!mounted || !_hasAccess) return;
+    }
+    openDiscoveryGame(context, ref, games, index);
+  }
 
   /// The "watch an ad or subscribe" choice, the one every Premium feature
   /// asks with. Dismissed, the page stays blurred behind its unlock line.
@@ -338,6 +377,7 @@ class _VersusPageState extends ConsumerState<_VersusPage>
                 key: ValueKey('versus_games_${pair.a.id}_${pair.b.id}'),
                 sliver: true,
                 games: shown.games,
+                onOpen: pair == widget.featured ? _openFeaturedGame : null,
                 labelFor: grid ? null : (i) => _gameEvent(shown.games[i]),
                 rowLabelFor: (i) => _gameEvent(shown.games[i]),
                 liveBatchKeyFor: (i) => batches[shown.games[i].gameId],
@@ -926,6 +966,12 @@ class _Side extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// The two totals' inks, for a score drawn outside this page.
+({Color a, Color b}) versusScoreInks(BuildContext context) {
+  final inks = _tallyInks(context);
+  return (a: inks.aWin, b: inks.bWin);
 }
 
 /// The three inks of a score: side A's wins in the brand teal, side B's in

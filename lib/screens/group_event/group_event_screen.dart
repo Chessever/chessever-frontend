@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/group_event/directory/events_directory_screen.dart';
-import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -105,25 +104,10 @@ class GroupEventSearchTabController {
   }
 }
 
-/// Opens the Events page pushed with its back ([eventsScreenRoute]).
-/// Discovery's Events tile comes through here; the dock's Events section is
-/// [EventsDirectoryScreen].
-Future<void> openEventsScreen(BuildContext context) async {
-  HapticFeedbackService.navigation();
-  final container = ProviderScope.containerOf(context, listen: false);
-  final previous = container.read(selectedGroupCategoryProvider);
-  final linkToken = container.read(eventsListLinkRequestProvider);
-  await Navigator.of(context).push(eventsScreenRoute());
-  // The pushed page shares the selected period with the dock; put the dock's
-  // back when it closes, unless a link chose a period meanwhile.
-  if (container.read(eventsListLinkRequestProvider) == linkToken) {
-    container.read(selectedGroupCategoryProvider.notifier).state = previous;
-  }
-}
-
-/// The pushed Events page's route, for a caller with no home shell to hand
-/// it to ([openEventsScreen]). Named as the `/group_event_screen` route is,
-/// so the store-update reminder treats it the same way.
+/// The Events page pushed with its back, for a caller with no home shell to
+/// hand it to; the dock's Events section is the same page as a root. Named as
+/// the `/group_event_screen` route is, so the store-update reminder treats it
+/// the same way.
 ///
 /// The page is its own Scaffold (its floating buttons and snacks need one
 /// of their own), so the route holds it bare.

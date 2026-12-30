@@ -33,7 +33,7 @@ Audited 2026-11-22 against:
 Updated 2026-11-23 for the dock change (39.2.13): the dock is Home, Events,
 Botvinnik, Feed, Profile (no Botvinnik when it is switched off), Events is
 the Events lists as a root again (`BottomNavBarItem.tournaments`), Profile
-has no Events row, and Collections is a pushed page (Discovery's first tile,
+has no Events row, and Collections is a pushed page (from Discovery,
 Search's Collections section, `/app/collections`, editorial `/collections`).
 Rows naming the dock below follow that.
 
@@ -585,8 +585,8 @@ evidence in `/tmp/final_sim`:
 
 - Dock order and marks; Events is a root (no back button, the dock hides and
   returns with its lists, a re-tap scrolls to the top); Profile has no Events
-  row; Discovery's Collections tile pushes the Collections page with a back
-  button and its Events tile selects the Events section with nothing pushed.
+  row; Discovery's Collections section pushes the Collections page with a
+  back button. Discovery has no Events or Feed tile since 40.18.3.
 - Links, each landing once with Back returning to where it started and the
   dock shown: `com.chessever.app://app/events` (Events section),
   `/app/collections` (Collections page), `/app/feed` (Feed section),
@@ -720,10 +720,9 @@ Change these together, in the same commit or PR pair:
    route it; a regression test; section 4 here. Old builds in the wild will
    receive it otherwise.
 4. **Dock and sections:** open a dock section through `_openHome` /
-   `openHomeSection`, never by pushing a second copy (Events: Discovery's
-   Events tile, Search's Coming up and `/app/events` all select it,
-   `openEventsScreen`); a page with no dock slot (Collections, Search) is
-   pushed with its back. Persist tabs by `Enum.name` and keep fallbacks for
+   `openHomeSection`, never by pushing a second copy (Events: Search's
+   Coming up and `/app/events` both select it); a page with no dock slot
+   (Collections, Search) is pushed with its back. Persist tabs by `Enum.name` and keep fallbacks for
    removed names (`search`, `collections`);
    keep discovery dot ids stable. A tab row, dock slot or menu row that is
    rebuilt keeps its Nudge anchor (`DiscoveryDotAnchor`, `dotScope`, the

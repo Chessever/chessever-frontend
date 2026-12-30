@@ -378,7 +378,8 @@ class _PageBody extends ConsumerWidget {
   /// The ranking is the current day's (not an earlier day's).
   final bool isToday;
 
-  /// Opening games in every period requires Premium access.
+  /// Opening games requires Premium in every period, but for the week's most
+  /// liked one ([isFreeLikedGame]).
   final bool locked;
   final VoidCallback onUpgrade;
   final VoidCallback onRetry;
@@ -389,7 +390,18 @@ class _PageBody extends ConsumerWidget {
     List<GamesTourModel> games,
     int index,
   ) async {
-    if (!await ensureMostLikedContentAccess(context) || !context.mounted) {
+    if (!ref.read(premiumAccessProvider) &&
+        await isFreeLikedGame(context, games[index])) {
+      if (!context.mounted) return;
+      // On its own: the board would else lead on to the Premium ones.
+      openDiscoveryGame(context, ref, [
+        games[index],
+      ], 0, teachDiscoveryLikes: true);
+      return;
+    }
+    if (!context.mounted ||
+        !await ensureMostLikedContentAccess(context) ||
+        !context.mounted) {
       return;
     }
     openDiscoveryGame(context, ref, games, index, teachDiscoveryLikes: true);

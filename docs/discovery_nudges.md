@@ -77,20 +77,21 @@ tab controls that draw their markers.
 | --- | --- |
 | Dock | Home, Events, Botvinnik when enabled, Feed, Profile |
 | Home | My Space, Today, Discovery and the Search button |
-| Discovery | Collections, Likes, News, Feed, Reports, Miniatures, Head to Head, Events |
+| Discovery | News, Likes ("Most liked"), Collections, Reports ("Analysis"), Head to Head |
 | My Space | Prep, Library and Likes |
 | Search | Top players, Openings, Smart events, Coming up, Collections and News |
 | Profile | My account, Inbox, Board, Calendar, Rankings, How to, Settings, Feedback, Rate, About and Free plan for eligible readers |
 | Page tabs | Events lists, Rankings, broadcasts, Smart Events, players, Collections, individual collections and authors, Prep and profiles, Miniatures, Likes, Most liked, Head to Head and Countrymen |
 | Game board | Explorer and Engine controls |
 
-The current Feed placement is `home.nav.feed`. Discovery's Feed tile has its
-own ID, `discovery.tile.feed`. A Search-section campaign goes through
-`home.nav.home` and `home.search`. Editors can mark a tab inside a specific
+The current Feed placement is `home.nav.feed`. A Search-section campaign goes
+through `home.nav.home` and `home.search`. Editors can mark a tab inside a specific
 type of page. The marker appears on eligible instances of that page.
 
 Stored campaigns for the former Search dock slot now lead to Home's Search
 button. The former Collections dock slot leads through Home and Discovery.
+Discovery's former Miniatures tile leads to its Analysis section, its former
+Events and Feed tiles to the dock's Events and Feed slots (from 40.18.3).
 The former Prep tabs My games, Opponents and Favorites resolve to Games,
 Profiles and Players. A campaign for the removed Desktop drawer row or Head to
 Head About tab is skipped so the next eligible campaign can appear.

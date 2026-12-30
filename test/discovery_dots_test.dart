@@ -151,6 +151,25 @@ void main() {
               'target': 'home.nav.events',
               'trail': ['home.menu'],
             },
+            // Discovery's Miniatures, Events and Feed tiles left it.
+            {
+              'id': 'short',
+              'rev': 1,
+              'target': 'discovery.tile.miniatures',
+              'trail': ['home.nav.home', 'home.tab.discovery'],
+            },
+            {
+              'id': 'tile',
+              'rev': 1,
+              'target': 'discovery.tile.events',
+              'trail': ['home.nav.home', 'home.tab.discovery'],
+            },
+            {
+              'id': 'watch',
+              'rev': 1,
+              'target': 'discovery.tile.feed',
+              'trail': ['home.nav.home', 'home.tab.discovery'],
+            },
             // Profile's own rows still go through Profile.
             {
               'id': 'inbox',
@@ -169,7 +188,16 @@ void main() {
         ))
           dot.id: dot,
       };
-      expect(dots.keys, ['slot', 'authors', 'upcoming', 'events', 'inbox']);
+      expect(dots.keys, [
+        'slot',
+        'authors',
+        'upcoming',
+        'events',
+        'short',
+        'tile',
+        'watch',
+        'inbox',
+      ]);
       expect(dots['slot']!.target, 'discovery.tile.collections');
       expect(dots['slot']!.trail, ['home.nav.home', 'home.tab.discovery']);
       expect(dots['authors']!.target, 'collections.tab.authors');
@@ -180,6 +208,12 @@ void main() {
       ]);
       expect(dots['upcoming']!.trail, ['home.nav.events']);
       expect(dots['events']!.trail, isEmpty);
+      expect(dots['short']!.target, 'discovery.tile.reports');
+      expect(dots['short']!.trail, ['home.nav.home', 'home.tab.discovery']);
+      expect(dots['tile']!.target, 'home.nav.events');
+      expect(dots['tile']!.trail, isEmpty);
+      expect(dots['watch']!.target, 'home.nav.feed');
+      expect(dots['watch']!.trail, isEmpty);
       expect(dots['inbox']!.trail, ['home.menu']);
       expect(litDiscoveryAnchors([dots['upcoming']!], const {}), {
         'home.nav.events',

@@ -1,13 +1,10 @@
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
-import 'package:chessever2/screens/feed/models/feed_models.dart';
-import 'package:chessever2/screens/feed/widgets/feed_format.dart';
-import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
 import 'package:chessever2/widgets/hub_tile.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-// The one line under each hub tile's title (My Likes, My Prep, Feed,
+// The one line under each hub tile's title (My Likes, My Prep,
 // Collection): what is behind the tile, in numbers when they are known.
 //
 // Every function here is pure and answers from the first frame: while its
@@ -73,23 +70,6 @@ String hubPrepCaption({
   final total = masterTotal?.valueOrNull;
   if (total == null || total <= 0) return fallback;
   return '${formatCompactCount(total)} master games';
-}
-
-/// Feed: the players of the game Feed opens on ("Gukesh vs Nakamura"), by
-/// surname; "Games and news" before Feed has a first page cached.
-String hubFeedCaption(FeedItem? item) {
-  const fallback = 'Games and news';
-  if (item == null) return fallback;
-  // A pair side (`tours.info.consultationPairs`) reads "Sarin & Ilfeld".
-  final tourId = item.game.tourId;
-  final white =
-      resolveConsultationPair(item.game.whitePlayer, tourId)?.shortLabel ??
-      feedSurname(item.game.whitePlayer.name);
-  final black =
-      resolveConsultationPair(item.game.blackPlayer, tourId)?.shortLabel ??
-      feedSurname(item.game.blackPlayer.name);
-  if (white.isEmpty || black.isEmpty) return fallback;
-  return '$white vs $black';
 }
 
 /// Collection: what the team has published, by kind. "6 events · 2

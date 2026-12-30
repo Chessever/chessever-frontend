@@ -57,7 +57,7 @@ class _LikesScreenState extends State<LikesScreen> {
     inAppMessageRoutes.identify(context, 'likes');
     return EventViewShell(
       dotScope: 'likes.tab',
-      title: 'Likes',
+      title: 'Most liked',
       titleIcon: const Icon(Icons.favorite_rounded),
       tabs: const ['About', 'Games', 'Players'],
       initialTab: widget.showAbout

@@ -195,6 +195,10 @@ DiscoveryDot? _readDot(
 /// `home.nav.collections`: Collections left the dock on 2026-11-23 (39.2.13)
 /// and opens from Discovery's first tile, reached through Home's Discovery
 /// page.
+///
+/// `discovery.tile.miniatures`, `discovery.tile.events` and
+/// `discovery.tile.feed` left Discovery in 40.18.3: short games are a filter
+/// of Analysis there, Events and Feed are the dock's.
 const _movedDiscoveryAnchors = {
   'home.nav.search': ['home.nav.home', 'home.search'],
   'prep.tab.my_games': ['prep.tab.games'],
@@ -205,6 +209,9 @@ const _movedDiscoveryAnchors = {
     'home.tab.discovery',
     'discovery.tile.collections',
   ],
+  'discovery.tile.miniatures': ['discovery.tile.reports'],
+  'discovery.tile.events': [_eventsSlotAnchor],
+  'discovery.tile.feed': [_feedSlotAnchor],
 };
 
 /// Anchors no surface of this build carries, with nowhere to go.
@@ -217,15 +224,26 @@ const _retiredDiscoveryAnchors = {'drawer.desktop', 'versus.tab.about'};
 const _eventsSlotAnchor = 'home.nav.events';
 const _profileSlotAnchor = 'home.menu';
 
+/// The dock's Feed slot.
+const _feedSlotAnchor = 'home.nav.feed';
+
+/// Surfaces that once led to Events or Feed and no longer do: the dock has
+/// both.
+const _pastDockHops = {
+  _profileSlotAnchor,
+  'home.nav.home',
+  'home.tab.discovery',
+};
+
 /// [target] and its [trail] as this build draws them, or null when the
 /// target has no surface at all.
 ///
 /// Only one Nudge lights at a time ([nextDiscoveryDot]), so a Nudge pointing
 /// at a surface that is gone would light nothing and hold every later Nudge
 /// back until its shelf life ran out. A moved surface is pointed at where it
-/// is now; a retired one drops the Nudge (or the hop, in a trail). Profile is
-/// no longer on the way to Events, which is on the dock again, so that hop
-/// goes too: a reader is never sent to Profile for a row it no longer has.
+/// is now; a retired one drops the Nudge (or the hop, in a trail). Profile and
+/// Discovery are no longer on the way to Events, which is on the dock, so
+/// those hops go too: a reader is never sent to a row that is not there.
 ({String target, List<String> trail})? currentDiscoveryPath(
   String target,
   List<String> trail,
@@ -240,15 +258,16 @@ const _profileSlotAnchor = 'home.menu';
       if (!_retiredDiscoveryAnchors.contains(hop)) ...expand(hop),
     ...way.take(way.length - 1),
   ];
-  // Every hop before the Events slot, or all of them when it is the target.
-  final eventsAt = current == _eventsSlotAnchor
+  // Every hop before the Events slot, or all of them when it or the Feed
+  // slot is the target.
+  final eventsAt = current == _eventsSlotAnchor || current == _feedSlotAnchor
       ? hops.length
       : hops.indexOf(_eventsSlotAnchor);
   final kept = <String>[];
   for (var i = 0; i < hops.length; i++) {
     final hop = hops[i];
     if (hop == current || kept.contains(hop)) continue;
-    if (hop == _profileSlotAnchor && i < eventsAt) continue;
+    if (_pastDockHops.contains(hop) && i < eventsAt) continue;
     kept.add(hop);
   }
   return (target: current, trail: kept);

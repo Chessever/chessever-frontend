@@ -12,6 +12,7 @@ import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.da
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/report_type_chips.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/reports_filter_dialog.dart';
+import 'package:chessever2/screens/for_you/discovery/widgets/todays_miniatures_section.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -112,7 +113,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       reportsPaginationProvider.select((state) => state.searchAvailable),
     );
     return EventViewShell(
-      title: 'Reports',
+      title: 'Analysis',
       titleIcon: Icon(Icons.assessment_rounded),
       tabs: const ['Reports'],
       actions: [
@@ -467,6 +468,27 @@ class _ReportsGamesState extends ConsumerState<_ReportsGames> {
               if (filterLabels.isNotEmpty)
                 SliverToBoxAdapter(
                   child: _activeFiltersBar(context, filterLabels),
+                ),
+              // Reports holds the analyzed ones; the Miniatures database holds
+              // every short game there is.
+              if (types.length == 1 &&
+                  types.contains(ReportGameType.miniature) &&
+                  !searching)
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: horizontalPadding,
+                    ),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: DiscoveryAction(
+                        key: const ValueKey('reports_all_short_games'),
+                        label: 'All short games',
+                        arrow: true,
+                        onTap: () => TodaysMiniaturesSection.open(context),
+                      ),
+                    ),
+                  ),
                 ),
               if (items.isNotEmpty)
                 SliverPadding(
