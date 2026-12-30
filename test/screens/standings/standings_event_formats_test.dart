@@ -748,6 +748,22 @@ void main() {
       expect(story(event(), score: 2.5, here: 1).isInPoints, isFalse);
     });
 
+    test('leads nobody before the first result', () {
+      final before = PerformanceEvent.withPlaces(
+        name: 'Test 2026',
+        format: 'Round robin',
+        standings: [for (final id in [1, 2, 3, 4]) standing(id, '0')],
+        games: const [],
+        totalRounds: 3,
+        completed: false,
+      );
+      final told = story(before, player: 3, score: 0, here: 0);
+      expect(told.notBegun, isTrue);
+      expect(told.headline!.first.first, startsWith('Starts as the'));
+      expect(told.headline!.second.first, 'of 4 players');
+      expect(story(event(), score: 3).notBegun, isFalse);
+    });
+
     test('gives the title only where it is decided', () {
       const open = 'World Blitz 2026 | Open';
       const women = 'World Blitz 2026 | Women';

@@ -306,16 +306,6 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
     tourNames: {for (final tour in tours) tour.id: tour.name},
     now: now,
   );
-  // A last day without a time is the whole of that day.
-  final end = tour.dates.lastOrNull;
-  final ended =
-      end != null &&
-      now.isAfter(
-        end.hour == 0 && end.minute == 0
-            ? end.add(const Duration(days: 1))
-            : end,
-      );
-  int gamesIn(String stage) => stageGames.settled(stage, ended: ended);
   EventPlan plan({KnockoutStory? story, bool over = false}) => planOf(
     tour: tour,
     steps: steps,
@@ -347,7 +337,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
       final bracket = ref.watch(knockoutBracketProvider);
       if (!bracket.hasValue && !bracket.hasError) return null;
       if (bracket.valueOrNull case final bracket?) {
-        story = KnockoutStory.of(bracket, gamesIn: gamesIn);
+        story = KnockoutStory.of(bracket);
       }
     }
     return EventPageData(
@@ -414,7 +404,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
     final bracket = ref.watch(knockoutBracketProvider);
     if (!bracket.hasValue && !bracket.hasError) return null;
     final story = switch (bracket.valueOrNull) {
-      final bracket? => KnockoutStory.of(bracket, gamesIn: gamesIn),
+      final bracket? => KnockoutStory.of(bracket),
       null => null,
     };
     if (story != null) return page(story: story, over: story.over);

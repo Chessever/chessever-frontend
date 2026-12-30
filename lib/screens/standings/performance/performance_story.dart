@@ -381,6 +381,12 @@ class PerformanceStory {
   bool get finished => event?.finished ?? false;
   bool get live => event != null && !finished;
 
+  /// Nobody has a point yet: being level with all the others says nothing.
+  bool get notBegun =>
+      live &&
+      _played.isEmpty &&
+      event!.table.every((entry) => entry.points == 0);
+
   late final List<PerformanceGame> _played = [
     for (final game in games)
       if (game.counts) game,
@@ -806,6 +812,15 @@ class PerformanceStory {
     if (isTeams || entry == null || !allGames) return _sayScore();
 
     final entry_ = entry!;
+    if (notBegun) {
+      final seed = entry_.seed == 1 ? 'top' : storyPlace(entry_.seed);
+      return games.any((g) => g.isPlaying)
+          ? PerformanceHeadline(['Plays the first game,'], ['as the $seed seed'])
+          : PerformanceHeadline(
+              ['Starts as the $seed seed'],
+              ['of ${event.table.length} players'],
+            );
+    }
     final left = event.roundsLeft;
     final pl = storyPlace(entry_.place);
     final togo = left == null || left == 0

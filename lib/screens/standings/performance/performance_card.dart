@@ -248,23 +248,27 @@ class PerformanceCard extends HookConsumerWidget {
                   child: _NoGames(
                     actions: doing,
                     // The table can know a result whose games it does not.
-                    hasScore: whole.score != null,
+                    hasScore: whole.score != null && !whole.notBegun,
                   ),
                 )
               else ...[
-                SliverPersistentHeader(
-                  pinned: true,
-                  delegate: PerformanceTabsHeader(
-                    tabs: tabs,
-                    tone: tone,
-                    of: of,
-                    tab: open,
-                    onSelect: select,
-                    extent: PerformanceTabsHeader.extentFor(context),
-                    estimate: estimate,
-                    under: ground,
+                // One tab with a dash in it is no choice.
+                if (whole.notBegun && tabs.length == 1)
+                  SliverToBoxAdapter(child: SizedBox(height: 14.sp))
+                else
+                  SliverPersistentHeader(
+                    pinned: true,
+                    delegate: PerformanceTabsHeader(
+                      tabs: tabs,
+                      tone: tone,
+                      of: of,
+                      tab: open,
+                      onSelect: select,
+                      extent: PerformanceTabsHeader.extentFor(context),
+                      estimate: estimate,
+                      under: ground,
+                    ),
                   ),
-                ),
                 ...switch (open) {
                   PerformanceTab.rating => [
                     SliverToBoxAdapter(

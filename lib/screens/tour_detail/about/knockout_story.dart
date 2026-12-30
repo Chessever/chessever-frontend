@@ -16,13 +16,10 @@ PlayerCard cardOfParticipant(BracketParticipant player) => PlayerCard(
 
 /// One match on the ground two players share.
 class KnockoutDuel {
-  /// [games] is how many games the match has, 0 where that is not known.
-  KnockoutDuel(this.match, {int games = 0})
+  KnockoutDuel(this.match)
     : a = match.participant1,
       b = match.participant2,
-      results = _results(match) {
-    winner = match.winner ?? _outOfReach(games);
-  }
+      results = _results(match);
 
   final KnockoutMatch match;
   final BracketParticipant a;
@@ -31,31 +28,16 @@ class KnockoutDuel {
   /// Points of [a] in every finished game, first game first.
   final List<double> results;
 
-  /// Who went on. The bracket names a finalist the winner only the day after,
-  /// in case another game is still to be published; nobody has to wait for
-  /// that once the other cannot catch up.
-  late final BracketParticipant? winner;
-  BracketParticipant? get loser => winner == null
+  BracketParticipant? get winner => match.winner;
+  BracketParticipant? get loser => match.winner == null
       ? null
-      : winner == a
+      : match.winner == a
       ? b
       : a;
   bool get started => results.isNotEmpty || match.isLive;
 
   double pointsOf(BracketParticipant player) =>
       player == a ? match.participant1Score : match.participant2Score;
-
-  /// The player with more than half of [games], where every game is worth one
-  /// point.
-  BracketParticipant? _outOfReach(int games) {
-    final (one, two) = (match.participant1Score, match.participant2Score);
-    if (games == 0 || one + two != results.length) return null;
-    return one > games / 2
-        ? a
-        : two > games / 2
-        ? b
-        : null;
-  }
 
   static List<double> _results(KnockoutMatch match) {
     final games = <GamesTourModel>[];
@@ -103,12 +85,7 @@ class KnockoutStory {
   });
 
   /// Null when the event has no single tree to draw.
-  ///
-  /// [gamesIn] says how many games a match of a stage has, by its label.
-  static KnockoutStory? of(
-    KnockoutBracket bracket, {
-    int Function(String label)? gamesIn,
-  }) {
+  static KnockoutStory? of(KnockoutBracket bracket) {
     if (bracket.isStageList || bracket.isEmpty) return null;
     final stages = [
       for (final stage in bracket.stages)
@@ -127,12 +104,7 @@ class KnockoutStory {
     }
     if (stages.isEmpty) return null;
 
-    KnockoutDuel duelOf(KnockoutMatch match, String stage) =>
-        KnockoutDuel(match, games: gamesIn?.call(stage) ?? 0);
-    final last = [
-      for (final match in stages.last.matches)
-        duelOf(match, stages.last.label),
-    ];
+    final last = [for (final match in stages.last.matches) KnockoutDuel(match)];
     if (!_isPowerOfTwo(last.length)) return null;
     final slots = <List<KnockoutSlot>>[
       [for (final duel in last) KnockoutSlot(duel: duel)],
@@ -142,7 +114,7 @@ class KnockoutStory {
       final byPlayer = <String, KnockoutDuel>{};
       final byMatch = <String, KnockoutDuel>{};
       for (final match in stages[first - 1].matches) {
-        final duel = duelOf(match, stages[first - 1].label);
+        final duel = KnockoutDuel(match);
         byMatch[match.key] = duel;
         byPlayer[duel.a.id] = duel;
         byPlayer[duel.b.id] = duel;

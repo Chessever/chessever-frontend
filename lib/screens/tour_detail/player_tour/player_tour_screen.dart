@@ -5,6 +5,8 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
+import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart'
+    show standingsAreOnlyPlayersProvider;
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
@@ -186,6 +188,9 @@ class _StandingsList extends ConsumerWidget {
             if (standingsHaventResolvedYet) {
               return const StandingsLoadingList();
             }
+            final scored =
+                !ref.watch(standingsAreOnlyPlayersProvider) ||
+                anyoneHasScored(allRanked);
             final emptyTitle = data.isNotEmpty
                 ? ''
                 : isSearching
@@ -211,6 +216,7 @@ class _StandingsList extends ConsumerWidget {
                 return StandingsPlayerRow(
                   player: data[index],
                   favorites: favorites,
+                  showScore: scored,
                 );
               },
             );
@@ -228,6 +234,12 @@ class _StandingsList extends ConsumerWidget {
   }
 }
 
+/// Whether a table has a point in it: "0" and "0 / 1" are none.
+bool anyoneHasScored(Iterable<PlayerStandingModel> players) => players.any(
+  (player) =>
+      RegExp('[1-9½]').hasMatch((player.matchScore ?? '').split('/').first),
+);
+
 /// One player of a standings table: the row and its long-press menu.
 ///
 /// Shared by the selected category's table and by every section of the
@@ -238,9 +250,13 @@ class StandingsPlayerRow extends ConsumerWidget {
     super.key,
     required this.player,
     required this.favorites,
+    this.showScore = true,
   });
 
   final PlayerStandingModel player;
+
+  /// False before the first result: a column of zeros says nothing.
+  final bool showScore;
 
   /// The reader's followed players, read once by the list.
   final List<FavoritePlayer> favorites;
@@ -270,6 +286,7 @@ class StandingsPlayerRow extends ConsumerWidget {
           rank: player.overallRank,
           isFavorite: isFav,
           showFavoriteButton: false,
+          trailing: showScore ? null : const SizedBox.shrink(),
           consultationPair: pair,
           onTap: openScorecard,
           onLongPress: (_) => _showStandingMenu(

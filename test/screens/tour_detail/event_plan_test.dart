@@ -48,7 +48,6 @@ void main() {
         gamesByTourId: {'ko': games},
         now: now,
       ),
-      gamesIn: (stage) => count.settled(stage, ended: false),
     )!;
     return (
       story: story,

@@ -397,11 +397,6 @@ class StageGames {
         : 0;
   }
 
-  /// The games of a match of [label] once the feed cannot add to them: one is
-  /// still to come, or the event has [ended]. Only this may settle a match.
-  int settled(String label, {required bool ended}) =>
-      ended || _open.contains(_stageKey(label)) ? inStage(label) : 0;
-
   /// As [inStage]; a stage that is over also says it itself.
   int sure(KnockoutStory story, int stage) => stage < story.done
       ? _games[_stageKey(story.labels[stage])] ?? 0
