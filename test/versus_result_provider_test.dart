@@ -194,4 +194,100 @@ void main() {
     );
     expect((await _match(archivePages: [[]], broadcasts: 0)).games, isEmpty);
   });
+
+  test('reversed pair reuses canonical cache and flips orientation', () async {
+    var playerLookups = 0;
+    var archiveFetches = 0;
+    final dio = Dio();
+    const cId = '77777777-7777-4777-8777-777777777777';
+    dio.interceptors.add(
+      InterceptorsWrapper(
+        onRequest: (request, handler) {
+          if (request.uri.path == '/api/player') {
+            playerLookups++;
+            final fideId = request.queryParameters['fideId'] as String;
+            final id = switch (fideId) {
+              '1503014' => _a,
+              '4100018' => _b,
+              _ => cId,
+            };
+            handler.resolve(
+              Response(
+                requestOptions: request,
+                data: {
+                  'data': [
+                    {
+                      'id': id,
+                      'fideId': fideId,
+                      'name': 'P$fideId',
+                      'gender': 'MALE',
+                      'fed': 'NOR',
+                    },
+                  ],
+                },
+              ),
+            );
+            return;
+          }
+          archiveFetches++;
+          handler.resolve(
+            Response(
+              requestOptions: request,
+              data: {
+                'data': [_row('g1', 2024)],
+                'metadata': {'hasMore': false},
+              },
+            ),
+          );
+        },
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        gamebaseRepositoryProvider.overrideWithValue(
+          GamebaseRepository(
+            dio,
+            baseUrl: 'https://example.invalid',
+            apiKey: 'fixture',
+          ),
+        ),
+        gameRepositoryProvider.overrideWithValue(_Broadcasts(0)),
+      ],
+    );
+    addTearDown(container.dispose);
+
+    final forward = await container.read(versusResultProvider(_pair).future);
+    expect(forward.score.total.bWins, 1);
+    expect(forward.score.aAsBlack.bWins, 1);
+    expect(playerLookups, 2);
+    expect(archiveFetches, 1);
+
+    final reversedPair = VersusPair(_pair.b, _pair.a);
+    final reversed = await container.read(
+      versusResultProvider(reversedPair).future,
+    );
+    expect(reversed.score.total.aWins, 1);
+    expect(reversed.score.total.bWins, 0);
+    expect(reversed.score.aAsWhite.aWins, 1);
+    expect(reversed.score.byPool['rapid']?.aWins, 1);
+    expect(playerLookups, 2);
+    expect(archiveFetches, 1);
+
+    // Narrowing on the flipped result keeps oriented archive rows.
+    final narrowed = reversed.narrowed(
+      reversedPair,
+      VersusNarrowing(filter: GameFilter(color: GameColorFilter.white)),
+    );
+    expect(narrowed.score.total.aWins, 1);
+    expect(narrowed.games, hasLength(1));
+
+    // A second matchup sharing player A reuses player A's cached Gamebase id.
+    const thirdPair = VersusPair(
+      VersusSide.player(fideId: 1503014, name: 'Carlsen, Magnus'),
+      VersusSide.player(fideId: 5000017, name: 'Anand, Viswanathan'),
+    );
+    await container.read(versusResultProvider(thirdPair).future);
+    expect(playerLookups, 3);
+    expect(archiveFetches, 2);
+  });
 }

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_event.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_screen.dart';
@@ -60,15 +62,23 @@ class _EventPageState extends ConsumerState<EventPage>
   );
   Timer? _play;
   bool _playing = false;
+  bool _startedPlayAtWall = false;
   int? _day;
   int? _calendar;
   bool _reveal = false;
 
-  /// Who has a lane after every round: worked out once for each result, not
-  /// on every frame.
+  /// Cached outside AnimatedBuilder so scrubbing/playing does not regroup
+  /// boards or scan favorites on every frame.
+  List<FavoritePlayer>? _favSource;
+  bool Function(PlayerCard)? _lovedFn;
   List<List<EventRacer>> _lanes = const [];
   EventRace? _lanesOf;
   Set<String> _lanesFor = const {};
+  List<GamesTourModel>? _boardsGames;
+  EventSteps? _boardsSteps;
+  EventProgress? _boardsProgress;
+  List<FavoritePlayer>? _boardsFavs;
+  EventBoards? _cachedBoards;
 
   EventPageData get _data => widget.data;
   bool get _hidden => _data.hidden && !_reveal;
@@ -84,6 +94,9 @@ class _EventPageState extends ConsumerState<EventPage>
   @override
   void didUpdateWidget(EventPage old) {
     super.didUpdateWidget(old);
+    if (widget.data.hidden && !old.data.hidden) {
+      _reveal = false;
+    }
     final was =
         old.data.race?.last ??
         old.data.knockout?.done ??
@@ -107,6 +120,7 @@ class _EventPageState extends ConsumerState<EventPage>
     _play?.cancel();
     _play = null;
     _at.stop();
+    _startedPlayAtWall = false;
     if (_playing && mounted) setState(() => _playing = false);
     _playing = false;
   }
@@ -137,7 +151,14 @@ class _EventPageState extends ConsumerState<EventPage>
   void _togglePlay() {
     HapticFeedbackService.cardTap();
     if (_playing) return _halt();
-    if (_at.value >= _last - .01) _at.value = _first.toDouble();
+    if (_at.value >= _last - .01) {
+      // Avoid a throwaway 190ms EventWall mount when replaying from the end.
+      _startedPlayAtWall = false;
+      _at.value = _first.toDouble();
+    } else {
+      _startedPlayAtWall =
+          _data.race != null && _data.race!.byRound && _at.value < .2;
+    }
     setState(() => _playing = true);
     _play = Timer(const Duration(milliseconds: 500), _step);
   }
@@ -252,29 +273,102 @@ class _EventPageState extends ConsumerState<EventPage>
     ref.listen(selectedTourModeProvider, (_, mode) {
       if (mode != TournamentDetailScreenMode.about && _playing) _halt();
     });
-    if (_data.moment == EventMoment.soon) return _soon(context);
-    if (_data.moment == EventMoment.before) return _before(context);
-    if (_hidden) return _covered(context);
+    final clearCorner = ref.watch(botvinnikTabAvailableProvider);
+    final day24 = MediaQuery.alwaysUse24HourFormatOf(context);
+    if (_data.moment == EventMoment.soon) {
+      return _soon(context, clearCorner: clearCorner, day24: day24);
+    }
+    if (_data.moment == EventMoment.before) {
+      return _before(context, clearCorner: clearCorner, day24: day24);
+    }
+    if (_hidden) {
+      return _covered(context, clearCorner: clearCorner, day24: day24);
+    }
+    final favorites =
+        ref.watch(favoritePlayersProviderNew).valueOrNull ??
+        const <FavoritePlayer>[];
+    if (!identical(favorites, _favSource) || _lovedFn == null) {
+      _favSource = favorites;
+      _lovedFn = favoritesMatcher(favorites);
+    }
+    final loved = _lovedFn!;
+    DateTime? raceNextStart;
+    if (_data.race case final race?) {
+      final keys = {
+        for (final racer in race.racers)
+          if (loved(racer.card)) racer.key,
+      };
+      if (_lanesOf != race || !setEquals(_lanesFor, keys)) {
+        _lanesOf = race;
+        _lanesFor = keys;
+        _lanes = race.lanes(
+          front: race.progress.playing ? 5 : 6,
+          isLoved: (racer) => keys.contains(racer.key),
+        );
+      }
+      final now = DateTime.now();
+      raceNextStart = [
+        for (final s in race.steps.timed)
+          if (s.number > race.progress.reached && s.startsAt!.isAfter(now))
+            s.startsAt!,
+      ].firstOrNull;
+    } else if (_data.knockout == null && _data.boards != null) {
+      if (!identical(_boardsGames, _data.boards) ||
+          !identical(_boardsSteps, _data.steps) ||
+          _boardsProgress?.done != _data.progress.done ||
+          _boardsProgress?.playing != _data.progress.playing ||
+          !identical(_boardsFavs, favorites)) {
+        _boardsGames = _data.boards;
+        _boardsSteps = _data.steps;
+        _boardsProgress = _data.progress;
+        _boardsFavs = favorites;
+        _cachedBoards = EventBoards.of(
+          steps: _data.steps!,
+          progress: _data.progress,
+          games: _data.boards!,
+          isFavorite: loved,
+        );
+      }
+    }
     return AnimatedBuilder(
       animation: _at,
       builder: (context, _) => switch (_data) {
-        EventPageData(:final knockout?) => _knockout(context, knockout),
-        EventPageData(:final race?) => _race(context, race),
-        _ => _boards(context),
+        EventPageData(:final knockout?) => _knockout(
+          context,
+          knockout,
+          loved: loved,
+          clearCorner: clearCorner,
+          day24: day24,
+        ),
+        EventPageData(:final race?) => _race(
+          context,
+          race,
+          loved: loved,
+          lovedKeys: _lanesFor,
+          nextStart: raceNextStart,
+          clearCorner: clearCorner,
+          day24: day24,
+        ),
+        _ => _boards(
+          context,
+          boards: _cachedBoards!,
+          loved: loved,
+          clearCorner: clearCorner,
+          day24: day24,
+        ),
       },
     );
   }
 
   String get _title => _data.tour?.name ?? '';
 
-  EventClock get _clock => EventClock(
-    now: DateTime.now(),
-    day24: MediaQuery.alwaysUse24HourFormatOf(context),
-  );
+  EventClock _clockFor(bool day24) =>
+      EventClock(now: DateTime.now(), day24: day24);
 
   Widget _frame({
     required (String, String) words,
     required Widget ground,
+    required bool clearCorner,
     (String, String)? caption,
     (String, VoidCallback)? action,
     Widget? foot,
@@ -286,7 +380,7 @@ class _EventPageState extends ConsumerState<EventPage>
     caption: caption,
     action: action,
     foot: foot,
-    clearCorner: ref.watch(botvinnikTabAvailableProvider),
+    clearCorner: clearCorner,
   );
 
   Widget _slider({required List<String> labels, required String name}) => Row(
@@ -319,7 +413,11 @@ class _EventPageState extends ConsumerState<EventPage>
     ],
   );
 
-  Widget _soon(BuildContext context) {
+  Widget _soon(
+    BuildContext context, {
+    required bool clearCorner,
+    required bool day24,
+  }) {
     final tour = _data.tour!;
     final broadcast = ref.watch(selectedBroadcastModelProvider);
     final models = ref.watch(
@@ -341,7 +439,7 @@ class _EventPageState extends ConsumerState<EventPage>
     final played = lanes.firstOrNull?.days ?? const <EventScheduleDay>[];
     // A single day needs no calendar: the words say when it is.
     final days = played.length > 1 ? played : const <EventScheduleDay>[];
-    final clock = _clock;
+    final clock = _clockFor(day24);
     final start = _data.startsAt;
     final shape = shapeText(
       steps: _data.steps!,
@@ -351,6 +449,7 @@ class _EventPageState extends ConsumerState<EventPage>
     final picked = _day != null && _day! < days.length ? days[_day!] : null;
     final place = tour.info.location?.trim() ?? '';
     return _frame(
+      clearCorner: clearCorner,
       words: picked != null
           ? (picked.summary, '${_dayAndTimes(clock, picked)}, your time.')
           : (
@@ -423,8 +522,12 @@ class _EventPageState extends ConsumerState<EventPage>
         : '$when at ${listText(starts)}';
   }
 
-  Widget _before(BuildContext context) {
-    final clock = _clock;
+  Widget _before(
+    BuildContext context, {
+    required bool clearCorner,
+    required bool day24,
+  }) {
+    final clock = _clockFor(day24);
     final start = _data.startsAt;
     final timed = _calendarSteps();
     final story = _data.knockout;
@@ -463,6 +566,7 @@ class _EventPageState extends ConsumerState<EventPage>
       );
     }
     return _frame(
+      clearCorner: clearCorner,
       words: words,
       ground: pairs
           ? KnockoutGround(
@@ -522,8 +626,8 @@ class _EventPageState extends ConsumerState<EventPage>
     ];
   }
 
-  Widget _wall() {
-    final loved = watchFavorites(ref);
+  Widget _wall([bool Function(PlayerCard)? isLoved]) {
+    final loved = isLoved ?? watchFavorites(ref);
     return EventWall(
       onPlayer: (player) => unawaited(_openComing(player)),
       players: [
@@ -539,7 +643,12 @@ class _EventPageState extends ConsumerState<EventPage>
   }
 
   /// No Spoilers: who plays, and not how it went.
-  Widget _covered(BuildContext context) => _frame(
+  Widget _covered(
+    BuildContext context, {
+    required bool clearCorner,
+    required bool day24,
+  }) => _frame(
+    clearCorner: clearCorner,
     words: (
       'Results are hidden',
       'No Spoilers is on for this event. Everyone who plays is here.',
@@ -551,20 +660,15 @@ class _EventPageState extends ConsumerState<EventPage>
 
   // ------------------------------------------------------------------ the race
 
-  Widget _race(BuildContext context, EventRace race) {
-    final loved = watchFavorites(ref);
-    final keys = {
-      for (final racer in race.racers)
-        if (loved(racer.card)) racer.key,
-    };
-    if (_lanesOf != race || !setEquals(_lanesFor, keys)) {
-      _lanesOf = race;
-      _lanesFor = keys;
-      _lanes = race.lanes(
-        front: race.progress.playing ? 5 : 6,
-        isLoved: (racer) => keys.contains(racer.key),
-      );
-    }
+  Widget _race(
+    BuildContext context,
+    EventRace race, {
+    required bool Function(PlayerCard) loved,
+    required Set<String> lovedKeys,
+    required DateTime? nextStart,
+    required bool clearCorner,
+    required bool day24,
+  }) {
     String nameOf(EventRacer racer) => _data.event!.shortName(racer.card);
     final at = _at.value.clamp(0.0, race.last.toDouble());
     final step = (at + .02).floor();
@@ -580,17 +684,34 @@ class _EventPageState extends ConsumerState<EventPage>
         : named == null
         ? null
         : (moving || playing ? 'During ' : 'After ', named.inWords);
-    final next = [
-      for (final s in steps.timed)
-        if (s.number > race.progress.reached &&
-            s.startsAt!.isAfter(DateTime.now()))
-          s.startsAt!,
-    ].firstOrNull;
     final live = playing ? _firstBoard(race.last) : null;
     void standings() => widget.onOpenTab(TournamentDetailScreenMode.standings);
     // The faces step aside first, then the lanes come and start to move.
-    final wall = race.byRound && at < 1 ? 1 - glide(at / .2) : 0.0;
+    // Skip mounting EventWall during replay from the end.
+    final useWallTransition =
+        race.byRound && at < 1 && (!_playing || _startedPlayAtWall);
+    final wall = useWallTransition && at < .2 ? 1 - glide(at / .2) : 0.0;
+    final raceOpacity = useWallTransition ? glide((at - .12) / .2) : 1.0;
+    final raceAt = useWallTransition && at > 0
+        ? math.max(0.0, (at - .3) / .7)
+        : at;
+    final raceGround = RaceGround(
+      race: race,
+      lanes: _lanes,
+      at: raceAt,
+      nameOf: nameOf,
+      lovedKeys: lovedKeys,
+      over: _data.over,
+      onPlayer: (racer) {
+        _halt();
+        unawaited(
+          _openPlayer(racer, race.byRound ? step : race.progress.reached),
+        );
+      },
+      onCrowd: standings,
+    );
     return _frame(
+      clearCorner: clearCorner,
       words: raceWords(
         race,
         at: at,
@@ -598,39 +719,21 @@ class _EventPageState extends ConsumerState<EventPage>
         ranked: _data.ranked,
         qualifies: _data.qualifies,
         nameOf: nameOf,
-        lovedKeys: keys,
-        clock: _clock,
-        nextStart: next,
+        lovedKeys: lovedKeys,
+        clock: _clockFor(day24),
+        nextStart: nextStart,
       ),
       ground: Stack(
         fit: StackFit.expand,
         children: [
           if (wall < 1)
-            Opacity(
-              opacity: race.byRound && at < 1 ? glide((at - .12) / .2) : 1,
-              child: RaceGround(
-                race: race,
-                lanes: _lanes,
-                at: at > 0 && at < 1 ? math.max(0, (at - .3) / .7) : at,
-                nameOf: nameOf,
-                lovedKeys: keys,
-                over: _data.over,
-                onPlayer: (racer) {
-                  _halt();
-                  unawaited(
-                    _openPlayer(
-                      racer,
-                      race.byRound ? step : race.progress.reached,
-                    ),
-                  );
-                },
-                onCrowd: standings,
-              ),
-            ),
+            raceOpacity >= 1
+                ? raceGround
+                : Opacity(opacity: raceOpacity, child: raceGround),
           if (wall > 0)
             IgnorePointer(
               ignoring: wall < 1,
-              child: Opacity(opacity: wall, child: _wall()),
+              child: Opacity(opacity: wall, child: _wall(loved)),
             ),
         ],
       ),
@@ -666,20 +769,20 @@ class _EventPageState extends ConsumerState<EventPage>
 
   // ------------------------------------------------------- only the top boards
 
-  Widget _boards(BuildContext context) {
-    final loved = watchFavorites(ref);
-    final boards = EventBoards.of(
-      steps: _data.steps!,
-      progress: _data.progress,
-      games: _data.boards!,
-      isFavorite: loved,
-    );
+  Widget _boards(
+    BuildContext context, {
+    required EventBoards boards,
+    required bool Function(PlayerCard) loved,
+    required bool clearCorner,
+    required bool day24,
+  }) {
     final last = math.max(1, boards.last);
     final at = _at.value.clamp(1.0, last.toDouble());
     final step = at.round();
     final count = boards.games[step]?.length ?? 0;
     return LayoutBuilder(
       builder: (context, box) => _frame(
+        clearCorner: clearCorner,
         words: boardsWords(
           boards,
           at: at,
@@ -736,8 +839,13 @@ class _EventPageState extends ConsumerState<EventPage>
   String _participantName(BracketParticipant player) =>
       _data.event!.shortName(cardOfParticipant(player));
 
-  Widget _knockout(BuildContext context, KnockoutStory story) {
-    final loved = watchFavorites(ref);
+  Widget _knockout(
+    BuildContext context,
+    KnockoutStory story, {
+    required bool Function(PlayerCard) loved,
+    required bool clearCorner,
+    required bool day24,
+  }) {
     final at = _at.value.clamp(0.0, story.done.toDouble());
     final stage = (at + 1e-6).floor();
     final moving = at - stage > .001;
@@ -753,6 +861,7 @@ class _EventPageState extends ConsumerState<EventPage>
         : out;
     final outStage = out.isEmpty ? stage - 1 : about;
     return _frame(
+      clearCorner: clearCorner,
       words: knockoutWords(
         story,
         at: at,

@@ -21,15 +21,21 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spo
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_round_start_times_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart'
+    show LiveGamesBatchKey, gameUpdatesBatchStreamProvider;
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
-    show liveBatchKeysForGames, watchLiveGame;
+    show
+        baseGameProvider,
+        liveBatchKeysForGames,
+        watchLiveGameLifecycle,
+        watchLiveGamePosition;
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals, setEquals;
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -96,10 +102,8 @@ class HeadToHeadScreen extends ConsumerStatefulWidget {
     // The page under this one pauses the live rows as it is covered. This
     // page shows a live game too, so it switches them back on for as long as
     // it is open, then leaves the switch as it was, as the board does.
-    final streaming = ProviderScope.containerOf(
-      context,
-      listen: false,
-    ).read(shouldStreamProvider.notifier);
+    final container = ProviderScope.containerOf(context, listen: false);
+    final streaming = container.read(shouldStreamProvider.notifier);
     final before = streaming.state;
     final route = MaterialPageRoute<void>(
       settings: const RouteSettings(name: '/head_to_head'),
@@ -112,15 +116,21 @@ class HeadToHeadScreen extends ConsumerStatefulWidget {
     final closed = Navigator.of(context).push(route);
     unawaited(Future.microtask(() => streaming.state = true));
     await closed;
-    await route.completed;
-    streaming.state = before;
+    // Do not wait for route.completed (~300ms after pop) or overwrite the
+    // visible TournamentDetailScreen's didPopNext() stream reactivation.
+    Future.microtask(() {
+      if (!container.read(tournamentDetailVisibleProvider)) {
+        streaming.state = before;
+      }
+    });
   }
 
   @override
   ConsumerState<HeadToHeadScreen> createState() => _HeadToHeadScreenState();
 }
 
-class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
+class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
+    with WidgetsBindingObserver {
   late String _me = widget.meKey ?? eventPlayerKey(widget.game.whitePlayer);
 
   /// The round on screen; null is the newest one.
@@ -132,19 +142,47 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
   PageController? _pages;
   Timer? _play;
   bool _match = false;
+  bool _scrubbing = false;
 
   /// The event's rows by game, for the names of a match's games.
   Map<String, Games> _rows = const {};
   List<GamesTourModel> _models = [];
   List<List<Games>> _lists = const [];
+  HeadToHeadEvent? _baseEvent;
+  Map<String, DateTime?> _cachedRoundStarts = const {};
+  Map<String, bool> _cachedSpoilers = const {};
+  Set<String> _cachedShown = const {};
+  bool? _cachedIsKnockout;
+  Map<String, LiveGamesBatchKey> _liveBatchKeys = const {};
 
   Set<String> get _tourIds => {widget.game.tourId, ...?widget.match?.tourIds};
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _play?.cancel();
     _pages?.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      _stop();
+      ref.read(shouldStreamProvider.notifier).state = false;
+    } else if (state == AppLifecycleState.resumed) {
+      ref.read(shouldStreamProvider.notifier).state = true;
+      ref.invalidate(gameUpdatesBatchStreamProvider);
+    }
   }
 
   void _stop() {
@@ -153,8 +191,8 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
     setState(() => _play = null);
   }
 
-  /// The event's games as they stand now, the unfinished ones of the players
-  /// on screen from their own live rows. Null while the event is loading.
+  /// The event's games as they stand now, memoized so clock/move ticks on
+  /// active games never rebuild the entire 2,000-game event.
   HeadToHeadEvent? _event() {
     final catalogs = [
       for (final id in _tourIds) ref.watch(completeGamesTourProvider(id)),
@@ -165,8 +203,8 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
     };
     if (spoilers.values.any((state) => state.isLoading)) return null;
     final lists = [for (final rows in catalogs) ?rows.valueOrNull];
-    // A live move rebuilds the page: the rest of a large event is read once.
-    if (!listEquals(lists, _lists)) {
+    final listsChanged = !listEquals(lists, _lists);
+    if (listsChanged) {
       _lists = lists;
       _rows = {
         for (final rows in lists)
@@ -181,68 +219,103 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
         }
       }
     }
-    final games = [..._models];
-    if (!_rows.containsKey(widget.game.gameId)) games.add(widget.game);
-    _match = widget.match != null || _rows.isNotEmpty && _isMatchEvent(games);
-    // The game on screen first, then those being played, then the next ones.
-    int rank(int at) => games[at].gameId == _gameId
-        ? 0
-        : games[at].hasStarted
-        ? 1
-        : 2;
-    final open = [
-      for (final (at, game) in games.indexed)
-        if (!game.gameStatus.isFinished && _onScreen(game)) at,
-    ].toList()..sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : a - b);
-    if (open.length > 6) open.length = 6;
-    final keys = liveBatchKeysForGames(
-      games: [for (final at in open) games[at]],
+    final roundStarts = <String, DateTime?>{};
+    for (final id in _tourIds) {
+      final cached = ref.watch(eventRoundStartsProvider(id));
+      if (cached.isNotEmpty) {
+        roundStarts.addAll(cached);
+      } else {
+        roundStarts.addAll(
+          ref.watch(tourRoundStartTimesProvider(id)).valueOrNull ?? const {},
+        );
+      }
+    }
+    final spoilerFlags = {
+      for (final entry in spoilers.entries) entry.key: entry.value.enabled,
+    };
+    final shown = ref.watch(eventNoSpoilersRevealedGamesProvider);
+    final startsChanged = !mapEquals(roundStarts, _cachedRoundStarts);
+    final spoilersChanged = !mapEquals(spoilerFlags, _cachedSpoilers);
+    final shownChanged = !setEquals(shown, _cachedShown);
+
+    var baseEvent = _baseEvent;
+    if (baseEvent == null ||
+        listsChanged ||
+        startsChanged ||
+        spoilersChanged ||
+        shownChanged) {
+      final games = [..._models];
+      if (!_rows.containsKey(widget.game.gameId)) games.add(widget.game);
+      baseEvent = HeadToHeadEvent(
+        games,
+        roundStarts: roundStarts,
+        hides: (game) =>
+            (spoilerFlags[game.tourId] ?? false) &&
+            !shown.contains(game.gameId),
+      );
+      _baseEvent = baseEvent;
+      _cachedRoundStarts = Map<String, DateTime?>.of(roundStarts);
+      _cachedSpoilers = Map<String, bool>.of(spoilerFlags);
+      _cachedShown = Set<String>.of(shown);
+    }
+
+    final isKnockout = widget.match == null && _rows.isNotEmpty
+        ? ref
+              .watch(knockoutTournamentStateProvider(widget.game.tourId))
+              .isKnockout
+        : _cachedIsKnockout;
+    if (listsChanged || _cachedIsKnockout != isKnockout) {
+      _cachedIsKnockout = isKnockout;
+      _match =
+          widget.match != null ||
+          (_rows.isNotEmpty &&
+              (baseEvent.players.length == 2 || (isKnockout ?? false)));
+    }
+
+    final liveTargets = <GamesTourModel>[];
+    if (_match) {
+      final whiteKey = eventPlayerKey(widget.game.whitePlayer);
+      final blackKey = eventPlayerKey(widget.game.blackPlayer);
+      var pair = baseEvent.between(whiteKey, blackKey);
+      final matchIds = widget.match?.gameIds;
+      if (matchIds != null) {
+        pair = [
+          for (final round in pair)
+            if (matchIds.contains(round.game.gameId)) round,
+        ];
+      }
+      for (final round in pair) {
+        if (!round.game.gameStatus.isFinished) {
+          liveTargets.add(round.game);
+          if (liveTargets.length >= 6) break;
+        }
+      }
+    } else {
+      final rounds = baseEvent.roundsOf(_me);
+      if (rounds.isNotEmpty) {
+        final current = rounds[_index(rounds)].game;
+        if (!current.gameStatus.isFinished) {
+          liveTargets.add(current);
+        }
+      }
+    }
+
+    _liveBatchKeys = liveBatchKeysForGames(
+      games: liveTargets,
       scopePrefix: 'head_to_head',
     );
-    for (final at in open) {
-      games[at] = watchLiveGame(
+    final overrides = <String, GamesTourModel>{};
+    for (final target in liveTargets) {
+      final updated = watchLiveGameLifecycle(
         ref,
-        games[at],
-        batchKey: keys[games[at].gameId],
+        target,
+        batchKey: _liveBatchKeys[target.gameId],
       );
+      if (!identical(updated, target)) {
+        overrides[target.gameId] = updated;
+      }
     }
-    final shown = ref.watch(eventNoSpoilersRevealedGamesProvider);
-    return HeadToHeadEvent(
-      games,
-      roundStarts: {
-        for (final id in _tourIds)
-          ...?ref.watch(tourRoundStartTimesProvider(id)).valueOrNull,
-      },
-      hides: (game) =>
-          (spoilers[game.tourId]?.enabled ?? false) &&
-          !shown.contains(game.gameId),
-    );
-  }
-
-  /// Several games between the same two players that make one match: a
-  /// knockout, or an event of only these two.
-  bool _isMatchEvent(List<GamesTourModel> games) {
-    final players = {
-      for (final game in games) ...[
-        eventPlayerKey(game.whitePlayer),
-        eventPlayerKey(game.blackPlayer),
-      ],
-    };
-    return players.length == 2 ||
-        ref
-            .watch(knockoutTournamentStateProvider(widget.game.tourId))
-            .isKnockout;
-  }
-
-  bool _onScreen(GamesTourModel game) {
-    final keys = {
-      eventPlayerKey(game.whitePlayer),
-      eventPlayerKey(game.blackPlayer),
-    };
-    return _match
-        ? keys.contains(eventPlayerKey(widget.game.whitePlayer)) &&
-              keys.contains(eventPlayerKey(widget.game.blackPlayer))
-        : keys.contains(_me);
+    return overrides.isEmpty ? baseEvent : baseEvent.withUpdatedGames(overrides);
   }
 
   int _index(List<EventRound> rounds) {
@@ -301,7 +374,7 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
     final games = [
       for (final other in among)
         if (other.game.hasStarted || other.game.gameId == round.game.gameId)
-          other.game,
+          ref.read(baseGameProvider(other.game.gameId)) ?? other.game,
     ];
     await ref
         .read(gameCardWrapperProvider)
@@ -394,6 +467,8 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
             key: ValueKey(key),
             event: event,
             round: shown,
+            liveBatchKey: key == _me ? _liveBatchKeys[shown.game.gameId] : null,
+            deferPast: key == _me && _scrubbing,
             onOpponent: () =>
                 _goTo(eventPlayerKey(shown.opponent), shown.game.gameId),
             onBoard: () => _open(shown, theirs),
@@ -413,6 +488,12 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
         selected: index,
         playing: _play != null,
         onPlay: _newest(rounds) > 0 ? () => _playRounds(rounds) : null,
+        onScrubStart: () {
+          if (!_scrubbing) setState(() => _scrubbing = true);
+        },
+        onScrubEnd: () {
+          if (_scrubbing) setState(() => _scrubbing = false);
+        },
         onPick: (at) {
           _stop();
           _pick(rounds[at]);
@@ -742,7 +823,7 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
 
 /// The score bar of two players, with this event's games on top of their
 /// past. Nothing without both FIDE ids: a name alone finds other people.
-class _Past extends ConsumerWidget {
+class _Past extends ConsumerStatefulWidget {
   const _Past({
     required this.event,
     required this.a,
@@ -754,6 +835,7 @@ class _Past extends ConsumerWidget {
     this.unit = 'game',
     this.compact = false,
     this.whatIf,
+    this.defer = false,
   });
 
   final HeadToHeadEvent event;
@@ -770,6 +852,10 @@ class _Past extends ConsumerWidget {
   final String unit;
   final bool compact;
   final double? whatIf;
+
+  /// True while the user drags across the round strip: defers uncached
+  /// lookups until the finger pauses or lifts.
+  final bool defer;
 
   static VersusPair? pairOf(PlayerCard a, PlayerCard b) {
     final aId = a.fideId;
@@ -795,16 +881,101 @@ class _Past extends ConsumerWidget {
       : ScoreBar.height;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final pair = pairOf(a, b);
+  ConsumerState<_Past> createState() => _PastState();
+}
+
+class _PastState extends ConsumerState<_Past> {
+  VersusPair? _activePair;
+  Timer? _debounce;
+  VersusResult? _lastResult;
+  VersusPair? _lastPair;
+  String _lastEventSig = '';
+  String _lastShownSig = '';
+  double? _lastWhatIf;
+  ({VersusScore score, List<GamesTourModel> games})? _cachedAll;
+  HeadToHeadHistory? _cachedHistory;
+
+  @override
+  void initState() {
+    super.initState();
+    _activePair = _Past.pairOf(widget.a, widget.b);
+  }
+
+  @override
+  void didUpdateWidget(_Past old) {
+    super.didUpdateWidget(old);
+    final next = _Past.pairOf(widget.a, widget.b);
+    if (next == null) {
+      _debounce?.cancel();
+      _activePair = null;
+      return;
+    }
+    if (next == _activePair) {
+      if (!widget.defer) _debounce?.cancel();
+      return;
+    }
+    if (hasCachedVersusResult(ref, next)) {
+      _debounce?.cancel();
+      _activePair = next;
+      return;
+    }
+    if (old.defer && !widget.defer) {
+      _debounce?.cancel();
+      _activePair = next;
+      return;
+    }
+    _debounce?.cancel();
+    _debounce = Timer(
+      Duration(milliseconds: widget.defer ? 180 : 160),
+      () {
+        if (!mounted) return;
+        setState(() => _activePair = next);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  static String _roundsSig(List<EventRound> rounds) {
+    if (rounds.isEmpty) return '';
+    return [
+      for (final r in rounds)
+        '${r.game.gameId}:${r.game.gameStatus.name}:${r.hidden ? 1 : 0}:'
+            '${r.game.hasStarted ? 1 : 0}',
+    ].join('|');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pair = _Past.pairOf(widget.a, widget.b);
     if (pair == null) return const SizedBox.shrink();
+    if (_activePair != pair) {
+      return ColoredBox(
+        color: context.colors.background,
+        child: ScoreBar(
+          history: null,
+          aGround: widget.aGround,
+          bGround: widget.bGround,
+          aName: widget.event.shortName(widget.a),
+          bName: widget.event.shortName(widget.b),
+          aRating: widget.a.rating,
+          bRating: widget.b.rating,
+          unit: widget.unit,
+          compact: widget.compact,
+        ),
+      );
+    }
     final result = ref.watch(versusResultProvider(pair));
     if (result.hasError && !result.hasValue) {
       return SizedBox(
-        height: heightFor(a, b, compact: compact),
+        height: _Past.heightFor(widget.a, widget.b, compact: widget.compact),
         child: Center(
           child: TextButton(
-            onPressed: () => ref.invalidate(versusResultProvider(pair)),
+            onPressed: () => invalidateVersusResult(ref, pair),
             child: Text(
               'Their past games did not load. Try again',
               style: AppTypography.textSmMedium.copyWith(
@@ -815,68 +986,93 @@ class _Past extends ConsumerWidget {
         ),
       );
     }
-    // Chess960 counts only beside a Chess960 game: Head to Head leaves it out
-    // too, and the two pages show one score.
-    final all = result.valueOrNull
-        ?.withEventGames(pair, [
-          for (final round in games)
-            if (versusCountsGame(round.game)) round.game,
-        ])
-        .narrowed(
-          pair,
-          VersusNarrowing(
-            filter: GameFilter(
-              addChess960: games.any(
-                (round) => versusBroadcastFormat(round.game) == 'freestyle',
+    final raw = result.valueOrNull;
+    final eventSig = _roundsSig(widget.games);
+    final shownSig = _roundsSig(widget.shown);
+    final needsRecompute =
+        raw == null
+            ? (_cachedAll != null || _cachedHistory != null)
+            : (!identical(raw, _lastResult) ||
+                  pair != _lastPair ||
+                  eventSig != _lastEventSig ||
+                  shownSig != _lastShownSig ||
+                  widget.whatIf != _lastWhatIf);
+    if (needsRecompute) {
+      _lastResult = raw;
+      _lastPair = pair;
+      _lastEventSig = eventSig;
+      _lastShownSig = shownSig;
+      _lastWhatIf = widget.whatIf;
+      if (raw == null) {
+        _cachedAll = null;
+        _cachedHistory = null;
+      } else {
+        // Chess960 counts only beside a Chess960 game: Head to Head leaves it
+        // out too, and the two pages show one score.
+        final all = raw
+            .withEventGames(pair, [
+              for (final round in widget.games)
+                if (versusCountsGame(round.game)) round.game,
+            ])
+            .narrowed(
+              pair,
+              VersusNarrowing(
+                filter: GameFilter(
+                  addChess960: widget.games.any(
+                    (round) => versusBroadcastFormat(round.game) == 'freestyle',
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+        var history = HeadToHeadHistory.of(
+          pair,
+          score: all.score,
+          games: all.games,
+          event: widget.games,
+          shown: widget.shown,
         );
-    var history = all == null
-        ? null
-        : HeadToHeadHistory.of(
-            pair,
-            score: all.score,
-            games: all.games,
-            event: games,
-            shown: shown,
+        if (widget.whatIf != null) {
+          history = HeadToHeadHistory(
+            before: history.before,
+            added:
+                history.added +
+                VersusTally(
+                  aWins: widget.whatIf == 1 ? 1 : 0,
+                  draws: widget.whatIf == .5 ? 1 : 0,
+                  bWins: widget.whatIf == 0 ? 1 : 0,
+                ),
+            since: history.since,
+            last: history.last,
+            classical: history.classical,
           );
-    if (history != null && whatIf != null) {
-      history = HeadToHeadHistory(
-        before: history.before,
-        added:
-            history.added +
-            VersusTally(
-              aWins: whatIf == 1 ? 1 : 0,
-              draws: whatIf == .5 ? 1 : 0,
-              bWins: whatIf == 0 ? 1 : 0,
-            ),
-        since: history.since,
-        last: history.last,
-        classical: history.classical,
-      );
+        }
+        _cachedAll = all;
+        _cachedHistory = history;
+      }
     }
-    final hides = games.any((round) => round.hidden);
+    final all = _cachedAll;
+    final history = _cachedHistory;
+    final hides = widget.games.any((round) => round.hidden);
     return ColoredBox(
       color: context.colors.background,
       child: ScoreBar(
         history: history,
-        aGround: aGround,
-        bGround: bGround,
-        aName: event.shortName(a),
-        bName: event.shortName(b),
-        aRating: a.rating,
-        bRating: b.rating,
-        unit: unit,
-        compact: compact,
+        aGround: widget.aGround,
+        bGround: widget.bGround,
+        aName: widget.event.shortName(widget.a),
+        bName: widget.event.shortName(widget.b),
+        aRating: widget.a.rating,
+        bRating: widget.b.rating,
+        unit: widget.unit,
+        compact: widget.compact,
         onAllGames: all == null || all.games.isEmpty || hides
             ? null
             : () => showHeadToHeadGames(
                 context,
                 ref,
                 pair: pair,
-                aName: event.shortName(a),
-                bName: event.shortName(b),
+                aName: widget.event.shortName(widget.a),
+                bName: widget.event.shortName(widget.b),
                 games: all.games,
                 total: all.score.total.games,
               ),
@@ -891,6 +1087,32 @@ class _Past extends ConsumerWidget {
 
 // ----------------------------------------------------------------- one round
 
+class _LiveMiniBoard extends ConsumerWidget {
+  const _LiveMiniBoard({
+    required this.game,
+    required this.size,
+    this.batchKey,
+  });
+
+  final GamesTourModel game;
+  final double size;
+  final LiveGamesBatchKey? batchKey;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = game.gameStatus.isFinished
+        ? game
+        : watchLiveGamePosition(ref, game, batchKey: batchKey);
+    final fen = live.fen ?? game.fen;
+    if (fen == null) return const SizedBox.shrink();
+    return DiscoveryMiniBoard(
+      fen: fen,
+      size: size,
+      lastMove: live.lastMove,
+    );
+  }
+}
+
 /// Two players and their game: both photos whole and side by side, the board
 /// between them, and their score under it.
 class _Duo extends ConsumerWidget {
@@ -898,6 +1120,8 @@ class _Duo extends ConsumerWidget {
     super.key,
     required this.event,
     required this.round,
+    this.liveBatchKey,
+    this.deferPast = false,
     required this.onOpponent,
     required this.onBoard,
     required this.onReveal,
@@ -905,6 +1129,8 @@ class _Duo extends ConsumerWidget {
 
   final HeadToHeadEvent event;
   final EventRound round;
+  final LiveGamesBatchKey? liveBatchKey;
+  final bool deferPast;
   final VoidCallback onOpponent;
   final VoidCallback onBoard;
   final VoidCallback onReveal;
@@ -1035,10 +1261,10 @@ class _Duo extends ConsumerWidget {
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(7),
-                        child: DiscoveryMiniBoard(
-                          fen: board,
+                        child: _LiveMiniBoard(
+                          game: round.game,
                           size: size - 6,
-                          lastMove: round.game.lastMove,
+                          batchKey: liveBatchKey,
                         ),
                       ),
                     ),
@@ -1077,6 +1303,7 @@ class _Duo extends ConsumerWidget {
                 ],
                 aGround: aGround,
                 bGround: bGround,
+                defer: deferPast,
               ),
             ),
           ],
@@ -1095,6 +1322,8 @@ class _Faces extends StatelessWidget {
     required this.playing,
     required this.onPlay,
     required this.onPick,
+    this.onScrubStart,
+    this.onScrubEnd,
   });
 
   final List<EventRound> rounds;
@@ -1102,6 +1331,8 @@ class _Faces extends StatelessWidget {
   final bool playing;
   final VoidCallback? onPlay;
   final ValueChanged<int> onPick;
+  final VoidCallback? onScrubStart;
+  final VoidCallback? onScrubEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -1126,7 +1357,14 @@ class _Faces extends StatelessWidget {
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTapDown: (d) => onPick(at(d.localPosition.dx)),
+                onHorizontalDragStart: onScrubStart == null
+                    ? null
+                    : (_) => onScrubStart!(),
                 onHorizontalDragUpdate: (d) => onPick(at(d.localPosition.dx)),
+                onHorizontalDragEnd: onScrubEnd == null
+                    ? null
+                    : (_) => onScrubEnd!(),
+                onHorizontalDragCancel: onScrubEnd,
                 child: Row(
                   children: [
                     for (final (i, round) in rounds.indexed)

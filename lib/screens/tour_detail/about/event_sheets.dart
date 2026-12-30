@@ -273,7 +273,10 @@ class _OutRow extends ConsumerWidget {
             ClipOval(
               child: SizedBox.square(
                 dimension: 42,
-                child: FaceSquare(player: out, ground: watchGround(ref, out)),
+                child: FaceSquare(
+                  player: out,
+                  ground: watchGround(ref, out, whole: false),
+                ),
               ),
             ),
             const SizedBox(width: 12),

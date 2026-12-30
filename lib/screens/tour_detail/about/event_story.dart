@@ -73,20 +73,60 @@ class EventSteps {
     required List<GamesTourModel> games,
     String? format,
     int players = 0,
-  }) {
-    final known = <String, ({String slug, String name, DateTime? at})>{
+  }) => _buildEventSteps(
+    known: {
       for (final round in rounds)
         round.id: (slug: round.slug, name: round.name, at: round.startsAt),
-    };
+    },
+    games: [
+      for (final game in games)
+        (roundId: game.roundId, roundSlug: game.roundSlug),
+    ],
+    format: format,
+    players: players,
+  );
+
+  /// Lightweight variant for callers that already hold raw round start times
+  /// and game rows, avoiding full `GamesTourModel` parsing.
+  factory EventSteps.ofRawRounds({
+    required Map<String, DateTime?> roundStarts,
+    required Iterable<({String roundId, String? roundSlug})> games,
+    String? format,
+    int players = 0,
+  }) => _buildEventSteps(
+    known: {
+      for (final entry in roundStarts.entries)
+        entry.key: (slug: '', name: '', at: entry.value),
+    },
+    games: games,
+    format: format,
+    players: players,
+  );
+
+  static EventSteps _buildEventSteps({
+    required Map<String, ({String slug, String name, DateTime? at})> known,
+    required Iterable<({String roundId, String? roundSlug})> games,
+    String? format,
+    int players = 0,
+  }) {
+    final map = Map<String, ({String slug, String name, DateTime? at})>.of(
+      known,
+    );
     for (final game in games) {
-      known.putIfAbsent(
-        game.roundId,
-        () => (
+      final existing = map[game.roundId];
+      if (existing == null) {
+        map[game.roundId] = (
           slug: game.roundSlug ?? '',
           name: KnockoutMatchDetector.formatRoundSlug(game.roundSlug),
           at: null,
-        ),
-      );
+        );
+      } else if (existing.slug.isEmpty && existing.name.isEmpty) {
+        map[game.roundId] = (
+          slug: game.roundSlug ?? '',
+          name: KnockoutMatchDetector.formatRoundSlug(game.roundSlug),
+          at: existing.at,
+        );
+      }
     }
     int? numberOf(({String slug, String name, DateTime? at}) round) =>
         int.tryParse(
@@ -96,7 +136,7 @@ class EventSteps {
         );
     final playoffs = <String>[];
     final regular = <String>[];
-    for (final MapEntry(key: id, value: round) in known.entries) {
+    for (final MapEntry(key: id, value: round) in map.entries) {
       (numberOf(round) == null &&
                   (isPlayoffRound(round.slug) || isPlayoffRound(round.name))
               ? playoffs
@@ -104,7 +144,7 @@ class EventSteps {
           .add(id);
     }
     int byStart(String a, String b) {
-      final x = known[a]!, y = known[b]!;
+      final x = map[a]!, y = map[b]!;
       if (x.at != null && y.at != null) return x.at!.compareTo(y.at!);
       if (x.at != null) return -1;
       if (y.at != null) return 1;
@@ -114,10 +154,10 @@ class EventSteps {
     final byRoundId = <String, int>{};
     final starts = <int, DateTime?>{};
     final names = <int, String>{};
-    final allNumbered = regular.every((id) => numberOf(known[id]!) != null);
+    final allNumbered = regular.every((id) => numberOf(map[id]!) != null);
     if (!allNumbered) regular.sort(byStart);
     for (final (index, id) in regular.indexed) {
-      final round = known[id]!;
+      final round = map[id]!;
       final number = allNumbered ? numberOf(round)! : index + 1;
       if (number < 1 || number > 60) continue;
       byRoundId[id] = number;
@@ -153,7 +193,7 @@ class EventSteps {
           EventStep(
             number: total + 1,
             name: 'Playoff',
-            startsAt: known[playoffs.first]!.at,
+            startsAt: map[playoffs.first]!.at,
             playoff: true,
           ),
       ],
@@ -169,6 +209,8 @@ class EventSteps {
   final int total;
 
   int? ofGame(GamesTourModel game) => _byRoundId[game.roundId];
+
+  int? ofRoundId(String roundId) => _byRoundId[roundId];
 
   bool get hasPlayoff => steps.isNotEmpty && steps.last.playoff;
 
@@ -252,14 +294,29 @@ bool coversWholeEvent({
       if (key.isNotEmpty) (rounds[key] ??= {}).add(step);
     }
   }
-  final seen = rounds.length;
+  return coversWholeEventFromPlayerRounds(
+    playerRounds: rounds,
+    reached: reached,
+    listed: listed,
+    format: format,
+  );
+}
+
+/// Shared coverage rule over each player's played regular-round numbers.
+bool coversWholeEventFromPlayerRounds({
+  required Map<String, Set<int>> playerRounds,
+  required int reached,
+  required int listed,
+  String? format,
+}) {
+  final seen = playerRounds.length;
   if (seen == 0) return false;
   if (listed > seen * 1.15 + 2) return false;
   if (isRoundRobinFormat(format)) return true;
   if (reached < 2) return true;
   var fromTheStart = 0;
   var gaps = 0;
-  for (final played in rounds.values) {
+  for (final played in playerRounds.values) {
     final first = played.reduce(math.min);
     final last = played.reduce(math.max);
     if (first == 1) fromTheStart++;
@@ -406,6 +463,9 @@ class EventRace {
       }
     }
 
+    final isLiveRound =
+        progress.playing && regular == progress.reached && regular > 0;
+    final done = progress.done;
     var checked = 0;
     final off = <String>{};
     for (final MapEntry(:key, :value) in tables.entries) {
@@ -425,9 +485,39 @@ class EventRace {
         for (final step in missing) {
           gains[key]![step] = each;
         }
-      } else {
-        off.add(key);
+        continue;
       }
+      // During a live round, official standings can temporarily lag behind
+      // finished games or step half a round ahead of the games feed.
+      if (isLiveRound) {
+        final moreDone = table - sum(key, done);
+        if (moreDone == 0) continue;
+        final missingDone = [
+          for (var step = 1; step <= done; step++)
+            if (!rounds[key]!.containsKey(step)) step,
+        ];
+        final eachDone = missingDone.isEmpty
+            ? -1.0
+            : moreDone / missingDone.length;
+        if (eachDone == .5 || eachDone == 1) {
+          for (final step in missingDone) {
+            gains[key]![step] = eachDone;
+          }
+          continue;
+        }
+        final hasOpenLiveGame =
+            rounds[key]![regular]?.any(
+              (round) => !round.game.effectiveGameStatus.isFinished,
+            ) ??
+            false;
+        if (hasOpenLiveGame &&
+            moreDone > 0 &&
+            moreDone <= 1.0 &&
+            (moreDone * 2) % 1 == 0) {
+          continue;
+        }
+      }
+      off.add(key);
     }
 
     final racers = <EventRacer>[];
@@ -480,6 +570,8 @@ class EventRace {
   final bool halves;
   final EventPlayoff? playoff;
   final Map<String, EventRacer> _byKey;
+  final Map<int, double> _leadByStep = {};
+  final Map<int, Map<String, int>> _placesByStep = {};
 
   EventRacer? operator [](String key) => _byKey[key];
 
@@ -498,8 +590,11 @@ class EventRace {
   double pointsAt(EventRacer racer, int step) =>
       byRound ? racer.after(math.min(step, steps.total)) : racer.table ?? 0;
 
-  double lead(int step) =>
-      racers.fold(0, (most, racer) => math.max(most, pointsAt(racer, step)));
+  double lead(int step) => _leadByStep.putIfAbsent(
+    step,
+    () =>
+        racers.fold(0, (most, racer) => math.max(most, pointsAt(racer, step))),
+  );
 
   List<EventRacer> leaders(int step) {
     final most = lead(step);
@@ -510,8 +605,20 @@ class EventRace {
   }
 
   int place(EventRacer racer, int step) {
-    final mine = pointsAt(racer, step);
-    return 1 + racers.where((other) => pointsAt(other, step) > mine).length;
+    final ranks = _placesByStep.putIfAbsent(step, () {
+      final scores = [
+        for (final r in racers) (key: r.key, points: pointsAt(r, step)),
+      ]..sort((a, b) => b.points.compareTo(a.points));
+      final map = <String, int>{};
+      for (var i = 0; i < scores.length; i++) {
+        map[scores[i].key] =
+            i > 0 && scores[i].points == scores[i - 1].points
+            ? map[scores[i - 1].key]!
+            : i + 1;
+      }
+      return map;
+    });
+    return ranks[racer.key] ?? 1;
   }
 
   /// Who has a lane after every round, first to last. In a small event that

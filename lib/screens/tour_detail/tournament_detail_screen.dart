@@ -719,11 +719,14 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
         }
         switch (visibleModes[index]) {
           case TournamentDetailScreenMode.about:
-            return AboutTourScreen(
-              onOpenTab: (mode) {
-                final index = visibleModes.indexOf(mode);
-                if (index >= 0) _handleTabSelection(index, visibleModes);
-              },
+            return TickerMode(
+              enabled: effectiveMode == TournamentDetailScreenMode.about,
+              child: AboutTourScreen(
+                onOpenTab: (mode) {
+                  final index = visibleModes.indexOf(mode);
+                  if (index >= 0) _handleTabSelection(index, visibleModes);
+                },
+              ),
             );
           case TournamentDetailScreenMode.games:
             // PageView keeps this tab mounted. Release card hydration, clocks

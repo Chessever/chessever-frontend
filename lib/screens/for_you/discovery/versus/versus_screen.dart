@@ -282,8 +282,7 @@ class _VersusPageState extends ConsumerState<_VersusPage> {
     }
   }
 
-  void _refreshPair(VersusPair pair) =>
-      ref.invalidate(versusResultProvider(pair));
+  void _refreshPair(VersusPair pair) => invalidateVersusResult(ref, pair);
 
   void _clearNarrowing() {
     HapticFeedbackService.selection();

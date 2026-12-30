@@ -72,7 +72,9 @@ class HeadToHeadEvent {
     Map<String, DateTime?> roundStarts = const {},
     bool Function(GamesTourModel game)? hides,
   }) : _starts = roundStarts,
-       _hides = hides ?? ((_) => false) {
+       _hides = hides ?? ((_) => false),
+       _games = {},
+       players = {} {
     for (final game in games) {
       for (final white in [true, false]) {
         final me = white ? game.whitePlayer : game.blackPlayer;
@@ -115,15 +117,78 @@ class HeadToHeadEvent {
     );
   }
 
+  HeadToHeadEvent._copy({
+    required this._starts,
+    required this._hides,
+    required this._games,
+    required this.players,
+    required Set<String> shared,
+    required this.custom,
+  }) {
+    _shared = shared;
+  }
+
   final Map<String, DateTime?> _starts;
   final bool Function(GamesTourModel game) _hides;
-  final Map<String, List<EventRound>> _games = {};
-  final Map<String, PlayerCard> players = {};
+  final Map<String, List<EventRound>> _games;
+  final Map<String, PlayerCard> players;
   late final Set<String> _shared;
 
   /// The event counts points its own way (three for a win), so 1, ½ and 0
   /// do not add up to its standings.
   late final bool custom;
+
+  /// Returns a lightweight view with only [updates] replaced, without
+  /// rebuilding the rest of a large event.
+  HeadToHeadEvent withUpdatedGames(Map<String, GamesTourModel> updates) {
+    if (updates.isEmpty) return this;
+    final touched = <String>{};
+    for (final game in updates.values) {
+      final whiteKey = eventPlayerKey(game.whitePlayer);
+      final blackKey = eventPlayerKey(game.blackPlayer);
+      if (whiteKey.isNotEmpty) touched.add(whiteKey);
+      if (blackKey.isNotEmpty) touched.add(blackKey);
+    }
+    if (touched.isEmpty) return this;
+    final nextGames = Map<String, List<EventRound>>.of(_games);
+    var changed = false;
+    for (final key in touched) {
+      final rounds = _games[key];
+      if (rounds == null) continue;
+      List<EventRound>? copied;
+      for (var i = 0; i < rounds.length; i++) {
+        final round = rounds[i];
+        final updated = updates[round.game.gameId];
+        if (updated == null) continue;
+        final nextHidden =
+            updated.effectiveGameStatus.isFinished && _hides(updated);
+        if (identical(updated, round.game) && nextHidden == round.hidden) {
+          continue;
+        }
+        copied ??= [...rounds];
+        copied[i] = EventRound(
+          game: updated,
+          meWhite: round.meWhite,
+          number: round.number,
+          startsAt: round.startsAt,
+          hidden: nextHidden,
+        );
+      }
+      if (copied != null) {
+        nextGames[key] = copied;
+        changed = true;
+      }
+    }
+    if (!changed) return this;
+    return HeadToHeadEvent._copy(
+      starts: _starts,
+      hides: _hides,
+      games: nextGames,
+      players: players,
+      shared: _shared,
+      custom: custom,
+    );
+  }
 
   List<EventRound> roundsOf(String key) => _games[key] ?? const [];
 
@@ -194,13 +259,14 @@ class HeadToHeadEvent {
       return aDay.compareTo(bDay);
     }
     String natural(EventRound round) => (round.game.roundSlug ?? '')
-        .replaceAllMapped(RegExp(r'\d+'), (m) => m[0]!.padLeft(4, '0'));
+        .replaceAllMapped(_digits, (m) => m[0]!.padLeft(4, '0'));
     final bySlug = natural(a).compareTo(natural(b));
     if (bySlug != 0) return bySlug;
     final byBoard = (a.game.boardNr ?? 9999).compareTo(b.game.boardNr ?? 9999);
     return byBoard != 0 ? byBoard : a.game.gameId.compareTo(b.game.gameId);
   }
 
+  static final _digits = RegExp(r'\d+');
   static final _round = RegExp(r'\bround[-_\s]*(\d+)\b', caseSensitive: false);
 
   static int? _roundNumber(String? slug) =>
@@ -231,20 +297,79 @@ class HeadToHeadHistory {
       for (final round in rounds)
         if (versusCountsGame(round.game)) round.game,
     ]);
+    DateTime dayOf(DateTime d) => DateTime.utc(d.year, d.month, d.day);
     final here = scoreOf(event);
-    final ids = {for (final round in event) round.game.gameId};
+    final excluded = {for (final round in event) round.game.gameId};
+    final gamesById = {for (final game in games) game.gameId};
+    // Match finished event rounds that were deduplicated in favor of an
+    // archive row so that row is never cited as "Last time...".
+    final unmatched = [
+      for (final round in event)
+        if (round.game.gameStatus.isFinished &&
+            !gamesById.contains(round.game.gameId))
+          round,
+    ];
+    if (unmatched.isNotEmpty) {
+      final archiveRows = [
+        for (final game in games)
+          if (game.source == GameSource.gamebase &&
+              game.gameStatus.isFinished &&
+              !excluded.contains(game.gameId))
+            game,
+      ];
+      var remaining = unmatched;
+      for (final near in [true, false]) {
+        remaining = remaining.where((round) {
+          final played = versusPlayedOn(round.game);
+          if (played == null) return false;
+          final day = dayOf(played);
+          final aWhite = pair.a.holds(round.game.whitePlayer);
+          final drawn = round.game.gameStatus == GameStatus.draw;
+          final aWon =
+              !drawn && (round.game.gameStatus == GameStatus.whiteWins) == aWhite;
+          final format = versusBroadcastFormat(round.game);
+          final at = archiveRows.indexWhere((row) {
+            final rowPlayed = row.lastMoveTime ?? versusPlayedOn(row);
+            if (rowPlayed == null) return false;
+            final rowAWhite = pair.a.holds(row.whitePlayer);
+            final rowDrawn = row.gameStatus == GameStatus.draw;
+            final rowAWon =
+                !rowDrawn &&
+                (row.gameStatus == GameStatus.whiteWins) == rowAWhite;
+            if (rowDrawn != drawn || rowAWon != aWon) return false;
+            if (rowAWhite != aWhite) return false;
+            final apart = dayOf(rowPlayed).difference(day).inDays.abs();
+            if (near) return apart <= 1;
+            if (apart > 14) return false;
+            final rowFormat = versusArchiveFormat(
+              timeControl: row.timeControl,
+              isOnline: row.isOnline,
+              event: row.sectionName,
+              canonicalEvent: row.tourSlug,
+              eco: row.eco,
+            );
+            return rowFormat == format;
+          });
+          if (at < 0) return true;
+          excluded.add(archiveRows.removeAt(at).gameId);
+          return false;
+        }).toList();
+      }
+    }
     final firstHere = [
       for (final round in event)
-        if (versusPlayedOn(round.game) case final day?) day,
+        if (versusPlayedOn(round.game) case final day?) dayOf(day),
     ].fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
     DateTime? since;
     ({DateTime day, double points})? last;
     for (final game in games) {
-      if (ids.contains(game.gameId) || !game.gameStatus.isFinished) continue;
+      if (excluded.contains(game.gameId) || !game.gameStatus.isFinished) {
+        continue;
+      }
       final day = versusPlayedOn(game);
       if (day == null) continue;
       if (since == null || day.isBefore(since)) since = day;
-      if (firstHere != null && !day.isBefore(firstHere)) continue;
+      if (firstHere != null && !dayOf(day).isBefore(firstHere)) continue;
       if (last == null || day.isAfter(last.day)) {
         final aWhite = pair.a.holds(game.whitePlayer);
         last = (

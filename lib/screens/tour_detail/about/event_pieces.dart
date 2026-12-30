@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
 import 'package:chessever2/screens/head_to_head/player_ground.dart';
@@ -25,18 +26,48 @@ double glide(double x) {
 
 double between(double a, double b, double t) => a + (b - a) * t;
 
+/// Fast matcher over [players]: O(1) lookup by FIDE id, falling back to
+/// [storedFavoriteFor] only for name-only favorites or players without an id.
+bool Function(PlayerCard player) favoritesMatcher(
+  List<FavoritePlayer> players,
+) {
+  if (players.isEmpty) return (_) => false;
+  final fideIds = <int>{};
+  final nameOnly = <FavoritePlayer>[];
+  for (final favorite in players) {
+    final parsed = int.tryParse(favorite.fideId?.trim() ?? '');
+    if (parsed != null && parsed > 0) {
+      fideIds.add(parsed);
+    } else {
+      nameOnly.add(favorite);
+    }
+  }
+  return (player) {
+    final id = player.fideId;
+    if (id != null && id > 0) {
+      if (fideIds.contains(id)) return true;
+      if (nameOnly.isEmpty) return false;
+      return storedFavoriteFor(
+            nameOnly,
+            fideId: '$id',
+            name: player.name,
+            countryCode: player.countryCode,
+          ) !=
+          null;
+    }
+    return storedFavoriteFor(
+          players,
+          name: player.name,
+          countryCode: player.countryCode,
+        ) !=
+        null;
+  };
+}
+
 /// Whether the reader follows a player.
 bool Function(PlayerCard player) watchFavorites(WidgetRef ref) {
   final players = ref.watch(favoritePlayersProviderNew).valueOrNull ?? const [];
-  if (players.isEmpty) return (_) => false;
-  return (player) =>
-      storedFavoriteFor(
-        players,
-        fideId: player.fideId?.toString(),
-        name: player.name,
-        countryCode: player.countryCode,
-      ) !=
-      null;
+  return favoritesMatcher(players);
 }
 
 /// A player's photo filling one piece of the page, their name at its foot.

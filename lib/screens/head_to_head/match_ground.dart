@@ -7,6 +7,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 /// A match on the players' own grounds. The line between them starts in the
@@ -138,7 +139,13 @@ class MatchGround extends StatelessWidget {
             child: _side(b, bGround, width - line, names, out == true),
           ),
           ClipPath(
-            clipper: _LeftOf(path),
+            clipper: _LeftOf(
+              path,
+              at: at,
+              count: results.length,
+              width: width,
+              height: height,
+            ),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -157,17 +164,20 @@ class MatchGround extends StatelessWidget {
             ),
           ),
           IgnorePointer(
-            child: CustomPaint(
-              painter: _LinePainter(
-                path: path,
-                color: context.colors.brand,
-                dotted: !started,
-                dots: [
-                  for (var i = 1; i <= shown; i++)
-                    (Offset(x(leads[i]), y(i)), results[i - 1] == .5),
-                ],
-                big: !roomy ? 4.0 : 6.5,
-                small: !roomy ? 2.6 : 4.6,
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: _LinePainter(
+                  path: path,
+                  at: at,
+                  color: context.colors.brand,
+                  dotted: !started,
+                  dots: [
+                    for (var i = 1; i <= shown; i++)
+                      (Offset(x(leads[i]), y(i)), results[i - 1] == .5),
+                  ],
+                  big: !roomy ? 4.0 : 6.5,
+                  small: !roomy ? 2.6 : 4.6,
+                ),
               ),
             ),
           ),
@@ -223,7 +233,9 @@ class MatchGround extends StatelessWidget {
               Positioned(
                 left: line - 10,
                 top: y(rows) - 10,
-                child: _Now(color: context.colors.brand),
+                child: RepaintBoundary(
+                  child: _Now(color: context.colors.brand),
+                ),
               ),
             _label(
               context,
@@ -443,9 +455,19 @@ class _NowState extends State<_Now> with SingleTickerProviderStateMixin {
 }
 
 class _LeftOf extends CustomClipper<Path> {
-  const _LeftOf(this.line);
+  const _LeftOf(
+    this.line, {
+    required this.at,
+    required this.count,
+    required this.width,
+    required this.height,
+  });
 
   final Path line;
+  final double at;
+  final int count;
+  final double width;
+  final double height;
 
   @override
   Path getClip(Size size) => Path.from(line)
@@ -454,12 +476,17 @@ class _LeftOf extends CustomClipper<Path> {
     ..close();
 
   @override
-  bool shouldReclip(_LeftOf old) => old.line != line;
+  bool shouldReclip(_LeftOf old) =>
+      old.at != at ||
+      old.count != count ||
+      old.width != width ||
+      old.height != height;
 }
 
 class _LinePainter extends CustomPainter {
   const _LinePainter({
     required this.path,
+    required this.at,
     required this.color,
     required this.dotted,
     required this.dots,
@@ -468,6 +495,7 @@ class _LinePainter extends CustomPainter {
   });
 
   final Path path;
+  final double at;
   final Color color;
   final bool dotted;
 
@@ -504,5 +532,11 @@ class _LinePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_LinePainter old) => true;
+  bool shouldRepaint(_LinePainter old) =>
+      old.at != at ||
+      old.color != color ||
+      old.dotted != dotted ||
+      old.big != big ||
+      old.small != small ||
+      !listEquals(old.dots, dots);
 }

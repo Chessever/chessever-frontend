@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
@@ -87,24 +89,97 @@ class EventPageData {
   bool get over => moment == EventMoment.after;
 }
 
-/// Changes with a pairing, a first move or a result, and not on every move.
-String _story(AsyncValue<List<Games>> state) {
-  final games = state.valueOrNull;
-  if (games == null) return state.hasError ? 'error' : 'loading';
-  final text = StringBuffer();
-  for (final game in games) {
-    text
-      ..write(game.id)
-      ..write(game.status)
-      ..write(game.lastMove?.isNotEmpty == true ? '+' : '-');
-    for (final player in game.players ?? const <Player>[]) {
-      text
-        ..write(player.fideId)
-        ..write(player.name)
-        ..write(player.customPoints);
+/// Whether two raw game rows carry the same About-tab story inputs (ignoring
+/// move-only and clock-only ticks).
+bool _sameStoryInputs(Games a, Games b) {
+  if (identical(a, b)) return true;
+  if (a.id != b.id ||
+      a.roundId != b.roundId ||
+      a.roundSlug != b.roundSlug ||
+      a.boardNr != b.boardNr ||
+      a.status != b.status ||
+      (a.lastMove?.isNotEmpty == true) != (b.lastMove?.isNotEmpty == true)) {
+    return false;
+  }
+  final pa = a.players ?? const <Player>[];
+  final pb = b.players ?? const <Player>[];
+  if (pa.length != pb.length) return false;
+  for (var i = 0; i < pa.length; i++) {
+    if (pa[i].fideId != pb[i].fideId ||
+        pa[i].name != pb[i].name ||
+        pa[i].customPoints != pb[i].customPoints) {
+      return false;
     }
   }
-  return text.toString();
+  return true;
+}
+
+/// Incrementally caches `(Games, GamesTourModel)` per `gameId` so a single
+/// finished game does not re-parse 1,900 rows synchronously.
+final _aboutTourGamesProvider = StateNotifierProvider.autoDispose
+    .family<_AboutTourGamesNotifier, AsyncValue<List<GamesTourModel>>, String>(
+      (ref, tourId) => _AboutTourGamesNotifier(ref: ref, tourId: tourId),
+    );
+
+class _AboutTourGamesNotifier
+    extends StateNotifier<AsyncValue<List<GamesTourModel>>> {
+  _AboutTourGamesNotifier({required Ref ref, required String tourId})
+    : super(const AsyncValue.loading()) {
+    ref.listen<AsyncValue<List<Games>>>(
+      completeGamesTourProvider(tourId),
+      (_, next) => _apply(next),
+      fireImmediately: true,
+    );
+  }
+
+  final Map<String, (Games, GamesTourModel)> _cache = {};
+
+  void _apply(AsyncValue<List<Games>> next) {
+    if (!mounted) return;
+    final games = next.valueOrNull;
+    if (games == null) {
+      if (next.hasError && !state.hasValue) {
+        state = AsyncValue.error(
+          next.error!,
+          next.stackTrace ?? StackTrace.current,
+        );
+      }
+      return;
+    }
+    final current = state.valueOrNull;
+    var changed = current == null;
+    final models = <GamesTourModel>[];
+    final nextCache = <String, (Games, GamesTourModel)>{};
+    for (final game in games) {
+      final cached = _cache[game.id];
+      final GamesTourModel model;
+      if (cached != null && _sameStoryInputs(cached.$1, game)) {
+        model = cached.$2;
+      } else {
+        try {
+          model = GamesTourModel.fromGameIndex(game);
+        } catch (_) {
+          // A pairing without its two players yet.
+          continue;
+        }
+        changed = true;
+      }
+      nextCache[game.id] = (game, model);
+      models.add(model);
+    }
+    if (!changed && current != null) {
+      changed = current.length != models.length;
+      for (var i = 0; !changed && i < models.length; i++) {
+        changed = !identical(current[i], models[i]);
+      }
+    }
+    _cache
+      ..clear()
+      ..addAll(nextCache);
+    if (changed) {
+      state = AsyncValue.data(List<GamesTourModel>.unmodifiable(models));
+    }
+  }
 }
 
 /// The games of the tours in a joined key, read once for everything here that
@@ -113,19 +188,14 @@ final _gamesProvider = Provider.autoDispose
     .family<List<GamesTourModel>?, String>((ref, key) {
       final rows = <String, GamesTourModel>{};
       for (final id in key.split(',')) {
-        ref.watch(completeGamesTourProvider(id).select(_story));
-        final state = ref.read(completeGamesTourProvider(id));
+        final state = ref.watch(_aboutTourGamesProvider(id));
         final games = state.valueOrNull;
         if (games == null) {
           if (state.hasError) continue;
           return null;
         }
         for (final game in games) {
-          try {
-            rows[game.id] = GamesTourModel.fromGameIndex(game);
-          } catch (_) {
-            // A pairing without its two players yet.
-          }
+          rows[game.gameId] = game;
         }
       }
       return rows.values.toList();
@@ -340,6 +410,59 @@ PlayerCard _cardOf(TournamentPlayer player) => PlayerCard(
   fideId: player.fideId,
 );
 
+/// Evaluates whether the event should display "Players" instead of "Standings"
+/// directly from raw [Games] rows (zero `GamesTourModel` parsing).
+bool _onlyPlayersFromRawGames(
+  AsyncValue<List<Games>> state, {
+  required Map<String, DateTime?> roundStarts,
+  required bool knockout,
+  required bool usesExternalStandings,
+  required int listed,
+  required String? format,
+  required bool hasBefore,
+}) {
+  final games = state.valueOrNull;
+  if (games == null) return hasBefore;
+  final steps = EventSteps.ofRawRounds(
+    roundStarts: roundStarts,
+    games: [for (final g in games) (roundId: g.roundId, roundSlug: g.roundSlug)],
+    format: format,
+  );
+  final byStep = <int, List<Games>>{};
+  for (final game in games) {
+    final step = steps.ofRoundId(game.roundId);
+    if (step != null) (byStep[step] ??= []).add(game);
+  }
+  bool begun(Games game) =>
+      GameStatus.fromString(game.status).isFinished ||
+      (game.lastMove?.isNotEmpty == true);
+  final started = [
+    for (final entry in byStep.entries)
+      if (entry.value.any(begun)) entry.key,
+  ];
+  final int reached = started.isEmpty ? 0 : started.reduce(math.max);
+  if (reached == 0) return hasBefore || games.isNotEmpty;
+  if (knockout || usesExternalStandings) return false;
+  final playerRounds = <String, Set<int>>{};
+  final maxStep = math.max(1, reached);
+  for (final game in games) {
+    final step = steps.ofRoundId(game.roundId);
+    if (step == null || step > steps.total || step > maxStep) continue;
+    for (final player in game.players ?? const <Player>[]) {
+      final key = player.fideId > 0
+          ? '${player.fideId}'
+          : player.name.trim().toLowerCase();
+      if (key.isNotEmpty) (playerRounds[key] ??= {}).add(step);
+    }
+  }
+  return !coversWholeEventFromPlayerRounds(
+    playerRounds: playerRounds,
+    reached: reached,
+    listed: listed,
+    format: format,
+  );
+}
+
 /// Whether the event's table is a list of players and not standings yet:
 /// before the first result, and for as long as ChessEver has only some of
 /// the games and no official table.
@@ -356,10 +479,6 @@ final standingsAreOnlyPlayersProvider = Provider.autoDispose<bool>((ref) {
   );
   final tour = tours?.where((model) => model.tour.id == id).firstOrNull?.tour;
   if (tour == null || isVirtualGamebaseId(tour.id)) return false;
-  if (tour.players.any((player) => (player.score ?? 0) > 0) &&
-      tour.usesExternalStandings) {
-    return false;
-  }
   final (:knockout, :team) = ref.watch(
     knockoutTournamentStateProvider(
       tour.id,
@@ -372,23 +491,38 @@ final standingsAreOnlyPlayersProvider = Provider.autoDispose<bool>((ref) {
     tourId: tour.id,
     tourName: tour.name,
   );
-  final games = ref.watch(
-    _gamesProvider([for (final model in related) model.tour.id].join(',')),
-  );
-  if (games == null) return before != null;
-  final steps = EventSteps.of(
-    rounds: const [],
-    games: games,
-    format: tour.info.format,
-  );
-  final progress = EventProgress.of(steps, games, now: DateTime.now());
-  if (progress.reached == 0) return before != null || games.isNotEmpty;
-  if (knockout || tour.usesExternalStandings) return false;
-  return !coversWholeEvent(
-    steps: steps,
-    games: games,
-    reached: progress.reached,
-    listed: related.fold(0, (sum, model) => sum + model.tour.players.length),
-    format: tour.info.format,
+  if (tour.players.any((player) => (player.score ?? 0) > 0) &&
+      (tour.usesExternalStandings || knockout || related.length > 1)) {
+    return false;
+  }
+  // Do not eagerly hydrate sibling board-pagination tours while on Games.
+  if (related.length > 1) {
+    return ref.watch(
+      completeGamesTourProvider(tour.id).select((state) {
+        final games = state.valueOrNull;
+        if (games == null) return before != null;
+        final anyStarted = games.any(
+          (g) =>
+              GameStatus.fromString(g.status).isFinished ||
+              (g.lastMove?.isNotEmpty == true),
+        );
+        if (anyStarted) return false;
+        return before != null || games.isNotEmpty;
+      }),
+    );
+  }
+  final roundStarts = ref.watch(eventRoundStartsProvider(tour.id));
+  return ref.watch(
+    completeGamesTourProvider(tour.id).select(
+      (state) => _onlyPlayersFromRawGames(
+        state,
+        roundStarts: roundStarts,
+        knockout: knockout,
+        usesExternalStandings: tour.usesExternalStandings,
+        listed: tour.players.length,
+        format: tour.info.format,
+        hasBefore: before != null,
+      ),
+    ),
   );
 });

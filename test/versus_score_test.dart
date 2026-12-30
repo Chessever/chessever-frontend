@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_provider.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_event.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -30,9 +31,13 @@ GamesTourModel _game(
   String? lastMove = 'b8c6',
   String? timeControl = 'standard',
   DateTime? day,
+  DateTime? dateStart,
+  GameSource source = GameSource.supabase,
 }) => GamesTourModel(
   gameId: id,
   gameDay: day,
+  dateStart: dateStart,
+  source: source,
   whitePlayer: white,
   blackPlayer: black,
   whiteTimeDisplay: '',
@@ -153,6 +158,138 @@ void main() {
     expect(versusPoints(0.5), '0.5');
     expect(versusPoints(3), '3');
     expect(versusPoints(5.5), '5.5');
+  });
+
+  test('same-day blitz games and recent out-of-order events are kept', () {
+    VersusArchiveGame archived(
+      String id,
+      String date,
+      String outcome, {
+      String tc = 'BLITZ',
+    }) => VersusArchiveGame.fromRow({
+      'id': id,
+      'date': date,
+      'event': tc == 'BLITZ' ? 'World Blitz' : 'Open',
+      'timeControl': tc,
+      'white': 'Carlsen, Magnus',
+      'black': 'Caruana, Fabiano',
+      'whiteFideId': '1503014',
+      'blackFideId': '2020009',
+      'result': outcome == 'win' ? 'W' : outcome == 'draw' ? 'D' : 'L',
+      'outcome': outcome,
+      'color': 'white',
+    })!;
+
+    final archive = [
+      archived('a1', '2026-12-30', 'win'),
+      archived('a-other-event', '2026-12-28', 'loss', tc: 'STANDARD'),
+    ];
+    final broadcasts = [
+      // Same game as a1 (consumed by pass 1).
+      _game(
+        'b1',
+        white: carlsen,
+        black: caruana,
+        status: GameStatus.whiteWins,
+        timeControl: 'blitz',
+        day: DateTime.utc(2026, 12, 30),
+      ),
+      // Later same-day blitz games must NOT be dropped by day.isAfter(newest).
+      _game(
+        'b2',
+        white: carlsen,
+        black: caruana,
+        status: GameStatus.draw,
+        timeControl: 'blitz',
+        day: DateTime.utc(2026, 12, 30),
+      ),
+      _game(
+        'b3',
+        white: carlsen,
+        black: caruana,
+        status: GameStatus.blackWins,
+        timeControl: 'blitz',
+        day: DateTime.utc(2026, 12, 30),
+      ),
+      // Out-of-order recent event within 14 days must be preserved.
+      _game(
+        'b-prev',
+        white: carlsen,
+        black: caruana,
+        status: GameStatus.whiteWins,
+        timeControl: 'rapid',
+        day: DateTime.utc(2026, 12, 26),
+      ),
+    ];
+    final fresh = versusGamesNotInArchive(pair, archive, broadcasts);
+    expect(fresh.map((g) => g.gameId), ['b2', 'b3', 'b-prev']);
+  });
+
+  test('versusPlayedOn keeps multi-month league dates and drops replays', () {
+    final league = _game(
+      'league',
+      white: carlsen,
+      black: caruana,
+      status: GameStatus.draw,
+      dateStart: DateTime.utc(2026, 1, 1),
+      day: DateTime.utc(2026, 5, 1),
+    );
+    expect(versusPlayedOn(league), DateTime.utc(2026, 5, 1));
+
+    final replayedOld = _game(
+      'old-replay',
+      white: carlsen,
+      black: caruana,
+      status: GameStatus.draw,
+      dateStart: DateTime.utc(2026, 5, 1),
+      day: DateTime.utc(2026, 2, 1),
+    );
+    expect(versusPlayedOn(replayedOld), isNull);
+
+    final farAfter = _game(
+      'far-after',
+      white: carlsen,
+      black: caruana,
+      status: GameStatus.draw,
+      dateStart: DateTime.utc(2025, 1, 1),
+      day: DateTime.utc(2026, 5, 1),
+    );
+    expect(versusPlayedOn(farAfter), isNull);
+  });
+
+  test('HeadToHeadHistory never cites the on-screen archived game as last', () {
+    final onScreen = _game(
+      'sup-1',
+      white: carlsen,
+      black: caruana,
+      status: GameStatus.whiteWins,
+      day: DateTime.utc(2025, 5, 30, 17),
+    );
+    final archivedSame = _game(
+      'gb-1',
+      white: carlsen,
+      black: caruana,
+      status: GameStatus.whiteWins,
+      day: DateTime.utc(2025, 5, 30),
+      source: GameSource.gamebase,
+    );
+    final archivedPrior = _game(
+      'gb-0',
+      white: caruana,
+      black: carlsen,
+      status: GameStatus.whiteWins,
+      day: DateTime.utc(2024, 11, 10),
+      source: GameSource.gamebase,
+    );
+    final history = HeadToHeadHistory.of(
+      pair,
+      score: VersusScore.of(pair, [archivedSame, archivedPrior]),
+      games: [archivedSame, archivedPrior],
+      event: [EventRound(game: onScreen, meWhite: true)],
+      shown: const [],
+    );
+    expect(history.last?.day, DateTime.utc(2024, 11, 10));
+    expect(history.last?.points, 0);
   });
 }
 

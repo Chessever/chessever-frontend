@@ -569,51 +569,100 @@ class _StandingsIdentities {
   }
 }
 
+const int _maxCachedFideEloEntries = 2000;
+
+/// Per-client session cache for FIDE K-factor lookups so live rounds do not
+/// re-query `chess_players` for every player on every finished game, while
+/// keeping separate clients (including tests) isolated.
+final _fideEloCacheByClient = Expando<Map<int, _FideEloRow?>>(
+  '_standingsFideEloCache',
+);
+
+Map<int, _FideEloRow?> _fideEloCacheFor(SupabaseClient supabase) {
+  final existing = _fideEloCacheByClient[supabase];
+  if (existing != null) return existing;
+  final created = <int, _FideEloRow?>{};
+  _fideEloCacheByClient[supabase] = created;
+  return created;
+}
+
 Future<Map<int, _FideEloRow>> _fetchFideEloBatch(
   SupabaseClient supabase,
   List<int> fideIds,
 ) async {
   if (fideIds.isEmpty) return const {};
 
+  final cache = _fideEloCacheFor(supabase);
+  final result = <int, _FideEloRow>{};
+  final missing = <int>[];
+  final seen = <int>{};
+  for (final id in fideIds) {
+    if (!seen.add(id)) continue;
+    if (cache.containsKey(id)) {
+      final hit = cache[id];
+      if (hit != null) result[id] = hit;
+    } else {
+      missing.add(id);
+    }
+  }
+  if (missing.isEmpty) return result;
+
   // One giant `in.(…)` request is a known failure mode on release/AOT builds:
   // long URLs can stall the HTTP client with no error, which left the Standings
   // tab on its skeleton forever (debug often "worked" because of different
   // timing and smaller warm caches). Chunk + timeout so standings always settle.
   try {
-    return await _fetchFideEloBatchChunked(
+    final fetched = await _fetchFideEloBatchChunked(
       supabase,
-      fideIds,
+      missing,
+      cache,
     ).timeout(kStandingsFideEloFetchTimeout);
+    result.addAll(fetched);
+    return result;
   } catch (e) {
     debugPrint('Error fetching FIDE Elo batch: $e');
-    return const {};
+    return result;
   }
 }
 
 Future<Map<int, _FideEloRow>> _fetchFideEloBatchChunked(
   SupabaseClient supabase,
   List<int> fideIds,
+  Map<int, _FideEloRow?> cache,
 ) async {
   final map = <int, _FideEloRow>{};
-  final unique = fideIds.toSet().toList(growable: false);
 
-  for (var i = 0; i < unique.length; i += kStandingsFideEloInFilterChunkSize) {
-    final end = math.min(i + kStandingsFideEloInFilterChunkSize, unique.length);
-    final chunk = unique.sublist(i, end);
+  for (var i = 0; i < fideIds.length; i += kStandingsFideEloInFilterChunkSize) {
+    final end = math.min(i + kStandingsFideEloInFilterChunkSize, fideIds.length);
+    final chunk = fideIds.sublist(i, end);
     final rows = await supabase
         .from('chess_players')
         .select('fideid, k, rapid_k, blitz_k')
         .inFilter('fideid', chunk);
 
+    final found = <int>{};
     for (final row in rows as List) {
       final raw = Map<String, dynamic>.from(row as Map);
       final id = _readJsonInt(raw['fideid']);
       if (id == null || id <= 0) continue;
-      map[id] = _FideEloRow(
+      final elo = _FideEloRow(
         standardK: _readJsonInt(raw['k']),
         rapidK: _readJsonInt(raw['rapid_k']),
         blitzK: _readJsonInt(raw['blitz_k']),
       );
+      found.add(id);
+      map[id] = elo;
+      cache.remove(id);
+      cache[id] = elo;
+    }
+    for (final id in chunk) {
+      if (!found.contains(id)) {
+        cache.remove(id);
+        cache[id] = null;
+      }
+    }
+    while (cache.length > _maxCachedFideEloEntries) {
+      cache.remove(cache.keys.first);
     }
   }
 

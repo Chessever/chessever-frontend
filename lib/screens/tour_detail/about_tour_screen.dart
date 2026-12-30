@@ -4,6 +4,13 @@ import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
 import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
+import 'package:chessever2/screens/tour_detail/about/event_story.dart'
+    show EventMoment;
+import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart'
+    show combinedRoundsKey, combinedRoundsProvider;
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
+import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart'
+    show standingsToursFor;
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -56,6 +63,7 @@ class AboutTourScreen extends ConsumerStatefulWidget {
 class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
     with AutomaticKeepAliveClientMixin {
   EventPageData? _shown;
+  String? _keptRoundsKey;
 
   @override
   bool get wantKeepAlive => true;
@@ -68,12 +76,48 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
         (state) => state.valueOrNull?.aboutTourModel,
       ),
     );
-    if (_shown?.tour?.id != tour?.id) _shown = null;
+    final spoilers = tour == null || tour.id.isEmpty
+        ? null
+        : ref.watch(eventNoSpoilersProvider(tour.id));
+    if (_shown?.tour?.id != tour?.id) {
+      _shown = null;
+      _keptRoundsKey = null;
+    }
+    // Never flash stale unhidden standings/results while No Spoilers is on
+    // or still loading after switching back to About.
+    final staleUnhidden =
+        _shown != null &&
+        !_shown!.hidden &&
+        !_shown!.plain &&
+        _shown!.moment != EventMoment.soon &&
+        _shown!.moment != EventMoment.before &&
+        (spoilers?.isLoading == true || spoilers?.enabled == true);
+    if (staleUnhidden) _shown = null;
     // Behind another tab the page keeps what it last showed, and follows the
     // event again once it is in front.
     if (ref.watch(selectedTourModeProvider) ==
         TournamentDetailScreenMode.about) {
+      final tours = ref.watch(
+        tourDetailScreenProvider.select((state) => state.valueOrNull?.tours),
+      );
+      if (tour != null && tours != null) {
+        final related = standingsToursFor(
+          tours,
+          tourId: tour.id,
+          tourName: tour.name,
+        );
+        if (related.isNotEmpty) {
+          _keptRoundsKey = combinedRoundsKey([
+            for (final model in related) model.tour.id,
+          ]);
+        }
+      }
       _shown = ref.watch(eventPageProvider) ?? _shown;
+    }
+    // Keep combinedRoundsProvider alive for the lifetime of this event route
+    // so Games <-> About tab switches never re-fetch rounds.
+    if (_keptRoundsKey case final key?) {
+      ref.listen(combinedRoundsProvider(key), (_, _) {});
     }
     final data = _shown;
     final Widget page;

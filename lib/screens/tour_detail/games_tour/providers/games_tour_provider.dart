@@ -16,6 +16,8 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart'
     show liveCatchUpProvider;
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event.dart';
+import 'package:chessever2/screens/standings/standings_builder.dart'
+    show standingsGamesSignature;
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_game_snapshot_provider.dart';
@@ -144,7 +146,10 @@ final completeGamesTourProvider = Provider.autoDispose
 /// future, so a loading/error state cannot become a table of partial totals.
 final completeGamesTourFutureProvider = FutureProvider.autoDispose
     .family<List<Games>, String>((ref, tourId) {
-      final complete = ref.watch(completeGamesTourProvider(tourId));
+      ref.watch(
+        completeGamesTourProvider(tourId).select(standingsGamesSignature),
+      );
+      final complete = ref.read(completeGamesTourProvider(tourId));
       if (complete.hasValue) return complete.requireValue;
       if (complete.hasError) {
         Error.throwWithStackTrace(complete.error!, complete.stackTrace!);
@@ -540,10 +545,13 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     _refreshLoopActive = true;
     final generation = ++_refreshGeneration;
 
-    // Games has visible-card streams already. Aggregate views need results for
-    // every board, including sibling stages and boards outside the viewport.
-    if (ref.read(selectedTourModeProvider) !=
-        TournamentDetailScreenMode.games) {
+    // Games has visible-card streams already, and About only needs the slow
+    // safety-net poll so a 200-player Blitz round does not stream move-level
+    // Postgres changes to clients watching the race picture. Aggregate tabs
+    // keep the channel for instant result updates across every board.
+    final mode = ref.read(selectedTourModeProvider);
+    if (mode != TournamentDetailScreenMode.games &&
+        mode != TournamentDetailScreenMode.about) {
       _standingsSubscription = ref
           .read(gameRepositoryProvider)
           .watchTourStandingsChanges(tourId)

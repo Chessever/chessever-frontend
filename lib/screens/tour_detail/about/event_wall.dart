@@ -7,6 +7,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/services/fide_photo_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -136,14 +137,41 @@ class _CrowdState extends ConsumerState<_Crowd> {
   /// Players whose photo has arrived, in the order they are drawn.
   final _here = <(WallPlayer, ImageProvider)>[];
   var _next = 0;
-  final _waiting = <WallPlayer>{};
+  final _active = <WallPlayer, (ImageStream, ImageStreamListener)>{};
   var _wanted = 0;
   var _asked = false;
 
   static const _atOnce = 6;
 
   /// How far down the list photos are looked for.
-  static const _reach = 90;
+  static const _reach = 60;
+
+  @override
+  void didUpdateWidget(_Crowd old) {
+    super.didUpdateWidget(old);
+    final oldKeys = [for (final p in old.players) p.key];
+    final newKeys = [for (final p in widget.players) p.key];
+    if (!listEquals(oldKeys, newKeys)) {
+      _cancelActive();
+      _here.clear();
+      _next = 0;
+      _wanted = 0;
+      _asked = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelActive();
+    super.dispose();
+  }
+
+  void _cancelActive() {
+    for (final (stream, listener) in _active.values) {
+      stream.removeListener(listener);
+    }
+    _active.clear();
+  }
 
   void _want(int cells) {
     if (cells == _wanted) return;
@@ -154,22 +182,22 @@ class _CrowdState extends ConsumerState<_Crowd> {
   void _fill() {
     final last = math.min(widget.players.length, _reach);
     while (mounted &&
-        _waiting.length < _atOnce &&
-        _here.length + _waiting.length < _wanted &&
+        _active.length < _atOnce &&
+        _here.length + _active.length < _wanted &&
         _next < last) {
       final player = widget.players[_next++];
       final id = player.card.fideId;
       if (id == null || id <= 0) continue;
-      _waiting.add(player);
-      final photo = ResizeImage(
-        CachedNetworkImageProvider(ref.read(storedPhotoUrlProvider(id))),
-        width: 150,
-      );
+      if (FidePhotoService.isConfirmedAbsent('$id')) continue;
+      final String url =
+          FidePhotoService.cachedPhotoUrl('$id') ??
+          ref.read(storedPhotoUrlProvider(id));
+      final photo = ResizeImage(CachedNetworkImageProvider(url), width: 150);
       _load(player, photo);
     }
     // Everybody was asked for and there are fewer photos than places: the
     // ones there are share the room.
-    if (mounted && !_asked && _next >= last && _waiting.isEmpty) {
+    if (mounted && !_asked && _next >= last && _active.isEmpty) {
       setState(() => _asked = true);
     }
   }
@@ -178,8 +206,9 @@ class _CrowdState extends ConsumerState<_Crowd> {
     final stream = photo.resolve(ImageConfiguration.empty);
     late final ImageStreamListener listener;
     void done(bool arrived) {
-      if (!_waiting.remove(player)) return;
-      stream.removeListener(listener);
+      final entry = _active.remove(player);
+      if (entry == null) return;
+      entry.$1.removeListener(entry.$2);
       if (!mounted) return;
       if (arrived) setState(() => _here.add((player, photo)));
       _fill();
@@ -189,6 +218,7 @@ class _CrowdState extends ConsumerState<_Crowd> {
       info.dispose();
       done(true);
     }, onError: (_, _) => done(false));
+    _active[player] = (stream, listener);
     stream.addListener(listener);
   }
 

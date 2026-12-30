@@ -520,6 +520,101 @@ void main() {
     expect(race('4').byRound, isFalse);
   });
 
+  test('live round keeps byRound when standings lag behind or lead games', () {
+    final liveGames = [
+      _game('r1-1', 1, 2, round: 'round-1', result: GameStatus.whiteWins),
+      _game('r1-2', 3, 4, round: 'round-1', result: GameStatus.draw),
+      // Round 2 in progress: game 1 finished, game 2 still playing.
+      _game('r2-1', 1, 3, round: 'round-2', result: GameStatus.whiteWins),
+      _game('r2-2', 2, 4, round: 'round-2', result: GameStatus.ongoing),
+    ];
+    final event = HeadToHeadEvent(liveGames);
+    final steps = EventSteps.of(rounds: const [], games: liveGames);
+    final progress = EventProgress.of(steps, liveGames, now: DateTime(2026));
+    expect(progress.playing, isTrue);
+
+    EventRace buildRace(List<(int, String)> totals) => EventRace.of(
+      event: event,
+      steps: steps,
+      progress: progress,
+      standings: [
+        for (final (id, total) in totals)
+          PlayerStandingModel(
+            countryCode: '',
+            name: 'Player $id',
+            fideId: id,
+            score: 2400,
+            scoreChange: 0,
+            matchScore: '$total / 2',
+          ),
+      ],
+    );
+
+    // Scenario B: player 1's table row still lags at round 1 (1 instead of 2)
+    // while player 3 already shows 0.5 and 2/4 are still playing.
+    expect(
+      buildRace([(1, '1'), (3, '0.5'), (4, '0.5'), (2, '0')]).byRound,
+      isTrue,
+    );
+    // Scenario C: player 2's table row is half a point ahead of unfinished r2-2.
+    expect(
+      buildRace([(1, '2'), (2, '0.5'), (3, '0.5'), (4, '0.5')]).byRound,
+      isTrue,
+    );
+    // Genuinely bogus table total still disables byRound.
+    expect(
+      buildRace([(1, '5'), (3, '0.5'), (4, '0.5'), (2, '0')]).byRound,
+      isFalse,
+    );
+  });
+
+  test('FIDE K-factor lookups are cached per SupabaseClient', () async {
+    var requestsA = 0;
+    var requestsB = 0;
+    SupabaseClient makeClient(void Function() onHit) => SupabaseClient(
+      'https://example.test',
+      'placeholder',
+      httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/chess_players')) onHit();
+        return http.Response(
+          jsonEncode([
+            {'fideid': 1, 'k': 10, 'rapid_k': 20, 'blitz_k': 20},
+            {'fideid': 2, 'k': 10, 'rapid_k': 20, 'blitz_k': 20},
+          ]),
+          200,
+          request: request,
+          headers: {'content-type': 'application/json'},
+        );
+      }),
+    );
+    final clientA = makeClient(() => requestsA++);
+    final clientB = makeClient(() => requestsB++);
+    addTearDown(() async {
+      await clientA.dispose();
+      await clientB.dispose();
+    });
+    final games = [
+      _game('r1', 1, 2, round: 'round-1', result: GameStatus.whiteWins),
+    ];
+    await buildStandingsFromData(
+      supabase: clientA,
+      tournamentPlayers: const [],
+      gamesTourModels: games,
+    );
+    await buildStandingsFromData(
+      supabase: clientA,
+      tournamentPlayers: const [],
+      gamesTourModels: games,
+    );
+    await buildStandingsFromData(
+      supabase: clientB,
+      tournamentPlayers: const [],
+      gamesTourModels: games,
+    );
+    expect(requestsA, 1);
+    expect(requestsB, 1);
+  });
+
   test('the standings signature follows the section clock and label', () {
     Map<String, dynamic> row({String? tc, String? fideTc, String? name}) => {
       'id': 'g',

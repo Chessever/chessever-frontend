@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:chessever2/screens/head_to_head/head_to_head_event.dart'
     show eventPlayerKey, pointsText;
@@ -55,9 +56,10 @@ class RaceGround extends StatelessWidget {
     final here = lanes[from];
     final there = lanes[to];
     final cast = way == 0 ? here : {...here, ...there}.toList();
+    final castKeys = {for (final racer in cast) racer.key};
     final others = [
       for (final racer in race.racers)
-        if (!cast.contains(racer)) racer,
+        if (!castKeys.contains(racer.key)) racer,
     ];
     final crowd = race.racers.length == here.length
         ? 0.0
@@ -140,8 +142,8 @@ class RaceGround extends StatelessWidget {
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: onCrowd,
-                  child: CustomPaint(
-                    painter: _CrowdPainter(
+                  child: RepaintBoundary(
+                    child: _CrowdCanvas(
                       count: race.racers.length - here.length,
                       ground: context.colors.background,
                       race: race,
@@ -307,7 +309,7 @@ class _Lane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final ground = watchGround(ref, racer.card);
+    final ground = watchGround(ref, racer.card, whole: false);
     return Semantics(
       button: true,
       label: '$name, $points points',
@@ -481,9 +483,27 @@ class _Lane extends ConsumerWidget {
   }
 }
 
-/// Everyone without a lane, stacked over their points.
-class _CrowdPainter extends CustomPainter {
-  const _CrowdPainter({
+/// Precomputed slot index for one crowd dot at two adjacent rounds.
+class _CrowdDot {
+  const _CrowdDot({
+    required this.fromPoints,
+    required this.fromSlot,
+    required this.toPoints,
+    required this.toSlot,
+    required this.loved,
+  });
+
+  final double fromPoints;
+  final int fromSlot;
+  final double toPoints;
+  final int toSlot;
+  final bool loved;
+}
+
+/// Everyone without a lane, stacked over their points. Reuses slot metadata,
+/// point buffers, and [TextPainter] instances across animation frames.
+class _CrowdCanvas extends StatefulWidget {
+  const _CrowdCanvas({
     required this.count,
     required this.ground,
     required this.race,
@@ -501,13 +521,171 @@ class _CrowdPainter extends CustomPainter {
   });
 
   final int count;
-
-  /// Covers a lane on its way in or out under this one.
   final Color ground;
   final EventRace race;
   final List<EventRacer> others;
   final int from;
   final int to;
+  final double e;
+  final double Function(double points) x;
+  final double gap;
+  final double start;
+  final Color ink;
+  final Color heart;
+  final Set<String> lovedKeys;
+  final TextStyle style;
+
+  @override
+  State<_CrowdCanvas> createState() => _CrowdCanvasState();
+}
+
+class _CrowdCanvasState extends State<_CrowdCanvas> {
+  List<_CrowdDot> _dots = const [];
+  EventRace? _dotsRace;
+  int? _dotsFrom;
+  int? _dotsTo;
+  int? _dotsOthersLen;
+  Set<String>? _dotsLoved;
+
+  final List<Offset> _normalBuffer = [];
+  final List<Offset> _lovedBuffer = [];
+
+  TextPainter? _morePainter;
+  int? _moreCount;
+  TextStyle? _moreStyle;
+
+  TextPainter? _behindPainter;
+  int? _behindCount;
+  TextStyle? _behindStyle;
+
+  void _ensureDots() {
+    if (identical(_dotsRace, widget.race) &&
+        _dotsFrom == widget.from &&
+        _dotsTo == widget.to &&
+        _dotsOthersLen == widget.others.length &&
+        identical(_dotsLoved, widget.lovedKeys)) {
+      return;
+    }
+    _dotsRace = widget.race;
+    _dotsFrom = widget.from;
+    _dotsTo = widget.to;
+    _dotsOthersLen = widget.others.length;
+    _dotsLoved = widget.lovedKeys;
+    final fromCounts = <double, int>{};
+    final toCounts = <double, int>{};
+    _dots = [
+      for (final racer in widget.others)
+        () {
+          final fp = widget.race.pointsAt(racer, widget.from);
+          final fs = fromCounts[fp] = (fromCounts[fp] ?? -1) + 1;
+          final tp = widget.from == widget.to
+              ? fp
+              : widget.race.pointsAt(racer, widget.to);
+          final ts = widget.from == widget.to
+              ? fs
+              : (toCounts[tp] = (toCounts[tp] ?? -1) + 1);
+          return _CrowdDot(
+            fromPoints: fp,
+            fromSlot: fs,
+            toPoints: tp,
+            toSlot: ts,
+            loved: widget.lovedKeys.contains(racer.key),
+          );
+        }(),
+    ];
+  }
+
+  TextPainter _getMorePainter() {
+    if (_morePainter == null ||
+        _moreCount != widget.count ||
+        _moreStyle != widget.style) {
+      _morePainter?.dispose();
+      _moreCount = widget.count;
+      _moreStyle = widget.style;
+      _morePainter = TextPainter(
+        text: TextSpan(
+          text: '${widget.count} more players',
+          style: widget.style,
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+    }
+    return _morePainter!;
+  }
+
+  TextPainter _getBehindPainter(int behind) {
+    if (_behindPainter == null ||
+        _behindCount != behind ||
+        _behindStyle != widget.style) {
+      _behindPainter?.dispose();
+      _behindCount = behind;
+      _behindStyle = widget.style;
+      _behindPainter = TextPainter(
+        text: TextSpan(text: '$behind further back', style: widget.style),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+    }
+    return _behindPainter!;
+  }
+
+  @override
+  void dispose() {
+    _morePainter?.dispose();
+    _behindPainter?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _ensureDots();
+    final morePainter = _getMorePainter();
+    return CustomPaint(
+      painter: _CrowdPainter(
+        count: widget.count,
+        ground: widget.ground,
+        dots: _dots,
+        from: widget.from,
+        e: widget.e,
+        x: widget.x,
+        gap: widget.gap,
+        start: widget.start,
+        ink: widget.ink,
+        heart: widget.heart,
+        morePainter: morePainter,
+        behindPainterFor: _getBehindPainter,
+        normalBuffer: _normalBuffer,
+        lovedBuffer: _lovedBuffer,
+      ),
+    );
+  }
+}
+
+class _CrowdPainter extends CustomPainter {
+  const _CrowdPainter({
+    required this.count,
+    required this.ground,
+    required this.dots,
+    required this.from,
+    required this.e,
+    required this.x,
+    required this.gap,
+    required this.start,
+    required this.ink,
+    required this.heart,
+    required this.morePainter,
+    required this.behindPainterFor,
+    required this.normalBuffer,
+    required this.lovedBuffer,
+  });
+
+  final int count;
+
+  /// Covers a lane on its way in or out under this one.
+  final Color ground;
+  final List<_CrowdDot> dots;
+  final int from;
   final double e;
   final double Function(double points) x;
 
@@ -516,55 +694,69 @@ class _CrowdPainter extends CustomPainter {
   final double start;
   final Color ink;
   final Color heart;
-  final Set<String> lovedKeys;
-  final TextStyle style;
+  final TextPainter morePainter;
+  final TextPainter Function(int behind) behindPainterFor;
+  final List<Offset> normalBuffer;
+  final List<Offset> lovedBuffer;
 
   static const _dot = 5.2;
-
-  Map<String, Offset> _places(int step, double height) {
-    final columns = (gap * .5 / _dot).floor().clamp(3, 16);
-    final counts = <double, int>{};
-    final places = <String, Offset>{};
-    for (final racer in others) {
-      final points = race.pointsAt(racer, step);
-      final n = counts[points] = (counts[points] ?? -1) + 1;
-      places[racer.key] = Offset(
-        x(points) - gap * .5 + (n % columns) * _dot + 4,
-        height - 8 - (n ~/ columns) * _dot,
-      );
-    }
-    return places;
-  }
-
-  void _say(Canvas canvas, String text, Offset at) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: TextDirection.ltr,
-      maxLines: 1,
-    )..layout();
-    painter.paint(canvas, at);
-    painter.dispose();
-  }
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.drawRect(Offset.zero & size, Paint()..color = ground);
-    final a = _places(from, size.height);
-    final b = e == 0 ? a : _places(to, size.height);
-    _say(canvas, '$count more players', const Offset(12, 6));
+    morePainter.paint(canvas, const Offset(12, 6));
+    final columns = (gap * .5 / _dot).floor().clamp(3, 16);
+    final baseY = size.height - 8;
+    final halfGap = gap * .5;
+    normalBuffer.clear();
+    lovedBuffer.clear();
     var behind = 0;
-    final paint = Paint();
-    for (final racer in others) {
-      final at = Offset.lerp(a[racer.key], b[racer.key], e)!;
-      if (at.dx < start - 6 || at.dy < 24) {
+    for (final dot in dots) {
+      final fromX = x(dot.fromPoints) - halfGap + (dot.fromSlot % columns) * _dot + 4;
+      final fromY = baseY - (dot.fromSlot ~/ columns) * _dot;
+      final double dx;
+      final double dy;
+      if (e == 0) {
+        dx = fromX;
+        dy = fromY;
+      } else {
+        final toX = x(dot.toPoints) - halfGap + (dot.toSlot % columns) * _dot + 4;
+        final toY = baseY - (dot.toSlot ~/ columns) * _dot;
+        dx = fromX + (toX - fromX) * e;
+        dy = fromY + (toY - fromY) * e;
+      }
+      if (dx < start - 6 || dy < 24) {
         behind++;
         continue;
       }
-      paint.color = lovedKeys.contains(racer.key) ? heart : ink;
-      canvas.drawCircle(at, 1.9, paint);
+      if (dot.loved) {
+        lovedBuffer.add(Offset(dx, dy));
+      } else {
+        normalBuffer.add(Offset(dx, dy));
+      }
+    }
+    if (normalBuffer.isNotEmpty) {
+      canvas.drawPoints(
+        ui.PointMode.points,
+        normalBuffer,
+        Paint()
+          ..color = ink
+          ..strokeWidth = 3.8
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+    if (lovedBuffer.isNotEmpty) {
+      canvas.drawPoints(
+        ui.PointMode.points,
+        lovedBuffer,
+        Paint()
+          ..color = heart
+          ..strokeWidth = 3.8
+          ..strokeCap = StrokeCap.round,
+      );
     }
     if (behind > count * .15) {
-      _say(canvas, '$behind further back', Offset(12, size.height - 24));
+      behindPainterFor(behind).paint(canvas, Offset(12, size.height - 24));
     }
   }
 
@@ -572,9 +764,11 @@ class _CrowdPainter extends CustomPainter {
   bool shouldRepaint(_CrowdPainter old) =>
       old.e != e ||
       old.from != from ||
-      old.race != race ||
+      !identical(old.dots, dots) ||
       old.gap != gap ||
       old.start != start ||
       old.ink != ink ||
-      old.lovedKeys != lovedKeys;
+      old.heart != heart ||
+      old.ground != ground ||
+      old.count != count;
 }
