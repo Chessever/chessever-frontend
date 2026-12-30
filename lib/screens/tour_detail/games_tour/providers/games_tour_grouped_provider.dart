@@ -210,6 +210,16 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
   final hasSiblingStageTours = stageReferences.values.any(
     (reference) => reference.isSiblingTour,
   );
+  final begunGameIds = <String>{};
+  if (isMultiStageKnockout) {
+    for (final id in {
+      if (tourId != null) tourId,
+      for (final reference in stageReferences.values)
+        if (reference.siblingTourId case final siblingId?) siblingId,
+    }) {
+      begunGameIds.addAll(ref.watch(begunTourGamesProvider(id)));
+    }
+  }
 
   // Groups [models] into the rounds and merges their named pairings. Run once
   // on the list the screen shows (a search's hits in search mode) and, for a
@@ -227,8 +237,11 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
       seenGameIdsPerRound.putIfAbsent(roundId, () => <String>{});
     }
 
+    bool isShown(GamesTourModel game) =>
+        isEventBoardGameShown(game, begunGameIds: begunGameIds);
+
     bool addGameToRound(String roundId, GamesTourModel game) {
-      if (!isEventBoardGameVisible(game)) {
+      if (!isShown(game)) {
         return false;
       }
       ensureRoundEntry(roundId);
@@ -261,7 +274,7 @@ final gamesTourGroupedProvider = Provider.autoDispose<GroupedGamesData>((ref) {
           for (final game in rawStageGames) {
             try {
               final model = GamesTourModel.fromGameIndex(game);
-              if (isEventBoardGameVisible(model)) stageModels.add(model);
+              if (isShown(model)) stageModels.add(model);
             } catch (_) {
               // One malformed row must not hide every sibling stage game.
             }
@@ -730,6 +743,18 @@ bool isEventBoardGameVisible(GamesTourModel game) {
   // Open rounds merge those pairings via [resolveNamedPairingsForRound].
   return false;
 }
+
+/// Whether [game] should be shown on the board list, including move-zero
+/// pairings whose safety-net snapshot already reported `hasBegun`.
+@visibleForTesting
+bool isEventBoardGameShown(
+  GamesTourModel game, {
+  Set<String> begunGameIds = const <String>{},
+}) =>
+    isEventBoardGameVisible(game) ||
+    (begunGameIds.contains(game.gameId) &&
+        _hasResolvedPlayer(game.whitePlayer) &&
+        _hasResolvedPlayer(game.blackPlayer));
 
 /// Named pairings that belong on an open round even when some boards have
 /// already started. Without this, one first move hides the rest of a live

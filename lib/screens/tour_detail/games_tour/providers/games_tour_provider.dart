@@ -93,6 +93,60 @@ List<Games> retainGamesAcrossTransientEmptyRefresh(
 final eventRoundStartsProvider = StateProvider.autoDispose
     .family<Map<String, DateTime?>, String>((ref, tourId) => const {});
 
+/// Game IDs in [tourId] that loaded at move zero in the roster and whose
+/// safety-net read has since reported `last_move_time != null` (`hasBegun`).
+/// Kept out of band so non-knockout events do not rebuild when a pairing
+/// begins; [GamesTourNotifier] maintains it.
+final begunTourGamesProvider = StateProvider.autoDispose
+    .family<Set<String>, String>((ref, tourId) => const <String>{});
+
+@visibleForTesting
+Set<String> computeBegunTourGameIds({
+  required Set<String> known,
+  required List<Games> held,
+  required Map<String, TourGameSafetyNetSnapshot> safetyById,
+  required bool whole,
+}) {
+  final heldById = {for (final game in held) game.id: game};
+  final next = <String>{};
+  if (!whole) {
+    for (final id in known) {
+      if (safetyById.containsKey(id)) continue;
+      final game = heldById[id];
+      if (game != null && game.lastMove?.trim().isNotEmpty != true) {
+        next.add(id);
+      }
+    }
+  }
+  for (final game in held) {
+    if (game.lastMove?.trim().isNotEmpty == true) continue;
+    if (safetyById[game.id]?.hasBegun ?? false) {
+      next.add(game.id);
+    }
+  }
+  return next;
+}
+
+@visibleForTesting
+Set<String> pruneBegunTourGameIds({
+  required Set<String> known,
+  required List<Games> games,
+  Map<String, TourGameSafetyNetSnapshot>? safetyById,
+}) {
+  if (known.isEmpty && safetyById == null) return known;
+  final next = <String>{};
+  for (final game in games) {
+    if (game.lastMove?.trim().isNotEmpty == true) continue;
+    final snapshot = safetyById?[game.id];
+    if (snapshot != null) {
+      if (snapshot.hasBegun) next.add(game.id);
+    } else if (known.contains(game.id)) {
+      next.add(game.id);
+    }
+  }
+  return next;
+}
+
 /// Whether [saved], a whole event, is still whole once a fresh read of
 /// [freshRoundIds] joins it: every other round that began is there with its
 /// results. Where one is missing or was left in play, totals counted from the
@@ -171,6 +225,7 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     : super(const AsyncValue.loading()) {
     // Kept as long as the games are.
     ref.listen(eventRoundStartsProvider(tourId), (_, _) {});
+    ref.listen(begunTourGamesProvider(tourId), (_, _) {});
     _loadFinished = _loadInitialGames();
     ref.onCancel(() {
       _observed = false;
@@ -408,10 +463,15 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         isCatalogComplete = true;
         _wholeEventReadAt = clock.now();
         _otherLiveRounds.addAll(_liveRoundIds);
-        state = AsyncValue.data(
-          retainGamesAcrossTransientEmptyRefresh(
-            state.valueOrNull ?? visibleGames,
-            games,
+        final retained = retainGamesAcrossTransientEmptyRefresh(
+          state.valueOrNull ?? visibleGames,
+          games,
+        );
+        state = AsyncValue.data(retained);
+        _setBegun(
+          pruneBegunTourGameIds(
+            known: ref.read(begunTourGamesProvider(tourId)),
+            games: retained,
           ),
         );
 
@@ -736,7 +796,12 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
           safetyById.keys.any((id) => !currentById.containsKey(id));
 
       if (membershipChanged) {
-        await _refreshAfterMembershipChange(currentGames, generation, revision);
+        await _refreshAfterMembershipChange(
+          currentGames,
+          generation,
+          revision,
+          safetyById: safetyById,
+        );
         return;
       }
 
@@ -754,7 +819,13 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
         mergedGames.add(_mergeResult(current, fresh));
       }
 
-      if (hasChanges && _isRefreshActive(generation)) {
+      if (!_isRefreshActive(generation)) return;
+      _noteBegun(
+        hasChanges ? mergedGames : currentGames,
+        safetyById,
+        whole: whole,
+      );
+      if (hasChanges) {
         state = AsyncValue.data(mergedGames);
         _refreshSourceStandings();
       }
@@ -773,11 +844,33 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
     }
   }
 
+  void _setBegun(Set<String> next) {
+    final controller = ref.read(begunTourGamesProvider(tourId).notifier);
+    if (setEquals(next, controller.state)) return;
+    controller.state = Set<String>.unmodifiable(next);
+  }
+
+  void _noteBegun(
+    List<Games> held,
+    Map<String, TourGameSafetyNetSnapshot> safetyById, {
+    required bool whole,
+  }) {
+    _setBegun(
+      computeBegunTourGameIds(
+        known: ref.read(begunTourGamesProvider(tourId)),
+        held: held,
+        safetyById: safetyById,
+        whole: whole,
+      ),
+    );
+  }
+
   Future<void> _refreshAfterMembershipChange(
     List<Games> currentGames,
     int generation,
-    int revision,
-  ) async {
+    int revision, {
+    required Map<String, TourGameSafetyNetSnapshot> safetyById,
+  }) async {
     final freshGames = await ref
         .read(gamesLocalStorage)
         .fetchAndSaveGames(tourId, forceRefresh: true, rethrowErrors: true)
@@ -811,8 +904,17 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
           );
         })
         .toList(growable: false);
-    state = AsyncValue.data(
-      retainGamesAcrossTransientEmptyRefresh(currentGames, mergedGames),
+    final retained = retainGamesAcrossTransientEmptyRefresh(
+      currentGames,
+      mergedGames,
+    );
+    state = AsyncValue.data(retained);
+    _setBegun(
+      pruneBegunTourGameIds(
+        known: ref.read(begunTourGamesProvider(tourId)),
+        games: retained,
+        safetyById: safetyById,
+      ),
     );
     _refreshSourceStandings();
   }

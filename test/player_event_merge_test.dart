@@ -157,4 +157,223 @@ void main() {
       expect(PlayerTrophyShelf.fromJson(null, fideIdFallback: 9).fideId, 9);
     });
   });
+
+  group('PlayerTrophy sorting and filtering', () {
+    PlayerTrophy trophy({
+      required String id,
+      PlayerTrophyKind kind = PlayerTrophyKind.medal,
+      PlayerTrophyTier tier = PlayerTrophyTier.gold,
+      required String title,
+      DateTime? eventDate,
+      bool featured = false,
+      int? place,
+    }) => PlayerTrophy(
+      id: id,
+      kind: kind,
+      tier: tier,
+      place: place,
+      title: title,
+      eventDate: eventDate,
+      featured: featured,
+    );
+
+    test('orders newest-first with nulls last and deterministic ties', () {
+      final shelf = PlayerTrophyShelf.fromJson({
+        'fideId': 1503014,
+        'trophies': [
+          {
+            'id': 'null-old',
+            'kind': 'cup',
+            'tier': 'gold',
+            'title': 'Undated Cup',
+          },
+          {
+            'id': 'older-gold',
+            'kind': 'cup',
+            'tier': 'gold',
+            'title': 'Older Gold',
+            'eventDate': '2025-05-01',
+          },
+          {
+            'id': 'tie-bronze',
+            'kind': 'medal',
+            'tier': 'bronze',
+            'title': 'Alpha',
+            'eventDate': '2026-06-01',
+          },
+          {
+            'id': 'tie-silver',
+            'kind': 'medal',
+            'tier': 'silver',
+            'title': 'Alpha',
+            'eventDate': '2026-06-01',
+          },
+          {
+            'id': 'tie-gold-medal',
+            'kind': 'medal',
+            'tier': 'gold',
+            'title': 'Alpha',
+            'eventDate': '2026-06-01',
+          },
+          {
+            'id': 'tie-gold-cup-b',
+            'kind': 'cup',
+            'tier': 'gold',
+            'title': 'beta',
+            'eventDate': '2026-06-01',
+          },
+          {
+            'id': 'tie-gold-cup-a2',
+            'kind': 'cup',
+            'tier': 'gold',
+            'title': 'Alpha',
+            'eventDate': '2026-06-01',
+          },
+          {
+            'id': 'tie-gold-cup-a1',
+            'kind': 'cup',
+            'tier': 'gold',
+            'title': 'alpha',
+            'eventDate': '2026-06-01',
+          },
+          {
+            'id': 'newest-bronze',
+            'kind': 'medal',
+            'tier': 'bronze',
+            'title': 'Newest',
+            'eventDate': '2026-12-20',
+          },
+          {
+            'id': 'featured-old',
+            'kind': 'medal',
+            'tier': 'silver',
+            'title': 'Featured Old',
+            'eventDate': '2020-01-01',
+            'featured': true,
+          },
+        ],
+      });
+
+      expect(shelf.trophies.map((t) => t.id), [
+        'featured-old',
+        'newest-bronze',
+        'tie-gold-cup-a2',
+        'tie-gold-cup-a1',
+        'tie-gold-cup-b',
+        'tie-gold-medal',
+        'tie-silver',
+        'tie-bronze',
+        'older-gold',
+        'null-old',
+      ]);
+
+      final utcDate = trophy(
+        id: 'utc',
+        title: 'Z',
+        eventDate: DateTime.utc(2026, 6, 1, 23, 59),
+      );
+      final localDate = trophy(
+        id: 'local',
+        title: 'A',
+        eventDate: DateTime(2026, 6, 1, 0, 1),
+      );
+      expect(
+        sortPlayerTrophies([utcDate, localDate]).map((t) => t.id),
+        ['local', 'utc'],
+      );
+    });
+
+    test('filters by tier while keeping newest-first order', () {
+      final trophies = [
+        trophy(
+          id: 'g-old',
+          kind: PlayerTrophyKind.cup,
+          tier: PlayerTrophyTier.gold,
+          title: 'Gold Old',
+          eventDate: DateTime(2024, 1, 1),
+        ),
+        trophy(
+          id: 's-new',
+          kind: PlayerTrophyKind.medal,
+          tier: PlayerTrophyTier.silver,
+          title: 'Silver New',
+          eventDate: DateTime(2026, 5, 1),
+          place: 2,
+        ),
+        trophy(
+          id: 'b-new',
+          kind: PlayerTrophyKind.medal,
+          tier: PlayerTrophyTier.bronze,
+          title: 'Bronze New',
+          eventDate: DateTime(2026, 4, 1),
+          place: 3,
+        ),
+        trophy(
+          id: 'g-new',
+          kind: PlayerTrophyKind.cup,
+          tier: PlayerTrophyTier.gold,
+          title: 'Gold New',
+          eventDate: DateTime(2026, 6, 1),
+          place: 1,
+        ),
+      ];
+
+      expect(
+        filterPlayerTrophiesByTier(trophies, null).map((t) => t.id),
+        ['g-new', 's-new', 'b-new', 'g-old'],
+      );
+      expect(
+        filterPlayerTrophiesByTier(
+          trophies,
+          PlayerTrophyTier.gold,
+        ).map((t) => t.id),
+        ['g-new', 'g-old'],
+      );
+      expect(
+        filterPlayerTrophiesByTier(
+          trophies,
+          PlayerTrophyTier.silver,
+        ).map((t) => t.id),
+        ['s-new'],
+      );
+      expect(
+        filterPlayerTrophiesByTier(
+          trophies,
+          PlayerTrophyTier.bronze,
+        ).map((t) => t.id),
+        ['b-new'],
+      );
+      expect(
+        filterPlayerTrophiesByTier(trophies.take(1), PlayerTrophyTier.silver),
+        isEmpty,
+      );
+      expect(trophies[0].shortMedalBadge, isNull);
+      expect(trophies[1].shortMedalBadge, '2nd');
+      expect(trophies[2].shortMedalBadge, '3rd');
+      expect(trophies[0].detailBadgeLabel, 'Winner');
+      expect(trophies[1].detailBadgeLabel, '2nd place · Silver medal');
+      expect(trophies[2].detailBadgeLabel, '3rd place · Bronze medal');
+    });
+
+    test('counts helper reports tier totals and skips empty tiers', () {
+      const full = PlayerTrophyCounts(cups: 4, gold: 4, silver: 2, bronze: 1);
+      expect(full.countForTier(PlayerTrophyTier.gold), 4);
+      expect(full.countForTier(PlayerTrophyTier.silver), 2);
+      expect(full.countForTier(PlayerTrophyTier.bronze), 1);
+      expect(full.nonEmptyTiers, [
+        PlayerTrophyTier.gold,
+        PlayerTrophyTier.silver,
+        PlayerTrophyTier.bronze,
+      ]);
+
+      const partial = PlayerTrophyCounts(
+        cups: 0,
+        gold: 0,
+        silver: 3,
+        bronze: 0,
+      );
+      expect(partial.nonEmptyTiers, [PlayerTrophyTier.silver]);
+      expect(PlayerTrophyCounts.empty.nonEmptyTiers, isEmpty);
+    });
+  });
 }

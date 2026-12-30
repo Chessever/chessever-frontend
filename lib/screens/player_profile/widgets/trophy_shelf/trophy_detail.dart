@@ -494,13 +494,48 @@ class _TrophyDetailOverlayState extends ConsumerState<TrophyDetailOverlay>
                         ),
                       ),
                       SizedBox(height: 10.h),
-                      Text(
-                        trophy.placeLabel,
-                        textAlign: TextAlign.center,
-                        style: AppTypography.textXsBold.copyWith(
-                          color: context.colors.accentText,
-                          letterSpacing: 0.4,
-                        ),
+                      Builder(
+                        builder: (context) {
+                          final tierStyle = TrophyTierStyle.of(
+                            trophy.tier,
+                            isLight: context.isLightTheme,
+                          );
+                          return Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 10.w,
+                              vertical: 4.h,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tierStyle.badgeFill,
+                              borderRadius: BorderRadius.circular(6.br),
+                              border: Border.all(
+                                color: tierStyle.badgeBorder,
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  trophy.kind == PlayerTrophyKind.cup
+                                      ? Icons.emoji_events_rounded
+                                      : Icons.military_tech_rounded,
+                                  size: 14.ic,
+                                  color: tierStyle.inkColor,
+                                ),
+                                SizedBox(width: 5.w),
+                                Text(
+                                  trophy.detailBadgeLabel,
+                                  textAlign: TextAlign.center,
+                                  style: AppTypography.textXsBold.copyWith(
+                                    color: tierStyle.inkColor,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
                       ),
                       SizedBox(height: 6.h),
                       Text(

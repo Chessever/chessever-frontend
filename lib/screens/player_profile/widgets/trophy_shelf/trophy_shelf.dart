@@ -175,7 +175,8 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
       _reveal.value = 1;
     }
 
-    final shown = shelf.trophies.take(12).toList(growable: false);
+    final sorted = shelf.sortedTrophies;
+    final shown = sorted.take(12).toList(growable: false);
     _animatedCount = math.min(8, shown.length);
     _scheduleGlint(reduceMotion: reduceMotion, animatedCount: _animatedCount);
 
@@ -202,8 +203,9 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
               padding: EdgeInsets.fromLTRB(sidePadding, 18.sp, sidePadding, 0),
               child: _ShelfHeader(
                 title: 'Trophies',
+                counts: shelf.counts,
                 countLabel: shelf.countLabel,
-                showSeeAll: shelf.trophies.length > 12,
+                showSeeAll: sorted.length > 12,
                 onSeeAll: () =>
                     showAllTrophiesSheet(context, shelf: shelf, fideId: fideId),
               ),
@@ -246,12 +248,14 @@ class _PlayerTrophyShelfCardState extends ConsumerState<PlayerTrophyShelfCard>
 class _ShelfHeader extends StatelessWidget {
   const _ShelfHeader({
     required this.title,
+    required this.counts,
     required this.countLabel,
     required this.showSeeAll,
     required this.onSeeAll,
   });
 
   final String title;
+  final PlayerTrophyCounts counts;
   final String countLabel;
   final bool showSeeAll;
   final VoidCallback onSeeAll;
@@ -274,14 +278,12 @@ class _ShelfHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              if (countLabel.isNotEmpty)
+              if (counts.nonEmptyTiers.isNotEmpty || countLabel.isNotEmpty)
                 Padding(
-                  padding: EdgeInsets.only(top: 2.h),
-                  child: Text(
-                    countLabel,
-                    style: AppTypography.textXsRegular.copyWith(
-                      color: context.colors.textSecondary,
-                    ),
+                  padding: EdgeInsets.only(top: 3.h),
+                  child: _TrophyTierSummary(
+                    counts: counts,
+                    fallbackLabel: countLabel,
                   ),
                 ),
             ],
@@ -302,6 +304,65 @@ class _ShelfHeader extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _TrophyTierSummary extends StatelessWidget {
+  const _TrophyTierSummary({required this.counts, required this.fallbackLabel});
+
+  final PlayerTrophyCounts counts;
+  final String fallbackLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final tiers = counts.nonEmptyTiers;
+    if (tiers.isEmpty) {
+      if (fallbackLabel.isEmpty) return const SizedBox.shrink();
+      return Text(
+        fallbackLabel,
+        style: AppTypography.textXsRegular.copyWith(
+          color: context.colors.textSecondary,
+        ),
+      );
+    }
+
+    final isLight = context.isLightTheme;
+    final semanticsLabel = [
+      for (final tier in tiers) '${counts.countForTier(tier)} ${tier.label}',
+    ].join(', ');
+    final dotSize = 7.w;
+    final textStyle = AppTypography.textXsMedium.copyWith(
+      color: context.colors.textSecondary,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+
+    return Semantics(
+      label: semanticsLabel,
+      excludeSemantics: true,
+      child: Wrap(
+        spacing: 10.w,
+        runSpacing: 4.h,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final tier in tiers)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: dotSize,
+                  height: dotSize,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: TrophyTierStyle.of(tier, isLight: isLight).dotColor,
+                  ),
+                ),
+                SizedBox(width: 4.w),
+                Text('${counts.countForTier(tier)} ${tier.label}', style: textStyle),
+              ],
+            ),
+        ],
+      ),
     );
   }
 }
@@ -698,6 +759,7 @@ class _TrophyShelfItemState extends State<TrophyShelfItem>
     final shadowColor = Colors.black.withValues(alpha: isLight ? 0.24 : 0.50);
     final overlap = widget.artHeight * TrophyPlankPainter.artBaseInsetFraction;
     final year = widget.trophy.yearLabel;
+    final shortBadge = widget.trophy.shortMedalBadge;
     return Semantics(
       button: true,
       label: widget.trophy.semanticsLabel,
@@ -747,6 +809,18 @@ class _TrophyShelfItemState extends State<TrophyShelfItem>
                       child: _buildArt(),
                     ),
                   ),
+                  if (shortBadge != null)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: IgnorePointer(
+                        child: _CompactTierBadge(
+                          label: shortBadge,
+                          tier: widget.trophy.tier,
+                          isLight: isLight,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -763,6 +837,41 @@ class _TrophyShelfItemState extends State<TrophyShelfItem>
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CompactTierBadge extends StatelessWidget {
+  const _CompactTierBadge({
+    required this.label,
+    required this.tier,
+    required this.isLight,
+  });
+
+  final String label;
+  final PlayerTrophyTier tier;
+  final bool isLight;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TrophyTierStyle.of(tier, isLight: isLight);
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 5.w, vertical: 1.5.h),
+      decoration: BoxDecoration(
+        color: Color.alphaBlend(style.badgeFill, context.colors.surface),
+        borderRadius: BorderRadius.circular(5.br),
+        border: Border.all(color: style.badgeBorder, width: 0.75),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        style: AppTypography.textXxsBold.copyWith(
+          fontSize: 9.5.f,
+          height: 1.15,
+          color: style.inkColor,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
@@ -791,19 +900,6 @@ Future<void> showAllTrophiesSheet(
       pageBuilder: (routeContext, animation, secondaryAnimation) {
         return Builder(
           builder: (sheetContext) {
-            final itemWidth = ResponsiveHelper.adaptive(
-              phone: 72.w,
-              tablet: 84.0,
-            );
-            final artHeight = itemWidth * 280 / 240;
-            final plankHeight = ResponsiveHelper.adaptive(
-              phone: 12.0,
-              tablet: 12.0,
-            );
-            final spacing = 6.w;
-            final isLight = sheetContext.isLightTheme;
-            final sheetReduceMotion =
-                MediaQuery.maybeDisableAnimationsOf(sheetContext) ?? false;
             return _SheetBarrierGuard(
               child: Material(
                 type: MaterialType.transparency,
@@ -823,131 +919,9 @@ Future<void> showAllTrophiesSheet(
                             maxHeight:
                                 MediaQuery.sizeOf(sheetContext).height * 0.86,
                           ),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  20.sp,
-                                  16.sp,
-                                  8.sp,
-                                  8.sp,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Semantics(
-                                            header: true,
-                                            child: Text(
-                                              'All trophies',
-                                              style: AppTypography.textMdBold
-                                                  .copyWith(
-                                                    color: sheetContext
-                                                        .colors
-                                                        .textPrimary,
-                                                  ),
-                                            ),
-                                          ),
-                                          if (shelf.countLabel.isNotEmpty)
-                                            Padding(
-                                              padding: EdgeInsets.only(
-                                                top: 2.h,
-                                              ),
-                                              child: Text(
-                                                shelf.countLabel,
-                                                style: AppTypography
-                                                    .textXsRegular
-                                                    .copyWith(
-                                                      color: sheetContext
-                                                          .colors
-                                                          .textSecondary,
-                                                    ),
-                                              ),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
-                                    IconButton(
-                                      onPressed: () =>
-                                          Navigator.of(sheetContext).pop(),
-                                      icon: const Icon(Icons.close_rounded),
-                                      tooltip: 'Close',
-                                      color: sheetContext.colors.textSecondary,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Flexible(
-                                child: LayoutBuilder(
-                                  builder: (context, constraints) {
-                                    final usableWidth =
-                                        constraints.maxWidth - 32.sp;
-                                    final perRow = math.max(
-                                      3,
-                                      (usableWidth / (itemWidth + spacing))
-                                          .floor(),
-                                    );
-                                    final rows = <List<PlayerTrophy>>[];
-                                    for (
-                                      var i = 0;
-                                      i < shelf.trophies.length;
-                                      i += perRow
-                                    ) {
-                                      rows.add(
-                                        shelf.trophies.sublist(
-                                          i,
-                                          math.min(
-                                            i + perRow,
-                                            shelf.trophies.length,
-                                          ),
-                                        ),
-                                      );
-                                    }
-                                    return ListView.builder(
-                                      padding: EdgeInsets.fromLTRB(
-                                        16.sp,
-                                        4.sp,
-                                        16.sp,
-                                        16.sp +
-                                            MediaQuery.viewPaddingOf(
-                                              context,
-                                            ).bottom,
-                                      ),
-                                      itemCount: rows.length,
-                                      itemBuilder: (context, index) {
-                                        final row = rows[index];
-                                        return Padding(
-                                          padding: EdgeInsets.only(
-                                            bottom: 14.h,
-                                          ),
-                                          child: _AllTrophiesRow(
-                                            trophies: row,
-                                            itemWidth: itemWidth,
-                                            artHeight: artHeight,
-                                            plankHeight: plankHeight,
-                                            spacing: spacing,
-                                            fideId: fideId,
-                                            isLight: isLight,
-                                            reduceMotion: sheetReduceMotion,
-                                            onOpen: (trophy) => showTrophyDetail(
-                                              sheetContext,
-                                              trophy: trophy,
-                                              heroTag:
-                                                  'trophy_all_${fideId}_${trophy.id}',
-                                              from: 'all',
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                    );
-                                  },
-                                ),
-                              ),
-                            ],
+                          child: _AllTrophiesSheetContent(
+                            shelf: shelf,
+                            fideId: fideId,
                           ),
                         ),
                       ),
@@ -979,6 +953,266 @@ Future<void> showAllTrophiesSheet(
       },
     ),
   );
+}
+
+class _AllTrophiesSheetContent extends StatefulWidget {
+  const _AllTrophiesSheetContent({required this.shelf, required this.fideId});
+
+  final PlayerTrophyShelf shelf;
+  final int fideId;
+
+  @override
+  State<_AllTrophiesSheetContent> createState() =>
+      _AllTrophiesSheetContentState();
+}
+
+class _AllTrophiesSheetContentState extends State<_AllTrophiesSheetContent> {
+  final ScrollController _scrollController = ScrollController();
+  PlayerTrophyTier? _selectedTier;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _selectTier(PlayerTrophyTier? tier) {
+    if (_selectedTier == tier) return;
+    setState(() => _selectedTier = tier);
+    if (_scrollController.hasClients) {
+      _scrollController.jumpTo(0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final itemWidth = ResponsiveHelper.adaptive(phone: 72.w, tablet: 84.0);
+    final artHeight = itemWidth * 280 / 240;
+    final plankHeight = ResponsiveHelper.adaptive(phone: 12.0, tablet: 12.0);
+    final spacing = 6.w;
+    final isLight = context.isLightTheme;
+    final sheetReduceMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final allTrophies = widget.shelf.sortedTrophies;
+    final loadedCounts = PlayerTrophyCounts.fromTrophies(allTrophies);
+    final availableTiers = loadedCounts.nonEmptyTiers;
+    final activeTier =
+        _selectedTier != null && availableTiers.contains(_selectedTier)
+        ? _selectedTier
+        : null;
+    final visibleTrophies = filterPlayerTrophiesByTier(allTrophies, activeTier);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(20.sp, 16.sp, 8.sp, 8.sp),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        'All trophies',
+                        style: AppTypography.textMdBold.copyWith(
+                          color: context.colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (widget.shelf.counts.nonEmptyTiers.isNotEmpty ||
+                        widget.shelf.countLabel.isNotEmpty)
+                      Padding(
+                        padding: EdgeInsets.only(top: 3.h),
+                        child: _TrophyTierSummary(
+                          counts: widget.shelf.counts,
+                          fallbackLabel: widget.shelf.countLabel,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded),
+                tooltip: 'Close',
+                color: context.colors.textSecondary,
+              ),
+            ],
+          ),
+        ),
+        if (availableTiers.length > 1)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(20.sp, 0, 20.sp, 10.h),
+              child: Row(
+                children: [
+                  _TrophyFilterChip(
+                    label: 'All',
+                    count: allTrophies.length,
+                    selected: activeTier == null,
+                    swatchColor: null,
+                    onTap: () => _selectTier(null),
+                  ),
+                  for (final tier in availableTiers) ...[
+                    SizedBox(width: 8.w),
+                    _TrophyFilterChip(
+                      label: tier.label,
+                      count: loadedCounts.countForTier(tier),
+                      selected: activeTier == tier,
+                      swatchColor: TrophyTierStyle.of(
+                        tier,
+                        isLight: isLight,
+                      ).dotColor,
+                      onTap: () => _selectTier(tier),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        Flexible(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final usableWidth = constraints.maxWidth - 32.sp;
+              final perRow = math.max(
+                3,
+                (usableWidth / (itemWidth + spacing)).floor(),
+              );
+              final rows = <List<PlayerTrophy>>[];
+              for (var i = 0; i < visibleTrophies.length; i += perRow) {
+                rows.add(
+                  visibleTrophies.sublist(
+                    i,
+                    math.min(i + perRow, visibleTrophies.length),
+                  ),
+                );
+              }
+              return ListView.builder(
+                controller: _scrollController,
+                physics: const BouncingScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(
+                  16.sp,
+                  4.sp,
+                  16.sp,
+                  16.sp + MediaQuery.viewPaddingOf(context).bottom,
+                ),
+                itemCount: rows.length,
+                itemBuilder: (context, index) {
+                  final row = rows[index];
+                  return Padding(
+                    padding: EdgeInsets.only(bottom: 14.h),
+                    child: _AllTrophiesRow(
+                      trophies: row,
+                      itemWidth: itemWidth,
+                      artHeight: artHeight,
+                      plankHeight: plankHeight,
+                      spacing: spacing,
+                      fideId: widget.fideId,
+                      isLight: isLight,
+                      reduceMotion: sheetReduceMotion,
+                      onOpen: (trophy) => showTrophyDetail(
+                        context,
+                        trophy: trophy,
+                        heroTag: 'trophy_all_${widget.fideId}_${trophy.id}',
+                        from: 'all',
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _TrophyFilterChip extends StatelessWidget {
+  const _TrophyFilterChip({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.swatchColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final Color? swatchColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final background = selected
+        ? context.colors.textPrimary
+        : context.colors.surfaceRecessed;
+    final foreground = selected
+        ? context.colors.background
+        : context.colors.textPrimary;
+    final borderRadius = BorderRadius.circular(8.br);
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$label, $count',
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: borderRadius,
+          child: Ink(
+            decoration: BoxDecoration(
+              color: background,
+              borderRadius: borderRadius,
+              border: selected
+                  ? null
+                  : Border.all(color: context.colors.divider, width: 0.75),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 38),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (swatchColor != null) ...[
+                      Container(
+                        width: 7.w,
+                        height: 7.w,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: swatchColor,
+                        ),
+                      ),
+                      SizedBox(width: 6.w),
+                    ],
+                    Text(
+                      '$label $count',
+                      maxLines: 1,
+                      style: AppTypography.textXsMedium.copyWith(
+                        color: foreground,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Holds back the barrier tap for a moment after opening so the second tap of

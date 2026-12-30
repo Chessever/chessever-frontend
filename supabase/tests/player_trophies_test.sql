@@ -40,6 +40,7 @@ create table storage.buckets (
 
 \ir ../migrations/20261228200000_player_trophies.sql
 \ir ../migrations/20261229030000_player_trophy_art.sql
+\ir ../migrations/20261230120000_player_trophies_newest_first.sql
 
 create function pg_temp.expect_error(p_sql text, p_contains text) returns void
 language plpgsql as $$
@@ -1105,12 +1106,12 @@ begin
   from jsonb_array_elements(r -> 'trophies') with ordinality as t(x, ord);
   if ids is distinct from array[
     '00000000-0000-0000-0000-000000000001',
-    '00000000-0000-0000-0000-000000000003',
     '00000000-0000-0000-0000-000000000002',
-    '00000000-0000-0000-0000-000000000004',
-    '00000000-0000-0000-0000-000000000005',
-    '00000000-0000-0000-0000-000000000006',
+    '00000000-0000-0000-0000-000000000003',
     '00000000-0000-0000-0000-000000000007',
+    '00000000-0000-0000-0000-000000000005',
+    '00000000-0000-0000-0000-000000000004',
+    '00000000-0000-0000-0000-000000000006',
     '00000000-0000-0000-0000-00000000000a'
   ] then raise exception 'public order wrong: %', ids; end if;
   if r::text like '%internal only%' or (r -> 'trophies' -> 0 ? 'note') or (r -> 'trophies' -> 0 ? 'review_reason') then
@@ -1124,11 +1125,11 @@ begin
      or (r -> 'trophies' -> 7 -> 'event' ->> 'tourId') is not null then
     raise exception 'event object wrong';
   end if;
-  if (r -> 'trophies' -> 3 ->> 'eventDate') <> '2026-12-06'
-     or (r -> 'trophies' -> 3 -> 'event' ->> 'broadcastId') <> 'gb_good1' then
+  if (r -> 'trophies' -> 5 ->> 'eventDate') <> '2026-12-06'
+     or (r -> 'trophies' -> 5 -> 'event' ->> 'broadcastId') <> 'gb_good1' then
     raise exception 'eventDate or broadcastId wrong';
   end if;
-  if (r -> 'trophies' -> 3 ->> 'place')::int <> 1 or (r -> 'trophies' -> 3 ->> 'players')::int <> 200 then
+  if (r -> 'trophies' -> 5 ->> 'place')::int <> 1 or (r -> 'trophies' -> 5 ->> 'players')::int <> 200 then
     raise exception 'number fields wrong';
   end if;
 end $$;
@@ -1246,9 +1247,34 @@ begin
   if (r #>> '{counts,cups}')::int <> 0 then raise exception 'shown kind not counted: %', r; end if;
   update public.player_trophies set art_url = 'https://art.test/own.json' where fide_id = 777001 and place = 1 returning id into v_id;
   r := public.player_trophies(777001);
-  if r #>> '{trophies,0,artUrl}' <> 'https://art.test/own.json' or r #>> '{trophies,0,kind}' <> 'cup' then
+  if r #>> '{trophies,2,artUrl}' <> 'https://art.test/own.json' or r #>> '{trophies,2,kind}' <> 'cup' then
     raise exception 'own artwork must win: %', r;
   end if;
+end $$;
+
+-- Same-date tie-breakers: gold -> silver -> bronze, cup -> medal, then id.
+do $$
+declare
+  r jsonb;
+  ids text[];
+begin
+  insert into public.player_trophies (id, fide_id, kind, tier, place, title, event_date, status, source, tour_id)
+  values
+    ('00000000-0000-0000-0000-000000000024', 777002, 'medal', 'bronze', 3, 'Tie Bronze Medal', '2026-06-01', 'published', 'manual', 'tie'),
+    ('00000000-0000-0000-0000-000000000023', 777002, 'medal', 'silver', 2, 'Tie Silver Medal', '2026-06-01', 'published', 'manual', 'tie'),
+    ('00000000-0000-0000-0000-000000000022', 777002, 'medal', 'gold', 1, 'Tie Gold Medal', '2026-06-01', 'published', 'manual', 'tie'),
+    ('00000000-0000-0000-0000-000000000021', 777002, 'cup', 'gold', 1, 'Tie Gold Cup B', '2026-06-01', 'published', 'manual', 'tie'),
+    ('00000000-0000-0000-0000-000000000020', 777002, 'cup', 'gold', 1, 'Tie Gold Cup A', '2026-06-01', 'published', 'manual', 'tie');
+  r := public.player_trophies(777002);
+  select array_agg(x ->> 'id' order by ord) into ids
+  from jsonb_array_elements(r -> 'trophies') with ordinality as t(x, ord);
+  if ids is distinct from array[
+    '00000000-0000-0000-0000-000000000020',
+    '00000000-0000-0000-0000-000000000021',
+    '00000000-0000-0000-0000-000000000022',
+    '00000000-0000-0000-0000-000000000023',
+    '00000000-0000-0000-0000-000000000024'
+  ] then raise exception 'same-date tie-breaker order wrong: %', ids; end if;
 end $$;
 
 set role anon;

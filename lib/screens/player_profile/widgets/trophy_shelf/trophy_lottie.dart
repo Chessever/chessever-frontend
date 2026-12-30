@@ -201,6 +201,68 @@ class TrophyLottieFrame extends StatelessWidget {
   }
 }
 
+/// Refined metallic swatches and badge tints for each trophy tier, tuned for
+/// legibility on both dark and light card surfaces.
+@immutable
+class TrophyTierStyle {
+  const TrophyTierStyle({
+    required this.dotColor,
+    required this.inkColor,
+    required this.badgeFill,
+    required this.badgeBorder,
+  });
+
+  final Color dotColor;
+  final Color inkColor;
+  final Color badgeFill;
+  final Color badgeBorder;
+
+  static TrophyTierStyle of(PlayerTrophyTier tier, {required bool isLight}) {
+    if (isLight) {
+      return switch (tier) {
+        PlayerTrophyTier.gold => const TrophyTierStyle(
+          dotColor: Color(0xFFC4921E),
+          inkColor: Color(0xFF7D5406),
+          badgeFill: Color(0x22C4921E),
+          badgeBorder: Color(0x55B8861A),
+        ),
+        PlayerTrophyTier.silver => const TrophyTierStyle(
+          dotColor: Color(0xFF788896),
+          inkColor: Color(0xFF425260),
+          badgeFill: Color(0x22647482),
+          badgeBorder: Color(0x55647482),
+        ),
+        PlayerTrophyTier.bronze => const TrophyTierStyle(
+          dotColor: Color(0xFFB0632D),
+          inkColor: Color(0xFF7A3E14),
+          badgeFill: Color(0x229A5524),
+          badgeBorder: Color(0x559A5524),
+        ),
+      };
+    }
+    return switch (tier) {
+      PlayerTrophyTier.gold => const TrophyTierStyle(
+        dotColor: Color(0xFFE3B54D),
+        inkColor: Color(0xFFE8C060),
+        badgeFill: Color(0x28D9A441),
+        badgeBorder: Color(0x66D9A441),
+      ),
+      PlayerTrophyTier.silver => const TrophyTierStyle(
+        dotColor: Color(0xFFC4CDD6),
+        inkColor: Color(0xFFD5DDE5),
+        badgeFill: Color(0x28AEB6BE),
+        badgeBorder: Color(0x66AEB6BE),
+      ),
+      PlayerTrophyTier.bronze => const TrophyTierStyle(
+        dotColor: Color(0xFFD48B56),
+        inkColor: Color(0xFFE3A06F),
+        badgeFill: Color(0x28B8733F),
+        badgeBorder: Color(0x66B8733F),
+      ),
+    };
+  }
+}
+
 class TrophyArtFallback extends StatelessWidget {
   const TrophyArtFallback({
     super.key,

@@ -6,6 +6,20 @@ enum PlayerTrophyKind { cup, medal }
 /// The metal a trophy is made from.
 enum PlayerTrophyTier { gold, silver, bronze }
 
+extension PlayerTrophyTierX on PlayerTrophyTier {
+  String get label => switch (this) {
+    PlayerTrophyTier.gold => 'Gold',
+    PlayerTrophyTier.silver => 'Silver',
+    PlayerTrophyTier.bronze => 'Bronze',
+  };
+
+  int get sortRank => switch (this) {
+    PlayerTrophyTier.gold => 0,
+    PlayerTrophyTier.silver => 1,
+    PlayerTrophyTier.bronze => 2,
+  };
+}
+
 /// Counts returned by the public trophies RPC. Gold, silver and bronze count
 /// every published trophy of that tier, cups included.
 class PlayerTrophyCounts {
@@ -32,6 +46,17 @@ class PlayerTrophyCounts {
   /// number of trophies; the difference from cups is the medals.
   int get total => gold + silver + bronze;
   int get medals => total > cups ? total - cups : 0;
+
+  int countForTier(PlayerTrophyTier tier) => switch (tier) {
+    PlayerTrophyTier.gold => gold,
+    PlayerTrophyTier.silver => silver,
+    PlayerTrophyTier.bronze => bronze,
+  };
+
+  List<PlayerTrophyTier> get nonEmptyTiers => [
+    for (final tier in PlayerTrophyTier.values)
+      if (countForTier(tier) > 0) tier,
+  ];
 
   factory PlayerTrophyCounts.fromTrophies(List<PlayerTrophy> trophies) {
     var cups = 0, gold = 0, silver = 0, bronze = 0;
@@ -154,6 +179,24 @@ class PlayerTrophy {
     },
   };
 
+  String? get shortMedalBadge => switch (tier) {
+    PlayerTrophyTier.gold => null,
+    PlayerTrophyTier.silver => '2nd',
+    PlayerTrophyTier.bronze => '3rd',
+  };
+
+  String get detailBadgeLabel => switch ((tier, kind)) {
+    (PlayerTrophyTier.gold, PlayerTrophyKind.cup) => placeLabel,
+    (PlayerTrophyTier.gold, PlayerTrophyKind.medal) =>
+      '$placeLabel · Gold medal',
+    (PlayerTrophyTier.silver, PlayerTrophyKind.medal) =>
+      '$placeLabel · Silver medal',
+    (PlayerTrophyTier.silver, PlayerTrophyKind.cup) => '$placeLabel · Silver',
+    (PlayerTrophyTier.bronze, PlayerTrophyKind.medal) =>
+      '$placeLabel · Bronze medal',
+    (PlayerTrophyTier.bronze, PlayerTrophyKind.cup) => '$placeLabel · Bronze',
+  };
+
   String get yearLabel => eventDate?.year.toString() ?? '';
 
   String get assetPath =>
@@ -163,6 +206,54 @@ class PlayerTrophy {
 
   bool get canOpenEvent => event.canOpen;
 }
+
+/// Orders trophies newest-first with deterministic tie-breakers:
+/// featured first, then eventDate descending (nulls last, calendar date),
+/// tier (gold -> silver -> bronze), kind (cup -> medal), title, then id.
+int comparePlayerTrophies(PlayerTrophy a, PlayerTrophy b) {
+  if (a.featured != b.featured) return a.featured ? -1 : 1;
+
+  final dateA = a.eventDate;
+  final dateB = b.eventDate;
+  if (dateA == null && dateB != null) return 1;
+  if (dateA != null && dateB == null) return -1;
+  if (dateA != null && dateB != null) {
+    final yearCmp = dateB.year.compareTo(dateA.year);
+    if (yearCmp != 0) return yearCmp;
+    final monthCmp = dateB.month.compareTo(dateA.month);
+    if (monthCmp != 0) return monthCmp;
+    final dayCmp = dateB.day.compareTo(dateA.day);
+    if (dayCmp != 0) return dayCmp;
+  }
+
+  final tierCmp = a.tier.sortRank.compareTo(b.tier.sortRank);
+  if (tierCmp != 0) return tierCmp;
+
+  final kindA = a.kind == PlayerTrophyKind.cup ? 0 : 1;
+  final kindB = b.kind == PlayerTrophyKind.cup ? 0 : 1;
+  final kindCmp = kindA.compareTo(kindB);
+  if (kindCmp != 0) return kindCmp;
+
+  final titleLowerCmp = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  if (titleLowerCmp != 0) return titleLowerCmp;
+  final titleCmp = a.title.compareTo(b.title);
+  if (titleCmp != 0) return titleCmp;
+
+  return a.id.compareTo(b.id);
+}
+
+List<PlayerTrophy> sortPlayerTrophies(Iterable<PlayerTrophy> trophies) {
+  final list = trophies.toList();
+  list.sort(comparePlayerTrophies);
+  return List.unmodifiable(list);
+}
+
+List<PlayerTrophy> filterPlayerTrophiesByTier(
+  Iterable<PlayerTrophy> trophies,
+  PlayerTrophyTier? tier,
+) => sortPlayerTrophies(
+  tier == null ? trophies : trophies.where((trophy) => trophy.tier == tier),
+);
 
 /// The public trophies response for one FIDE ID.
 class PlayerTrophyShelf {
@@ -182,6 +273,8 @@ class PlayerTrophyShelf {
   final List<PlayerTrophy> trophies;
 
   bool get isEmpty => trophies.isEmpty;
+
+  List<PlayerTrophy> get sortedTrophies => sortPlayerTrophies(trophies);
 
   /// Quiet count such as "3 cups, 2 medals".
   String get countLabel {
@@ -231,7 +324,7 @@ class PlayerTrophyShelf {
       version: _asInt(value['version']) ?? 1,
       fideId: _asInt(value['fideId']) ?? fideIdFallback ?? 0,
       counts: counts,
-      trophies: List.unmodifiable(trophies),
+      trophies: sortPlayerTrophies(trophies),
     );
   }
 }
