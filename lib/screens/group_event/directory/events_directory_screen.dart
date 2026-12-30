@@ -894,6 +894,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
                   countNoun: 'event',
                   isExpanded: expanded,
                   toggleLabel: title,
+                  underGroup: id != _pinnedTitle,
                   onToggle: () => _toggleSection(id),
                 ),
               ),

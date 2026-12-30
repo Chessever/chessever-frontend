@@ -3,6 +3,21 @@ import 'package:chessever2/utils/count_label.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
+/// Where the accent bar at the left of a section heading stands: the switch
+/// for the three versions the owner chooses from. Only the chosen one stays.
+enum SectionTick {
+  /// As it was: beside every heading.
+  everywhere,
+
+  /// Beside none.
+  nowhere,
+
+  /// Not under a heading that already leads them (Major and Other Events).
+  notUnderAGroup;
+
+  static SectionTick chosen = SectionTick.everywhere;
+}
+
 /// The one heading over a run of games: a round, a day, an event, a chapter.
 ///
 /// It stands straight on the page: an accent bar, the title, quieter words
@@ -24,6 +39,7 @@ class GamesSectionHeader extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.toggleLabel = 'games',
+    this.underGroup = false,
   });
 
   final String title;
@@ -58,6 +74,9 @@ class GamesSectionHeader extends StatelessWidget {
 
   /// What the chevron folds, for a screen reader, when it is its own target.
   final String toggleLabel;
+
+  /// A larger heading stands over this one and leads it.
+  final bool underGroup;
 
   /// The room a list leaves under a heading.
   static double get gap => 16.sp;
@@ -130,15 +149,21 @@ class GamesSectionHeader extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 4.w,
-                height: 20.h,
-                decoration: BoxDecoration(
-                  color: colors.accentText,
-                  borderRadius: BorderRadius.circular(2),
+              if (switch (SectionTick.chosen) {
+                SectionTick.everywhere => true,
+                SectionTick.nowhere => false,
+                SectionTick.notUnderAGroup => !underGroup,
+              }) ...[
+                Container(
+                  width: 4.w,
+                  height: 20.h,
+                  decoration: BoxDecoration(
+                    color: colors.accentText,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-              SizedBox(width: 12.w),
+                SizedBox(width: 12.w),
+              ],
               Expanded(
                 child: subtitle.isEmpty
                     ? line
