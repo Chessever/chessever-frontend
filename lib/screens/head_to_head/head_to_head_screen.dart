@@ -143,7 +143,6 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
   PageController? _pages;
   Timer? _play;
   bool _match = false;
-  bool _scrubbing = false;
 
   /// The event's rows by game, for the names of a match's games.
   Map<String, Games> _rows = const {};
@@ -446,7 +445,7 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
             round: shown,
             liveBatchKey: key == _me ? _liveBatchKeys[shown.game.gameId] : null,
             // A page that only slides past asks for nothing.
-            deferPast: key != _me || _scrubbing,
+            deferPast: key != _me,
             onOpponent: () =>
                 _goTo(eventPlayerKey(shown.opponent), shown.game.gameId),
             onBoard: () => _open(shown, theirs),
@@ -455,7 +454,9 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
         },
       ),
       caption: '${event.shortName(round.me)}’s games',
-      action: _canOpen(round)
+      railHeight: 72,
+      // The board on the page opens the game itself.
+      action: _canOpen(round) && !_Duo.showsBoard(round)
           ? (
               round.live ? 'Watch the game' : 'Open the game',
               () => _open(round, rounds),
@@ -466,12 +467,6 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
         selected: index,
         playing: _play != null,
         onPlay: _newest(rounds) > 0 ? _playRounds : null,
-        onScrubStart: () {
-          if (!_scrubbing) setState(() => _scrubbing = true);
-        },
-        onScrubEnd: () {
-          if (_scrubbing) setState(() => _scrubbing = false);
-        },
         onPick: (at) {
           _stop();
           _pick(rounds[at]);
@@ -671,6 +666,7 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
     String caption = '',
     (String, VoidCallback)? action,
     Widget rail = const SizedBox.shrink(),
+    double railHeight = 58,
   }) {
     final colors = context.colors;
     final section = stage ?? widget.game.sectionName ?? '';
@@ -783,7 +779,10 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-          child: SizedBox(height: math.max(54, sized(58)), child: rail),
+          child: SizedBox(
+            height: math.max(railHeight - 4, sized(railHeight)),
+            child: rail,
+          ),
         ),
       ],
     );
@@ -807,7 +806,11 @@ class _Past extends ConsumerStatefulWidget {
     this.compact = false,
     this.whatIf,
     this.defer = false,
+    this.block = false,
   });
+
+  /// On its own ground, apart from the game above it.
+  final bool block;
 
   final HeadToHeadEvent event;
   final PlayerCard a;
@@ -843,6 +846,12 @@ class _Past extends ConsumerStatefulWidget {
     );
     return VersusPair(side(a, aId), side(b, bId));
   }
+
+  /// The room over the block, inside its top, and under it.
+  static const _over = 16.0, _head = 6.0, _under = 6.0;
+
+  static double blockHeightFor(PlayerCard a, PlayerCard b) =>
+      pairOf(a, b) == null ? 0 : ScoreBar.height + _over + _head + _under;
 
   static double heightFor(PlayerCard a, PlayerCard b, {bool compact = false}) =>
       pairOf(a, b) == null
@@ -925,11 +934,32 @@ class _PastState extends ConsumerState<_Past> {
 
   @override
   Widget build(BuildContext context) {
+    final bar = _bar(context);
+    if (!widget.block || _Past.pairOf(widget.a, widget.b) == null) return bar;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, _Past._over, 16, _Past._under),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: context.colors.surface,
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.only(top: _Past._head),
+          child: bar,
+        ),
+      ),
+    );
+  }
+
+  Color _ground(BuildContext context) =>
+      widget.block ? Colors.transparent : context.colors.background;
+
+  Widget _bar(BuildContext context) {
     final pair = _Past.pairOf(widget.a, widget.b);
     if (pair == null) return const SizedBox.shrink();
     if (_activePair != pair) {
       return ColoredBox(
-        color: context.colors.background,
+        color: _ground(context),
         child: ScoreBar(
           history: null,
           aGround: widget.aGround,
@@ -1027,7 +1057,7 @@ class _PastState extends ConsumerState<_Past> {
     final history = _cachedHistory;
     final hides = widget.games.any((round) => round.hidden);
     return ColoredBox(
-      color: context.colors.background,
+      color: _ground(context),
       child: ScoreBar(
         history: history,
         aGround: widget.aGround,
@@ -1100,18 +1130,21 @@ class _Duo extends ConsumerWidget {
   final VoidCallback onBoard;
   final VoidCallback onReveal;
 
+  /// Whether [round]'s position stands between the two players.
+  static bool showsBoard(EventRound round) =>
+      !round.hidden &&
+      !round.unplayed &&
+      round.game.hasStarted &&
+      round.game.fen != null;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final a = round.me;
     final b = round.opponent;
     final (aGround, bGround) = _groundsOf(ref, a, b);
     final points = round.points;
-    final fen = round.game.fen;
-    final board =
-        !round.hidden && !round.unplayed && round.game.hasStarted && fen != null
-        ? fen
-        : null;
-    final barHeight = _Past.heightFor(a, b);
+    final board = showsBoard(round) ? round.game.fen : null;
+    final barHeight = _Past.blockHeightFor(a, b);
     final meetings = event.between(eventPlayerKey(a), eventPlayerKey(b));
     final at = meetings.indexWhere(
       (other) => other.game.gameId == round.game.gameId,
@@ -1268,6 +1301,7 @@ class _Duo extends ConsumerWidget {
                 aGround: aGround,
                 bGround: bGround,
                 defer: deferPast,
+                block: true,
               ),
             ),
           ],
@@ -1277,8 +1311,9 @@ class _Duo extends ConsumerWidget {
   }
 }
 
-/// The player's event as a strip of faces, the result under each. A tap or a
-/// drag goes to that round.
+/// The player's event as a strip of faces, the result under each. A tap goes
+/// to that round; more of them than fit scroll sideways, the one on the page
+/// in the middle.
 class _Faces extends StatefulWidget {
   const _Faces({
     required this.rounds,
@@ -1286,8 +1321,6 @@ class _Faces extends StatefulWidget {
     required this.playing,
     required this.onPlay,
     required this.onPick,
-    this.onScrubStart,
-    this.onScrubEnd,
   });
 
   final List<EventRound> rounds;
@@ -1295,8 +1328,6 @@ class _Faces extends StatefulWidget {
   final bool playing;
   final VoidCallback? onPlay;
   final ValueChanged<int> onPick;
-  final VoidCallback? onScrubStart;
-  final VoidCallback? onScrubEnd;
 
   @override
   State<_Faces> createState() => _FacesState();
@@ -1306,10 +1337,54 @@ class _FacesState extends State<_Faces> {
   /// The photos on the strip, by player and size. A drag over the rounds moves
   /// the ring alone, and the same widget is not built again.
   final _photos = <(String, double), Widget>{};
+  final _strip = ScrollController();
+
+  /// The room of one round: a face of 36, its ring and a gap.
+  static double get _slot => sized(48);
+
+  /// The scroll that puts the round on the page in the middle of the strip.
+  double _middle(double width) {
+    final most = math.max(0.0, widget.rounds.length * _slot - width);
+    return (_slot * (widget.selected + .5) - width / 2).clamp(0.0, most);
+  }
+
+  void _follow({required bool jump}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_strip.hasClients) return;
+      final to = _middle(_strip.position.viewportDimension);
+      if (jump || MediaQuery.disableAnimationsOf(context)) {
+        _strip.jumpTo(to);
+      } else {
+        unawaited(
+          _strip.animateTo(
+            to,
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _follow(jump: true);
+  }
+
+  @override
+  void dispose() {
+    _strip.dispose();
+    super.dispose();
+  }
 
   @override
   void didUpdateWidget(_Faces old) {
     super.didUpdateWidget(old);
+    final other =
+        old.rounds.firstOrNull?.game.gameId !=
+        widget.rounds.firstOrNull?.game.gameId;
+    if (other || old.selected != widget.selected) _follow(jump: other);
     // Another player's rounds have other faces.
     if (old.rounds.firstOrNull?.game.gameId !=
             widget.rounds.firstOrNull?.game.gameId ||
@@ -1326,15 +1401,7 @@ class _FacesState extends State<_Faces> {
 
   @override
   Widget build(BuildContext context) {
-    final _Faces(
-      :rounds,
-      :selected,
-      :playing,
-      :onPlay,
-      :onPick,
-      :onScrubStart,
-      :onScrubEnd,
-    ) = widget;
+    final _Faces(:rounds, :selected, :playing, :onPlay, :onPick) = widget;
     final colors = context.colors;
     return Row(
       children: [
@@ -1344,26 +1411,16 @@ class _FacesState extends State<_Faces> {
             label: 'Play the rounds',
             onPressed: onPlay,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
         ],
         Expanded(
           child: LayoutBuilder(
             builder: (context, box) {
-              final slot = math.min(sized(46), box.maxWidth / rounds.length);
-              final face = math.min(sized(32), slot - 3);
-              int at(double x) =>
-                  (x / slot).floor().clamp(0, rounds.length - 1);
-              return GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTapDown: (d) => onPick(at(d.localPosition.dx)),
-                onHorizontalDragStart: onScrubStart == null
-                    ? null
-                    : (_) => onScrubStart(),
-                onHorizontalDragUpdate: (d) => onPick(at(d.localPosition.dx)),
-                onHorizontalDragEnd: onScrubEnd == null
-                    ? null
-                    : (_) => onScrubEnd(),
-                onHorizontalDragCancel: onScrubEnd,
+              final slot = _slot;
+              return SingleChildScrollView(
+                controller: _strip,
+                scrollDirection: Axis.horizontal,
+                primary: false,
                 child: Row(
                   children: [
                     for (final (i, round) in rounds.indexed)
@@ -1374,21 +1431,28 @@ class _FacesState extends State<_Faces> {
                           selected: i == selected,
                           label: '${round.roundName}, ${round.opponent.name}',
                           onTap: () => onPick(i),
-                          child: ExcludeSemantics(
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                _Face(
-                                  key: ValueKey(eventPlayerKey(round.opponent)),
-                                  selected: i == selected,
-                                  child: _photo(round.opponent, face),
-                                ),
-                                const SizedBox(height: 4),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: _mark(colors, round, i),
-                                ),
-                              ],
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            excludeFromSemantics: true,
+                            onTap: () => onPick(i),
+                            child: ExcludeSemantics(
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  _Face(
+                                    key: ValueKey(
+                                      eventPlayerKey(round.opponent),
+                                    ),
+                                    selected: i == selected,
+                                    child: _photo(round.opponent, sized(43)),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: _mark(colors, round, i),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ),
