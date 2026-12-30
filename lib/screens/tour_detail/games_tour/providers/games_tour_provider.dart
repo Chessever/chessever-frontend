@@ -72,6 +72,7 @@ void setLiveGameCardsPausedWithNotifier(
 }
 
 bool _usesLiveEventData(TournamentDetailScreenMode mode) =>
+    mode == TournamentDetailScreenMode.about ||
     mode == TournamentDetailScreenMode.games ||
     mode == TournamentDetailScreenMode.bracket ||
     mode == TournamentDetailScreenMode.standings ||

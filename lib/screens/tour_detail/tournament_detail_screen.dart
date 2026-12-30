@@ -21,6 +21,8 @@ import 'package:chessever2/screens/tour_detail/before_start/event_before_start_p
 import 'package:chessever2/screens/tour_detail/bracket/views/knockout_bracket_screen.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen.dart';
+import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart'
+    show standingsAreOnlyPlayersProvider;
 import 'package:chessever2/screens/tour_detail/about_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart'
@@ -717,7 +719,12 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
         }
         switch (visibleModes[index]) {
           case TournamentDetailScreenMode.about:
-            return AboutTourScreen();
+            return AboutTourScreen(
+              onOpenTab: (mode) {
+                final index = visibleModes.indexOf(mode);
+                if (index >= 0) _handleTabSelection(index, visibleModes);
+              },
+            );
           case TournamentDetailScreenMode.games:
             // PageView keeps this tab mounted. Release card hydration, clocks
             // and live listeners while another tab is selected, preserving
@@ -828,7 +835,14 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     // chevron's point and ends at the ⋮'s outer edge, which mirrors it, and
     // its middle tab sits under the category chip (EventHeaderMetrics).
     final horizontalPadding = EventHeaderMetrics.backInk;
-    final options = modes.map((m) => _mappedName[m]!).toList();
+    // A table without results is a list of players, and is called that.
+    final onlyPlayers = ref.watch(standingsAreOnlyPlayersProvider);
+    final options = [
+      for (final mode in modes)
+        mode == TournamentDetailScreenMode.standings && onlyPlayers
+            ? _mappedName[TournamentDetailScreenMode.players]!
+            : _mappedName[mode]!,
+    ];
     final selectedIndex = modes.indexOf(selectedTourMode);
     final safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
     return Column(

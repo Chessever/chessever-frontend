@@ -11,6 +11,7 @@ import 'package:chessever2/screens/chessboard/provider/live_round_rows.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:chessever2/screens/chessboard/utils/gamebase_preview_game.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new_worker.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
 import 'package:chessever2/screens/chessboard/widgets/player_first_row_detail_widget.dart';
@@ -605,6 +606,7 @@ class ChessBoardFromFENNew extends ConsumerWidget {
                     () =>
                         showGameShareOverlay(cardContext, ref, gamesTourModel),
               ),
+            ...headToHeadMenuActions(cardContext, gamesTourModel),
             if (spaceDraft != null)
               spaceMenuAction(
                 context: cardContext,
@@ -754,6 +756,7 @@ class GridChessBoardFromFENNew extends ConsumerWidget {
                     () =>
                         showGameShareOverlay(cardContext, ref, gamesTourModel),
               ),
+            ...headToHeadMenuActions(cardContext, gamesTourModel),
             if (spaceDraft != null)
               spaceMenuAction(
                 context: cardContext,

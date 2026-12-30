@@ -6,6 +6,7 @@ import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
+import 'package:chessever2/utils/playoff_round.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -83,6 +84,17 @@ Future<List<PlayerStandingModel>> buildStandingsFromData({
   bool useExternalOrder = false,
   bool singleTourScope = true,
 }) async {
+  // A playoff after the last round decides the title, not the points.
+  final hasPlayoff = hasPlayoffAfterRounds(
+    gamesTourModels.map((game) => game.roundSlug),
+  );
+  if (hasPlayoff && !useExternalOrder) {
+    tournamentPlayers = _withoutPlayoffPoints(
+      tournamentPlayers,
+      gamesTourModels,
+    );
+  }
+
   // A published table owns both its membership and its tied ranks. Boards
   // can include withdrawn/obsolete names absent from that table; adding them
   // here invents official rows. Optional FIDE enrichment must not delay an
@@ -124,8 +136,19 @@ Future<List<PlayerStandingModel>> buildStandingsFromData({
   // Use the same identity for roster merging, results and opponent scores.
   final identities = _StandingsIdentities(tournamentPlayers, gamesTourModels);
   final gamesByPlayerKey = <String, List<_PlayerGameRef>>{};
+  final playoffPoints = <String, double>{};
 
   for (final game in gamesTourModels) {
+    if (hasPlayoff && isPlayoffRound(game.roundSlug)) {
+      for (final ref in _expandGameRefs(game, identities)) {
+        final points = standardResultValueForSide(
+          game.gameStatus,
+          isWhite: ref.isWhite,
+        );
+        playoffPoints[ref.key] = (playoffPoints[ref.key] ?? 0) + (points ?? 0);
+      }
+      continue;
+    }
     for (final ref in _expandGameRefs(game, identities)) {
       if (ref.key.isEmpty) continue;
       gamesByPlayerKey.putIfAbsent(ref.key, () => []).add(ref);
@@ -352,6 +375,12 @@ Future<List<PlayerStandingModel>> buildStandingsFromData({
       final bScore = b.score ?? 0.0;
       if (bScore != aScore) return bScore.compareTo(aScore);
 
+      final aPlayoff =
+          playoffPoints[identities.key(a.name, a.fideId, a.team)] ?? 0.0;
+      final bPlayoff =
+          playoffPoints[identities.key(b.name, b.fideId, b.team)] ?? 0.0;
+      if (bPlayoff != aPlayoff) return bPlayoff.compareTo(aPlayoff);
+
       final aBuch =
           buchholzByKey[identities.key(a.name, a.fideId, a.team)] ?? 0.0;
       final bBuch =
@@ -369,6 +398,49 @@ Future<List<PlayerStandingModel>> buildStandingsFromData({
         ),
       )
       .toList();
+}
+
+/// The broadcast's own totals count a playoff like any other round. Its games
+/// are taken out of a total that is exactly the games we have; any other
+/// total is left as published.
+List<TournamentPlayer> _withoutPlayoffPoints(
+  List<TournamentPlayer> players,
+  List<GamesTourModel> games,
+) {
+  final identities = _StandingsIdentities(players, games);
+  final all = <String, (double, int)>{};
+  final playoff = <String, (double, int)>{};
+  for (final game in games) {
+    final white = standardResultValueForSide(game.gameStatus, isWhite: true);
+    final black = standardResultValueForSide(game.gameStatus, isWhite: false);
+    if (white == null || black == null) continue;
+    final points = aggregateBroadcastResultPoints(
+      standardWhitePoints: white,
+      standardBlackPoints: black,
+      whiteCustomPoints: game.whitePlayer.customPoints,
+      blackCustomPoints: game.blackPlayer.customPoints,
+    );
+    for (final ref in _expandGameRefs(game, identities)) {
+      final scored = ref.isWhite ? points.white : points.black;
+      for (final sums in [all, if (isPlayoffRound(game.roundSlug)) playoff]) {
+        final (sum, count) = sums[ref.key] ?? (0.0, 0);
+        sums[ref.key] = (sum + scored, count + 1);
+      }
+    }
+  }
+  return [
+    for (final player in players)
+      if (identities.key(player.name, player.fideId, player.team)
+          case final key
+          when playoff.containsKey(key) &&
+              all[key] == (player.score, player.played))
+        player.copyWith(
+          score: player.score! - playoff[key]!.$1,
+          played: player.played - playoff[key]!.$2,
+        )
+      else
+        player,
+  ];
 }
 
 /// Returns the complete player set visible in [gamesTourModels], while keeping

@@ -1,0 +1,580 @@
+import 'dart:math' as math;
+
+import 'package:chessever2/screens/head_to_head/head_to_head_event.dart'
+    show eventPlayerKey, pointsText;
+import 'package:chessever2/screens/head_to_head/player_ground.dart';
+import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
+import 'package:chessever2/screens/tour_detail/about/event_story.dart';
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:flutter/material.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+
+/// The points of the players as lanes: the ground each one holds is what
+/// they have. Everybody else stands under the lanes, a dot at their points,
+/// and comes up when they reach the front.
+class RaceGround extends StatelessWidget {
+  const RaceGround({
+    super.key,
+    required this.race,
+    required this.lanes,
+    required this.at,
+    required this.nameOf,
+    required this.lovedKeys,
+    required this.over,
+    required this.onPlayer,
+    required this.onCrowd,
+  });
+
+  final EventRace race;
+
+  /// Who has a lane after every round, first to last.
+  final List<List<EventRacer>> lanes;
+
+  /// Which round the race is at; between two of them it is on its way.
+  final double at;
+  final String Function(EventRacer racer) nameOf;
+  final Set<String> lovedKeys;
+  final bool over;
+  final ValueChanged<EventRacer> onPlayer;
+  final VoidCallback onCrowd;
+
+  /// The room for the points at the right.
+  double get _numbers => sized(race.lead(race.last) >= 10 ? 76 : 52);
+
+  @override
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, box) => _scene(context, box.biggest));
+
+  Widget _scene(BuildContext context, Size size) {
+    final from = at.floor().clamp(0, race.last);
+    final to = math.min(from + 1, race.last);
+    final way = at - from;
+    final e = glide(way);
+    final here = lanes[from];
+    final there = lanes[to];
+    final cast = way == 0 ? here : {...here, ...there}.toList();
+    final others = [
+      for (final racer in race.racers)
+        if (!cast.contains(racer)) racer,
+    ];
+    final crowd = race.racers.length == here.length
+        ? 0.0
+        : math.max(sized(56), size.height * .14);
+    final room = Size(size.width, size.height - crowd);
+    final a = _layout(here, from, room);
+    final b = way == 0 ? a : _layout(there, to, room);
+    // Whoever has no lane yet, or any more, waits just under the last one.
+    Rect placeOf(Map<String, Rect> places, EventRacer racer) =>
+        places[racer.key] ??
+        Rect.fromLTWH(0, room.height, room.width, room.height / 9);
+    final scaleA = _scale(from);
+    final scaleB = way == 0 ? scaleA : _scale(to);
+    final top = between(scaleA.$1, scaleB.$1, e);
+    final span = between(scaleA.$2, scaleB.$2, e);
+    final start = math.min(sized(184), size.width * .47);
+    final end = size.width - _numbers;
+    double x(double points) =>
+        between(start, end, (1 - (top - points) / span).clamp(-.02, 1.0));
+
+    // The ones moving up pass over the others.
+    final drawn = [...cast]
+      ..sort((m, n) {
+        final up = (placeOf(b, m).top < placeOf(a, m).top ? 1 : 0).compareTo(
+          placeOf(b, n).top < placeOf(a, n).top ? 1 : 0,
+        );
+        return up != 0 ? up : placeOf(b, n).top.compareTo(placeOf(b, m).top);
+      });
+    final still = way == 0;
+    final step = way > .5 ? to : from;
+    final live = race.progress.playing && step == race.last;
+
+    return ClipRect(
+      child: Stack(
+        children: [
+          for (final racer in drawn)
+            // At rest a new result moves the lanes; on the way from round to
+            // round the page moves them itself.
+            AnimatedPositioned(
+              key: ValueKey(racer.key),
+              duration: still && !MediaQuery.disableAnimationsOf(context)
+                  ? const Duration(milliseconds: 480)
+                  : Duration.zero,
+              curve: Curves.easeInOut,
+              left: 0,
+              right: 0,
+              top:
+                  between(placeOf(a, racer).top, placeOf(b, racer).top, e) + .5,
+              height: math.max(
+                0,
+                between(placeOf(a, racer).height, placeOf(b, racer).height, e) -
+                    1,
+              ),
+              child: _lane(
+                racer,
+                step: step,
+                bar: x(
+                  between(
+                    race.pointsAt(racer, from),
+                    race.pointsAt(racer, to),
+                    e,
+                  ),
+                ),
+                reach: live && still && racer.liveIn(_roundAt(step)) != null
+                    ? x(race.pointsAt(racer, step) + 1)
+                    : null,
+                still: still,
+                live: live,
+              ),
+            ),
+          if (crowd > 0)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: crowd,
+              child: Semantics(
+                button: true,
+                label: '${race.racers.length - here.length} more players',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onCrowd,
+                  child: CustomPaint(
+                    painter: _CrowdPainter(
+                      count: race.racers.length - here.length,
+                      ground: context.colors.background,
+                      race: race,
+                      others: others,
+                      from: from,
+                      to: to,
+                      e: e,
+                      x: x,
+                      gap: (end - start) / span,
+                      start: start,
+                      ink: context.colors.textSecondary,
+                      heart: context.colors.danger,
+                      lovedKeys: lovedKeys,
+                      style: AppTypography.textXsMedium.copyWith(
+                        fontSize: 13.f,
+                        color: context.colors.textSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _lane(
+    EventRacer racer, {
+    required int step,
+    required double bar,
+    required double? reach,
+    required bool still,
+    required bool live,
+  }) {
+    final started = !race.byRound || step > 0;
+    final game = live && still ? racer.liveIn(_roundAt(step)) : null;
+    final opponent = game == null
+        ? null
+        : switch (race[eventPlayerKey(game.opponent)]) {
+            final other? => nameOf(other),
+            null => null,
+          };
+    return _Lane(
+      racer: racer,
+      name: nameOf(racer),
+      loved: lovedKeys.contains(racer.key),
+      place: !started
+          ? ''
+          : over && step == race.last
+          ? '${racer.rank}'
+          : '${race.place(racer, step)}',
+      points: pointsText(race.pointsAt(racer, step)),
+      bar: bar,
+      reach: reach,
+      note: opponent != null
+          ? 'v $opponent, playing now'
+          : still && started
+          ? _lastResult(racer, step)
+          : '',
+      against: opponent == null ? '' : 'v $opponent',
+      numbers: _numbers,
+      onTap: () => onPlayer(racer),
+    );
+  }
+
+  /// The round of the event that [step] stands for: a table that is not told
+  /// round by round is the event as it is now.
+  int _roundAt(int step) => race.byRound ? step : race.progress.reached;
+
+  /// "beat Alexakis", "won the playoff 1½–½".
+  String _lastResult(EventRacer racer, int step) {
+    final playoff = race.playoff;
+    final round = _roundAt(step);
+    if (round > race.steps.total && playoff != null) {
+      if (racer.key == playoff.winner) {
+        final most = math.max(playoff.aPoints, playoff.bPoints);
+        final least = math.min(playoff.aPoints, playoff.bPoints);
+        return 'won the playoff ${pointsText(most)}–${pointsText(least)}';
+      }
+      if (racer.key == playoff.a || racer.key == playoff.b) {
+        return playoff.winner == null ? '' : 'lost the playoff';
+      }
+    }
+    final last = racer.rounds[math.min(round, race.steps.total)]?.lastOrNull;
+    if (last == null || last.points == null) return '';
+    final other = race[eventPlayerKey(last.opponent)];
+    if (other == null) return '';
+    if (last.unplayed) return '';
+    return switch (last.points!) {
+      1 => 'beat ${nameOf(other)}',
+      0 => 'lost to ${nameOf(other)}',
+      _ => 'drew with ${nameOf(other)}',
+    };
+  }
+
+  /// The most points at [step], and how many the lanes span.
+  (double, double) _scale(int step) {
+    final playing = race.progress.playing && step == race.last;
+    final most = race.lead(step) + (playing ? 1 : 0);
+    final least = lanes[step].fold(
+      most,
+      (low, racer) => math.min(low, race.pointsAt(racer, step)),
+    );
+    return (most, math.max(3, most - least));
+  }
+
+  Map<String, Rect> _layout(List<EventRacer> order, int step, Size size) {
+    final most = race.lead(step);
+    final level = order.where((r) => race.pointsAt(r, step) == most).length;
+    final last = over && step == race.last;
+    final weights = [
+      for (var i = 0; i < order.length; i++)
+        if (last && i == 0)
+          race.small ? 4.4 : 3.4
+        else if ((step > 0 || !race.byRound) && level == 1 && i == 0)
+          2.5
+        else if (step > 0 && level == 2 && i < 2)
+          1.9
+        else
+          1.0,
+    ];
+    final unit = size.height / weights.fold(0.0, (sum, w) => sum + w);
+    final places = <String, Rect>{};
+    var top = 0.0;
+    for (final (i, racer) in order.indexed) {
+      places[racer.key] = Rect.fromLTWH(0, top, size.width, weights[i] * unit);
+      top += weights[i] * unit;
+    }
+    return places;
+  }
+}
+
+class _Lane extends ConsumerWidget {
+  const _Lane({
+    required this.racer,
+    required this.name,
+    required this.loved,
+    required this.place,
+    required this.points,
+    required this.bar,
+    required this.reach,
+    required this.note,
+    required this.against,
+    required this.numbers,
+    required this.onTap,
+  });
+
+  final EventRacer racer;
+  final String name;
+  final bool loved;
+  final String place;
+  final String points;
+  final double bar;
+
+  /// Where a win would take the bar, while a game is on.
+  final double? reach;
+  final String note;
+  final String against;
+  final double numbers;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = context.colors;
+    final ground = watchGround(ref, racer.card);
+    return Semantics(
+      button: true,
+      label: '$name, $points points',
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final height = box.maxHeight;
+            final big = height >= sized(54);
+            // The name keeps its half of the bar.
+            final face = math.min(height, bar * .54);
+            final size = big
+                ? math.min(24.0, height * .27)
+                : (height * .44).clamp(11.0, 15.0);
+            return Stack(
+              children: [
+                Positioned.fill(child: ColoredBox(color: colors.surface)),
+                if (reach case final reach? when reach > bar)
+                  Positioned(
+                    left: bar,
+                    width: reach - bar,
+                    top: 0,
+                    bottom: 0,
+                    child: ColoredBox(
+                      color: colors.textPrimary.withValues(alpha: .07),
+                    ),
+                  ),
+                Positioned(
+                  left: 0,
+                  width: bar,
+                  top: 0,
+                  bottom: 0,
+                  child: ClipRect(
+                    child: Stack(
+                      children: [
+                        Positioned.fill(child: ColoredBox(color: ground)),
+                        Positioned(
+                          right: 0,
+                          width: face,
+                          top: 0,
+                          bottom: 0,
+                          child: FaceSquare(player: racer.card, ground: ground),
+                        ),
+                        Positioned(
+                          right: face * .5,
+                          width: face * .52,
+                          top: 0,
+                          bottom: 0,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                colors: [ground, ground.withValues(alpha: 0)],
+                              ),
+                            ),
+                          ),
+                        ),
+                        Positioned(
+                          left: big ? 14 : 0,
+                          right: face * .7,
+                          top: 0,
+                          bottom: 0,
+                          child: Row(
+                            children: [
+                              if (!big)
+                                SizedBox(
+                                  width: 27,
+                                  child: Text(
+                                    place,
+                                    textAlign: TextAlign.end,
+                                    maxLines: 1,
+                                    softWrap: false,
+                                    style: AppTypography.textXsMedium.copyWith(
+                                      color: Colors.white.withValues(alpha: .6),
+                                    ),
+                                  ),
+                                ),
+                              if (!big) const SizedBox(width: 8),
+                              Expanded(
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: SnugText(
+                                            name,
+                                            least: big ? .56 : .7,
+                                            style: AppTypography.textSmBold
+                                                .copyWith(
+                                                  fontSize: size.f,
+                                                  height: 1.2,
+                                                  color: Colors.white,
+                                                ),
+                                          ),
+                                        ),
+                                        if (loved) ...[
+                                          const SizedBox(width: 5),
+                                          LovedMark(size: size * .8),
+                                        ],
+                                      ],
+                                    ),
+                                    if (big && note.isNotEmpty)
+                                      SnugText(
+                                        note,
+                                        least: .8,
+                                        style: AppTypography.textXsMedium
+                                            .copyWith(
+                                              fontSize: 13.f,
+                                              height: 1.3,
+                                              color: Colors.white.withValues(
+                                                alpha: .75,
+                                              ),
+                                            ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (against.isNotEmpty &&
+                    !big &&
+                    box.maxWidth - numbers - bar > 60)
+                  Positioned(
+                    left: bar + 8,
+                    right: numbers,
+                    top: 0,
+                    bottom: 0,
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: SnugText(
+                        against,
+                        least: .9,
+                        style: AppTypography.textXsMedium.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                Positioned(
+                  right: 10,
+                  top: 0,
+                  bottom: 0,
+                  child: Center(
+                    child: Text(
+                      points,
+                      style: AppTypography.textSmBold.copyWith(
+                        fontSize:
+                            (big
+                                    ? math.min(26.0, height * .34)
+                                    : (height * .46).clamp(12.0, 16.0))
+                                .f,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Everyone without a lane, stacked over their points.
+class _CrowdPainter extends CustomPainter {
+  const _CrowdPainter({
+    required this.count,
+    required this.ground,
+    required this.race,
+    required this.others,
+    required this.from,
+    required this.to,
+    required this.e,
+    required this.x,
+    required this.gap,
+    required this.start,
+    required this.ink,
+    required this.heart,
+    required this.lovedKeys,
+    required this.style,
+  });
+
+  final int count;
+
+  /// Covers a lane on its way in or out under this one.
+  final Color ground;
+  final EventRace race;
+  final List<EventRacer> others;
+  final int from;
+  final int to;
+  final double e;
+  final double Function(double points) x;
+
+  /// The width of one point.
+  final double gap;
+  final double start;
+  final Color ink;
+  final Color heart;
+  final Set<String> lovedKeys;
+  final TextStyle style;
+
+  static const _dot = 5.2;
+
+  Map<String, Offset> _places(int step, double height) {
+    final columns = (gap * .5 / _dot).floor().clamp(3, 16);
+    final counts = <double, int>{};
+    final places = <String, Offset>{};
+    for (final racer in others) {
+      final points = race.pointsAt(racer, step);
+      final n = counts[points] = (counts[points] ?? -1) + 1;
+      places[racer.key] = Offset(
+        x(points) - gap * .5 + (n % columns) * _dot + 4,
+        height - 8 - (n ~/ columns) * _dot,
+      );
+    }
+    return places;
+  }
+
+  void _say(Canvas canvas, String text, Offset at) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    painter.paint(canvas, at);
+    painter.dispose();
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRect(Offset.zero & size, Paint()..color = ground);
+    final a = _places(from, size.height);
+    final b = e == 0 ? a : _places(to, size.height);
+    _say(canvas, '$count more players', const Offset(12, 6));
+    var behind = 0;
+    final paint = Paint();
+    for (final racer in others) {
+      final at = Offset.lerp(a[racer.key], b[racer.key], e)!;
+      if (at.dx < start - 6 || at.dy < 24) {
+        behind++;
+        continue;
+      }
+      paint.color = lovedKeys.contains(racer.key) ? heart : ink;
+      canvas.drawCircle(at, 1.9, paint);
+    }
+    if (behind > count * .15) {
+      _say(canvas, '$behind further back', Offset(12, size.height - 24));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CrowdPainter old) =>
+      old.e != e ||
+      old.from != from ||
+      old.race != race ||
+      old.gap != gap ||
+      old.start != start ||
+      old.ink != ink ||
+      old.lovedKeys != lovedKeys;
+}

@@ -1,0 +1,1504 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
+    show playerPhotoProvider;
+import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
+import 'package:chessever2/screens/for_you/discovery/versus/versus_provider.dart';
+import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart'
+    show DiscoveryMiniBoard;
+import 'package:chessever2/screens/head_to_head/all_games_sheet.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_event.dart';
+import 'package:chessever2/screens/head_to_head/match_ground.dart';
+import 'package:chessever2/screens/head_to_head/player_ground.dart';
+import 'package:chessever2/screens/head_to_head/score_bar.dart';
+import 'package:chessever2/screens/head_to_head/shirt_color.dart';
+import 'package:chessever2/screens/tour_detail/bracket/widgets/knockout_match_sheet.dart'
+    show knockoutMatchLegLabel;
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/tour_round_start_times_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart'
+    show liveBatchKeysForGames, watchLiveGame;
+import 'package:chessever2/theme/app_colors.dart';
+import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/player_initials_avatar.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:intl/intl.dart';
+
+/// Whether [game] can open the head to head page: a game of an event, with
+/// two named players on two different sides.
+bool canOpenHeadToHead(GamesTourModel game) =>
+    game.source == GameSource.supabase &&
+    game.tourId.isNotEmpty &&
+    !game.isCollectionGame &&
+    game.whitePlayer.pair == null &&
+    game.blackPlayer.pair == null &&
+    game.whitePlayer.name.trim().isNotEmpty &&
+    game.blackPlayer.name.trim().isNotEmpty &&
+    eventPlayerKey(game.whitePlayer) != eventPlayerKey(game.blackPlayer);
+
+/// What a bracket knows about the match the page was opened from.
+class KnockoutMatchFacts {
+  const KnockoutMatchFacts({
+    required this.gameIds,
+    required this.tourIds,
+    required this.leftKey,
+    this.stage = '',
+    this.winnerKey,
+  });
+
+  final Set<String> gameIds;
+
+  /// Where its games are: a stage can put its tiebreaks in a section of
+  /// their own.
+  final List<String> tourIds;
+  final String leftKey;
+  final String stage;
+  final String? winnerKey;
+}
+
+/// Head to head inside an event. In a tournament: one player's rounds, each
+/// opponent beside them with their game and everything the two played before.
+/// In a knockout: the match game by game, over the same score.
+class HeadToHeadScreen extends ConsumerStatefulWidget {
+  const HeadToHeadScreen({
+    super.key,
+    required this.game,
+    this.meKey,
+    this.match,
+  });
+
+  /// The game the page opens on.
+  final GamesTourModel game;
+
+  /// The player on the left; White without it.
+  final String? meKey;
+  final KnockoutMatchFacts? match;
+
+  static Future<void> open(
+    BuildContext context,
+    GamesTourModel game, {
+    PlayerCard? me,
+    KnockoutMatchFacts? match,
+  }) async {
+    HapticFeedbackService.navigation();
+    // The page under this one pauses the live rows as it is covered. This
+    // page shows a live game too, so it switches them back on for as long as
+    // it is open, then leaves the switch as it was, as the board does.
+    final streaming = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(shouldStreamProvider.notifier);
+    final before = streaming.state;
+    final route = MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '/head_to_head'),
+      builder: (_) => HeadToHeadScreen(
+        game: game,
+        meKey: me == null ? null : eventPlayerKey(me),
+        match: match,
+      ),
+    );
+    final closed = Navigator.of(context).push(route);
+    unawaited(Future.microtask(() => streaming.state = true));
+    await closed;
+    await route.completed;
+    streaming.state = before;
+  }
+
+  @override
+  ConsumerState<HeadToHeadScreen> createState() => _HeadToHeadScreenState();
+}
+
+class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen> {
+  late String _me = widget.meKey ?? eventPlayerKey(widget.game.whitePlayer);
+
+  /// The round on screen; null is the newest one.
+  late String? _gameId = widget.game.gameId;
+
+  /// Players in the order the page is swiped, fixed when it opens: a result
+  /// must not move the player under the reader's finger.
+  List<String> _order = const [];
+  PageController? _pages;
+  Timer? _play;
+  bool _match = false;
+
+  /// The event's rows by game, for the names of a match's games.
+  Map<String, Games> _rows = const {};
+  List<GamesTourModel> _models = [];
+  List<List<Games>> _lists = const [];
+
+  Set<String> get _tourIds => {widget.game.tourId, ...?widget.match?.tourIds};
+
+  @override
+  void dispose() {
+    _play?.cancel();
+    _pages?.dispose();
+    super.dispose();
+  }
+
+  void _stop() {
+    if (_play == null) return;
+    _play?.cancel();
+    setState(() => _play = null);
+  }
+
+  /// The event's games as they stand now, the unfinished ones of the players
+  /// on screen from their own live rows. Null while the event is loading.
+  HeadToHeadEvent? _event() {
+    final catalogs = [
+      for (final id in _tourIds) ref.watch(completeGamesTourProvider(id)),
+    ];
+    if (catalogs.any((rows) => !rows.hasValue && !rows.hasError)) return null;
+    final spoilers = {
+      for (final id in _tourIds) id: ref.watch(eventNoSpoilersProvider(id)),
+    };
+    if (spoilers.values.any((state) => state.isLoading)) return null;
+    final lists = [for (final rows in catalogs) ?rows.valueOrNull];
+    // A live move rebuilds the page: the rest of a large event is read once.
+    if (!listEquals(lists, _lists)) {
+      _lists = lists;
+      _rows = {
+        for (final rows in lists)
+          for (final row in rows) row.id: row,
+      };
+      _models = [];
+      for (final row in _rows.values) {
+        try {
+          _models.add(GamesTourModel.fromGameIndex(row));
+        } catch (_) {
+          // A pairing without two players yet is no head to head.
+        }
+      }
+    }
+    final games = [..._models];
+    if (!_rows.containsKey(widget.game.gameId)) games.add(widget.game);
+    _match = widget.match != null || _rows.isNotEmpty && _isMatchEvent(games);
+    // The game on screen first, then those being played, then the next ones.
+    int rank(int at) => games[at].gameId == _gameId
+        ? 0
+        : games[at].hasStarted
+        ? 1
+        : 2;
+    final open = [
+      for (final (at, game) in games.indexed)
+        if (!game.gameStatus.isFinished && _onScreen(game)) at,
+    ].toList()..sort((a, b) => rank(a) != rank(b) ? rank(a) - rank(b) : a - b);
+    if (open.length > 6) open.length = 6;
+    final keys = liveBatchKeysForGames(
+      games: [for (final at in open) games[at]],
+      scopePrefix: 'head_to_head',
+    );
+    for (final at in open) {
+      games[at] = watchLiveGame(
+        ref,
+        games[at],
+        batchKey: keys[games[at].gameId],
+      );
+    }
+    final shown = ref.watch(eventNoSpoilersRevealedGamesProvider);
+    return HeadToHeadEvent(
+      games,
+      roundStarts: {
+        for (final id in _tourIds)
+          ...?ref.watch(tourRoundStartTimesProvider(id)).valueOrNull,
+      },
+      hides: (game) =>
+          (spoilers[game.tourId]?.enabled ?? false) &&
+          !shown.contains(game.gameId),
+    );
+  }
+
+  /// Several games between the same two players that make one match: a
+  /// knockout, or an event of only these two.
+  bool _isMatchEvent(List<GamesTourModel> games) {
+    final players = {
+      for (final game in games) ...[
+        eventPlayerKey(game.whitePlayer),
+        eventPlayerKey(game.blackPlayer),
+      ],
+    };
+    return players.length == 2 ||
+        ref
+            .watch(knockoutTournamentStateProvider(widget.game.tourId))
+            .isKnockout;
+  }
+
+  bool _onScreen(GamesTourModel game) {
+    final keys = {
+      eventPlayerKey(game.whitePlayer),
+      eventPlayerKey(game.blackPlayer),
+    };
+    return _match
+        ? keys.contains(eventPlayerKey(widget.game.whitePlayer)) &&
+              keys.contains(eventPlayerKey(widget.game.blackPlayer))
+        : keys.contains(_me);
+  }
+
+  int _index(List<EventRound> rounds) {
+    final at = rounds.indexWhere((round) => round.game.gameId == _gameId);
+    return at >= 0 ? at : _newest(rounds);
+  }
+
+  int _newest(List<EventRound> rounds) {
+    final at = rounds.lastIndexWhere(
+      (round) => round.live || round.hidden || round.points != null,
+    );
+    return at < 0 ? 0 : at;
+  }
+
+  void _pick(EventRound round) {
+    if (round.game.gameId == _gameId) return;
+    HapticFeedbackService.selection();
+    setState(() => _gameId = round.game.gameId);
+  }
+
+  void _playRounds(List<EventRound> rounds) {
+    if (_play != null) return _stop();
+    final last = _newest(rounds);
+    var next = _index(rounds) >= last ? 0 : _index(rounds) + 1;
+    void step(Timer? timer) {
+      if (!mounted) return;
+      setState(() => _gameId = rounds[next].game.gameId);
+      if (next >= last) return _stop();
+      next++;
+    }
+
+    HapticFeedbackService.cardTap();
+    setState(
+      () => _play = Timer.periodic(const Duration(milliseconds: 1100), step),
+    );
+    step(null);
+  }
+
+  /// The opponent on the right becomes the player of the page, on the same
+  /// game.
+  void _goTo(String key, String gameId) {
+    _stop();
+    final page = _order.indexOf(key);
+    if (page < 0) return;
+    HapticFeedbackService.navigation();
+    setState(() {
+      _me = key;
+      _gameId = gameId;
+    });
+    _pages?.jumpToPage(page);
+  }
+
+  Future<void> _open(EventRound round, List<EventRound> among) async {
+    HapticFeedbackService.navigation();
+    _stop();
+    final games = [
+      for (final other in among)
+        if (other.game.hasStarted || other.game.gameId == round.game.gameId)
+          other.game,
+    ];
+    await ref
+        .read(gameCardWrapperProvider)
+        .navigateToChessBoard(
+          context: context,
+          orderedGames: games,
+          gameIndex: games.indexWhere(
+            (game) => game.gameId == round.game.gameId,
+          ),
+          onReturnFromChessboard: null,
+        );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final event = _event();
+    if (event != null && !_match && _order.isEmpty) {
+      _order = event.ranked();
+      _pages = PageController(initialPage: math.max(0, _order.indexOf(_me)));
+    } else if (event != null &&
+        !_match &&
+        _order.length < event.players.length) {
+      _order = [
+        ..._order,
+        ...event.players.keys.where((key) => !_order.contains(key)),
+      ];
+    }
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.15,
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: context.isLightTheme
+            ? SystemUiOverlayStyle.dark
+            : SystemUiOverlayStyle.light,
+        child: Scaffold(
+          backgroundColor: context.colors.background,
+          body: SafeArea(
+            child: event == null
+                ? _frame(context, words: ('', ''))
+                : _match
+                ? _games(context, event)
+                : _rounds(context, event),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------ tournament
+
+  Widget _rounds(BuildContext context, HeadToHeadEvent event) {
+    final rounds = event.roundsOf(_me);
+    if (rounds.isEmpty) return _frame(context, words: ('', ''));
+    final index = _index(rounds);
+    final round = rounds[index];
+    final page = _order.indexOf(_me);
+    void go(int by) {
+      _stop();
+      unawaited(
+        _pages!.animateToPage(
+          page + by,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+
+    return _frame(
+      context,
+      words: roundWords(event, round, day: _day),
+      onPrevious: page > 0 ? () => go(-1) : null,
+      onNext: page < _order.length - 1 ? () => go(1) : null,
+      ground: PageView.builder(
+        controller: _pages,
+        itemCount: _order.length,
+        onPageChanged: (page) {
+          final key = _order[page];
+          if (key == _me) return;
+          _stop();
+          setState(() {
+            _me = key;
+            _gameId = null;
+          });
+        },
+        itemBuilder: (context, page) {
+          final key = _order[page];
+          final theirs = event.roundsOf(key);
+          if (theirs.isEmpty) return const SizedBox.shrink();
+          final shown = key == _me ? round : theirs[_newest(theirs)];
+          return _Duo(
+            key: ValueKey(key),
+            event: event,
+            round: shown,
+            onOpponent: () =>
+                _goTo(eventPlayerKey(shown.opponent), shown.game.gameId),
+            onBoard: () => _open(shown, theirs),
+            onReveal: () => _reveal(shown.game.gameId),
+          );
+        },
+      ),
+      caption: '${event.shortName(round.me)}’s games',
+      action: _canOpen(round)
+          ? (
+              round.live ? 'Watch the game' : 'Open the game',
+              () => _open(round, rounds),
+            )
+          : null,
+      rail: _Faces(
+        rounds: rounds,
+        selected: index,
+        playing: _play != null,
+        onPlay: _newest(rounds) > 0 ? () => _playRounds(rounds) : null,
+        onPick: (at) {
+          _stop();
+          _pick(rounds[at]);
+        },
+      ),
+    );
+  }
+
+  bool _canOpen(EventRound round) =>
+      round.game.hasStarted || round.game.effectiveGameStatus.isFinished;
+
+  void _reveal(String gameId) {
+    HapticFeedbackService.cardTap();
+    ref.read(eventNoSpoilersRevealedGamesProvider.notifier).reveal(gameId);
+  }
+
+  // ----------------------------------------------------------------- match
+
+  /// How many finished games the match has reached; null is all of them.
+  int? _reached;
+  double? _whatIf;
+
+  Widget _games(BuildContext context, HeadToHeadEvent event) {
+    final facts = widget.match;
+    final left = facts?.leftKey ?? '';
+    final whiteKey = eventPlayerKey(widget.game.whitePlayer);
+    final blackKey = eventPlayerKey(widget.game.blackPlayer);
+    var pair = event.between(whiteKey, blackKey);
+    if (facts != null) {
+      pair = [
+        for (final round in pair)
+          if (facts.gameIds.contains(round.game.gameId)) round,
+      ];
+    }
+    if (pair.isEmpty) return _frame(context, words: ('', ''));
+    // The left side is the bracket's, else White of the first game.
+    final aKey = left == whiteKey || left == blackKey
+        ? left
+        : eventPlayerKey(pair.first.game.whitePlayer);
+    final games = [
+      for (final round in pair)
+        eventPlayerKey(round.me) == aKey
+            ? round
+            : EventRound(
+                game: round.game,
+                meWhite: !round.meWhite,
+                number: round.number,
+                startsAt: round.startsAt,
+                hidden: round.hidden,
+              ),
+    ];
+    final a = games.first.me;
+    final b = games.first.opponent;
+    final played = [
+      for (final game in games)
+        if (game.points != null) game,
+    ];
+    final live = games.where((game) => game.live).firstOrNull;
+    final reached = math.min(_reached ?? played.length, played.length);
+    final raw = [for (final game in games) ?_rows[game.game.gameId]];
+    String label(int index) => raw.length == games.length
+        ? knockoutMatchLegLabel(raw, index)
+        : 'Game ${index + 1}';
+    final whatIf = live == null || _reached != null ? null : _whatIf;
+    final winner = facts?.winnerKey;
+    final won = winner == aKey
+        ? true
+        : winner == eventPlayerKey(b)
+        ? false
+        : _decided(games)
+        ? _lead(played) > 0
+        : null;
+    final next = live ?? (played.isEmpty ? null : played.last);
+    final hidden = games.where((game) => game.hidden).toList();
+
+    return _frame(
+      context,
+      stage: facts?.stage,
+      words: matchWords(
+        a: event.shortName(a),
+        b: event.shortName(b),
+        games: games,
+        upTo: reached,
+        label: label,
+        day: _day,
+        stage: facts?.stage ?? '',
+        won: won,
+        whatIf: whatIf,
+      ),
+      ground: _MatchStage(
+        event: event,
+        games: games,
+        played: played,
+        live: live,
+        reached: reached,
+        whatIf: whatIf,
+        won: won,
+        label: label,
+        onGame: (round) => _open(round, games),
+        onReveal: hidden.isEmpty
+            ? null
+            : () {
+                for (final game in hidden) {
+                  _reveal(game.game.gameId);
+                }
+              },
+      ),
+      caption: live != null
+          ? 'What if'
+          : played.length > 1
+          ? 'Game by game'
+          : '',
+      action: next == null || !_canOpen(next)
+          ? null
+          : (
+              live != null
+                  ? 'Watch ${label(games.indexOf(live)).toLowerCase()}'
+                  : 'Open the last game',
+              () => _open(next, games),
+            ),
+      rail: live != null
+          ? _WhatIf(
+              a: event.shortName(a),
+              b: event.shortName(b),
+              value: whatIf,
+              onChanged: (value) {
+                HapticFeedbackService.selection();
+                setState(() {
+                  _reached = null;
+                  _whatIf = _whatIf == value ? null : value;
+                });
+              },
+            )
+          : played.length > 1
+          ? _MatchRail(
+              played: played,
+              reached: reached,
+              playing: _play != null,
+              onPlay: () => _playMatch(played.length),
+              onPick: (at) {
+                _stop();
+                if (at == reached) return;
+                HapticFeedbackService.selection();
+                setState(() => _reached = at == played.length ? null : at);
+              },
+            )
+          : const SizedBox.shrink(),
+    );
+  }
+
+  static double _lead(List<EventRound> played) =>
+      played.fold(0, (sum, game) => sum + game.points! - .5);
+
+  /// Without a bracket to say so: every game is over, somebody is ahead and
+  /// nothing has been played for a day and a half.
+  static bool _decided(List<EventRound> games) {
+    if (games.any((game) => game.points == null) || _lead(games) == 0) {
+      return false;
+    }
+    final days = [
+      for (final game in games)
+        if (game.startsAt ?? versusPlayedOn(game.game) case final day?) day,
+    ];
+    if (days.isEmpty) return false;
+    final last = days.reduce((a, b) => b.isAfter(a) ? b : a);
+    return DateTime.now().difference(last) > const Duration(hours: 36);
+  }
+
+  void _playMatch(int count) {
+    if (_play != null) return _stop();
+    var next = 0;
+    void step(Timer? timer) {
+      if (!mounted) return;
+      setState(() => _reached = next == count ? null : next);
+      if (next >= count) return _stop();
+      next++;
+    }
+
+    HapticFeedbackService.cardTap();
+    setState(
+      () => _play = Timer.periodic(
+        Duration(milliseconds: (6000 / count).clamp(260, 950).round()),
+        step,
+      ),
+    );
+    step(null);
+  }
+
+  // ----------------------------------------------------------------- frame
+
+  static String _day(DateTime at) {
+    final local = at.toLocal();
+    return '${DateFormat('EEEE, MMMM d').format(local)} at '
+        '${DateFormat.Hm().format(local)}';
+  }
+
+  Widget _frame(
+    BuildContext context, {
+    required (String, String) words,
+    String? stage,
+    Widget? ground,
+    VoidCallback? onPrevious,
+    VoidCallback? onNext,
+    String caption = '',
+    (String, VoidCallback)? action,
+    Widget rail = const SizedBox.shrink(),
+  }) {
+    final colors = context.colors;
+    final section = stage ?? widget.game.sectionName ?? '';
+    Widget arrow(IconData icon, String label, VoidCallback? onTap) =>
+        IconButton(
+          tooltip: label,
+          onPressed: onTap,
+          icon: Icon(icon, size: 26),
+          color: colors.textPrimary,
+          disabledColor: colors.textPrimary.withValues(alpha: .25),
+        );
+    return Column(
+      children: [
+        SizedBox(
+          height: 48,
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back_ios_new_outlined, size: 22),
+                color: colors.textPrimary,
+              ),
+              Expanded(
+                child: Text(
+                  section.isEmpty ? 'Head to head' : section,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: AppTypography.textSmMedium.copyWith(
+                    color: colors.textSecondary,
+                  ),
+                ),
+              ),
+              if (onPrevious != null || onNext != null) ...[
+                arrow(
+                  Icons.chevron_left_rounded,
+                  'Previous player',
+                  onPrevious,
+                ),
+                arrow(Icons.chevron_right_rounded, 'Next player', onNext),
+              ] else
+                const SizedBox(width: 18),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
+          child: SizedBox(
+            height: sized(66),
+            width: double.infinity,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SnugText(
+                  words.$1,
+                  least: .64,
+                  style: AppTypography.textXlBold.copyWith(
+                    fontSize: 22.f,
+                    height: 28 / 22,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    words.$2,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.textSmRegular.copyWith(
+                      height: 18 / 14,
+                      color: colors.textPrimaryMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Expanded(
+          child: ground ?? const Center(child: CircularProgressIndicator()),
+        ),
+        SizedBox(
+          height: math.max(40, sized(40)),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 18, right: 6),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    caption,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.textSmRegular.copyWith(
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+                if (action case (final label, final onTap))
+                  TextButton(
+                    onPressed: onTap,
+                    child: Text(
+                      label,
+                      style: AppTypography.textSmMedium.copyWith(
+                        color: colors.accentText,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+          child: SizedBox(height: math.max(54, sized(58)), child: rail),
+        ),
+      ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------ the past
+
+/// The score bar of two players, with this event's games on top of their
+/// past. Nothing without both FIDE ids: a name alone finds other people.
+class _Past extends ConsumerWidget {
+  const _Past({
+    required this.event,
+    required this.a,
+    required this.b,
+    required this.games,
+    required this.shown,
+    required this.aGround,
+    required this.bGround,
+    this.unit = 'game',
+    this.compact = false,
+    this.whatIf,
+  });
+
+  final HeadToHeadEvent event;
+  final PlayerCard a;
+  final PlayerCard b;
+
+  /// Every game of the two in this event, seen from [a].
+  final List<EventRound> games;
+
+  /// The part of [games] the page has reached.
+  final List<EventRound> shown;
+  final Color aGround;
+  final Color bGround;
+  final String unit;
+  final bool compact;
+  final double? whatIf;
+
+  static VersusPair? pairOf(PlayerCard a, PlayerCard b) {
+    final aId = a.fideId;
+    final bId = b.fideId;
+    if (aId == null || bId == null || aId <= 0 || bId <= 0 || aId == bId) {
+      return null;
+    }
+    VersusSide side(PlayerCard player, int id) => VersusSide.player(
+      fideId: id,
+      name: player.name,
+      title: player.title,
+      rating: player.rating,
+      federation: player.countryCode,
+    );
+    return VersusPair(side(a, aId), side(b, bId));
+  }
+
+  static double heightFor(PlayerCard a, PlayerCard b, {bool compact = false}) =>
+      pairOf(a, b) == null
+      ? 0
+      : compact
+      ? ScoreBar.compactHeight
+      : ScoreBar.height;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pair = pairOf(a, b);
+    if (pair == null) return const SizedBox.shrink();
+    final result = ref.watch(versusResultProvider(pair));
+    if (result.hasError && !result.hasValue) {
+      return SizedBox(
+        height: heightFor(a, b, compact: compact),
+        child: Center(
+          child: TextButton(
+            onPressed: () => ref.invalidate(versusResultProvider(pair)),
+            child: Text(
+              'Their past games did not load. Try again',
+              style: AppTypography.textSmMedium.copyWith(
+                color: context.colors.accentText,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    // Chess960 counts only beside a Chess960 game: Head to Head leaves it out
+    // too, and the two pages show one score.
+    final all = result.valueOrNull
+        ?.withEventGames(pair, [
+          for (final round in games)
+            if (versusCountsGame(round.game)) round.game,
+        ])
+        .narrowed(
+          pair,
+          VersusNarrowing(
+            filter: GameFilter(
+              addChess960: games.any(
+                (round) => versusBroadcastFormat(round.game) == 'freestyle',
+              ),
+            ),
+          ),
+        );
+    var history = all == null
+        ? null
+        : HeadToHeadHistory.of(
+            pair,
+            score: all.score,
+            games: all.games,
+            event: games,
+            shown: shown,
+          );
+    if (history != null && whatIf != null) {
+      history = HeadToHeadHistory(
+        before: history.before,
+        added:
+            history.added +
+            VersusTally(
+              aWins: whatIf == 1 ? 1 : 0,
+              draws: whatIf == .5 ? 1 : 0,
+              bWins: whatIf == 0 ? 1 : 0,
+            ),
+        since: history.since,
+        last: history.last,
+        classical: history.classical,
+      );
+    }
+    final hides = games.any((round) => round.hidden);
+    return ColoredBox(
+      color: context.colors.background,
+      child: ScoreBar(
+        history: history,
+        aGround: aGround,
+        bGround: bGround,
+        aName: event.shortName(a),
+        bName: event.shortName(b),
+        aRating: a.rating,
+        bRating: b.rating,
+        unit: unit,
+        compact: compact,
+        onAllGames: all == null || all.games.isEmpty || hides
+            ? null
+            : () => showHeadToHeadGames(
+                context,
+                ref,
+                pair: pair,
+                aName: event.shortName(a),
+                bName: event.shortName(b),
+                games: all.games,
+                total: all.score.total.games,
+              ),
+      ),
+    );
+  }
+}
+
+/// Both players' grounds, told apart.
+(Color, Color) _groundsOf(WidgetRef ref, PlayerCard a, PlayerCard b) =>
+    apart(watchGround(ref, a), watchGround(ref, b));
+
+// ----------------------------------------------------------------- one round
+
+/// Two players and their game: both photos whole and side by side, the board
+/// between them, and their score under it.
+class _Duo extends ConsumerWidget {
+  const _Duo({
+    super.key,
+    required this.event,
+    required this.round,
+    required this.onOpponent,
+    required this.onBoard,
+    required this.onReveal,
+  });
+
+  final HeadToHeadEvent event;
+  final EventRound round;
+  final VoidCallback onOpponent;
+  final VoidCallback onBoard;
+  final VoidCallback onReveal;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final a = round.me;
+    final b = round.opponent;
+    final (aGround, bGround) = _groundsOf(ref, a, b);
+    final points = round.points;
+    final fen = round.game.fen;
+    final board =
+        !round.hidden && !round.unplayed && round.game.hasStarted && fen != null
+        ? fen
+        : null;
+    final barHeight = _Past.heightFor(a, b);
+    final meetings = event.between(eventPlayerKey(a), eventPlayerKey(b));
+    final at = meetings.indexWhere(
+      (other) => other.game.gameId == round.game.gameId,
+    );
+
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth;
+        final height = box.maxHeight;
+        final free = height - barHeight;
+        final size = board == null
+            ? 0.0
+            : (free * .37).clamp(88.0, math.min(230.0, width * .36));
+        final names =
+            free -
+            (board == null ? sized(52) : math.max(sized(48), size * .42));
+        final side = (width - (board == null ? 24 : size + 16)) / 2 - 14;
+        final top = names - size * .58;
+        final pill = round.hidden
+            ? null
+            : points != null
+            ? resultText(points, unplayed: round.unplayed)
+            : board != null
+            ? null
+            : round.live
+            ? 'playing'
+            : 'v';
+        return Stack(
+          clipBehavior: Clip.hardEdge,
+          children: [
+            Positioned.fill(
+              bottom: barHeight,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (player, ground, lost) in [
+                    (a, aGround, points == 0),
+                    (b, bGround, points == 1),
+                  ])
+                    Expanded(
+                      child: PlayerGround(
+                        key: ValueKey(eventPlayerKey(player)),
+                        player: player,
+                        ground: ground,
+                        faded: lost,
+                        photoHeight: names,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            Positioned(
+              left: width / 2 - 1.5,
+              width: 3,
+              top: 0,
+              height: free,
+              child: ColoredBox(color: context.colors.brand),
+            ),
+            Positioned(left: 0, top: 0, child: PlayerHeart(player: a)),
+            Positioned(right: 0, top: 0, child: PlayerHeart(player: b)),
+            Positioned(
+              left: 14,
+              top: names - 2,
+              width: side,
+              child: PlayerNameplate(
+                player: a,
+                name: event.shortName(a),
+                faded: points == 0,
+              ),
+            ),
+            Positioned(
+              right: 14,
+              top: names - 2,
+              width: side,
+              child: Semantics(
+                button: true,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onOpponent,
+                  child: PlayerNameplate(
+                    player: b,
+                    name: event.shortName(b),
+                    right: true,
+                    faded: points == 1,
+                  ),
+                ),
+              ),
+            ),
+            if (board != null)
+              Positioned(
+                left: (width - size) / 2,
+                top: top,
+                child: Semantics(
+                  button: true,
+                  label: round.live ? 'Watch the game' : 'Open the game',
+                  child: GestureDetector(
+                    onTap: onBoard,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: const Color(0xFF0C0C0E),
+                          width: 3,
+                        ),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0xAA000000),
+                            blurRadius: 22,
+                            offset: Offset(0, 8),
+                          ),
+                        ],
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(7),
+                        child: DiscoveryMiniBoard(
+                          fen: board,
+                          size: size - 6,
+                          lastMove: round.game.lastMove,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (pill != null)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: board != null ? top - 32 : names + 4,
+                child: Center(child: ResultPill(text: pill)),
+              ),
+            if (round.hidden)
+              Positioned(
+                left: 0,
+                right: 0,
+                top: names - 40,
+                child: Center(
+                  child: ResultPill(text: 'Show result', onTap: onReveal),
+                ),
+              ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: barHeight,
+              child: _Past(
+                event: event,
+                a: a,
+                b: b,
+                games: meetings,
+                shown: [
+                  for (final other in meetings.take(at + 1))
+                    if (other.points != null) other,
+                ],
+                aGround: aGround,
+                bGround: bGround,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The player's event as a strip of faces, the result under each. A tap or a
+/// drag goes to that round.
+class _Faces extends StatelessWidget {
+  const _Faces({
+    required this.rounds,
+    required this.selected,
+    required this.playing,
+    required this.onPlay,
+    required this.onPick,
+  });
+
+  final List<EventRound> rounds;
+  final int selected;
+  final bool playing;
+  final VoidCallback? onPlay;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      children: [
+        if (onPlay != null) ...[
+          PlayButton(
+            playing: playing,
+            label: 'Play the rounds',
+            onPressed: onPlay!,
+          ),
+          const SizedBox(width: 10),
+        ],
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final slot = math.min(sized(46), box.maxWidth / rounds.length);
+              final face = math.min(sized(32), slot - 3);
+              int at(double x) =>
+                  (x / slot).floor().clamp(0, rounds.length - 1);
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapDown: (d) => onPick(at(d.localPosition.dx)),
+                onHorizontalDragUpdate: (d) => onPick(at(d.localPosition.dx)),
+                child: Row(
+                  children: [
+                    for (final (i, round) in rounds.indexed)
+                      SizedBox(
+                        width: slot,
+                        child: Semantics(
+                          button: true,
+                          selected: i == selected,
+                          label: '${round.roundName}, ${round.opponent.name}',
+                          onTap: () => onPick(i),
+                          child: ExcludeSemantics(
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                _Face(
+                                  player: round.opponent,
+                                  size: face,
+                                  selected: i == selected,
+                                ),
+                                const SizedBox(height: 4),
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: _mark(colors, round, i),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _mark(AppColors colors, EventRound round, int index) {
+    final points = round.points;
+    if (points == null) {
+      return round.live
+          ? Container(
+              width: 7,
+              height: 16,
+              alignment: Alignment.center,
+              child: CircleAvatar(radius: 3, backgroundColor: colors.brand),
+            )
+          : Text(
+              round.hidden ? '?' : 'R${round.number ?? index + 1}',
+              style: AppTypography.textXsMedium.copyWith(
+                fontSize: 11.f,
+                height: 16 / 11,
+                color: colors.textSecondary,
+              ),
+            );
+    }
+    return Text(
+      pointsText(points),
+      style: AppTypography.textXsBold.copyWith(
+        fontSize: 13.f,
+        height: 16 / 13,
+        color: points == 1
+            ? colors.success
+            : points == 0
+            ? colors.danger
+            : colors.textPrimaryMuted,
+      ),
+    );
+  }
+}
+
+class _Face extends ConsumerWidget {
+  const _Face({
+    required this.player,
+    required this.size,
+    required this.selected,
+  });
+
+  final PlayerCard player;
+  final double size;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Container(
+    padding: const EdgeInsets.all(1.5),
+    decoration: BoxDecoration(
+      shape: BoxShape.circle,
+      border: Border.all(
+        width: 2,
+        color: selected ? context.colors.brand : Colors.transparent,
+      ),
+    ),
+    child: PlayerInitialsAvatar(
+      photoUrl: ref.watch(playerPhotoProvider(player.fideId)).valueOrNull,
+      initials: playerInitials(player.name),
+      size: math.max(6, size - 7),
+      isCircular: true,
+    ),
+  );
+}
+
+// ------------------------------------------------------------------- a match
+
+class _MatchStage extends ConsumerWidget {
+  const _MatchStage({
+    required this.event,
+    required this.games,
+    required this.played,
+    required this.live,
+    required this.reached,
+    required this.whatIf,
+    required this.won,
+    required this.label,
+    required this.onGame,
+    required this.onReveal,
+  });
+
+  final HeadToHeadEvent event;
+  final List<EventRound> games;
+  final List<EventRound> played;
+  final EventRound? live;
+  final int reached;
+  final double? whatIf;
+  final bool? won;
+  final String Function(int index) label;
+  final ValueChanged<EventRound> onGame;
+  final VoidCallback? onReveal;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final a = games.first.me;
+    final b = games.first.opponent;
+    final (aGround, bGround) = _groundsOf(ref, a, b);
+    return LayoutBuilder(
+      builder: (context, box) {
+        final compact = played.isNotEmpty || live != null;
+        final bar = _Past.heightFor(a, b, compact: compact);
+        return Column(
+          children: [
+            Expanded(
+              child: MatchGround(
+                a: a,
+                b: b,
+                aName: event.shortName(a),
+                bName: event.shortName(b),
+                aGround: aGround,
+                bGround: bGround,
+                results: [for (final game in played) game.points!, ?whatIf],
+                reached: whatIf == null ? reached : played.length + 1,
+                trying: whatIf != null,
+                out: whatIf == null && reached == played.length ? won : null,
+                nowLabel: live == null
+                    ? null
+                    : '${label(games.indexOf(live!))}, now',
+                labelOf: (index) => label(
+                  index < played.length
+                      ? games.indexOf(played[index])
+                      : games.indexOf(live!),
+                ),
+                onGame: (index) =>
+                    onGame(index < played.length ? played[index] : live!),
+                onReveal: onReveal,
+              ),
+            ),
+            SizedBox(
+              height: bar,
+              child: _Past(
+                event: event,
+                a: a,
+                b: b,
+                games: games,
+                shown: played.take(reached).toList(),
+                aGround: aGround,
+                bGround: bGround,
+                unit: 'match',
+                compact: compact,
+                whatIf: whatIf,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The match as a line of scores, dragged or played.
+class _MatchRail extends StatelessWidget {
+  const _MatchRail({
+    required this.played,
+    required this.reached,
+    required this.playing,
+    required this.onPlay,
+    required this.onPick,
+  });
+
+  final List<EventRound> played;
+  final int reached;
+  final bool playing;
+  final VoidCallback onPlay;
+  final ValueChanged<int> onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final count = played.length;
+    var a = 0.0;
+    final scores = <String>['0–0'];
+    for (final (i, game) in played.indexed) {
+      a += game.points!;
+      scores.add('${pointsText(a)}–${pointsText(i + 1 - a)}');
+    }
+    return Row(
+      children: [
+        PlayButton(
+          playing: playing,
+          label: 'Play the match',
+          onPressed: onPlay,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Semantics(
+            slider: true,
+            label: 'Game',
+            value: scores[reached],
+            increasedValue: scores[math.min(count, reached + 1)],
+            decreasedValue: scores[math.max(0, reached - 1)],
+            onIncrease: () => onPick(math.min(count, reached + 1)),
+            onDecrease: () => onPick(math.max(0, reached - 1)),
+            child: ExcludeSemantics(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  const inset = 20.0;
+                  final width = box.maxWidth - inset * 2;
+                  double x(int at) => inset + width * at / count;
+                  int at(double dx) =>
+                      ((dx - inset) / width * count).round().clamp(0, count);
+                  final every = (count / 6).ceil();
+                  return GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTapDown: (d) => onPick(at(d.localPosition.dx)),
+                    onHorizontalDragUpdate: (d) =>
+                        onPick(at(d.localPosition.dx)),
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: inset,
+                          right: inset,
+                          top: 19,
+                          height: 3,
+                          child: ColoredBox(color: colors.dividerStrong),
+                        ),
+                        AnimatedPositioned(
+                          duration: const Duration(milliseconds: 250),
+                          left: inset,
+                          width: width * reached / count,
+                          top: 19,
+                          height: 3,
+                          child: ColoredBox(color: colors.brand),
+                        ),
+                        for (var i = 0; i <= count; i++) ...[
+                          Positioned(
+                            left: x(i) - (i == reached ? 9 : 4),
+                            top: 20.5 - (i == reached ? 9 : 4),
+                            child: CircleAvatar(
+                              radius: i == reached ? 9 : 4,
+                              backgroundColor: i == reached
+                                  ? colors.brand
+                                  : i < reached
+                                  ? colors.textPrimary
+                                  : colors.tabInactive,
+                            ),
+                          ),
+                          if (i == reached ||
+                              i % every == 0 && (i - reached).abs() >= every ||
+                              i == count && count - reached >= every)
+                            Positioned(
+                              left: i == count ? null : x(i) - 30,
+                              right: i == count ? 0 : null,
+                              width: i == count ? null : 60,
+                              top: 36,
+                              child: Text(
+                                scores[i],
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                softWrap: false,
+                                overflow: TextOverflow.visible,
+                                style: AppTypography.textXsMedium.copyWith(
+                                  height: 16 / 12,
+                                  color: i == reached
+                                      ? colors.textPrimary
+                                      : colors.textSecondary,
+                                  fontWeight: i == reached
+                                      ? FontWeight.w700
+                                      : null,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The three ways the game being played can end.
+class _WhatIf extends StatelessWidget {
+  const _WhatIf({
+    required this.a,
+    required this.b,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String a;
+  final String b;
+  final double? value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Row(
+      spacing: 8,
+      children: [
+        for (final (result, text, flex) in [
+          (1.0, '$a wins', 3),
+          (.5, 'Draw', 2),
+          (0.0, '$b wins', 3),
+        ])
+          Expanded(
+            flex: flex,
+            child: Semantics(
+              button: true,
+              selected: value == result,
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => onChanged(result),
+                child: Container(
+                  height: sized(46),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    color: value == result ? colors.brand : null,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colors.brand, width: 1.5),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      text,
+                      style: AppTypography.textSmBold.copyWith(
+                        color: value == result
+                            ? colors.inkOnAccent
+                            : colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}

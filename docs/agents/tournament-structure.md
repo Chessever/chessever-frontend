@@ -233,3 +233,25 @@ the games and numbers as before; without an event it keeps its old layout.
   circles for the pieces with the score inside, scores as 9.5 and a half only
   in a circle, titles before opponents, calm share pictures that look like the
   card (1080 by 1350, always dark).
+
+## The About tab
+
+`lib/screens/tour_detail/about/`. `eventPageProvider` picks what the selected
+category shows; team events, archive events and Combined list the facts
+(`EventFactsPage`).
+
+- Nobody known yet: the event's picture and its days. Never empty people.
+- Players known: a wall of faces, or the pairs of a knockout with at most 16
+  matches.
+- Round robin, or an open with an official table or every game: the race. It
+  never shows other points than the Standings tab. Round by round is told only
+  when the games add up to that table (`EventRace.byRound`); otherwise the
+  table as it stands.
+- Only some boards and no official table (`coversWholeEvent`): a wall of
+  matches, and the Standings tab is called Players. So it is before the first
+  result (`standingsAreOnlyPlayersProvider`).
+- Knockout: `KnockoutStory`, built from the bracket, from the stage with 32
+  players on. An event without a single tree shows its boards.
+- Points of a playoff never count in a round robin or an open
+  (`isPlayoffRound`); it decides the order of level players.
+- The source of the games is named only when it is Lichess.

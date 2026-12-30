@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
@@ -1712,6 +1713,13 @@ class _ScoreCardPage extends HookConsumerWidget {
         onSelected: () {
           if (rowContext.mounted) onOpenOpponent();
         },
+      ),
+      ...headToHeadMenuActions(
+        rowContext,
+        game,
+        me: identical(opponent, game.whitePlayer)
+            ? game.blackPlayer
+            : game.whitePlayer,
       ),
       LibraryMenuAction(
         icon: Icons.ios_share_rounded,

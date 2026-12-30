@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
+import 'package:chessever2/screens/for_you/discovery/versus/versus_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -28,8 +29,10 @@ GamesTourModel _game(
   String? fen = _played,
   String? lastMove = 'b8c6',
   String? timeControl = 'standard',
+  DateTime? day,
 }) => GamesTourModel(
   gameId: id,
+  gameDay: day,
   whitePlayer: white,
   blackPlayer: black,
   whiteTimeDisplay: '',
@@ -80,6 +83,50 @@ void main() {
     expect(score.aAsBlack.bWins, 1);
     expect(score.byPool['blitz']?.games, 1);
     expect(score.byPool['standard']?.games, 4);
+  });
+
+  test('a late archive gets the newer games on top, each once', () {
+    VersusArchiveGame archived(String id, String date, String outcome) =>
+        VersusArchiveGame.fromRow({
+          'id': id,
+          'date': date,
+          'event': 'Norway Chess',
+          'white': 'Carlsen, Magnus',
+          'black': 'Caruana, Fabiano',
+          'whiteFideId': '1503014',
+          'blackFideId': '2020009',
+          'result': outcome == 'win' ? 'W' : 'D',
+          'outcome': outcome,
+          'color': 'white',
+        })!;
+    GamesTourModel live(String id, GameStatus status, DateTime day) =>
+        _game(id, white: carlsen, black: caruana, status: status, day: day);
+    // The second one carries its event's first day.
+    final archive = [
+      archived('a1', '2026-05-01', 'draw'),
+      archived('a2', '2026-06-01', 'win'),
+    ];
+    final loaded = VersusResult.archiveWith(pair, archive, [
+      live('same', GameStatus.draw, DateTime(2026, 5, 2)),
+      live('same-event', GameStatus.whiteWins, DateTime(2026, 6, 9)),
+      live('new', GameStatus.whiteWins, DateTime(2026, 7, 20)),
+    ]);
+    expect(loaded.score.total.aWins, 2);
+    expect(loaded.score.total.draws, 1);
+    expect(loaded.games.first.gameId, 'new');
+
+    // A match on screen: its games count as they finish, and only once.
+    final event = [
+      live('new', GameStatus.whiteWins, DateTime(2026, 7, 20)),
+      live('g2', GameStatus.draw, DateTime(2026, 7, 20)),
+      live('g3', GameStatus.draw, DateTime(2026, 7, 20)),
+    ];
+    final shown = loaded.withEventGames(pair, event);
+    expect(shown.score.total.games, 5);
+    expect(shown.score.total.draws, 3);
+    final again = shown.withEventGames(pair, event);
+    expect(again.score.total.games, 5);
+    expect(again.games, hasLength(5));
   });
 
   test('games in play, forfeits and no-move results are not scored', () {

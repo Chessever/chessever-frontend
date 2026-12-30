@@ -1,6 +1,9 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/collections/collection_bindings.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/about/event_page.dart';
+import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
+import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -13,6 +16,7 @@ import 'package:chessever2/utils/url_launcher_provider.dart';
 import 'package:chessever2/widgets/heroine/no_padding_fade_shuttle_builder.dart';
 import 'package:chessever2/widgets/logo_pattern_fallback.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
+import 'package:chessever2/widgets/skeleton_widget.dart';
 import 'package:chessever2/widgets/svg_widget.dart';
 import 'package:country_flags/country_flags.dart';
 import 'package:chessever2/widgets/retrying_network_image.dart';
@@ -31,29 +35,104 @@ import 'package:skeletonizer/skeletonizer.dart';
 /// it is not known. "Lichess" is only said of an event that comes from there.
 ({String brand, String url})? _poweredBy(WidgetRef ref, AboutTourModel about) {
   final url = about.tourUrl.trim();
-  if (url.isEmpty) return null;
-  final writer = ref.watch(selectedBroadcastWriterBrandProvider);
-  final brand = about.isNotFromLichess ? 'ChessEver' : writer;
-  if (brand == null) return null;
-  // An event ChessEver took over can still carry its old Lichess address.
-  final elsewhere =
-      brand == 'ChessEver' && Uri.tryParse(url)?.host == 'lichess.org';
-  return (brand: brand, url: elsewhere ? 'https://chessever.com' : url);
+  if (url.isEmpty || about.isNotFromLichess) return null;
+  final brand = ref.watch(selectedBroadcastWriterBrandProvider);
+  return brand == 'Lichess' ? (brand: brand!, url: url) : null;
 }
 
+/// The About tab: the event as one picture, or its facts where there is
+/// nothing to draw it from (a team event, an archive event, several
+/// categories at once).
 class AboutTourScreen extends ConsumerStatefulWidget {
-  const AboutTourScreen({super.key});
+  const AboutTourScreen({super.key, this.onOpenTab});
+
+  /// Brings another tab of the event forward.
+  final ValueChanged<TournamentDetailScreenMode>? onOpenTab;
 
   @override
   ConsumerState<AboutTourScreen> createState() => _AboutTourScreenState();
 }
 
 class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
-    with ScrollToTopListenerMixin, AutomaticKeepAliveClientMixin {
-  final ScrollController _scrollController = ScrollController();
+    with AutomaticKeepAliveClientMixin {
+  EventPageData? _shown;
 
   @override
   bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final tour = ref.watch(
+      tourDetailScreenProvider.select(
+        (state) => state.valueOrNull?.aboutTourModel,
+      ),
+    );
+    if (_shown?.tour?.id != tour?.id) _shown = null;
+    // Behind another tab the page keeps what it last showed, and follows the
+    // event again once it is in front.
+    if (ref.watch(selectedTourModeProvider) ==
+        TournamentDetailScreenMode.about) {
+      _shown = ref.watch(eventPageProvider) ?? _shown;
+    }
+    final data = _shown;
+    final Widget page;
+    if (data == null) {
+      page = _LoadingEventPage(name: tour?.name ?? '');
+    } else if (data.plain) {
+      page = const EventFactsPage();
+    } else {
+      page = EventPage(
+        key: ValueKey(data.tour?.id),
+        data: data,
+        onOpenTab: (mode) => widget.onOpenTab?.call(mode),
+      );
+    }
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: [...previous, ?current],
+      ),
+      child: page,
+    );
+  }
+}
+
+/// The page's own shape while the event loads.
+class _LoadingEventPage extends StatelessWidget {
+  const _LoadingEventPage({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => SkeletonWidget(
+    child: EventPageFrame(
+      title: name.isEmpty ? 'The name of the event' : name,
+      words: const (
+        'Who leads the event',
+        'How far it has come and what happens next in it.',
+      ),
+      onDetails: () {},
+      ground: ColoredBox(color: context.colors.skeleton),
+      foot: const SizedBox(height: 50),
+    ),
+  );
+}
+
+/// The facts of an event, one under another.
+class EventFactsPage extends ConsumerStatefulWidget {
+  const EventFactsPage({super.key});
+
+  @override
+  ConsumerState<EventFactsPage> createState() => _EventFactsPageState();
+}
+
+class _EventFactsPageState extends ConsumerState<EventFactsPage>
+    with ScrollToTopListenerMixin {
+  final ScrollController _scrollController = ScrollController();
 
   @override
   void onScrollToTopRequested() {
@@ -133,7 +212,6 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
 
   @override
   Widget build(BuildContext context) {
-    super.build(context);
     final tourDetailAsync = ref.watch(tourDetailScreenProvider);
 
     tourDetailAsync.whenOrNull(

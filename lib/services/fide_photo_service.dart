@@ -153,6 +153,22 @@ class FidePhotoService {
     return null;
   }
 
+  /// The photo we already keep of a player, straight from storage, or an
+  /// address that answers with an error when we keep none. For a crowd of
+  /// small faces, where a lookup for each would be too many.
+  static String storedPhotoUrl(int fideId) =>
+      Supabase.instance.client.storage
+          .from('player-photos')
+          .getPublicUrl(
+            'fide/$fideId.jpg',
+            transform: const TransformOptions(
+              width: 300,
+              height: 300,
+              resize: ResizeMode.cover,
+              quality: 80,
+            ),
+          );
+
   static void _markResolved(String fideId, String url) {
     _urlCache[fideId] = url;
     _confirmedAbsent.remove(fideId);

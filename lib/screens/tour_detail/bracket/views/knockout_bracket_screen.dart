@@ -1,7 +1,10 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
+import 'package:chessever2/screens/head_to_head/head_to_head_screen.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever2/screens/tour_detail/bracket/providers/bracket_share_provider.dart';
 import 'package:chessever2/screens/tour_detail/bracket/providers/knockout_bracket_provider.dart';
@@ -418,7 +421,23 @@ class _KnockoutBracketScreenState extends ConsumerState<KnockoutBracketScreen>
       context: context,
       match: match,
       onGameTap: (game) => _openGame(match, game),
+      onHeadToHead: _headToHead(match),
     );
+  }
+
+  /// Opens the match on the players' own page; null while it has no game to
+  /// open on.
+  VoidCallback? _headToHead(KnockoutMatch match) {
+    final stage = ref
+        .read(knockoutBracketProvider)
+        .valueOrNull
+        ?.stageByKey(match.stageKey);
+    final facts = headToHeadOfMatch(match, stage: stage?.label ?? '');
+    if (facts == null) return null;
+    return () {
+      if (!mounted) return;
+      unawaited(HeadToHeadScreen.open(context, facts.$1, match: facts.$2));
+    };
   }
 
   Future<void> _openGame(KnockoutMatch match, Games selectedGame) async {
