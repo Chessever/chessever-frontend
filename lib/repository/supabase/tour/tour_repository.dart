@@ -245,24 +245,57 @@ class TourRepository extends BaseRepository {
 
   /// The published places of several tours at once, with what says whether a
   /// place means anything there, and nothing else of the tour.
+  /// `decidedLater`: the event goes on in a knockout, playoff or tiebreak, so
+  /// first place here is not yet the title.
   Future<
-    List<({String id, String name, String? format, List<TournamentPlayer> players})>
+    List<
+      ({
+        String id,
+        String name,
+        String? format,
+        List<TournamentPlayer> players,
+        bool decidedLater,
+      })
+    >
   >
   getTourStandings(List<String> tourIds) async {
     if (tourIds.isEmpty) return const [];
     return handleApiCall(() async {
       final rows = await supabase
           .from('tours')
-          .select('id, name, format:info->>format, players')
+          .select(
+            'id, name, format:info->>format, players, group_broadcast_id',
+          )
           .inFilter('id', tourIds);
-      return [
+      final events = {
         for (final row in (rows as List).cast<Map<String, dynamic>>())
+          ?row['group_broadcast_id'] as String?,
+      };
+      final stages = events.isEmpty
+          ? const <Map<String, dynamic>>[]
+          : (await supabase
+                        .from('tours')
+                        .select('id, name, group_broadcast_id')
+                        .inFilter('group_broadcast_id', events.toList())
+                    as List)
+                .cast<Map<String, dynamic>>();
+      return [
+        for (final row in rows.cast<Map<String, dynamic>>())
           (
             id: row['id'] as String,
             name: row['name'] as String? ?? '',
             format: row['format'] as String?,
             players: parsePlayersFromJson(
               row['players'] is List ? row['players'] as List : const [],
+            ),
+            decidedLater: stages.any(
+              (stage) =>
+                  stage['id'] != row['id'] &&
+                  stage['group_broadcast_id'] == row['group_broadcast_id'] &&
+                  isDecidingStageOf(
+                    stage['name'] as String? ?? '',
+                    row['name'] as String? ?? '',
+                  ),
             ),
           ),
       ];
@@ -285,4 +318,22 @@ class TourRepository extends BaseRepository {
       return parsePlayersFromJson(playersList);
     });
   }
+}
+
+/// Whether [stage] settles the title [section] only leads to: "… | Blitz |
+/// Open Knockout" after "… | Blitz | Open", or "… | Playoffs" after
+/// "… | Group A". The women's knockout says nothing about the open section.
+bool isDecidingStageOf(String stage, String section) {
+  final late = RegExp(
+    r'knock-?out|play-?offs?|tie-?breaks?|\bfinals?\b',
+    caseSensitive: false,
+  );
+  final early = RegExp(
+    r'\b(groups?|pools?|play-?ins?|stages?|qualif\w*|preliminar\w*)\b',
+    caseSensitive: false,
+  );
+  String last(String name) => name.split('|').last;
+  if (!late.hasMatch(last(stage)) || late.hasMatch(last(section))) return false;
+  return stage.toLowerCase().startsWith(section.toLowerCase()) ||
+      early.hasMatch(section);
 }
