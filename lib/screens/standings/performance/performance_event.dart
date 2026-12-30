@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'package:chessever2/repository/supabase/tour/tour_repository.dart'
+    show isDecidingStageOf;
 import 'package:chessever2/screens/favorites/story/favorite_story.dart'
     show shortEventName;
 import 'package:chessever2/screens/standings/player_standing_model.dart';
@@ -63,7 +65,9 @@ class PerformanceEvent {
     this.totalRounds,
     this.finished = false,
     this.knowsEveryRound = false,
+    this.hasOwnPoints = false,
     this.nextRoundStart,
+    this.decidedIn,
     this.bracket,
     this.roundNumbers = const {},
     this.readAt,
@@ -85,7 +89,14 @@ class PerformanceEvent {
 
   /// Every round of (nearly) every player is here and adds up to the table.
   final bool knowsEveryRound;
+
+  /// The table counts more than a point for a win: "13" is no "13 of 13".
+  final bool hasOwnPoints;
   final DateTime? nextRoundStart;
+
+  /// "the knockout", when another stage of the same event settles the title:
+  /// first place here is not the win.
+  final String? decidedIn;
   final KnockoutBracket? bracket;
 
   /// By round id.
@@ -168,6 +179,7 @@ class PerformanceEvent {
     bool roundsMayGrow = false,
     bool completed = false,
     DateTime? nextRoundStart,
+    String? decidedIn,
   }) {
     final ids = _Identities(standings, games);
     final sums = <String, _Sums>{};
@@ -248,6 +260,15 @@ class PerformanceEvent {
     for (final sum in sums.values) {
       sum.settle(lastStarted, live: !finished);
     }
+    // A game has one point to share, a round half a point for everybody and a
+    // little more with byes. A table with more than both counts its own way.
+    final published = sums.values.fold(
+      0.0,
+      (sum, s) => sum + (s.official ?? 0),
+    );
+    final hasOwnPoints =
+        published > seen.length * 1.3 &&
+        published > sums.length * lastStarted * .5 * 1.3;
     final knowsEveryRound =
         roundsDone > 0 &&
         sums.length > 1 &&
@@ -255,15 +276,16 @@ class PerformanceEvent {
     // A table made from the top boards alone ranks nobody: being first in it
     // is not winning the event.
     final isRanking =
-        lastStarted == 0 ||
-        _covers(
-          sums.values.fold(
-            0,
-            (sum, s) => sum + (s.official ?? s.inGamesBy(covered)),
-          ),
-          sums.length,
-          covered,
-        );
+        !_isTwoGroups(sums, format) &&
+        (lastStarted == 0 ||
+            _covers(
+              sums.values.fold(
+                0,
+                (sum, s) => sum + (s.official ?? s.inGamesBy(covered)),
+              ),
+              sums.length,
+              covered,
+            ));
 
     final seeds = _seeds(sums, byDraw: _isRoundRobin(format));
     final placesAfter = <String, List<int>>{
@@ -332,13 +354,40 @@ class PerformanceEvent {
           : null,
       finished: finished,
       knowsEveryRound: knowsEveryRound,
+      hasOwnPoints: hasOwnPoints,
       nextRoundStart: finished ? null : nextRoundStart,
+      decidedIn: decidedIn,
       roundNumbers: numbers,
     );
   }
 
   static bool _isRoundRobin(String? format) =>
       RegExp(r'round[\s-]*robin', caseSensitive: false).hasMatch(format ?? '');
+
+  /// Two groups on one page never meet, so nobody has a place among both:
+  /// "6-player double round-robin" with twelve names.
+  static bool _isTwoGroups(Map<String, _Sums> sums, String? format) {
+    final size = RegExp(
+      r'^(\d+)[\s-]*player',
+      caseSensitive: false,
+    ).firstMatch(format?.trim() ?? '');
+    if (size == null || int.parse(size[1]!) * 2 > sums.length) return false;
+    final playing = {
+      for (final MapEntry(:key, :value) in sums.entries)
+        if (value.opponents.isNotEmpty) key,
+    };
+    final reached = <String>{};
+    final next = playing.take(1).toList();
+    while (next.isNotEmpty) {
+      final key = next.removeLast();
+      if (!reached.add(key)) continue;
+      next.addAll([
+        for (final (_, opponent) in sums[key]!.opponents)
+          if (playing.contains(opponent)) opponent,
+      ]);
+    }
+    return reached.length < playing.length;
+  }
 
   /// How much of the event a set of points covers: every round gives half a
   /// point per player.
@@ -521,6 +570,26 @@ String performancePlainName(String name) {
           .toList()
         ..sort();
   return words.join(' ');
+}
+
+/// "the knockout", when one of an event's [sections] settles the title that
+/// [section] only leads to. Null when first place there is the title.
+String? performanceDecidedIn(String section, Iterable<String> sections) {
+  final stages = [
+    for (final name in sections)
+      if (name != section && isDecidingStageOf(name, section))
+        name.split('|').last,
+  ];
+  for (final (pattern, words) in const [
+    (r'knock-?out', 'the knockout'),
+    (r'play-?offs?', 'the playoffs'),
+    (r'\bfinals?\b', 'the final'),
+    (r'tie-?breaks?', 'the tiebreak'),
+  ]) {
+    final said = RegExp(pattern, caseSensitive: false);
+    if (stages.any(said.hasMatch)) return words;
+  }
+  return null;
 }
 
 /// "9.5 / 13" → (9.5, 13); "4.5" → (4.5, null).
