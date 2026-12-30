@@ -54,7 +54,7 @@ typedef EmailPromptAccount = ({
 /// Offers the emails once to an account that never answered.
 ///
 /// What was decided is kept on the phone for each account, so the server is
-/// asked once at most. Closing the sheet is no answer: it is remembered here
+/// asked once at most. Closing the question is no answer: it is remembered here
 /// and never sent.
 class EmailConsentPrompt {
   EmailConsentPrompt({
@@ -105,7 +105,7 @@ class EmailConsentPrompt {
 
   /// Asks through [show] when nothing speaks against it: true for yes, false
   /// for no, null when it was closed. [calm] is whether the screen is still
-  /// free, read before the server is asked and again before the sheet opens.
+  /// free, read before the server is asked and again before it opens.
   /// [onSaved] runs once the account has the answer. Never throws.
   Future<void> offer(
     EmailPromptTrigger trigger, {
@@ -125,7 +125,7 @@ class EmailConsentPrompt {
       final answer = show();
       Telemetry.log(TelemetryEvents.emailChoicePromptShown, event);
       final yes = await answer;
-      // A sign-out closes the sheet too, and that is nobody's choice.
+      // A sign-out closes it too, and that is nobody's choice.
       if (account()?.id != user) return;
       Telemetry.log(TelemetryEvents.emailChoiceResolved, {
         ...event,

@@ -3,18 +3,17 @@ import 'dart:async';
 import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
+import 'package:chessever2/screens/onboarding/email_choice_step.dart';
+import 'package:chessever2/screens/onboarding/widgets/scene_step.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/services/email_consent_prompt.dart';
 import 'package:chessever2/services/in_app_messaging/picture.dart';
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/launch_prompts.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/app_typography.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/even_lines.dart';
+import 'package:chessever2/widgets/paywall/premium_showcase.dart';
 import 'package:chessever2/widgets/phone_update_route_observer.dart';
-import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -90,7 +89,7 @@ class EmailConsentMoments {
         calm: () => _isCalm(section),
         show: () {
           LaunchPrompts.shown(LaunchPrompt.email);
-          return showEmailConsentSheet(_context);
+          return showEmailConsent(_context);
         },
         onSaved: (yes) {
           if (!_context.mounted) return;
@@ -128,174 +127,62 @@ class EmailConsentMoments {
 }
 
 /// True for yes, false for no, null when it was closed without an answer.
-Future<bool?> showEmailConsentSheet(BuildContext context) =>
-    showSmoothBottomSheet<bool>(
-      context: context,
-      builder: (_) => const EmailConsentSheet(),
-    );
-
-/// What would come by email, and two answers of one size.
-class EmailConsentSheet extends StatelessWidget {
-  const EmailConsentSheet({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    void answer(bool yes) => Navigator.of(context).pop(yes);
-    return SingleChildScrollView(
-      child: Center(
-        heightFactor: 1,
-        child: ConstrainedBox(
-          // A phone on its side is wider than words should run.
-          constraints: const BoxConstraints(maxWidth: 500),
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(24.sp, 10.sp, 24.sp, 14.sp),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    'Get your chess week by email',
-                    style: AppTypography.textXlBold.copyWith(
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                ),
-                SizedBox(height: 4.sp),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: EvenLines(
-                    TextSpan(
-                      text: 'We keep it quiet and worth opening:',
-                      style: AppTypography.textMdRegular.copyWith(
-                        color: context.textInk(.72),
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(height: 16.sp),
-                const _Topic(
-                  'Sunday recap:',
-                  'how your favorite players did that week',
-                ),
-                SizedBox(height: 10.sp),
-                const _Topic(
-                  'ChessEver updates:',
-                  'major events, new features, and Premium perks',
-                ),
-                SizedBox(height: 22.sp),
-                _Answer(
-                  label: 'Yes, send them',
-                  filled: true,
-                  onTap: () => answer(true),
-                ),
-                SizedBox(height: 10.sp),
-                _Answer(label: 'No thanks', onTap: () => answer(false)),
-                SizedBox(height: 14.sp),
-                Center(
-                  child: EvenLines(
-                    TextSpan(
-                      text:
-                          'Change or stop anytime in Settings, or from any email.',
-                      style: AppTypography.textXsRegular.copyWith(
-                        color: context.textInk(.72),
-                      ),
-                    ),
-                    align: TextAlign.center,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
+Future<bool?> showEmailConsent(BuildContext context) =>
+    Navigator.of(context, rootNavigator: true).push<bool>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => const EmailConsentScreen(),
       ),
     );
-  }
-}
 
-class _Topic extends StatelessWidget {
-  const _Topic(this.what, this.rest);
-
-  final String what;
-  final String rest;
+/// Onboarding's email step on its own, with a way out that is no answer.
+class EmailConsentScreen extends StatelessWidget {
+  const EmailConsentScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final style = AppTypography.textMdRegular.copyWith(
-      color: context.colors.textPrimary,
-    );
-    // The mark stands on the first line's middle, whatever the text size.
-    final line = MediaQuery.textScalerOf(context).scale(style.fontSize!);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          height: line * style.height!,
-          child: Icon(
-            Icons.check_rounded,
-            size: line * 1.25,
-            color: context.colors.accentText,
-          ),
-        ),
-        SizedBox(width: 10.sp),
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: EvenLines(
-              TextSpan(
-                text: '$what ',
-                style: AppTypography.textMdBold.copyWith(
-                  color: context.colors.textPrimary,
-                ),
-                children: [TextSpan(text: rest, style: style)],
+    final padding = MediaQuery.paddingOf(context);
+    // Once: a second tap while this leaves would close Home under it.
+    void close([bool? yes]) {
+      if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
+      Navigator.of(context).pop(yes);
+    }
+
+    return WindowScene(
+      scene: const OnboardingSceneArt(PremiumArt.dusk),
+      child: Scaffold(
+        backgroundColor: PremiumArt.dusk.tint,
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: EmailChoiceStep(
+                topPadding: padding.top,
+                bottomPadding: padding.bottom,
+                onAnswer: (yes) async => close(yes),
               ),
             ),
-          ),
+            Positioned(
+              top: padding.top,
+              right: 12,
+              child: IconButton(
+                onPressed: close,
+                style: IconButton.styleFrom(
+                  // 40 to see, 48 to tap.
+                  fixedSize: const Size.square(40),
+                  tapTargetSize: MaterialTapTargetSize.padded,
+                  visualDensity: VisualDensity.standard,
+                  backgroundColor: PremiumArt.dusk.tint.withValues(alpha: .35),
+                  foregroundColor: PremiumInk.primary,
+                ),
+                icon: const Icon(
+                  Icons.close_rounded,
+                  size: 22,
+                  semanticLabel: 'Close',
+                ),
+              ),
+            ),
+          ],
         ),
-      ],
-    );
-  }
-}
-
-/// Yes and no differ in fill alone: one size, one shape, one weight.
-class _Answer extends StatelessWidget {
-  const _Answer({
-    required this.label,
-    required this.onTap,
-    this.filled = false,
-  });
-
-  final String label;
-  final VoidCallback onTap;
-  final bool filled;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final ink = filled ? colors.inkOnAccent : colors.textPrimary;
-    return FilledButton(
-      onPressed: onTap,
-      style: FilledButton.styleFrom(
-        minimumSize: const Size.fromHeight(52),
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14.br),
-        ),
-        backgroundColor: filled ? colors.brand : Colors.transparent,
-        foregroundColor: ink,
-        side: BorderSide(
-          color: filled
-              ? colors.brand
-              : colors.textPrimary.withValues(alpha: .5),
-          width: 1.5,
-        ),
-      ),
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: AppTypography.textMdBold.copyWith(color: ink),
       ),
     );
   }

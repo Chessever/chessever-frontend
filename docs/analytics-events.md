@@ -161,7 +161,7 @@ cohort definitions, limitations, changed legacy properties and verification.
 | `Notification Opened` | `notification_type`, `source: push`, `has_route`, `has_inbox_message` | A push is tapped | `services/direct_push_service.dart` |
 | `Inbox Item Opened` | `inbox_id`, `kind`, `was_unread`, `has_action` | An inbox row is opened | `inbox/inbox_screen.dart` |
 | `Email Choice Prompt Shown` | `surface` (onboarding, in_app_sheet), `trigger` (onboarding_step, route_return, tab_return) | The question about emails is in view; once per onboarding | `onboarding_telemetry.dart`, `email_consent_prompt.dart` |
-| `Email Choice Resolved` | `surface`, `trigger` as above, `choice` (yes, no, dismissed) | The in-app sheet closes, or onboarding ends with the answer it had by then (`dismissed`: the step was passed without one) | `onboarding_telemetry.dart`, `email_consent_prompt.dart` |
+| `Email Choice Resolved` | `surface`, `trigger` as above, `choice` (yes, no, dismissed) | The full-screen question on Home (`in_app_sheet`, once a sheet) closes, or onboarding ends with the answer it had by then (`dismissed`: the step was passed without one) | `onboarding_telemetry.dart`, `email_consent_prompt.dart` |
 | `Permission Answered` | `permission` (push, att), `prompt_kind: system`, `result` | A system prompt is answered | `push_notifications_service.dart`, `att_prompt_service.dart` |
 | `Review Prompt Shown` | `trigger`, `result`, `rating`, `has_feedback` | The review flow closes | `review_prompt_service.dart` |
 | `Feedback Submitted` | `channel: in_app`, `has_screenshot`, `source` | Direct feedback is sent | `review_prompt_service.dart` |

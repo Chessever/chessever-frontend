@@ -48,7 +48,10 @@ class InAppMessageRoutes extends NavigatorObserver {
   @override
   void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
     top = topRoute;
-    if (topRoute is PageRoute<dynamic>) page = topRoute;
+    // A full-screen question is over a page, as a sheet is: messages wait.
+    if (topRoute is PageRoute<dynamic> && !topRoute.fullscreenDialog) {
+      page = topRoute;
+    }
     if (_signInPages.contains(topRoute.settings.name)) _hadSignIn = true;
     _changes.value++;
   }
