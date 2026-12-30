@@ -19,6 +19,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -595,3 +596,84 @@ final standingsAreOnlyPlayersProvider = Provider.autoDispose<bool>((ref) {
     hasBefore: before != null,
   );
 });
+
+/// What is known of an event's play while its page is open.
+enum EventPlay {
+  /// Its games are not in yet.
+  loading,
+
+  /// Nothing has begun in this phone's copy or in the opening round, which
+  /// the whole event may still correct.
+  unsure,
+
+  /// The server's own word that nothing has begun.
+  notBegun,
+  begun,
+}
+
+final eventPlayProvider = Provider.autoDispose.family<EventPlay, String>((
+  ref,
+  tourId,
+) {
+  final tours = ref.watch(
+    tourDetailScreenProvider.select((state) => state.valueOrNull?.tours),
+  );
+  if (ref.watch(combinedCategorySelectedProvider)) {
+    // Straight from the server: the page's own list starts out empty.
+    final live = ref.watch(liveTourIdProvider).valueOrNull;
+    if (live == null || tours == null) return EventPlay.unsure;
+    return tours.any((model) => live.contains(model.tour.id))
+        ? EventPlay.begun
+        : EventPlay.notBegun;
+  }
+  if (tourId.isEmpty) return EventPlay.loading;
+  final games = ref.watch(
+    gamesTourProvider(tourId).select(
+      (state) => (
+        loading: !state.hasValue && !state.hasError,
+        begun: state.valueOrNull?.any(_rawGameHasBegun) ?? false,
+        whole:
+            state.hasValue &&
+            ref.read(gamesTourProvider(tourId).notifier).hasReadWholeEvent,
+      ),
+    ),
+  );
+  if (games.loading) return EventPlay.loading;
+  final scored =
+      tours?.any(
+        (model) =>
+            model.tour.id == tourId &&
+            model.tour.players.any((player) => (player.score ?? 0) > 0),
+      ) ??
+      false;
+  if (games.begun || scored) return EventPlay.begun;
+  return games.whole ? EventPlay.notBegun : EventPlay.unsure;
+});
+
+/// Whether the table's tab is called Players and not Standings. The name is
+/// fixed once the games are in, so that it never jumps while the page loads.
+/// It changes once more only when the event begins while the page is open:
+/// after the server said that nothing had, and with the table itself.
+final standingsTabSaysPlayersProvider = NotifierProvider.autoDispose
+    .family<StandingsTabSaysPlayers, bool, String>(StandingsTabSaysPlayers.new);
+
+class StandingsTabSaysPlayers extends AutoDisposeFamilyNotifier<bool, String> {
+  bool? _settled;
+  bool _awaitsStart = false;
+
+  @override
+  bool build(String tourId) {
+    if (_settled == false) return false;
+    final onlyPlayers = ref.watch(standingsAreOnlyPlayersProvider);
+    final play = ref.watch(eventPlayProvider(tourId));
+    if (_settled == null) {
+      if (play == EventPlay.loading) return onlyPlayers;
+      _settled = onlyPlayers;
+    }
+    if (play == EventPlay.notBegun) _awaitsStart = true;
+    if (_awaitsStart && play == EventPlay.begun && !onlyPlayers) {
+      _settled = false;
+    }
+    return _settled!;
+  }
+}

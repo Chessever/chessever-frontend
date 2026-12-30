@@ -320,6 +320,10 @@ class GamesTourNotifier extends StateNotifier<AsyncValue<List<Games>>> {
   int _checksUntilWholeEvent = 0;
   DateTime? _wholeEventReadAt;
 
+  /// Whether the server has listed the whole event on this visit: not this
+  /// phone's copy, and not the opening round alone.
+  bool get hasReadWholeEvent => _wholeEventReadAt != null;
+
   /// Live rounds that a whole read did not find in this event.
   final Set<String> _otherLiveRounds = <String>{};
 

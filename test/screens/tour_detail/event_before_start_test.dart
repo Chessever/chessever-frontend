@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_star_reminder.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
@@ -157,6 +158,44 @@ void main() {
         isFalse,
       );
     });
+  });
+
+  test('Players becomes Standings when play begins, never by loading', () {
+    final table = StateProvider((ref) => true);
+    final play = StateProvider((ref) => EventPlay.loading);
+    ProviderContainer open() {
+      final page = ProviderContainer(
+        overrides: [
+          standingsAreOnlyPlayersProvider.overrideWith(
+            (ref) => ref.watch(table),
+          ),
+          eventPlayProvider.overrideWith((ref, _) => ref.watch(play)),
+        ],
+      );
+      addTearDown(page.dispose);
+      page.listen(standingsTabSaysPlayersProvider('tour'), (_, _) {});
+      return page;
+    }
+
+    bool after(ProviderContainer page, EventPlay known, bool onlyPlayers) {
+      page.read(play.notifier).state = known;
+      page.read(table.notifier).state = onlyPlayers;
+      return page.read(standingsTabSaysPlayersProvider('tour'));
+    }
+
+    // An old copy says it has not begun; the server then says it has.
+    final loading = open();
+    expect(after(loading, EventPlay.unsure, true), isTrue);
+    expect(after(loading, EventPlay.begun, false), isTrue);
+
+    final waiting = open();
+    expect(after(waiting, EventPlay.unsure, true), isTrue);
+    expect(after(waiting, EventPlay.notBegun, true), isTrue);
+    // Its hour has passed, but no game is on.
+    expect(after(waiting, EventPlay.notBegun, false), isTrue);
+    expect(after(waiting, EventPlay.begun, true), isTrue);
+    expect(after(waiting, EventPlay.begun, false), isFalse);
+    expect(after(waiting, EventPlay.begun, true), isFalse);
   });
 
   test('unknown phone permission is not a refusal', () {

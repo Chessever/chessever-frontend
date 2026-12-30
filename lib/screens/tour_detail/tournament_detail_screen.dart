@@ -29,7 +29,7 @@ import 'package:chessever2/screens/tour_detail/bracket/views/knockout_bracket_sc
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart'
-    show standingsAreOnlyPlayersProvider;
+    show standingsTabSaysPlayersProvider;
 import 'package:chessever2/screens/tour_detail/about_tour_screen.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart'
@@ -1016,10 +1016,9 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
   }
 }
 
-/// Scoped tab strip consumer so [standingsAreOnlyPlayersProvider] never
-/// rebuilds the root [TournamentDetailScreen] and stays sticky per visit once
-/// settled for the active tour.
-class _EventTabBar extends ConsumerStatefulWidget {
+/// The tab strip, on its own so that a new name for the table's tab
+/// ([standingsTabSaysPlayersProvider]) never rebuilds the whole screen.
+class _EventTabBar extends ConsumerWidget {
   const _EventTabBar({
     required this.tourId,
     required this.selectedTourMode,
@@ -1035,53 +1034,22 @@ class _EventTabBar extends ConsumerStatefulWidget {
   final ValueChanged<int> onChanged;
 
   @override
-  ConsumerState<_EventTabBar> createState() => _EventTabBarState();
-}
-
-class _EventTabBarState extends ConsumerState<_EventTabBar> {
-  String? _settledTourId;
-  bool? _settledOnlyPlayers;
-
-  @override
-  Widget build(BuildContext context) {
-    final tourId = widget.tourId;
-    if (tourId != _settledTourId) {
-      _settledTourId = tourId;
-      _settledOnlyPlayers = null;
-    }
-
-    final bool onlyPlayers;
-    if (_settledOnlyPlayers != null) {
-      onlyPlayers = _settledOnlyPlayers!;
-    } else {
-      final liveOnlyPlayers = ref.watch(standingsAreOnlyPlayersProvider);
-      final combinedSelected = ref.watch(combinedCategorySelectedProvider);
-      final gamesSettled =
-          combinedSelected ||
-          (tourId != null &&
-              tourId.isNotEmpty &&
-              ref.watch(
-                gamesTourProvider(
-                  tourId,
-                ).select((state) => state.hasValue || state.hasError),
-              ));
-      if (gamesSettled) {
-        _settledOnlyPlayers = liveOnlyPlayers;
-      }
-      onlyPlayers = liveOnlyPlayers;
-    }
+  Widget build(BuildContext context, WidgetRef ref) {
+    final onlyPlayers = ref.watch(
+      standingsTabSaysPlayersProvider(tourId ?? ''),
+    );
 
     // The header and the tabs read as one column: the strip starts at the
     // chevron's point and ends at the ⋮'s outer edge, which mirrors it, and
     // its middle tab sits under the category chip (EventHeaderMetrics).
     final horizontalPadding = EventHeaderMetrics.backInk;
     final options = [
-      for (final mode in widget.modes)
+      for (final mode in modes)
         mode == TournamentDetailScreenMode.standings && onlyPlayers
             ? _mappedName[TournamentDetailScreenMode.players]!
             : _mappedName[mode]!,
     ];
-    final selectedIndex = widget.modes.indexOf(widget.selectedTourMode);
+    final selectedIndex = modes.indexOf(selectedTourMode);
     final safeIndex = selectedIndex >= 0 ? selectedIndex : 0;
     return Column(
       children: [
@@ -1089,10 +1057,10 @@ class _EventTabBarState extends ConsumerState<_EventTabBar> {
           padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
           child: ForYouPageTabs(
             dotScope: 'event.tab',
-            pageController: widget.pageController,
+            pageController: pageController,
             selectedIndex: safeIndex,
             labels: options,
-            onSelected: widget.onChanged,
+            onSelected: onChanged,
           ),
         ),
         Divider(height: 1, thickness: 1, color: context.colors.divider),
