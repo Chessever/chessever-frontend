@@ -411,7 +411,8 @@ Future<bool> openAppDestination(
             initialMode: switch (destination.section) {
               'events' || 'list' => FavoritesScreenMode.favorites,
               'players' => FavoritesScreenMode.players,
-              _ => FavoritesScreenMode.games,
+              'games' => FavoritesScreenMode.games,
+              _ => null,
             },
           ),
         );

@@ -13,6 +13,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
 import 'package:chessever2/screens/countrymen/tabs/countrymen_players_tab.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
+import 'package:chessever2/screens/favorites/story/favorite_stories_provider.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_list_tab.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
@@ -583,6 +584,7 @@ void main() {
         premium: false,
         overrides: [
           favoritePlayersNotifierProvider.overrideWith(_FollowedPlayer.new),
+          favoriteStoryLiveIdsProvider.overrideWith((_) => const {}),
           countrymenPlayersProvider.overrideWith((_) => _CountryPlayers()),
         ],
       );

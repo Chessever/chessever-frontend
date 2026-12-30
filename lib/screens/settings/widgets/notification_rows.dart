@@ -405,6 +405,76 @@ List<({String? title, List<List<NotifChoice>> rows})> eventAlertGroups(
   ];
 }
 
+/// What one favorite player sends, as buttons, wherever it is chosen: the
+/// kinds of games, what else comes with them, and the reminder.
+List<({String? title, List<List<NotifChoice>> rows})> playerAlertGroups(
+  PlayerAlerts alerts, {
+  required String name,
+  required bool offersEveryGame,
+  required ValueChanged<PlayerAlerts> onChoose,
+}) {
+  NotifChoice choice(String label, bool on, PlayerAlerts next) =>
+      (label: label, on: on, onTap: () => onChoose(next));
+  return [
+    (
+      title: 'Tell me when $name plays',
+      rows: [
+        [
+          choice(
+            'Classical',
+            alerts.classical,
+            alerts.copyWith(classical: !alerts.classical),
+          ),
+          choice('Rapid', alerts.rapid, alerts.copyWith(rapid: !alerts.rapid)),
+          choice('Blitz', alerts.blitz, alerts.copyWith(blitz: !alerts.blitz)),
+        ],
+      ],
+    ),
+    (
+      title: 'Also send me',
+      rows: [
+        [
+          choice(
+            'Result',
+            alerts.result,
+            alerts.copyWith(result: !alerts.result),
+          ),
+          choice('News', alerts.news, alerts.copyWith(news: !alerts.news)),
+        ],
+        [
+          if (offersEveryGame)
+            choice(
+              'Every game',
+              alerts.everyGame,
+              alerts.copyWith(everyGame: !alerts.everyGame),
+            ),
+          choice(
+            'Reminder',
+            alerts.reminder > 0,
+            alerts.copyWith(
+              reminder: alerts.reminder > 0 ? 0 : kDefaultReminderMinutes,
+            ),
+          ),
+        ],
+      ],
+    ),
+    if (alerts.reminder > 0)
+      (
+        title: 'Remind me before it starts',
+        rows: [
+          [
+            for (final minutes in kReminderMinutes)
+              choice(
+                '$minutes min',
+                alerts.reminder == minutes,
+                alerts.copyWith(reminder: minutes),
+              ),
+          ],
+        ],
+      ),
+  ];
+}
+
 typedef NotifChoice = ({String label, bool on, VoidCallback onTap});
 
 /// The choices of one open row: a line of text, then equal buttons.

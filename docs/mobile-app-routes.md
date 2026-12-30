@@ -131,7 +131,7 @@ segments; a FIDE ID is a positive integer of at most 12 digits.
 | `/app/collections` | Published collections | `tab=about\|collections\|authors` |
 | `/app/collections/<collection-id>` | Published collection with fresh access information | `tab=about\|games\|players` |
 | `/app/calendar` | Calendar, optionally on one day | `date=YYYY-MM-DD` |
-| `/app/favorites` | Favorites games | None |
+| `/app/favorites` | Favorites: Games while a favorite is playing, otherwise the Favorites list | None |
 | `/app/favorites/games` | Favorites games | None |
 | `/app/favorites/list`, `/app/favorites/events` | Saved Favorites list | None |
 | `/app/favorites/players` | Player rankings | None |

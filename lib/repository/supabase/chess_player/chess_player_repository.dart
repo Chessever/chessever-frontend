@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
@@ -278,6 +280,29 @@ class ChessPlayerRepository extends BaseRepository {
     final player = ChessPlayer.fromMap(data);
     _playerByFideIdCache[fideId] = player;
     return player;
+  }
+
+  /// Each player's highest classical rating, only where the record is known
+  /// to be complete.
+  Future<Map<int, int>> getPeakRatings(Iterable<int> fideIds) async {
+    final ids = fideIds.where((id) => id > 0).toSet().toList();
+    final peaks = <int, int>{};
+    for (var i = 0; i < ids.length; i += _inFilterChunkSize) {
+      final rows = await supabase
+          .from('chess_players')
+          .select('fideid, peak_rating')
+          .eq('peak_rating_complete', true)
+          .inFilter(
+            'fideid',
+            ids.sublist(i, math.min(i + _inFilterChunkSize, ids.length)),
+          );
+      for (final row in (rows as List).cast<Map<String, dynamic>>()) {
+        if (row['peak_rating'] case final num peak) {
+          peaks[(row['fideid'] as num).toInt()] = peak.toInt();
+        }
+      }
+    }
+    return peaks;
   }
 
   /// Batch load players by FIDE IDs with in-memory caching.

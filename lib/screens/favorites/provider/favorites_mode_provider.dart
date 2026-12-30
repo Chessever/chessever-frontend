@@ -9,7 +9,7 @@ enum FavoritesScreenMode {
 
 final selectedFavoritesModeProvider =
     AutoDisposeStateProvider<FavoritesScreenMode>(
-      (ref) => FavoritesScreenMode.games,
+      (ref) => FavoritesScreenMode.favorites,
     );
 
 const favoritesModeNames = {

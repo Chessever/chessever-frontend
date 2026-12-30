@@ -3,6 +3,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/repository/supabase/chess_player/chess_player_repository.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/utils/favorite_constants.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -80,11 +81,12 @@ class FavoriteStandingsPlayerService {
           .eq('user_id', userId)
           .order('created_at', ascending: false);
 
-      final players =
-          (response as List)
-              .map((json) => _playerFromSupabase(json))
-              .whereType<PlayerStandingModel>()
-              .toList();
+      final players = await _withCurrentRatings(
+        (response as List)
+            .map((json) => _playerFromSupabase(json))
+            .whereType<PlayerStandingModel>()
+            .toList(),
+      );
 
       // Cache locally in background (Supabase stays primary path)
       unawaited(_cachePlayers(players, userId));
@@ -104,6 +106,34 @@ class FavoriteStandingsPlayerService {
       return cached;
     } finally {
       _fetchCompleter = null;
+    }
+  }
+
+  /// A favorite is stored with the rating it had when the heart was tapped,
+  /// which may have been a rapid or blitz one. The list shows today's
+  /// classical rating; the stored one stays where there is none, or when it
+  /// does not answer in time.
+  Future<List<PlayerStandingModel>> _withCurrentRatings(
+    List<PlayerStandingModel> players,
+  ) async {
+    try {
+      final current = await ref
+          .read(chessPlayerRepositoryProvider)
+          .getPlayersByFideIds([for (final p in players) ?p.fideId])
+          .timeout(const Duration(seconds: 3));
+      return [
+        for (final player in players)
+          switch (current[player.fideId]) {
+            final now? when (now.rating ?? 0) > 0 => player.copyWith(
+              score: now.rating,
+              title: (now.title ?? '').isEmpty ? null : now.title,
+            ),
+            _ => player,
+          },
+      ];
+    } catch (error) {
+      debugPrint('[FavoriteStandings] current ratings: $error');
+      return players;
     }
   }
 

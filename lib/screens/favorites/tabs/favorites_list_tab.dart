@@ -1,5 +1,17 @@
 import 'dart:async';
 
+import 'package:chessever2/main.dart' show routeObserver;
+import 'package:chessever2/providers/game_list_live_first_provider.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show ChessboardView;
+import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
+import 'package:chessever2/screens/favorites/story/favorite_player_cards.dart';
+import 'package:chessever2/screens/favorites/story/favorite_stories_provider.dart';
+import 'package:chessever2/screens/favorites/story/favorite_story.dart';
+import 'package:chessever2/screens/favorites/story/favorite_story_wall.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
+import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
@@ -9,7 +21,6 @@ import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/utils/player_menu_actions.dart';
-import 'package:chessever2/screens/player_profile/widgets/lifted_row_menu.dart';
 import 'package:chessever2/utils/favorite_constants.dart';
 import 'package:chessever2/utils/favorite_limit_guard.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -19,7 +30,6 @@ import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/app_snack.dart';
-import 'package:chessever2/widgets/figma_player_card.dart';
 import 'package:chessever2/widgets/scroll_to_top_bus.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart';
 import 'package:flutter/material.dart';
@@ -38,18 +48,34 @@ final favoritesListSearchQueryProvider = StateProvider.autoDispose<String>(
 );
 
 class FavoritesListTab extends ConsumerStatefulWidget {
-  const FavoritesListTab({super.key, this.onBrowsePlayers});
+  const FavoritesListTab({
+    super.key,
+    this.onBrowsePlayers,
+    this.waiting = false,
+  });
 
   /// Goes to the Players tab, from the page shown with nobody followed.
   final VoidCallback? onBrowsePlayers;
+
+  /// The screen is still choosing which tab to open on.
+  final bool waiting;
 
   @override
   ConsumerState<FavoritesListTab> createState() => _FavoritesListTabState();
 }
 
 class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
-    with AutomaticKeepAliveClientMixin, ScrollToTopListenerMixin {
+    with
+        WidgetsBindingObserver,
+        RouteAware,
+        AutomaticKeepAliveClientMixin,
+        ScrollToTopListenerMixin {
   final ScrollController _scrollController = ScrollController();
+
+  /// The live poll rests while another page covers this one.
+  final CoveredLiveGamesPoll _livePoll = CoveredLiveGamesPoll();
+  bool _covered = false;
+  bool _subscribed = false;
 
   @override
   void onScrollToTopRequested() {
@@ -60,7 +86,46 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
   bool get wantKeepAlive => true;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_subscribed) return;
+    final route = ModalRoute.of(context);
+    if (route == null) return;
+    _subscribed = true;
+    routeObserver.subscribe(this, route);
+  }
+
+  @override
+  void didPushNext() {
+    _livePoll.cover(ref, favoriteStoryLivePoll(ref));
+    if (mounted) setState(() => _covered = true);
+  }
+
+  @override
+  void didPopNext() {
+    // Back from a board: games may have started or ended meanwhile.
+    _livePoll.uncover(ref, favoriteStoryLivePoll(ref), ask: true);
+    if (mounted) setState(() => _covered = false);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Asks only for what is no longer fresh.
+    if (state == AppLifecycleState.resumed && mounted) {
+      ref.invalidate(favoriteStoriesProvider);
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_subscribed) routeObserver.unsubscribe(this);
     _scrollController.dispose();
     super.dispose();
   }
@@ -107,9 +172,15 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
         child: RefreshIndicator(
           onRefresh: () async {
             HapticFeedbackService.medium();
-            await ref
-                .read(favoritePlayersNotifierProvider.notifier)
-                .refreshFavorites();
+            await Future.wait([
+              ref
+                  .read(favoritePlayersNotifierProvider.notifier)
+                  .refreshFavorites(),
+              ref
+                  .read(favoriteStoriesProvider.notifier)
+                  .refresh()
+                  .catchError((Object _) {}),
+            ]);
           },
           color: context.colors.textPrimary,
           backgroundColor: context.colors.surface,
@@ -120,16 +191,18 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
               parent: BouncingScrollPhysics(),
             ),
             slivers: [
-              SliverToBoxAdapter(child: SizedBox(height: 8.h)),
-
               // Content
               _buildPlayersSliver(filteredPlayers, allFavorites, query),
 
               // The last row ends clear of the floating search button; the
               // room gives way on the search's own timeline while it is open.
               SearchModeListEnd.sliver(
-                base: 24.h,
-                buttons: InkFabStack.reach(context),
+                base: allFavorites.length > kStoryAllBig
+                    ? 24.h
+                    : MediaQuery.viewPaddingOf(context).bottom,
+                buttons: allFavorites.length > kStoryAllBig
+                    ? InkFabStack.reach(context)
+                    : 0,
               ),
             ],
           ),
@@ -158,37 +231,142 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
       );
     }
 
-    final sortedPlayers = [...players]
-      ..sort((a, b) => b.score.compareTo(a.score));
-
-    // Tablet-specific padding
-    final horizontalPadding = ResponsiveHelper.adaptive(
-      phone: 16.sp,
-      tablet: 24.sp,
-    );
-
-    return SliverPadding(
-      padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-      sliver: SliverList(
-        delegate: SliverChildBuilderDelegate((context, index) {
-          final player = sortedPlayers[index];
-          // Long-press lifts the row into the shared focus menu; the row is
-          // its own preview.
-          return LiftedRowMenu(
-            onPreviewTap: () => _openPlayer(player),
-            actions: (rowContext) => _playerMenuActions(rowContext, player),
-            child: FigmaPlayerCard(
-              player: player,
-              rank: index + 1,
-              isFavorite: true,
-              showFavoriteButton: true,
-              onTap: () => _openPlayer(player),
-              onToggleFavorite: () => _removeFavoritePlayer(player),
-            ),
-          );
-        }, childCount: sortedPlayers.length),
+    final loaded = ref.watch(favoriteStoriesProvider);
+    final stories = loaded.valueOrNull;
+    if (widget.waiting || (stories == null && !loaded.hasError)) {
+      return SliverToBoxAdapter(
+        child: FavoriteStorySkeleton(count: players.length),
+      );
+    }
+    // Nothing could be read: the players are still theirs, and open.
+    final all = stories?.stories ?? _withoutGames(allFavorites);
+    final shown = [
+      for (final story in all)
+        if (_standing(story, players) != null) story,
+    ];
+    return FavoriteStoryWall(
+      stories: shown,
+      suggestions: query.isEmpty
+          ? [
+              for (final suggestion
+                  in stories?.suggestions ?? const <StorySuggestion>[])
+                // Added a moment ago.
+                if (!allFavorites.any(
+                  (p) => p.fideId == suggestion.player.fideId,
+                ))
+                  suggestion,
+            ]
+          : const [],
+      liveBatch:
+          stories?.liveBatch ??
+          LiveGamesBatchKey(scopeId: 'favorites_story', gameIds: const []),
+      // Under another page, or beside the tab in view.
+      paused:
+          _covered ||
+          ref.watch(selectedFavoritesModeProvider) !=
+              FavoritesScreenMode.favorites,
+      allBig: query.isNotEmpty,
+      onOpen: (story) => _openStory(story, shown),
+      menu: (rowContext, story) => _playerMenuActions(
+        rowContext,
+        _standing(story, allFavorites) ?? allFavorites.first,
+      ),
+      onSuggestion: (suggestion) => _openGame(context, [suggestion.via], 0),
+      onAdd: (suggestion) => _addFavoritePlayer(
+        PlayerStandingModel(
+          countryCode: suggestion.player.countryCode,
+          title: suggestion.player.title,
+          name: suggestion.player.name,
+          score: suggestion.rating,
+          scoreChange: 0,
+          matchScore: null,
+          fideId: suggestion.player.fideId,
+        ),
+        source: 'favorites_suggestion',
       ),
     );
+  }
+
+  static List<FavoriteStory> _withoutGames(List<PlayerStandingModel> players) =>
+      buildFavoriteStories(
+        players: [for (final p in players) storyPlayerOf(p)],
+        gamesByPlayer: const {},
+        events: const {},
+        isLive: (_) => false,
+        now: DateTime.now(),
+      );
+
+  /// The followed player a story is about; null when not among [players].
+  static PlayerStandingModel? _standing(
+    FavoriteStory story,
+    List<PlayerStandingModel> players,
+  ) {
+    for (final player in players) {
+      final same = story.player.fideId != null
+          ? player.fideId == story.player.fideId
+          : storyPlayerOf(player).name == story.player.name;
+      if (same) return player;
+    }
+    return null;
+  }
+
+  /// A player's card, over the page. Someone without games here (a player of
+  /// the past, or a beginner) has a profile instead.
+  void _openStory(FavoriteStory story, List<FavoriteStory> shown) {
+    final player = _standing(
+      story,
+      ref.read(favoritePlayersNotifierProvider).valueOrNull?.players ??
+          const [],
+    );
+    if (story.games.isEmpty) {
+      if (player != null) _openPlayer(player);
+      return;
+    }
+    FocusScope.of(context).unfocus();
+    Navigator.push(
+      context,
+      favoritePlayerCardsRoute(
+        stories: shown,
+        first: story,
+        liveBatch:
+            ref.read(favoriteStoriesProvider).valueOrNull?.liveBatch ??
+            LiveGamesBatchKey(scopeId: 'favorites_story', gameIds: const []),
+        onOpenGame: _openGame,
+        onProfile: (context, story) {
+          final player = _playerOf(story);
+          if (player != null) _openPlayer(player, from: context);
+        },
+        onRemove: (context, story) async {
+          final player = _playerOf(story);
+          if (player == null) return true;
+          return await _showDeleteConfirmation(player, from: context) == true;
+        },
+      ),
+    );
+  }
+
+  PlayerStandingModel? _playerOf(FavoriteStory story) => _standing(
+    story,
+    ref.read(favoritePlayersNotifierProvider).valueOrNull?.players ?? const [],
+  );
+
+  /// Every Favorites game asks a reader without Premium first, here as on
+  /// the Games tab.
+  Future<void> _openGame(
+    BuildContext context,
+    List<StoryGame> games,
+    int index,
+  ) async {
+    if (!await ensureFavoritesGameAccess(context) || !context.mounted) return;
+    await ref
+        .read(gameCardWrapperProvider)
+        .navigateToChessBoard(
+          context: context,
+          orderedGames: [for (final game in games) game.game],
+          gameIndex: index,
+          onReturnFromChessboard: (_) {},
+          viewSource: ChessboardView.favorites,
+        );
   }
 
   Future<void> _removeFavoritePlayer(PlayerStandingModel player) async {
@@ -209,7 +387,10 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
   /// Same gates as every other add: a full account first, then the free-tier
   /// limit. The notifier enforces the limit too, so the paywall still opens if
   /// the count changed between the check and the write.
-  Future<void> _addFavoritePlayer(PlayerStandingModel player) async {
+  Future<void> _addFavoritePlayer(
+    PlayerStandingModel player, {
+    String source = 'favorites_list',
+  }) async {
     final allowed = await requireFullAuthGuard(context);
     if (!allowed || !mounted) return;
 
@@ -222,7 +403,7 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
           .read(favoritePlayersProviderNew.notifier)
           .setFavorite(
             isFavorited: true,
-            analyticsSource: 'favorites_list',
+            analyticsSource: source,
             starFlow: playerStarNotificationFlow(context),
             fideId: player.fideId?.toString(),
             playerName: player.name,
@@ -250,10 +431,10 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
   }
 
   /// A player's profile opens for everyone. Only games ask for Premium.
-  void _openPlayer(PlayerStandingModel player) {
+  void _openPlayer(PlayerStandingModel player, {BuildContext? from}) {
     FocusScope.of(context).unfocus();
     Navigator.push(
-      context,
+      from ?? context,
       MaterialPageRoute(
         builder: (context) => PlayerProfileScreen(
           fideId: player.fideId,
@@ -301,12 +482,15 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     );
   }
 
-  Future<bool?> _showDeleteConfirmation(PlayerStandingModel player) async {
+  Future<bool?> _showDeleteConfirmation(
+    PlayerStandingModel player, {
+    BuildContext? from,
+  }) async {
     final confirmed = await showSmoothConfirmDialog(
-      context: context,
+      context: from ?? context,
       title: 'Remove from favorites?',
       message:
-          'Are you sure you want to remove ${player.name} from your favorites?',
+          'Are you sure you want to remove ${storyPlayerOf(player).fullName} from your favorites?',
       confirmText: 'Remove',
       isDangerous: true,
     );

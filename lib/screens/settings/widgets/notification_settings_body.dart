@@ -309,8 +309,6 @@ class _NotificationSettingsBodyState
         kFavoriteAlertChoiceKey: true,
       }),
     );
-    NotifChoice choice(String label, bool on, PlayerAlerts next) =>
-        (label: label, on: on, onTap: () => choose(next));
 
     return NotifBellRow(
       key: ValueKey(player.id),
@@ -332,76 +330,12 @@ class _NotificationSettingsBodyState
         );
       },
       choices: NotifChoices(
-        groups: [
-          (
-            title: 'Tell me when $name plays',
-            rows: [
-              [
-                choice(
-                  'Classical',
-                  alerts.classical,
-                  alerts.copyWith(classical: !alerts.classical),
-                ),
-                choice(
-                  'Rapid',
-                  alerts.rapid,
-                  alerts.copyWith(rapid: !alerts.rapid),
-                ),
-                choice(
-                  'Blitz',
-                  alerts.blitz,
-                  alerts.copyWith(blitz: !alerts.blitz),
-                ),
-              ],
-            ],
-          ),
-          (
-            title: 'Also send me',
-            rows: [
-              [
-                choice(
-                  'Result',
-                  alerts.result,
-                  alerts.copyWith(result: !alerts.result),
-                ),
-                choice(
-                  'News',
-                  alerts.news,
-                  alerts.copyWith(news: !alerts.news),
-                ),
-              ],
-              [
-                if (_offersEveryGame(player))
-                  choice(
-                    'Every game',
-                    alerts.everyGame,
-                    alerts.copyWith(everyGame: !alerts.everyGame),
-                  ),
-                choice(
-                  'Reminder',
-                  alerts.reminder > 0,
-                  alerts.copyWith(
-                    reminder: alerts.reminder > 0 ? 0 : kDefaultReminderMinutes,
-                  ),
-                ),
-              ],
-            ],
-          ),
-          if (alerts.reminder > 0)
-            (
-              title: 'Remind me before it starts',
-              rows: [
-                [
-                  for (final minutes in kReminderMinutes)
-                    choice(
-                      '$minutes min',
-                      alerts.reminder == minutes,
-                      alerts.copyWith(reminder: minutes),
-                    ),
-                ],
-              ],
-            ),
-        ],
+        groups: playerAlertGroups(
+          alerts,
+          name: name,
+          offersEveryGame: _offersEveryGame(player),
+          onChoose: choose,
+        ),
         footer: on && others
             ? NotifTextButton(
                 label: 'Use for all players',
