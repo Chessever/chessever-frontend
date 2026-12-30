@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/screens/tour_detail/about/event_rules.dart';
 import 'package:chessever2/screens/tour_detail/about/event_story.dart';
 import 'package:chessever2/screens/tour_detail/about/event_words.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_story.dart';
@@ -15,6 +16,9 @@ class PlanStage {
     this.state = PlanState.next,
     this.status = '',
   });
+
+  PlanStage saying(String text) =>
+      PlanStage(name: name, text: text, state: state, status: status);
 
   final String name;
 
@@ -33,6 +37,8 @@ class EventPlan {
     this.brief = '',
     this.level = '',
     this.clock = '',
+    this.tourName = '',
+    this.knockout = false,
   });
 
   final List<PlanStage> stages;
@@ -43,6 +49,13 @@ class EventPlan {
   /// What decides a match that is level, where the rounds show it.
   final String level;
   final String clock;
+
+  /// The section this is the plan of.
+  final String tourName;
+  final bool knockout;
+
+  /// Two players, one winner.
+  bool get match => stages.length == 1 && stages.single.name == _oneMatch;
 
   bool get isEmpty => stages.isEmpty;
 
@@ -72,6 +85,39 @@ class EventPlan {
     return said.isNotEmpty || isEmpty
         ? said.join(' · ')
         : _firstSentence(stages[current].text) ?? '';
+  }
+
+  /// The stages and what is left to say after them, with the rules [written]
+  /// for the event. What decides a shared first place is said at the playoff,
+  /// and how a match is won at the match, not a second time below.
+  ({List<PlanStage> stages, List<EventRule> rules}) explained(String written) {
+    final rules = rulesInPoints(
+      written,
+      tour: tourName,
+      knockout: knockout,
+      match: match,
+      clock: clock,
+    );
+    final stages = [...this.stages];
+    if (match) {
+      final how = [
+        for (final rule in rules)
+          if (rule.topic == RuleTopic.games || rule.topic == RuleTopic.win)
+            rule,
+      ];
+      if (how.isNotEmpty) {
+        stages[0] = stages.first.saying(how.map((rule) => rule.text).join(' '));
+        rules.removeWhere(how.contains);
+      }
+    }
+    final playoff = stages.indexWhere((stage) => stage.name == _playoff);
+    final tie = rules.indexWhere((rule) => rule.topic == RuleTopic.level);
+    if (playoff >= 0 && tie >= 0) {
+      stages[playoff] = stages[playoff].saying(rules.removeAt(tie).text);
+    } else if (tie < 0 && level.isNotEmpty) {
+      rules.insert(0, EventRule(RuleTopic.level, 'If a match is level', level));
+    }
+    return (stages: stages, rules: rules);
   }
 
   /// "19 rounds, semifinals, final", for the facts of the event.
@@ -125,7 +171,7 @@ EventPlan planOf({
         ?own,
         if (steps.hasPlayoff && later.isEmpty)
           PlanStage(
-            name: 'Playoff',
+            name: _playoff,
             text: progress.reached > steps.total
                 ? 'First place was shared.'
                 : 'Only if first place is shared.',
@@ -139,6 +185,7 @@ EventPlan planOf({
       ],
       brief: _systemOf(tour.info.format),
       clock: clock,
+      tourName: tour.name,
     );
   }
 
@@ -182,7 +229,8 @@ EventPlan planOf({
           name: title ? 'Final' : story.labels[i],
           text: [
             if (!title) '${capital(countText(slots.length * 2))} players.',
-            if (count > 0) '${_gamesText(count, title: title)}.',
+            if (count > 0)
+              '${capital(_gamesText(count, title: title, words: true))}.',
           ].join(' '),
           state: i < done
               ? PlanState.done
@@ -211,16 +259,17 @@ EventPlan planOf({
     brief: brief,
     level: games.tiebreaks ? 'A tiebreak decides it.' : '',
     clock: clock,
+    tourName: tour.name,
+    knockout: true,
   );
 }
 
-String _gamesText(int games, {required bool title}) => title
-    ? games == 1
-          ? 'One game'
-          : '$games games'
-    : games == 1
-    ? 'One game a match'
-    : '$games games a match';
+String _gamesText(int games, {required bool title, bool words = false}) {
+  final count = games == 1
+      ? 'One game'
+      : '${words ? countText(games) : games} games';
+  return title ? count : '$count a match';
+}
 
 /// "Game 2 now" where every match still going is at the same game.
 String _gameOn(List<KnockoutSlot> slots) {
@@ -250,7 +299,7 @@ PlanStage? _roundsStage({
   if (rounds <= 0 && !match) return null;
   final count = players > 0 ? players : playersSaid(format) ?? 0;
   return PlanStage(
-    name: match ? 'One match' : '$rounds round${rounds == 1 ? '' : 's'}',
+    name: match ? _oneMatch : '$rounds round${rounds == 1 ? '' : 's'}',
     text: [
       if (match) 'Two players, one winner.',
       if (!match && count > 2) '$count players.',
@@ -268,6 +317,9 @@ PlanStage? _roundsStage({
     status: status,
   );
 }
+
+const _oneMatch = 'One match';
+const _playoff = 'Playoff';
 
 String? _firstSentence(String? text) =>
     RegExp(r'^[^.\n]+').firstMatch(text ?? '')?.group(0)?.trim();

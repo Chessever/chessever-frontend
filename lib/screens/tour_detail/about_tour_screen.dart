@@ -7,6 +7,9 @@ import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
 import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
 import 'package:chessever2/screens/tour_detail/about/event_plan.dart'
     show clockInWords;
+import 'package:chessever2/screens/tour_detail/about/event_plan_view.dart'
+    show EventRulePoints;
+import 'package:chessever2/screens/tour_detail/about/event_rules.dart';
 import 'package:chessever2/screens/tour_detail/about/event_story.dart'
     show EventMoment;
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart'
@@ -304,7 +307,7 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
           in tourDetailAsync.valueOrNull?.tours ?? const <TourModel>[])
         if (model.tour.id == aboutModel.id) model.tour.info.format?.trim() ?? '',
     ].firstOrNull ?? '';
-    final rules = isSkeleton
+    final written = isSkeleton
         ? null
         : ref
               .watch(
@@ -314,6 +317,15 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
                 )),
               )
               .valueOrNull;
+    final rules = [
+      // The clock has its own place on this page; the rounds have none.
+      for (final rule in rulesInPoints(
+        written ?? '',
+        tour: aboutModel.name,
+        shapeToo: true,
+      ))
+        if (rule.topic != RuleTopic.clock) rule,
+    ];
 
     var ratedPlayers = aboutModel.players
         .where((p) => p.rating != null)
@@ -427,12 +439,16 @@ class _EventFactsPageState extends ConsumerState<EventFactsPage>
                           flag: locationLeading,
                           description: locationDescription,
                         ),
-                        if (rules != null) ...[
-                          SizedBox(height: 12.h),
-                          TournamentAboutField(
-                            title: 'How it works',
-                            description: rules,
+                        if (rules.isNotEmpty) ...[
+                          SizedBox(height: 20.h),
+                          Text(
+                            'How it works',
+                            style: AppTypography.textXsMedium.copyWith(
+                              color: context.colors.textPrimaryMuted,
+                            ),
                           ),
+                          SizedBox(height: 12.h),
+                          EventRulePoints(rules),
                         ],
                         // The books the team bound to this event, each with
                         // its note, under "Book" or "Books" as they number;

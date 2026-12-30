@@ -3,6 +3,7 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/about/event_plan.dart';
+import 'package:chessever2/screens/tour_detail/about/event_rules.dart';
 import 'package:chessever2/screens/tour_detail/about/event_story.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_story.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
@@ -85,7 +86,7 @@ void main() {
       PlanState.next,
       PlanState.next,
     ]);
-    expect(plan.stages[1].text, 'Four players. 4 games a match.');
+    expect(plan.stages[1].text, 'Four players. Four games a match.');
     expect(plan.line(), '4 games a match · 3 min + 2 sec a move');
   });
 
@@ -138,6 +139,96 @@ void main() {
     );
     expect(clockInWords('Rapid: 15+10 | Blitz: 3+2'), contains('\n'));
     expect(clockInWords(null), isEmpty);
+  });
+
+  group('the written rules', () {
+    String at(List<EventRule> rules, RuleTopic topic) => rules
+        .where((rule) => rule.topic == topic)
+        .map((rule) => '${rule.title}: ${rule.text}')
+        .join();
+
+    test('are told as titled points', () {
+      final rules = rulesInPoints(
+        'Two twelve-player round robins: eleven rounds in each.\n\n'
+        'Rounds start at 12:00 p.m. Saint Louis time, with rest days on '
+        'October 13 and 18. The classical time control is 90 minutes for 40 '
+        'moves, then 30 minutes for the rest of the game, with a 30-second '
+        'increment from move one. Wins score 1 point, draws 0.5 and losses 0. '
+        'Draw offers are not allowed before Black completes move 60. Players '
+        'more than ten minutes late forfeit the round. A tie for first is '
+        'settled by rapid playoffs; when two remain tied, they play a '
+        'mini-match.',
+        tour: '2026 U.S. Chess Championship',
+        clock: 'Rounds 1-11: 90+30 classical',
+      );
+      expect(rules.map((rule) => rule.topic), [
+        RuleTopic.level,
+        RuleTopic.clock,
+        RuleTopic.points,
+        RuleTopic.draws,
+        RuleTopic.late,
+        RuleTopic.days,
+      ]);
+      expect(
+        at(rules, RuleTopic.level),
+        'If first place is shared: A tie for first is settled by rapid '
+        'playoffs. When two remain tied, they play a mini-match.',
+      );
+      expect(
+        at(rules, RuleTopic.clock),
+        'Time for each player: 90 min for 40 moves, then 30 min for the rest '
+        'of the game, plus 30 sec a move from the start.',
+      );
+      expect(at(rules, RuleTopic.days), contains('12:00 p.m. Saint Louis'));
+    });
+
+    test('leave out what is about another section', () {
+      const text =
+          'Four championships: Open Rapid, Women’s Rapid, Open Blitz and '
+          'Women’s Blitz.\n\n'
+          'Rapid gives each player 15 minutes plus 10 seconds per move. The '
+          'Open has 13 rounds and the Women’s has 11. A tie for first leads '
+          'to a playoff. In blitz, each player has 3 minutes plus 2 seconds '
+          'per move. The top four play four-game semifinal and final matches.';
+      final blitz = rulesInPoints(
+        text,
+        tour: 'World Rapid & Blitz | Blitz | Open',
+        clock: '3 min + 2 sec a move',
+      );
+      expect(blitz.single.text, '3 min + 2 sec a move');
+      final rapid = rulesInPoints(
+        text,
+        tour: 'World Rapid & Blitz | Rapid | Open',
+        clock: '15 min + 10 sec a move',
+      );
+      expect(
+        at(rapid, RuleTopic.level),
+        'If first place is shared: A tie for first leads to a playoff.',
+      );
+    });
+
+    test('say how a match is won at the match itself', () {
+      final plan = planOf(
+        tour: _tour('match', 'World Championship', 'Match'),
+        steps: EventSteps.of(rounds: const [], games: const []),
+        progress: const EventProgress(done: 0, playing: false),
+        players: 2,
+        over: false,
+        now: day,
+        knockout: false,
+      );
+      final (:stages, :rules) = plan.explained(
+        'Fourteen classical games. The first player to reach 7.5 points wins '
+        'the title; a 7–7 score leads to tiebreaks.',
+      );
+      expect(
+        stages.single.text,
+        'Fourteen classical games. The first player to reach 7.5 points wins '
+        'the title.',
+      );
+      expect(rules.first.title, 'If the match is level');
+      expect(rules.first.text, 'A 7–7 score leads to tiebreaks.');
+    });
   });
 
   test('written rules are read in order, whatever else the page holds', () {
