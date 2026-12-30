@@ -26,7 +26,11 @@ class RaceGround extends StatefulWidget {
     required this.over,
     required this.onPlayer,
     required this.onCrowd,
+    this.head,
   });
+
+  /// Stands over the lanes and scrolls away with them.
+  final Widget? head;
 
   final EventRace race;
 
@@ -90,11 +94,61 @@ class _RaceGroundState extends State<RaceGround> {
     ];
   }
 
-  @override
-  Widget build(BuildContext context) =>
-      LayoutBuilder(builder: (context, box) => _scene(context, box.biggest));
+  /// No lane is lower than a finger needs; the picture scrolls instead.
+  static double get _lane0 => sized(40);
 
-  Widget _scene(BuildContext context, Size size) {
+  /// How tall the lanes of [step] have to be, each at its least.
+  double _needs(int step) {
+    final weights = _weights(lanes[step], step);
+    return weights.fold(0.0, (sum, w) => sum + _least(w));
+  }
+
+  /// The least height of a lane: the ones in front stand taller, but by less
+  /// than their share would give them once the lanes scroll.
+  static double _least(double weight) =>
+      _lane0 + math.min(weight - 1, 1.8) * sized(40);
+
+  double _crowdHeight(int step, double height) =>
+      race.racers.length == lanes[step].length
+      ? 0.0
+      : math.max(sized(56), height * .14);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final from = at.floor().clamp(0, race.last);
+      final to = math.min(from + 1, race.last);
+      final e = glide(at - from);
+      final crowd = _crowdHeight(from, box.maxHeight);
+      final needs = between(_needs(from), _needs(to), e) + crowd;
+      final head = widget.head;
+      final lanesHere = LayoutBuilder(
+        builder: (context, inner) => _scene(context, inner.biggest, crowd),
+      );
+      if (head == null && needs <= box.maxHeight) return lanesHere;
+      return CustomScrollView(
+        key: const ValueKey('race-scroll'),
+        primary: false,
+        slivers: [
+          if (head != null) SliverToBoxAdapter(child: head),
+          SliverLayoutBuilder(
+            builder: (context, sliver) => SliverToBoxAdapter(
+              child: SizedBox(
+                height: math.max(
+                  needs,
+                  sliver.viewportMainAxisExtent -
+                      sliver.precedingScrollExtent,
+                ),
+                child: lanesHere,
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _scene(BuildContext context, Size size, double crowd) {
     final from = at.floor().clamp(0, race.last);
     final to = math.min(from + 1, race.last);
     final way = at - from;
@@ -103,9 +157,6 @@ class _RaceGroundState extends State<RaceGround> {
     final there = lanes[to];
     final cast = way == 0 ? here : {...here, ...there}.toList();
     final others = _othersFor(from: from, to: to, still: way == 0, cast: cast);
-    final crowd = race.racers.length == here.length
-        ? 0.0
-        : math.max(sized(56), size.height * .14);
     final room = Size(size.width, size.height - crowd);
     final a = _layout(here, from, room);
     final b = way == 0 ? a : _layout(there, to, room);
@@ -304,11 +355,12 @@ class _RaceGroundState extends State<RaceGround> {
     return (most, math.max(3, most - least));
   }
 
-  Map<String, Rect> _layout(List<EventRacer> order, int step, Size size) {
+  /// How much taller the ones in front stand.
+  List<double> _weights(List<EventRacer> order, int step) {
     final most = race.lead(step);
     final level = order.where((r) => race.pointsAt(r, step) == most).length;
     final last = over && step == race.last;
-    final weights = [
+    return [
       for (var i = 0; i < order.length; i++)
         if (last && i == 0)
           race.small ? 4.4 : 3.4
@@ -319,12 +371,17 @@ class _RaceGroundState extends State<RaceGround> {
         else
           1.0,
     ];
-    final unit = size.height / weights.fold(0.0, (sum, w) => sum + w);
+  }
+
+  Map<String, Rect> _layout(List<EventRacer> order, int step, Size size) {
+    final least = [for (final w in _weights(order, step)) _least(w)];
+    // Room to spare is shared out as the lanes stand.
+    final unit = size.height / least.fold(0.0, (sum, h) => sum + h);
     final places = <String, Rect>{};
     var top = 0.0;
     for (final (i, racer) in order.indexed) {
-      places[racer.key] = Rect.fromLTWH(0, top, size.width, weights[i] * unit);
-      top += weights[i] * unit;
+      places[racer.key] = Rect.fromLTWH(0, top, size.width, least[i] * unit);
+      top += least[i] * unit;
     }
     return places;
   }

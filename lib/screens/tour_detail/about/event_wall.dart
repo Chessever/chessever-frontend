@@ -75,11 +75,19 @@ class WallPlayer {
 
 /// Everyone who is coming, the highest rated in the biggest places.
 class EventWall extends StatelessWidget {
-  const EventWall({super.key, required this.players, required this.onPlayer});
+  const EventWall({
+    super.key,
+    required this.players,
+    required this.onPlayer,
+    required this.onEveryone,
+  });
 
   /// Highest rated first.
   final List<WallPlayer> players;
   final ValueChanged<WallPlayer> onPlayer;
+
+  /// The list of all of them, from the words that close the small faces.
+  final VoidCallback onEveryone;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -114,6 +122,7 @@ class EventWall extends StatelessWidget {
               child: _Crowd(
                 players: players.sublist(shown),
                 onPlayer: onPlayer,
+                onEveryone: onEveryone,
               ),
             ),
         ],
@@ -124,10 +133,15 @@ class EventWall extends StatelessWidget {
 
 /// Small faces, and only faces: a player without a photo is left out here.
 class _Crowd extends ConsumerStatefulWidget {
-  const _Crowd({required this.players, required this.onPlayer});
+  const _Crowd({
+    required this.players,
+    required this.onPlayer,
+    required this.onEveryone,
+  });
 
   final List<WallPlayer> players;
   final ValueChanged<WallPlayer> onPlayer;
+  final VoidCallback onEveryone;
 
   @override
   ConsumerState<_Crowd> createState() => _CrowdState();
@@ -232,28 +246,57 @@ class _CrowdState extends ConsumerState<_Crowd> {
           : math.min(widget.players.length, _reach);
       if (_asked && photos < 6) {
         return Center(
-          child: Text(
-            'and ${widget.players.length} more players',
-            style: AppTypography.textSmMedium.copyWith(
-              color: context.colors.textSecondary,
+          child: TextButton(
+            onPressed: widget.onEveryone,
+            child: Text(
+              'and ${widget.players.length} more players',
+              style: AppTypography.textSmMedium.copyWith(
+                color: context.colors.textSecondary,
+              ),
             ),
           ),
         );
       }
-      var rows = math.max(2, (height / 34).round());
+      // Large enough to know a face by, and to hit one.
+      var rows = math.max(1, (height / 52).round());
       var columns = math.max(1, (width / (height / rows)).round());
-      while (rows > 1 && rows * columns > photos) {
+      // The last two places are the words that name the rest.
+      while (rows > 1 && rows * columns - 2 > photos) {
         rows--;
         columns = math.max(
           1,
           math.min((width / (height / rows) * 1.1).round(), photos ~/ rows),
         );
       }
-      if (!_asked) _want(rows * columns);
+      final faces = math.max(1, rows * columns - 2);
+      final more = widget.players.length - math.min(faces, photos);
+      if (!_asked) _want(faces);
       final cell = Size(width / columns, height / rows);
       return Stack(
         children: [
-          for (var i = 0; i < rows * columns; i++)
+          Positioned(
+            left: cell.width * (columns - 2) + .5,
+            right: 0,
+            top: cell.height * (rows - 1) + .5,
+            height: cell.height - 1,
+            child: Semantics(
+              button: true,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onEveryone,
+                child: Center(
+                  child: Text(
+                    'and $more more',
+                    maxLines: 1,
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: context.colors.accentText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          for (var i = 0; i < faces; i++)
             Positioned(
               left: cell.width * (i % columns) + .5,
               top: cell.height * (i ~/ columns) + .5,

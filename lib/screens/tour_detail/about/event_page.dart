@@ -37,6 +37,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:chessever2/utils/event_location.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/theme/app_colors.dart';
 import 'package:intl/intl.dart';
 
 /// The event as one picture: who is coming before it, who leads during it,
@@ -396,6 +397,9 @@ class _EventPageState extends ConsumerState<EventPage>
     (String, String)? caption,
     (String, VoidCallback)? action,
     Widget? foot,
+
+    /// [ground] shows how the event is played itself, and scrolls it away.
+    bool planInGround = false,
   }) => EventPageFrame(
     title: _title,
     words: words,
@@ -405,16 +409,18 @@ class _EventPageState extends ConsumerState<EventPage>
     action: action,
     foot: foot,
     clearCorner: clearCorner,
-    plan: switch (_data.plan) {
-      final plan? when !plan.isEmpty => EventPlanStrip(
-        plan: plan,
-        event: _data.tour?.groupBroadcastId,
-        tour: _data.tour?.id ?? '',
-        onTap: _howItWorks,
-      ),
-      _ => null,
-    },
+    plan: planInGround ? null : _planStrip(),
   );
+
+  Widget? _planStrip() => switch (_data.plan) {
+    final plan? when !plan.isEmpty => EventPlanStrip(
+      plan: plan,
+      event: _data.tour?.groupBroadcastId,
+      tour: _data.tour?.id ?? '',
+      onTap: _howItWorks,
+    ),
+    _ => null,
+  };
 
   Widget _slider({required List<String> labels, required String name}) => Row(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -666,6 +672,8 @@ class _EventPageState extends ConsumerState<EventPage>
     final loved = isLoved ?? watchFavorites(ref);
     return EventWall(
       onPlayer: (player) => unawaited(_openComing(player)),
+      onEveryone: () =>
+          widget.onOpenTab(TournamentDetailScreenMode.standings),
       players: [
         for (final card in _data.players)
           WallPlayer(
@@ -731,7 +739,15 @@ class _EventPageState extends ConsumerState<EventPage>
     final raceAt = useWallTransition && at > 0
         ? math.max(0.0, (at - .3) / .7)
         : at;
+    final strip = _planStrip();
+    final head = strip == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+            child: strip,
+          );
     final raceGround = RaceGround(
+      head: head,
       race: race,
       lanes: _lanes,
       at: raceAt,
@@ -759,6 +775,7 @@ class _EventPageState extends ConsumerState<EventPage>
         clock: _clockFor(day24),
         nextStart: nextStart,
       ),
+      planInGround: true,
       ground: Stack(
         fit: StackFit.expand,
         children: [
@@ -774,7 +791,17 @@ class _EventPageState extends ConsumerState<EventPage>
               ignoring: wall < 1,
               child: FadeTransition(
                 opacity: AlwaysStoppedAnimation<double>(wall),
-                child: RepaintBoundary(child: _wall(loved)),
+                child: RepaintBoundary(
+                  child: ColoredBox(
+                    color: context.colors.background,
+                    child: Column(
+                      children: [
+                        ?head,
+                        Expanded(child: _wall(loved)),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
         ],
