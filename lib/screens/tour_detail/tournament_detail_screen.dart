@@ -41,12 +41,15 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/utils/share_standings.dart';
 import 'package:chessever2/widgets/screenshot_share_nudge.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/tournament_stream_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_app_bar_widget.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/widgets/tournament_stream_panel.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/category_dropdown.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_search_placeholder.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/foreground_task_scheduler.dart';
+import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
@@ -574,6 +577,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                     mode: effectiveMode,
                     searchLabel: searchLabel,
                     onLiveFirstOn: _showLiveFirst,
+                    onStreamOn: _chrome.show,
                     chatContext: ChatScreenContext(
                       screen: 'tournament',
                       eventId: selectedBroadcast?.id,
@@ -725,9 +729,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                 bus: _gamesTopBus,
                 // Combined swaps the list, not the tab: every category's
                 // rounds in one place.
-                child: combinedSelected
-                    ? const CombinedGamesScreen()
-                    : const GamesTourScreen(),
+                child: GamesTabWithStream(
+                  list: combinedSelected
+                      ? const CombinedGamesScreen()
+                      : const GamesTourScreen(),
+                ),
               ),
             );
           case TournamentDetailScreenMode.bracket:
@@ -1085,7 +1091,8 @@ bool _listHoldsSearchHits(EventProviderReader read) =>
 
 /// The event's floating buttons for the tab in view.
 ///
-/// Games: the search (the tab's full-page search) and, above it while a
+/// Games: the search (the tab's full-page search), the event's stream right
+/// above it (or, with none yet, the way to add one) and over them, while a
 /// game is in play or while it is on, Live first. Standings: the search and
 /// Botvinnik above it, the smaller button over the main one as everywhere.
 /// Players: the search. About: Botvinnik, the page's main button. Bracket
@@ -1106,6 +1113,7 @@ class _EventFabs extends ConsumerWidget {
     required this.mode,
     required this.searchLabel,
     required this.onLiveFirstOn,
+    required this.onStreamOn,
     required this.chatContext,
   });
 
@@ -1115,6 +1123,9 @@ class _EventFabs extends ConsumerWidget {
   /// Live first was turned on: the list goes to its top, where the live
   /// games now lead.
   final VoidCallback onLiveFirstOn;
+
+  /// The stream was turned on: it opens under the header, never the clock.
+  final VoidCallback onStreamOn;
   final ChatScreenContext chatContext;
 
   @override
@@ -1172,6 +1183,10 @@ class _EventFabs extends ConsumerWidget {
         final liveCount = offered
             ? ref.watch(eventGamesLiveCountProvider)
             : null;
+        final streamScope = ref.watch(gamesTourScrollScopeProvider);
+        final streamAction = ref.watch(
+          tournamentStreamActionProvider(streamScope),
+        );
         return InkFabStack(
           children: [
             if (offered)
@@ -1188,6 +1203,48 @@ class _EventFabs extends ConsumerWidget {
                       onLiveFirstOn();
                     case EventLiveFirstPress.turnedOff:
                       break;
+                  }
+                },
+              ),
+            if (streamAction != null)
+              InkFab(
+                key: const ValueKey('event_stream_fab'),
+                label: switch (streamAction) {
+                  TournamentStreamAction.watch => 'Watch stream',
+                  TournamentStreamAction.hide => 'Hide stream',
+                  TournamentStreamAction.add => 'Add stream',
+                },
+                on: streamAction == TournamentStreamAction.add
+                    ? null
+                    : streamAction == TournamentStreamAction.hide,
+                haptic: HapticFeedbackService.selection,
+                // The board bar's own camera marks.
+                glyph: (color, size) => Icon(
+                  switch (streamAction) {
+                    TournamentStreamAction.watch => Icons.videocam_outlined,
+                    TournamentStreamAction.hide => Icons.videocam_off_outlined,
+                    TournamentStreamAction.add => Icons.video_call_outlined,
+                  },
+                  color: color,
+                  size: size,
+                ),
+                onTap: () {
+                  final stream = ref.read(
+                    tournamentStreamProvider(streamScope).notifier,
+                  );
+                  switch (streamAction) {
+                    case TournamentStreamAction.watch:
+                      onStreamOn();
+                      stream.open();
+                    case TournamentStreamAction.hide:
+                      stream.close();
+                    case TournamentStreamAction.add:
+                      final round = ref
+                          .read(tournamentStreamScopeProvider)
+                          ?.rounds
+                          .firstOrNull;
+                      if (round == null) return;
+                      unawaited(addTournamentStream(context, ref, round));
                   }
                 },
               ),

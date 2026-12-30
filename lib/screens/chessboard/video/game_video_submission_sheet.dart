@@ -38,11 +38,20 @@ Future<String?> showGameVideoSubmissionSheet(
   BuildContext context, {
   required String gameKey,
   required bool sendForReview,
+  String title = 'Add Analysis',
+  String about = _aboutGame,
 }) => showSmoothBottomSheet<String>(
   context: context,
-  builder: (_) =>
-      GameVideoSubmissionSheet(gameKey: gameKey, sendForReview: sendForReview),
+  builder: (_) => GameVideoSubmissionSheet(
+    gameKey: gameKey,
+    sendForReview: sendForReview,
+    title: title,
+    about: about,
+  ),
 );
+
+const _aboutGame =
+    'A live stream or an analysis of this game, from YouTube, Twitch or Kick.';
 
 /// Sends an added video to Gamebase's review queue, silently: it is on the
 /// game on this device whatever the answer. Sent (or already there), it is
@@ -115,8 +124,14 @@ class GameVideoSubmissionSheet extends ConsumerStatefulWidget {
     super.key,
     required this.gameKey,
     required this.sendForReview,
+    this.title = 'Add Analysis',
+    this.about = _aboutGame,
     this.readInfo = readYoutubeVideoInfo,
   });
+
+  /// The sheet's name, and what a link in it is for: a game unless said
+  /// otherwise (an event's round).
+  final String title, about;
 
   /// Where the game's added videos are kept ([localGameVideoKeyFor]).
   final String gameKey;
@@ -284,7 +299,7 @@ class _GameVideoSubmissionSheetState
                   child: Semantics(
                     header: true,
                     child: Text(
-                      'Add Analysis',
+                      widget.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: spaceText(
@@ -303,8 +318,7 @@ class _GameVideoSubmissionSheetState
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, 0, gutter, 8.w),
             child: Text(
-              'A live stream or an analysis of this game, from YouTube, '
-              'Twitch or Kick.',
+              widget.about,
               style: spaceText(
                 context,
                 size: 13,

@@ -145,6 +145,8 @@ class EventVideoHost extends StatefulWidget {
     this.onVideoInteraction,
     this.metadata,
     this.configuration,
+    this.covered = false,
+    this.onHidden,
   });
   final String gameId, tourId, roundId;
 
@@ -163,6 +165,16 @@ class EventVideoHost extends StatefulWidget {
   final EventVideoMetadataCache? metadata;
   final EventVideoConfiguration? configuration;
 
+  /// The page has put something else in the player's place: silent in place,
+  /// as under another page.
+  final bool covered;
+
+  /// Set by a page that shows the stream only when asked (the event's Games
+  /// tab), and called when the reader hides it from the flags. [child] is then
+  /// a panel inside the page: it starts shown, never reads or stores the
+  /// board's own Show/Hide Video, and fullscreen lies over the whole page.
+  final VoidCallback? onHidden;
+
   /// Injectable ownership boundary for tests; otherwise uses app-owned metadata.
   final EventVideoSession? session;
   final EventVideoPlayer? player;
@@ -177,6 +189,11 @@ class EventVideoHostState extends State<EventVideoHost>
   EventVideoPlayer? _player;
   bool _routeVisible = true;
   PageRoute<dynamic>? _route;
+
+  bool get _isPanel => widget.onHidden != null;
+
+  /// A panel's way over the whole page. Always up; empty but for fullscreen.
+  final _pageOverlay = OverlayPortalController()..show();
 
   @override
   void didChangeDependencies() {
@@ -206,12 +223,14 @@ class EventVideoHostState extends State<EventVideoHost>
         EventVideoSession(
           repository: widget.metadata,
           savedCountry: prefs?.getString('ce-video-country.v1'),
-          visible: prefs?.getBool('ce-video-visible.v1') ?? true,
+          visible: _isPanel || (prefs?.getBool('ce-video-visible.v1') ?? true),
           rememberedLanguage: prefs?.getString('ce-video-language.v1'),
-          saveVisibility: (visible) async {
-            final prefs = await SharedPreferences.getInstance();
-            await prefs.setBool('ce-video-visible.v1', visible);
-          },
+          saveVisibility: _isPanel
+              ? null
+              : (visible) async {
+                  final prefs = await SharedPreferences.getInstance();
+                  await prefs.setBool('ce-video-visible.v1', visible);
+                },
           saveCountry: (country) async {
             final prefs = await SharedPreferences.getInstance();
             await prefs.setString('ce-video-country.v1', country);
@@ -240,7 +259,10 @@ class EventVideoHostState extends State<EventVideoHost>
     roundId: widget.roundId,
     eventTourIds: widget.eventTourIds,
   );
-  void _synchronize() => _player?.synchronize(session);
+  void _synchronize() {
+    _player?.synchronize(session);
+    if (!session.visible) widget.onHidden?.call();
+  }
 
   /// Back-press layering: a provider fullscreen overlay consumes the press
   /// before the expanded viewer, the game switcher, or the route itself.
@@ -256,9 +278,11 @@ class EventVideoHostState extends State<EventVideoHost>
     super.didUpdateWidget(oldWidget);
     session.setPreferredCountry(widget.preferredCountry);
     _open();
+    if (oldWidget.covered != widget.covered) _syncCover();
     session.setCompleted(widget.completed);
     session.setAnalysisStreams(widget.analysisStreams);
     session.setBroadcastStackFrom(widget.broadcastStackFrom);
+    if (_isPanel) session.leaveUnlistedStream();
     if (oldWidget.pageObserver != widget.pageObserver) {
       oldWidget.pageObserver?.unsubscribe(this);
       if (_route != null) widget.pageObserver?.subscribe(this, _route!);
@@ -283,7 +307,7 @@ class EventVideoHostState extends State<EventVideoHost>
           state == AppLifecycleState.inactive);
 
   void _syncForeground(AppLifecycleState? state) => session.setForeground(
-    _routeVisible && _appOnScreen(state),
+    _routeVisible && !widget.covered && _appOnScreen(state),
     // App background/return continues a stream that was live. A return passes
     // through `inactive` before `resumed`, so the flag must hold there too.
     resumeAfterBackground: true,
@@ -298,12 +322,16 @@ class EventVideoHostState extends State<EventVideoHost>
   /// place and carries on as the reader left it.
   void setRouteVisible(bool value) {
     _routeVisible = value;
-    session.setForeground(
-      value && _appOnScreen(WidgetsBinding.instance.lifecycleState),
-      resumeAfterBackground: true,
-      hold: true,
-    );
+    _syncCover();
   }
+
+  void _syncCover() => session.setForeground(
+    _routeVisible &&
+        !widget.covered &&
+        _appOnScreen(WidgetsBinding.instance.lifecycleState),
+    resumeAfterBackground: true,
+    hold: true,
+  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) =>
@@ -327,15 +355,22 @@ class EventVideoHostState extends State<EventVideoHost>
     child: ListenableBuilder(
       listenable: session,
       builder: (context, _) {
-        Stack frame(Widget? fullscreen) => Stack(
-          fit: StackFit.expand,
-          children: [
-            widget.child,
-            if (session.expanded && session.showVideo)
-              const Positioned.fill(child: _ExpandedEventVideo()),
-            if (fullscreen != null) Positioned.fill(child: fullscreen),
-          ],
-        );
+        Widget frame(Widget? fullscreen) => _isPanel
+            ? OverlayPortal(
+                controller: _pageOverlay,
+                overlayChildBuilder: (_) =>
+                    fullscreen ?? const SizedBox.shrink(),
+                child: widget.child,
+              )
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  widget.child,
+                  if (session.expanded && session.showVideo)
+                    const Positioned.fill(child: _ExpandedEventVideo()),
+                  if (fullscreen != null) Positioned.fill(child: fullscreen),
+                ],
+              );
         final player = _player;
         return EventVideoLayoutScope(
           layout: EventVideoLayout.of(session),
@@ -704,15 +739,20 @@ class _BroadcastStack extends StatelessWidget {
 /// with the camera-plus where a flag sits and its label on the flags' line.
 /// A tap and a long press both open the add-video sheet.
 class EventVideoAddChip extends StatelessWidget {
-  const EventVideoAddChip({super.key, required this.onPressed});
+  const EventVideoAddChip({
+    super.key,
+    required this.onPressed,
+    this.label = 'Add Analysis',
+  });
   final VoidCallback onPressed;
+  final String label;
 
   @override
   Widget build(BuildContext context) {
     final ink = Theme.of(context).colorScheme.onSurface;
     return Semantics(
       button: true,
-      label: 'Add analysis video',
+      label: '$label video',
       excludeSemantics: true,
       onTap: onPressed,
       onLongPress: onPressed,
@@ -749,11 +789,11 @@ class EventVideoAddChip extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 3),
-                  const Text(
-                    'Add Analysis',
+                  Text(
+                    label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 10, height: 1.5),
+                    style: const TextStyle(fontSize: 10, height: 1.5),
                   ),
                 ],
               ),

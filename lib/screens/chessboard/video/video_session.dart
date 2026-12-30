@@ -365,6 +365,25 @@ class EventVideoSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Moves on from a stream the round now open does not have, to that round's
+  /// first one, playing if the last one was. The board never asks for this:
+  /// browsing games keeps whatever runs.
+  void leaveUnlistedStream() {
+    final previous = selected;
+    if (_disposed ||
+        previous == null ||
+        streams.isEmpty ||
+        streams.any((stream) => stream.id == previous.id)) {
+      return;
+    }
+    final resume = playing || playRequested;
+    selected = streams.first;
+    stopPlayback(notify: false);
+    playRequested = resume && foreground && visible;
+    revealFlags(notify: false);
+    notifyListeners();
+  }
+
   Future<void> refresh({bool preserveSelection = false}) async {
     final revision = _scopeRevision;
     if (_disposed ||

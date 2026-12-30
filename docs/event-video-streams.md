@@ -41,6 +41,29 @@ removed. Top-level `language` takes precedence over legacy publication language.
 Show/Hide Video is saved locally (`ce-video-visible.v1`) across events and app
 restarts. First-time users see video; restoring or showing it loads the selected stream paused.
 
+## The event's Games tab
+
+The tournament's Games tab can play the stream above everything in it (one
+section or Combined). It is off every time an event opens and never reads or
+writes `ce-video-visible.v1`: only the floating camera above the search turns
+it on. Off, there is no session, player or WebView.
+
+The camera stands for the round the reader picked, else the one in play, else
+the top one, and wears the board bar's marks: `videocam` to watch,
+`videocam_off` to hide, `video_call` to add a link while the round has none. It
+reads the metadata already cached for the lists and requests nothing.
+
+An added link uses the board's sheet but is kept under `round:<roundId>` in
+`local_game_videos_v1`, on this device only: the review queue takes a video for
+one game, with its PGN, and has no way to take one for a round.
+
+`TournamentStreamNotifier` turns the stream off when the reader leaves the
+Games tab or moves to a section or round without one; `EventVideoHost`, as a
+panel (`onHidden`), holds it silent under a board or any page and under the
+tab's search, and stops it in background, as on the board. New pairings landing
+do not cut a stream that is still listed. Vertical drags on the player scroll
+the list.
+
 ## Flavor configuration
 
 The production flavor (`lib/main.dart`) enables video by default using the approved
