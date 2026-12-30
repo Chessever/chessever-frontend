@@ -262,7 +262,7 @@ class PerformancePicture extends StatelessWidget {
     final score = story.score;
     final of = story.scoreGames;
     if (score == null) return '';
-    return of == null || score > of
+    return of == null || story.isInPoints
         ? '${performancePoints(score)} points'
         : '${performancePoints(score)} of $of points';
   }

@@ -45,6 +45,12 @@ final _performanceStandingsProvider = FutureProvider.autoDispose
       );
     });
 
+/// The names of all sections of an event that is not open as a page.
+final _performanceSectionsProvider = FutureProvider.autoDispose
+    .family<List<String>, String>((ref, id) async {
+      return ref.watch(tourRepositoryProvider).getTourNamesByGroupId(id);
+    });
+
 /// What the performance card says about its event, once for all players in
 /// it. The key is a tour ID, or several joined by commas for the stages of
 /// one knockout shown together. Null when the event cannot be read: the card
@@ -126,6 +132,16 @@ final performanceEventProvider = Provider.autoDispose
           ? ref.watch(knockoutBracketProvider).valueOrNull
           : null;
 
+      // Another stage of the event may settle the title: then first place here
+      // is not the win.
+      var sections = [for (final t in open ?? const <TourModel>[]) t.tour.name];
+      final group = first.tour.groupBroadcastId ?? '';
+      if (!isOpen && group.isNotEmpty) {
+        final read = ref.watch(_performanceSectionsProvider(group));
+        if (read.isLoading && !read.hasValue) return const AsyncLoading();
+        sections = read.valueOrNull ?? const [];
+      }
+
       try {
         return AsyncData(
           buildPerformanceEvent(
@@ -135,6 +151,7 @@ final performanceEventProvider = Provider.autoDispose
             rounds: rounds,
             games: games,
             standings: standings,
+            sections: sections,
             now: DateTime.now(),
           ),
         );
@@ -157,6 +174,9 @@ PerformanceEvent buildPerformanceEvent({
 
   /// Several stages of one event, shown together.
   bool isStages = false,
+
+  /// The names of all sections of the event.
+  List<String> sections = const [],
 }) {
   final tour = tours.first.tour;
   final format = tour.info.format;
@@ -278,5 +298,6 @@ PerformanceEvent buildPerformanceEvent({
     roundsMayGrow: PerformanceEvent.roundsIn(format, listed: 0) == null,
     completed: completed,
     nextRoundStart: starts.firstOrNull,
+    decidedIn: performanceDecidedIn(tour.name, sections),
   );
 }

@@ -409,8 +409,11 @@ class PerformanceStory {
     }
     if (isKnockout) {
       for (final match in matches) {
-        for (final (index, game) in match.games.indexed) {
-          game.title = 'Game ${index + 1}';
+        // A pairing nobody played takes no number.
+        var played = 0;
+        for (final game in match.games) {
+          final started = game.score != null || game.isPlaying;
+          game.title = 'Game ${started ? ++played : played + 1}';
         }
       }
     }
@@ -527,6 +530,8 @@ class PerformanceStory {
     // After a round or two half of the field is level on points.
     if (live && event!.roundsDone < 3) return PerformanceTone.none;
     if (entry.place <= 3 && event!.table.length > 3) {
+      // The medals are given out later, in the knockout.
+      if (event!.decidedIn != null) return PerformanceTone.win;
       return switch (entry.place) {
         1 => PerformanceTone.gold,
         2 => PerformanceTone.silver,
@@ -560,12 +565,20 @@ class PerformanceStory {
       PerformanceTab.place => storyPlace(entry!.place),
       PerformanceTab.stage => _stageValue,
       PerformanceTab.games =>
-        score == null || (scoreGames ?? 0) > 0 && score! <= scoreGames!
+        score == null || (scoreGames ?? 0) > 0 && !isInPoints
             ? scoreText
             : '$scoreText pts',
       PerformanceTab.performance =>
         performance == null ? '–' : '$about$performance',
     };
+  }
+
+  /// The score is not a share of the games: three points for a win.
+  bool get isInPoints {
+    final score = this.score ?? 0;
+    if (score > (scoreGames ?? 0)) return true;
+    final results = games.fold(0.0, (sum, game) => sum + (game.score ?? 0));
+    return (event?.hasOwnPoints ?? false) && (score - results).abs() > .01;
   }
 
   /// "9.5 of 13"; an event that gives three points for a win has only
@@ -574,7 +587,7 @@ class PerformanceStory {
     final score = this.score;
     final of = scoreGames;
     if (score == null) return '–';
-    if (of == null || of == 0 || score > of) return performancePoints(score);
+    if (of == null || of == 0 || isInPoints) return performancePoints(score);
     return '${performancePoints(score)} of $of';
   }
 
@@ -831,6 +844,12 @@ class PerformanceStory {
       for (final other in event.table)
         if (other.key != entry_.key && other.place == entry_.place) other,
     ];
+    if (finished && event.decidedIn != null && entry_.place <= 3) {
+      return PerformanceHeadline(
+        ['Finished $pl,'],
+        ['before ${event.decidedIn}'],
+      );
+    }
     if (finished && entry_.place == 1 && sharing.isNotEmpty) {
       return PerformanceHeadline(
         ['Shared first,'],
@@ -904,10 +923,15 @@ class PerformanceStory {
             ? ['seeded ${storyPlace(entry_.seed)}']
             : gap > 0
             ? [
-                '${performanceGap(gap)} behind the winner',
+                if (event.decidedIn == null)
+                  '${performanceGap(gap)} behind the winner',
                 '${performanceGap(gap)} behind first',
               ]
-            : ['level with the winner'],
+            : [
+                event.decidedIn == null
+                    ? 'level with the winner'
+                    : 'level with first',
+              ],
       );
     }
     if (entry_.seed == entry_.place) {
@@ -939,14 +963,14 @@ class PerformanceStory {
     final club = team?.trim() ?? '';
     return PerformanceHeadline(
       [
-        score > of
+        isInPoints
             ? '${performancePoints(score)} points'
             : '${performancePoints(score)} from ${_count(of, 'game')}',
       ],
       [
         if (isTeams && club.isNotEmpty) 'for ${_theTeam(club)}',
         if (performance != null) 'a performance of $performance',
-        if (score > of) 'from ${_count(of, 'game')}' else 'in the event',
+        if (isInPoints) 'from ${_count(of, 'game')}' else 'in the event',
       ].take(1).toList(),
     );
   }
@@ -1225,14 +1249,14 @@ class PerformanceStory {
                     ? 'who leads the event'
                     : 'now $pl'
               : first
-              ? 'who won the event'
+              ? (event!.decidedIn == null ? 'who won the event' : 'who finished first')
               : 'who finished $pl'}',
           short: live
               ? first
                     ? 'The leader'
                     : '$them is $pl'
               : first
-              ? 'The winner'
+              ? (event!.decidedIn == null ? 'The winner' : 'The leader')
               : '$them came $pl',
           also: live ? '$them is now $pl.' : '$them finished $pl.',
         );

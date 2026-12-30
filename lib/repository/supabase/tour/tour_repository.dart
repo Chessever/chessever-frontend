@@ -20,6 +20,17 @@ class TourRepository extends BaseRepository {
     });
   }
 
+  /// Only the names of a group's sections, for the reason above.
+  Future<List<String>> getTourNamesByGroupId(String groupId) async {
+    return handleApiCall(() async {
+      final rows = await supabase
+          .from('tours')
+          .select('name')
+          .eq('group_broadcast_id', groupId);
+      return [for (final row in rows) row['name'] as String? ?? ''];
+    });
+  }
+
   /// Fetch tours by group_broadcast_id or tour id.
   /// First tries matching by group_broadcast_id.
   /// If no results, falls back to matching by tour id directly.
