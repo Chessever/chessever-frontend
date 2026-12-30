@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever2/main.dart' show routeObserver;
@@ -21,6 +22,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
+import 'package:chessever2/widgets/paywall/past_game_access.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -269,6 +271,21 @@ class _PlayerCardState extends ConsumerState<_PlayerCard>
 
   @override
   bool get wantKeepAlive => true;
+
+  @override
+  void initState() {
+    super.initState();
+    // A tap on a score then opens the game, or Premium, without a wait.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      unawaited(
+        warmPastGameAccess(
+          ProviderScope.containerOf(context, listen: false),
+          [for (final story in widget.story.games.reversed) story.game],
+        ),
+      );
+    });
+  }
 
   @override
   void didUpdateWidget(_PlayerCard oldWidget) {

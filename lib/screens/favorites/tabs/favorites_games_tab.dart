@@ -41,8 +41,8 @@ import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/game_filter/game_filter.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/auth/auth_upgrade_sheet.dart';
+import 'package:chessever2/widgets/paywall/past_game_access.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
-import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/ink_fab.dart';
 import 'package:chessever2/widgets/live_first_capsule.dart';
 import 'package:chessever2/widgets/quick_list_toggles.dart';
@@ -616,6 +616,15 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     FavoritesCombinedGamesState next,
   ) {
     if (previous == null) return;
+    if (previous.isLoading && !next.isLoading) {
+      // The first games on screen then open, or ask, without a wait.
+      unawaited(
+        warmPastGameAccess(
+          ProviderScope.containerOf(context, listen: false),
+          next.filteredGames.take(40),
+        ),
+      );
+    }
     if (previous.searchQuery != next.searchQuery) {
       _toTopOnLanding = false;
       _showingHits = next.isSearching;
@@ -1651,15 +1660,15 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     showAddToFolderSheet(context: context, game: game);
   }
 
-  /// Navigate to chess board screen for the selected game.
-  Future<void> _navigateToChessBoard(
+  /// Navigate to chess board screen for the selected game. A game of a running
+  /// event opens for everyone; one of a finished event asks for Premium, by
+  /// the app's one rule ([ensurePastGameAccess] in the board's own opening).
+  void _navigateToChessBoard(
     GamesTourModel game,
     List<GamesTourModel> allGames,
     int gameIndex,
-  ) async {
+  ) {
     if (!mounted) return;
-    final allowed = await ensureFavoritesGameAccess(context);
-    if (!allowed || !mounted) return;
     ref
         .read(gameCardWrapperProvider)
         .navigateToChessBoard(

@@ -371,6 +371,11 @@ rewarded access and raises the same Watch ad / Upgrade chooser. 36.8.12 had
 narrowed this to past events only, which left Current Countrymen games free.
 Paid and rewarded viewers open directly and keep the full navigation list.
 
+Favorites games asked the same way from 37.6.8 to 40.18.4. Since 40.18.5 they
+follow the event like everywhere else (owner, 2026-12-29): a game of a running
+event opens for everyone, one of a finished event asks. Following more than
+three players stays Premium.
+
 Players are free for everyone (owner, 2026-12-24): a tap on a player in
 Countrymen or Favorites, in the list, its menu or the search, opens the profile
 without asking. Only games ask.

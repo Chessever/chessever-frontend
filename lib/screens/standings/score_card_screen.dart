@@ -1369,8 +1369,8 @@ class _ScoreCardPage extends HookConsumerWidget {
                       final result = _getPlayerResult(game, isWhite);
 
                       Future<void> openGame() async {
-                        // Smart Event, Countrymen and Favorites games always
-                        // ask, live ones included; the rest follow the event.
+                        // Smart Event and Countrymen games always ask, live
+                        // ones included; the rest follow the event.
                         final sourceGate = switch (ref.read(
                           chessboardViewFromProviderNew,
                         )) {
@@ -1378,7 +1378,6 @@ class _ScoreCardPage extends HookConsumerWidget {
                             ensureSmartEventGameAccess,
                           ChessboardView.countryman =>
                             ensureCountrymenGameAccess,
-                          ChessboardView.favorites => ensureFavoritesGameAccess,
                           _ => null,
                         };
                         if (sourceGate != null) {

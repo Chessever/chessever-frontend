@@ -11,7 +11,6 @@ import 'package:chessever2/screens/favorites/story/favorite_stories_provider.dar
 import 'package:chessever2/screens/favorites/story/favorite_story.dart';
 import 'package:chessever2/screens/favorites/story/favorite_story_wall.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
-import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
@@ -350,14 +349,14 @@ class _FavoritesListTabState extends ConsumerState<FavoritesListTab>
     ref.read(favoritePlayersNotifierProvider).valueOrNull?.players ?? const [],
   );
 
-  /// Every Favorites game asks a reader without Premium first, here as on
-  /// the Games tab.
+  /// A game of a running event opens for everyone; one of a finished event
+  /// asks for Premium, by the app's one rule (`ensurePastGameAccess`, in the
+  /// board's own opening).
   Future<void> _openGame(
     BuildContext context,
     List<StoryGame> games,
     int index,
   ) async {
-    if (!await ensureFavoritesGameAccess(context) || !context.mounted) return;
     await ref
         .read(gameCardWrapperProvider)
         .navigateToChessBoard(
