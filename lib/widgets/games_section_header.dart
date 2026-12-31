@@ -24,6 +24,7 @@ class GamesSectionHeader extends StatelessWidget {
     this.onTap,
     this.onLongPress,
     this.toggleLabel = 'games',
+    this.underGroup = false,
   });
 
   final String title;
@@ -58,6 +59,9 @@ class GamesSectionHeader extends StatelessWidget {
 
   /// What the chevron folds, for a screen reader, when it is its own target.
   final String toggleLabel;
+
+  /// A larger heading stands over this one and leads it: no accent bar.
+  final bool underGroup;
 
   /// The room a list leaves under a heading.
   static double get gap => 16.sp;
@@ -130,15 +134,17 @@ class GamesSectionHeader extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Container(
-                width: 4.w,
-                height: 20.h,
-                decoration: BoxDecoration(
-                  color: colors.accentText,
-                  borderRadius: BorderRadius.circular(2),
+              if (!underGroup) ...[
+                Container(
+                  width: 4.w,
+                  height: 20.h,
+                  decoration: BoxDecoration(
+                    color: colors.accentText,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-              ),
-              SizedBox(width: 12.w),
+                SizedBox(width: 12.w),
+              ],
               Expanded(
                 child: subtitle.isEmpty
                     ? line

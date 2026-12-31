@@ -90,7 +90,7 @@ class _VersusSplitState extends State<VersusSplit> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         for (final (i, rows) in groups.indexed) ...[
-          if (i > 0) SizedBox(height: 6.h),
+          if (i > 0) SizedBox(height: 14.h),
           for (final row in rows)
             _Line(row: row, style: style, words: words.ceilToDouble()),
         ],
@@ -160,7 +160,7 @@ class _Line extends StatelessWidget {
                   ? colors.textPrimary
                   : tap == null
                   ? colors.surfaceRecessed.withValues(alpha: 0)
-                  : colors.surfaceRecessed,
+                  : colors.surfaceRecessed.withValues(alpha: .5),
               borderRadius: BorderRadius.circular(8.br),
             ),
             child: Opacity(

@@ -1311,9 +1311,9 @@ class _EventBarState extends ConsumerState<_EventBar> {
         );
         actions = [
           _leadAction(),
-          ?_stream(),
-          // Archive games have no results to hide and no page to share.
-          if (!archive) ...[_noSpoilers(), ?_share()],
+          // Archive games have no stream, no results to hide and no page to
+          // share.
+          if (!archive) ...[_stream(), _noSpoilers(), ?_share()],
         ];
     }
     return EventBottomBar(
@@ -1397,8 +1397,8 @@ class _EventBarState extends ConsumerState<_EventBar> {
         final folded = eventGamesSectionsCollapsed(ref.read, sections);
         return EventBarAction(
           id: 'rounds',
+          // Its mark and its words turn over; it is no mode that stays on.
           label: folded ? kExpandAllRoundsLabel : kCollapseAllRoundsLabel,
-          on: folded,
           glyph: (color, size) => Icon(
             folded ? Icons.unfold_more_rounded : Icons.unfold_less_rounded,
             color: color,
@@ -1439,14 +1439,24 @@ class _EventBarState extends ConsumerState<_EventBar> {
     }
   }
 
-  EventBarAction? _stream() {
+  /// Always there: faint until it is known whether the event has a stream, so
+  /// the bar never grows under a thumb on its way to it.
+  EventBarAction _stream() {
     final holdsHits = _listHoldsSearchHits(ref.watch);
     final scope = ref.watch(gamesTourScrollScopeProvider);
     final current = ref.watch(tournamentStreamActionProvider(scope));
     final action = holdsHits
         ? (_streamAction ?? current)
         : (_streamAction = current);
-    if (action == null) return null;
+    if (action == null) {
+      return EventBarAction(
+        id: 'stream',
+        label: 'Watch stream',
+        glyph: (color, size) =>
+            Icon(Icons.videocam_outlined, color: color, size: size + 4),
+        onTap: null,
+      );
+    }
     final on = action == TournamentStreamAction.add
         ? null
         : action == TournamentStreamAction.hide;

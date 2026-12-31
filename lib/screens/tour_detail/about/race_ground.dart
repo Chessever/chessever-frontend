@@ -26,7 +26,11 @@ class RaceGround extends StatefulWidget {
     required this.over,
     required this.onPlayer,
     required this.onCrowd,
+    this.head,
   });
+
+  /// Stands over the lanes and scrolls away with them.
+  final Widget? head;
 
   final EventRace race;
 
@@ -90,11 +94,61 @@ class _RaceGroundState extends State<RaceGround> {
     ];
   }
 
-  @override
-  Widget build(BuildContext context) =>
-      LayoutBuilder(builder: (context, box) => _scene(context, box.biggest));
+  /// No lane is lower than a finger needs; the picture scrolls instead.
+  static double get _lane0 => sized(40);
 
-  Widget _scene(BuildContext context, Size size) {
+  /// How tall the lanes of [step] have to be, each at its least.
+  double _needs(int step) {
+    final weights = _weights(lanes[step], step);
+    return weights.fold(0.0, (sum, w) => sum + _least(w));
+  }
+
+  /// The least height of a lane: the ones in front stand taller, but by less
+  /// than their share would give them once the lanes scroll.
+  static double _least(double weight) =>
+      _lane0 + math.min(weight - 1, 1.8) * sized(40);
+
+  double _crowdHeight(int step, double height) =>
+      race.racers.length == lanes[step].length
+      ? 0.0
+      : math.max(sized(56), height * .14);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final from = at.floor().clamp(0, race.last);
+      final to = math.min(from + 1, race.last);
+      final e = glide(at - from);
+      final crowd = _crowdHeight(from, box.maxHeight);
+      final needs = between(_needs(from), _needs(to), e) + crowd;
+      final head = widget.head;
+      final lanesHere = LayoutBuilder(
+        builder: (context, inner) => _scene(context, inner.biggest, crowd),
+      );
+      if (head == null && needs <= box.maxHeight) return lanesHere;
+      return CustomScrollView(
+        key: const ValueKey('race-scroll'),
+        primary: false,
+        slivers: [
+          if (head != null) SliverToBoxAdapter(child: head),
+          SliverLayoutBuilder(
+            builder: (context, sliver) => SliverToBoxAdapter(
+              child: SizedBox(
+                height: math.max(
+                  needs,
+                  sliver.viewportMainAxisExtent -
+                      sliver.precedingScrollExtent,
+                ),
+                child: lanesHere,
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+
+  Widget _scene(BuildContext context, Size size, double crowd) {
     final from = at.floor().clamp(0, race.last);
     final to = math.min(from + 1, race.last);
     final way = at - from;
@@ -103,9 +157,6 @@ class _RaceGroundState extends State<RaceGround> {
     final there = lanes[to];
     final cast = way == 0 ? here : {...here, ...there}.toList();
     final others = _othersFor(from: from, to: to, still: way == 0, cast: cast);
-    final crowd = race.racers.length == here.length
-        ? 0.0
-        : math.max(sized(56), size.height * .14);
     final room = Size(size.width, size.height - crowd);
     final a = _layout(here, from, room);
     final b = way == 0 ? a : _layout(there, to, room);
@@ -233,6 +284,7 @@ class _RaceGroundState extends State<RaceGround> {
       racer: racer,
       name: nameOf(racer),
       loved: lovedKeys.contains(racer.key),
+      leads: started && _leads(racer, step),
       place: !started
           ? ''
           : over && step == race.last
@@ -250,6 +302,16 @@ class _RaceGroundState extends State<RaceGround> {
       numbers: _numbers,
       onTap: () => onPlayer(racer),
     );
+  }
+
+  /// The one lane in front, or the two that share it, as [_layout] draws them
+  /// taller: only they wear their shirt.
+  bool _leads(EventRacer racer, int step) {
+    final order = lanes[step];
+    if (over && step == race.last) return order.first.key == racer.key;
+    final most = race.lead(step);
+    return race.pointsAt(racer, step) == most &&
+        order.where((r) => race.pointsAt(r, step) == most).length <= 2;
   }
 
   /// The round of the event that [step] stands for: a table that is not told
@@ -293,11 +355,12 @@ class _RaceGroundState extends State<RaceGround> {
     return (most, math.max(3, most - least));
   }
 
-  Map<String, Rect> _layout(List<EventRacer> order, int step, Size size) {
+  /// How much taller the ones in front stand.
+  List<double> _weights(List<EventRacer> order, int step) {
     final most = race.lead(step);
     final level = order.where((r) => race.pointsAt(r, step) == most).length;
     final last = over && step == race.last;
-    final weights = [
+    return [
       for (var i = 0; i < order.length; i++)
         if (last && i == 0)
           race.small ? 4.4 : 3.4
@@ -308,22 +371,33 @@ class _RaceGroundState extends State<RaceGround> {
         else
           1.0,
     ];
-    final unit = size.height / weights.fold(0.0, (sum, w) => sum + w);
+  }
+
+  Map<String, Rect> _layout(List<EventRacer> order, int step, Size size) {
+    final least = [for (final w in _weights(order, step)) _least(w)];
+    // Room to spare is shared out as the lanes stand.
+    final unit = size.height / least.fold(0.0, (sum, h) => sum + h);
     final places = <String, Rect>{};
     var top = 0.0;
     for (final (i, racer) in order.indexed) {
-      places[racer.key] = Rect.fromLTWH(0, top, size.width, weights[i] * unit);
-      top += weights[i] * unit;
+      places[racer.key] = Rect.fromLTWH(0, top, size.width, least[i] * unit);
+      top += least[i] * unit;
     }
     return places;
   }
 }
+
+/// The ground of a lane that does not lead: dark and nearly without color, a
+/// step lighter than the track it runs on, so its length still reads.
+Color quietLane(Color shirt) =>
+    Color.lerp(shirt, const Color(0xFF34343A), .86)!;
 
 class _Lane extends ConsumerWidget {
   const _Lane({
     required this.racer,
     required this.name,
     required this.loved,
+    required this.leads,
     required this.place,
     required this.points,
     required this.bar,
@@ -337,6 +411,10 @@ class _Lane extends ConsumerWidget {
   final EventRacer racer;
   final String name;
   final bool loved;
+
+  /// In front: the lane in the color of the shirt, the others in one quiet
+  /// ground.
+  final bool leads;
   final String place;
   final String points;
   final double bar;
@@ -351,7 +429,8 @@ class _Lane extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final colors = context.colors;
-    final ground = watchGround(ref, racer.card, whole: false);
+    final shirt = watchGround(ref, racer.card, whole: false);
+    final ground = leads ? shirt : quietLane(shirt);
     return Semantics(
       button: true,
       label: '$name, $points points',
@@ -411,13 +490,13 @@ class _Lane extends ConsumerWidget {
                           ),
                         ),
                         Positioned(
-                          left: big ? 14 : 0,
+                          left: place.isEmpty && big ? 14 : 0,
                           right: face * .7,
                           top: 0,
                           bottom: 0,
                           child: Row(
                             children: [
-                              if (!big)
+                              if (!big || place.isNotEmpty)
                                 SizedBox(
                                   width: 27,
                                   child: Text(
@@ -427,10 +506,14 @@ class _Lane extends ConsumerWidget {
                                     softWrap: false,
                                     style: AppTypography.textXsMedium.copyWith(
                                       color: Colors.white.withValues(alpha: .6),
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
                                     ),
                                   ),
                                 ),
-                              if (!big) const SizedBox(width: 8),
+                              if (!big || place.isNotEmpty)
+                                const SizedBox(width: 8),
                               Expanded(
                                 child: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
@@ -513,6 +596,7 @@ class _Lane extends ConsumerWidget {
                                     : (height * .46).clamp(12.0, 16.0))
                                 .f,
                         color: colors.textPrimary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),

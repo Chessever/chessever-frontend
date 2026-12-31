@@ -937,22 +937,12 @@ class _CompactTierBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = TrophyTierStyle.of(tier, isLight: isLight);
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 4.w, vertical: 1.h),
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(style.badgeFill, context.colors.surface),
-        borderRadius: BorderRadius.circular(5.br),
-        border: Border.all(color: style.badgeBorder, width: 0.75),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        style: AppTypography.textXxsBold.copyWith(
-          fontSize: 9.5.f,
-          height: 1.15,
-          color: style.inkColor,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        ),
+    return Text(
+      label,
+      maxLines: 1,
+      style: AppTypography.textXxsBold.copyWith(
+        color: style.inkColor,
+        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
   }
@@ -1259,9 +1249,6 @@ class _TrophyFilterChip extends StatelessWidget {
             decoration: BoxDecoration(
               color: background,
               borderRadius: borderRadius,
-              border: selected
-                  ? null
-                  : Border.all(color: context.colors.divider, width: 0.75),
             ),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 38),

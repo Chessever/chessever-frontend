@@ -262,7 +262,7 @@ class _Ground extends StatelessWidget {
                 share: at,
                 left: left,
                 right: right,
-                line: context.colors.brand,
+                line: context.colors.background,
               ),
             ),
           ),
@@ -301,7 +301,7 @@ class _Ground extends StatelessWidget {
   }
 }
 
-/// Each side's ground up to its share, and the line between them.
+/// Each side's ground up to its share, and the gap between them.
 class _BarPainter extends CustomPainter {
   const _BarPainter({
     required this.share,
@@ -322,7 +322,7 @@ class _BarPainter extends CustomPainter {
       ..drawRect(Offset.zero & size, Paint()..color = right)
       ..drawRect(Rect.fromLTWH(0, 0, at, size.height), Paint()..color = left)
       ..drawRect(
-        Rect.fromLTWH(at - 1.5, 0, 3, size.height),
+        Rect.fromLTWH(at - 1, 0, 2, size.height),
         Paint()..color = line,
       );
   }

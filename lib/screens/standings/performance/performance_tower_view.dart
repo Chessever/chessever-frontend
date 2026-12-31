@@ -220,7 +220,7 @@ class _TowerSlivers extends StatelessWidget {
                             Expanded(
                               child: Padding(
                                 padding: EdgeInsets.only(
-                                  left: 12 * u,
+                                  left: performanceGutter,
                                   right: 10 * u,
                                 ),
                                 child: _Number(
@@ -245,7 +245,7 @@ class _TowerSlivers extends StatelessWidget {
                               child: Padding(
                                 padding: EdgeInsets.only(
                                   left: 10 * u,
-                                  right: 12 * u,
+                                  right: performanceGutter,
                                 ),
                                 child: _Number(
                                   tower: tower,

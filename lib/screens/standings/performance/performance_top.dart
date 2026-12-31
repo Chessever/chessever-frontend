@@ -48,7 +48,7 @@ class PerformanceGlow extends StatelessWidget {
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
-                        tone.ink(context).withValues(alpha: .26),
+                        tone.ink(context).withValues(alpha: .14),
                         tone.ink(context).withValues(alpha: 0),
                       ],
                     ),
@@ -135,9 +135,9 @@ class PerformanceHero extends StatelessWidget {
           );
     return Padding(
       padding: EdgeInsets.fromLTRB(
-        16.sp + ring,
+        performanceGutter + ring,
         7.sp + ring,
-        16.sp,
+        performanceGutter,
         14.sp + ring,
       ),
       child: Row(
@@ -152,7 +152,10 @@ class PerformanceHero extends StatelessWidget {
                   shape: BoxShape.circle,
                   boxShadow: [
                     if (tone != PerformanceTone.none)
-                      BoxShadow(color: tone.ink(context), spreadRadius: ring),
+                      BoxShadow(
+                        color: performanceQuiet(context),
+                        spreadRadius: ring,
+                      ),
                   ],
                 ),
                 child: face,
@@ -336,7 +339,12 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: performanceColumn),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
+                padding: EdgeInsets.fromLTRB(
+                  performanceGutter,
+                  0,
+                  performanceGutter,
+                  8.sp,
+                ),
                 child: Container(
                   padding: EdgeInsets.all(3.sp),
                   decoration: BoxDecoration(
@@ -358,15 +366,15 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
                           child: FractionallySizedBox(
                             widthFactor: 1 / tabs.length,
                             heightFactor: 1,
-                            child: _pill(context, tone),
+                            child: _pill(context),
                           ),
                         )
                       else
-                        Positioned.fill(child: _pill(context, tone)),
+                        Positioned.fill(child: _pill(context)),
                       Row(
                         children: [
                           for (final item in tabs)
-                            Expanded(child: _tab(context, item, tone)),
+                            Expanded(child: _tab(context, item)),
                         ],
                       ),
                     ],
@@ -380,14 +388,14 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
     );
   }
 
-  Widget _pill(BuildContext context, PerformanceTone tone) => DecoratedBox(
+  Widget _pill(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: tone.ink(context),
+      color: performanceQuiet(context),
       borderRadius: BorderRadius.circular(11.br),
     ),
   );
 
-  Widget _tab(BuildContext context, PerformanceTab item, PerformanceTone tone) {
+  Widget _tab(BuildContext context, PerformanceTab item) {
     final colors = context.colors;
     final on = item == tab;
     final story = of(item);
@@ -398,11 +406,9 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
           estimate &&
           (item == PerformanceTab.rating || item == PerformanceTab.performance),
     );
-    final ink = on
-        ? tone.onInk(context)
-        : item == PerformanceTab.rating && diff != 0
+    final ink = item == PerformanceTab.rating && diff != 0
         ? (diff > 0 ? colors.success : colors.danger)
-        : colors.textPrimary.withValues(alpha: .82);
+        : colors.textPrimary.withValues(alpha: on ? 1 : .82);
     return Semantics(
       button: true,
       selected: on,
@@ -429,6 +435,7 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
                     fontSize: 17.f,
                     height: 1.25,
                     color: ink,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -440,7 +447,7 @@ class PerformanceTabsHeader extends SliverPersistentHeaderDelegate {
                   style: AppTypography.textXsMedium.copyWith(
                     fontSize: 13.f,
                     height: 1.3,
-                    color: on ? ink : colors.textSecondary,
+                    color: on ? colors.textPrimary : colors.textSecondary,
                   ),
                 ),
               ),
@@ -505,7 +512,12 @@ class PerformanceTabsPlaceholderHeader extends SliverPersistentHeaderDelegate {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: performanceColumn),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(16.sp, 0, 16.sp, 8.sp),
+                padding: EdgeInsets.fromLTRB(
+                  performanceGutter,
+                  0,
+                  performanceGutter,
+                  8.sp,
+                ),
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: context.colors.surface,

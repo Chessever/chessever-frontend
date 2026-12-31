@@ -11,11 +11,13 @@ const regularTournamentDetailModes = <TournamentDetailScreenMode>[
   TournamentDetailScreenMode.standings,
 ];
 
+/// Bracket last: it comes in once the event is known to be a knockout, and
+/// nothing already on the strip changes its place for it.
 const knockoutTournamentDetailModes = <TournamentDetailScreenMode>[
   TournamentDetailScreenMode.about,
   TournamentDetailScreenMode.games,
-  TournamentDetailScreenMode.bracket,
   TournamentDetailScreenMode.standings,
+  TournamentDetailScreenMode.bracket,
 ];
 
 const teamTournamentDetailModes = <TournamentDetailScreenMode>[
@@ -101,7 +103,7 @@ bool tournamentDetailModeHasSearch(TournamentDetailScreenMode mode) =>
 /// Search visibility while the PageView is between two pages.
 ///
 /// This makes the pinned search field follow both swipe and tab animations,
-/// including the fade out between Games and Bracket.
+/// including the fade out between Standings and Bracket.
 double tournamentDetailSearchVisibility(
   List<TournamentDetailScreenMode> visibleModes,
   double page,

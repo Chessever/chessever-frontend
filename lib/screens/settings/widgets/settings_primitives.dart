@@ -38,9 +38,6 @@ class SettingCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: context.colors.surface,
         borderRadius: BorderRadius.circular(18.br),
-        border: Border.all(
-          color: context.colors.divider.withValues(alpha: 0.4),
-        ),
         boxShadow: context.isLightTheme
             ? [
                 BoxShadow(

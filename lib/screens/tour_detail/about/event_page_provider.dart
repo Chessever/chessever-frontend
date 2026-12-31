@@ -627,14 +627,14 @@ final eventPlayProvider = Provider.autoDispose.family<EventPlay, String>((
         : EventPlay.notBegun;
   }
   if (tourId.isEmpty) return EventPlay.loading;
+  // Taken before the selector, which must not read providers itself.
+  final loader = ref.watch(gamesTourProvider(tourId).notifier);
   final games = ref.watch(
     gamesTourProvider(tourId).select(
       (state) => (
         loading: !state.hasValue && !state.hasError,
         begun: state.valueOrNull?.any(_rawGameHasBegun) ?? false,
-        whole:
-            state.hasValue &&
-            ref.read(gamesTourProvider(tourId).notifier).hasReadWholeEvent,
+        whole: state.hasValue && loader.hasReadWholeEvent,
       ),
     ),
   );

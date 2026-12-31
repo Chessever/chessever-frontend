@@ -894,6 +894,7 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
                   countNoun: 'event',
                   isExpanded: expanded,
                   toggleLabel: title,
+                  underGroup: id != _pinnedTitle,
                   onToggle: () => _toggleSection(id),
                 ),
               ),
@@ -923,11 +924,17 @@ class _EventDirectoryListState extends ConsumerState<_EventDirectoryList>
 
       final slivers = <Widget>[
         if (pinned != null) ...section(_pinnedTitle, pinned, _pinnedTitle),
-        for (final (:group, :sections, :count) in groups)
+        for (final (index, (:group, :sections, :count)) in groups.indexed)
           SliverMainAxisGroup(
             key: ValueKey(group),
             slivers: [
-              SliverToBoxAdapter(child: SizedBox(key: _groupTops[group])),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  key: _groupTops[group],
+                  // A pause before each chapter but the page's first.
+                  height: index > 0 || pinned != null ? 16.sp : 0,
+                ),
+              ),
               PinnedHeaderSliver(
                 child: _DirectoryGroupHeader(
                   title: group.label,

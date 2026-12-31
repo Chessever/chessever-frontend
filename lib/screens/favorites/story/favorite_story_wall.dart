@@ -58,7 +58,10 @@ class FavoriteStoryWall extends StatelessWidget {
   /// minute when omitted so cards do not see a fresh [DateTime] per rebuild.
   final DateTime? now;
 
-  static double get _gap => 4.sp;
+  static double get _gap => 10.sp;
+
+  /// The app's own page gutter.
+  static double get _edge => 16.sp;
 
   /// Four people fill one screen, under the title and the tabs. The header
   /// folds away as the list scrolls, so it counts the screen, not the list.
@@ -107,7 +110,7 @@ class FavoriteStoryWall extends StatelessWidget {
     final bigTotal = bigCount + (smallCount == 0 ? nextCount : 0);
 
     return SliverPadding(
-      padding: EdgeInsets.symmetric(horizontal: 2.sp),
+      padding: EdgeInsets.symmetric(horizontal: _edge),
       sliver: SliverMainAxisGroup(
         slivers: [
           _lazyRows(
@@ -123,7 +126,6 @@ class FavoriteStoryWall extends StatelessWidget {
                   ),
                   story: story,
                   now: now,
-                  faceRight: _faceRight(index, across),
                   batch: liveBatch,
                   paused: paused,
                   onTap: () => onOpen(story),
@@ -134,7 +136,6 @@ class FavoriteStoryWall extends StatelessWidget {
               return _SuggestionCard(
                 key: ValueKey('suggestion_${suggestion.player.fideId}'),
                 suggestion: suggestion,
-                faceRight: _faceRight(index, across),
                 onTap: () => onSuggestion(suggestion),
                 onAdd: () => onAdd(suggestion),
               );
@@ -177,10 +178,6 @@ class FavoriteStoryWall extends StatelessWidget {
       ),
     );
   }
-
-  /// The face changes sides from card to card.
-  static bool _faceRight(int index, int across) =>
-      (index ~/ across + index % across).isOdd;
 
   /// Cards side by side built lazily in O(1); the last ones of an uneven row
   /// share its width.
@@ -226,7 +223,7 @@ class FavoriteStorySkeleton extends StatelessWidget {
     final rowCount = (total / across).ceil();
     return SkeletonWidget(
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 2.sp),
+        padding: EdgeInsets.symmetric(horizontal: FavoriteStoryWall._edge),
         child: Column(
           children: [
             for (var row = 0; row < rowCount; row++)
@@ -313,21 +310,17 @@ class _Pressable extends StatelessWidget {
   }
 }
 
-/// Half face, half words, sides as told.
+/// Half face, half words: every face at the left, so the names share an edge.
 class _Halves extends StatelessWidget {
-  const _Halves({
-    required this.face,
-    required this.words,
-    required this.faceRight,
-  });
+  const _Halves({required this.face, required this.words});
 
   final Widget face;
   final Widget words;
-  final bool faceRight;
 
   @override
-  Widget build(BuildContext context) {
-    final halves = [
+  Widget build(BuildContext context) => Row(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
       Expanded(child: face),
       Expanded(
         child: Padding(
@@ -335,15 +328,11 @@ class _Halves extends StatelessWidget {
           child: words,
         ),
       ),
-    ];
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: faceRight ? halves.reversed.toList() : halves,
-    );
-  }
+    ],
+  );
 }
 
-TextStyle _headline(Color color, {double size = 22}) =>
+TextStyle _headline(Color color, {double size = 20}) =>
     AppTypography.textXlBold.copyWith(
       fontSize: size.f,
       height: 25 / 22,
@@ -366,7 +355,7 @@ class _Words extends StatelessWidget {
     this.detail,
     this.nameColor,
     this.quiet,
-    this.size = 22,
+    this.size = 20,
   });
 
   final StoryPlayer player;
@@ -406,7 +395,6 @@ class _StoryCard extends StatelessWidget {
     super.key,
     required this.story,
     required this.now,
-    required this.faceRight,
     required this.batch,
     required this.paused,
     required this.onTap,
@@ -415,7 +403,6 @@ class _StoryCard extends StatelessWidget {
 
   final FavoriteStory story;
   final DateTime now;
-  final bool faceRight;
   final LiveGamesBatchKey batch;
   final bool paused;
   final VoidCallback onTap;
@@ -433,7 +420,6 @@ class _StoryCard extends StatelessWidget {
       onTap: onTap,
       menu: menu,
       child: _Halves(
-        faceRight: faceRight,
         face: StoryFace(
           name: player.name,
           fideId: player.fideId,
@@ -595,13 +581,11 @@ class _SuggestionCard extends StatelessWidget {
   const _SuggestionCard({
     super.key,
     required this.suggestion,
-    required this.faceRight,
     required this.onTap,
     required this.onAdd,
   });
 
   final StorySuggestion suggestion;
-  final bool faceRight;
   final VoidCallback onTap;
   final VoidCallback onAdd;
 
@@ -618,7 +602,6 @@ class _SuggestionCard extends StatelessWidget {
           tone: _suggestionTone(context),
           onTap: onTap,
           child: _Halves(
-            faceRight: faceRight,
             face: StoryFace(
               name: player.name,
               fideId: player.fideId,
@@ -640,10 +623,10 @@ class _SuggestionCard extends StatelessWidget {
           ),
         ),
         Align(
-          alignment: faceRight ? Alignment.topRight : Alignment.topCenter,
+          alignment: Alignment.topCenter,
           child: Padding(
-            // On the face's own corner, whichever half it is.
-            padding: EdgeInsets.only(right: faceRight ? 2.sp : 56.sp),
+            // On the face's own corner.
+            padding: EdgeInsets.only(right: 56.sp),
             child: _OpenHeart(name: player.fullName, onTap: onAdd),
           ),
         ),

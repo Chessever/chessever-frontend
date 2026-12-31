@@ -18,8 +18,8 @@ void main() {
       expect(knockoutTournamentDetailModes, const [
         TournamentDetailScreenMode.about,
         TournamentDetailScreenMode.games,
-        TournamentDetailScreenMode.bracket,
         TournamentDetailScreenMode.standings,
+        TournamentDetailScreenMode.bracket,
       ]);
     });
 
@@ -45,15 +45,15 @@ void main() {
           knockoutTournamentDetailModes,
           TournamentDetailScreenMode.standings,
         ),
-        3,
+        2,
       );
       expect(
         tournamentDetailModeForPage(knockoutTournamentDetailModes, 2),
-        TournamentDetailScreenMode.bracket,
+        TournamentDetailScreenMode.standings,
       );
       expect(
         tournamentDetailModeForPage(knockoutTournamentDetailModes, 3),
-        TournamentDetailScreenMode.standings,
+        TournamentDetailScreenMode.bracket,
       );
       expect(
         tournamentDetailModeForPage(teamTournamentDetailModes, 2),
@@ -329,30 +329,12 @@ void main() {
       );
     });
 
-    test('search visibility fades from Games into Bracket', () {
-      expect(
-        tournamentDetailSearchVisibility(knockoutTournamentDetailModes, 1),
-        1,
-      );
-      expect(
-        tournamentDetailSearchVisibility(knockoutTournamentDetailModes, 1.5),
-        0.5,
-      );
-      expect(
-        tournamentDetailSearchVisibility(knockoutTournamentDetailModes, 2),
-        0,
-      );
-    });
-
-    test('search returns when moving from Bracket to Standings', () {
-      expect(
-        tournamentDetailSearchVisibility(knockoutTournamentDetailModes, 2.5),
-        0.5,
-      );
-      expect(
-        tournamentDetailSearchVisibility(knockoutTournamentDetailModes, 3),
-        1,
-      );
+    test('search stays from Games to Standings and fades into Bracket', () {
+      double at(double page) =>
+          tournamentDetailSearchVisibility(knockoutTournamentDetailModes, page);
+      expect([at(1), at(1.5), at(2)], [1, 1, 1]);
+      expect(at(2.5), 0.5);
+      expect(at(3), 0);
     });
 
     test('tab query helpers map every explicit mode', () {
