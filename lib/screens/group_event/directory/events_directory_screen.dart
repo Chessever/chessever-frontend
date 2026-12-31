@@ -456,7 +456,13 @@ class _OwnChromeRegion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      owned ? ScrollChromeRegion(controller: controller, child: child) : child;
+      owned
+          ? ScrollChromeRegion(
+              controller: controller,
+              quickRevealOnly: true,
+              child: child,
+            )
+          : child;
 }
 
 const _pinnedTitle = 'Pinned';
