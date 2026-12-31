@@ -8,6 +8,7 @@ import 'package:chessever2/utils/time_control_bonus.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -889,6 +890,14 @@ String _yearUpperBoundFilter(int year) {
       'and(game_day.is.null,last_move_time.is.null,date_start.lt.$nextYearDateStr)';
 }
 
+const _smartEventSearchColumns = [
+  'name',
+  'player_white',
+  'player_black',
+  'eco',
+  'opening_name',
+];
+
 /// Builds the raw PostgREST `or` expression used by the Games search.
 ///
 /// `.or()` accepts PostgREST grammar rather than plain values, so user text
@@ -897,16 +906,7 @@ String _yearUpperBoundFilter(int year) {
 /// being parsed as an extra filter branch.
 @visibleForTesting
 String buildGameSearchOrFilter(String searchText) {
-  final escaped = searchText
-      .trim()
-      .replaceAll(r'\', r'\\')
-      .replaceAll('"', r'\"')
-      .replaceAll('%', r'\%')
-      .replaceAll('_', r'\_');
-  final pattern = '"%$escaped%"';
-  return 'name.ilike.$pattern,'
-      'eco.ilike.$pattern,'
-      'opening_name.ilike.$pattern';
+  return orContains(const ['name', 'eco', 'opening_name'], searchText);
 }
 
 /// Adds every server-side predicate shared by Favorites date and search
@@ -2752,11 +2752,7 @@ class GameRepository extends BaseRepository {
     final trimmedQuery = searchQuery?.trim();
     if (trimmedQuery != null && trimmedQuery.isNotEmpty) {
       scoped = scoped.or(
-        'name.ilike.%$trimmedQuery%,'
-        'player_white.ilike.%$trimmedQuery%,'
-        'player_black.ilike.%$trimmedQuery%,'
-        'eco.ilike.%$trimmedQuery%,'
-        'opening_name.ilike.%$trimmedQuery%',
+        orContains(_smartEventSearchColumns, trimmedQuery),
       );
     }
 
@@ -3374,11 +3370,7 @@ class GameRepository extends BaseRepository {
 
         if (trimmedQuery != null && trimmedQuery.isNotEmpty) {
           dbQuery = dbQuery.or(
-            'name.ilike.%$trimmedQuery%,'
-            'player_white.ilike.%$trimmedQuery%,'
-            'player_black.ilike.%$trimmedQuery%,'
-            'eco.ilike.%$trimmedQuery%,'
-            'opening_name.ilike.%$trimmedQuery%',
+            orContains(_smartEventSearchColumns, trimmedQuery),
           );
         }
 

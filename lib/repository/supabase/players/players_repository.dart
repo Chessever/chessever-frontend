@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/supabase/players/player_name_lookup.dart';
 import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 
 import '../base_repository.dart';
 
@@ -22,8 +23,7 @@ class PlayersRepository extends BaseRepository {
 
       // Apply search filter
       if (search.trim().isNotEmpty) {
-        final term = '%${search.trim()}%';
-        builder = builder.or('name.ilike.$term,title.ilike.$term');
+        builder = builder.or(orContains(const ['name', 'title'], search));
       }
 
       // Apply country filter (only when not searching)

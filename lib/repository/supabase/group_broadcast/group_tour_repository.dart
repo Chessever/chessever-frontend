@@ -4,6 +4,7 @@ import 'package:chessever2/repository/supabase/fetch_all_pages.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/text_limits.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1275,7 +1276,7 @@ class GroupBroadcastRepository extends BaseRepository {
       // Use end-of-string matching (%, Country) since locations are formatted as "City, Country"
       // This prevents false positives like "Turkistan, Kazakhstan" matching Turkey
       final orConditions = searchVariations
-          .map((v) => 'info->>location.ilike.%$v')
+          .map((v) => orLike(const ['info->>location'], '%${escapeLike(v)}'))
           .join(',');
 
       var tourQuery = supabase

@@ -106,9 +106,9 @@ void main() {
 
       expect(
         filter,
-        'name.ilike."%Carlsen, \\"Magnus\\" \\\\ test (rapid)%",'
-        'eco.ilike."%Carlsen, \\"Magnus\\" \\\\ test (rapid)%",'
-        'opening_name.ilike."%Carlsen, \\"Magnus\\" \\\\ test (rapid)%"',
+        'name.ilike."%Carlsen, \\"Magnus\\" \\\\\\\\ test (rapid)%",'
+        'eco.ilike."%Carlsen, \\"Magnus\\" \\\\\\\\ test (rapid)%",'
+        'opening_name.ilike."%Carlsen, \\"Magnus\\" \\\\\\\\ test (rapid)%"',
       );
     });
 
@@ -117,9 +117,9 @@ void main() {
 
       expect(
         filter,
-        'name.ilike."%100\\%\\_sure%",'
-        'eco.ilike."%100\\%\\_sure%",'
-        'opening_name.ilike."%100\\%\\_sure%"',
+        'name.ilike."%100\\\\%\\\\_sure%",'
+        'eco.ilike."%100\\\\%\\\\_sure%",'
+        'opening_name.ilike."%100\\\\%\\\\_sure%"',
       );
     });
   });

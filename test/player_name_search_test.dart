@@ -378,10 +378,10 @@ void main() {
       calendarEvents = (_) => const [];
       await CalendarEventRepository().searchCalendarEvents('turkey');
       final orClause = calendarCalls.single.queryParameters['or'] ?? '';
-      expect(orClause, contains('country.ilike.%turkey%'));
-      expect(orClause, contains('city.ilike.%turkey%'));
-      expect(orClause, contains('country.ilike.%türkiye%'));
-      expect(orClause, contains('location.ilike.%türkiye%'));
+      expect(orClause, contains('country.ilike."%turkey%"'));
+      expect(orClause, contains('city.ilike."%turkey%"'));
+      expect(orClause, contains('country.ilike."%türkiye%"'));
+      expect(orClause, contains('location.ilike."%türkiye%"'));
     });
   });
 }

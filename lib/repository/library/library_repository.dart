@@ -9,6 +9,7 @@ import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 import 'package:flutter/foundation.dart' show protected;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -1105,10 +1106,13 @@ class LibraryRepository extends BaseRepository {
     }
   }
 
-  /// Strip characters reserved in the PostgREST `.or()` grammar so a raw
-  /// search term can't break the filter expression.
-  static String _sanitizeOrTerm(String s) =>
-      s.replaceAll(RegExp(r'[(),]'), ' ').trim();
+  /// What a search of saved games looks in.
+  static const _savedGameSearchColumns = [
+    'title',
+    'white_name',
+    'black_name',
+    'event',
+  ];
 
   /// Applies the book filter + free-text search to any query/count builder.
   /// Generic over the builder payload so it serves both the data query
@@ -1131,12 +1135,8 @@ class LibraryRepository extends BaseRepository {
       query = query.overlaps('tags', normalizedTags);
     }
 
-    final term = _sanitizeOrTerm(search);
-    if (term.isNotEmpty) {
-      query = query.or(
-        'title.ilike.%$term%,white_name.ilike.%$term%,'
-        'black_name.ilike.%$term%,event.ilike.%$term%',
-      );
+    if (search.trim().isNotEmpty) {
+      query = query.or(orContains(_savedGameSearchColumns, search));
     }
 
     final resultCode = _bookResultCode(filter.result);
@@ -1351,10 +1351,7 @@ class LibraryRepository extends BaseRepository {
         .select()
         .eq('user_id', userId);
     for (final word in words) {
-      query = query.or(
-        'title.ilike.%$word%,white_name.ilike.%$word%,'
-        'black_name.ilike.%$word%,event.ilike.%$word%',
-      );
+      query = query.or(orContains(_savedGameSearchColumns, word));
     }
 
     final response = await query
