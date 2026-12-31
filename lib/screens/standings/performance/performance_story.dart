@@ -188,6 +188,11 @@ class PerformanceGame {
   List<PerformanceReason> reasons = const [];
   PerformanceReason? pick;
   bool faint = false;
+
+  /// What stands under its board, its own among all of the card's, and the
+  /// reason that is; the words of [pick] until the shelf is told.
+  String? words;
+  PerformanceReason? wordsFrom;
 }
 
 @immutable
@@ -1482,7 +1487,46 @@ class PerformanceStory {
       );
       if (at > 0) best.insert(0, best.removeAt(at));
     }
+    _tellApart(list);
     return [...playing, ...best];
+  }
+
+  /// No two boards say the same. Where they would, the later game of the
+  /// event keeps the sentence and the earlier one says it shorter, gives
+  /// another reason of its own, or says how it went and in which round.
+  static void _tellApart(List<PerformanceGame> list) {
+    final said = <String>{};
+    for (final g in list.reversed) {
+      final others = [
+        for (final r in g.reasons)
+          if (!identical(r, g.pick)) r,
+      ]..sort((a, b) => b.weight.compareTo(a.weight));
+      final did = inMoves(g).split(' ').first;
+      final title = g.title.toLowerCase();
+      final against = g.score == 1
+          ? 'Beat'
+          : g.score == 0
+          ? 'Lost to'
+          : 'Drew with';
+      final ways = <(String, PerformanceReason?)>[
+        if (g.pick case final pick?) ...[
+          (pick.long, pick),
+          (pick.short, pick),
+        ] else
+          (inMoves(g), null),
+        for (final r in others) (r.long, r),
+        if (title.isNotEmpty) ('$did in $title', null),
+        ('$against ${g.surname}${title.isEmpty ? '' : ' in $title'}', null),
+      ];
+      final (words, from) = ways.firstWhere(
+        (way) => !said.contains(way.$1),
+        orElse: () => ways.last,
+      );
+      said.add(words);
+      g
+        ..words = words
+        ..wordsFrom = from;
+    }
   }
 
   /// "Won in 48 moves".
@@ -1498,9 +1542,7 @@ class PerformanceStory {
   /// The headline under a big board.
   static String says(PerformanceGame g) => g.isPlaying
       ? 'Playing now'
-      : g.pick == null
-      ? inMoves(g)
-      : g.pick!.long;
+      : g.words ?? g.pick?.long ?? inMoves(g);
 
   /// The quiet line under it: what the headline has not said yet.
   static String facts(PerformanceGame g, {bool lead = false}) {
@@ -1516,14 +1558,17 @@ class PerformanceStory {
         : counted
         ? inMoves(g).split(' ').first
         : inMoves(g);
-    final round = said.toLowerCase().contains(_factsRoundRegex)
+    final lower = said.toLowerCase();
+    final round =
+        lower.contains(_factsRoundRegex) ||
+            g.title.isNotEmpty && lower.contains(g.title.toLowerCase())
         ? ''
         : g.title.toLowerCase();
     final line = _cap([what, round].where((t) => t.isNotEmpty).join(', '));
     if (!lead) return line;
     final others = [
       for (final r in g.reasons)
-        if (r.also != null && !identical(r, g.pick)) r,
+        if (r.also != null && !identical(r, g.wordsFrom)) r,
     ]..sort((a, b) => b.weight.compareTo(a.weight));
     if (others.isEmpty) return line;
     return line.isEmpty ? others.first.also! : '$line. ${others.first.also}';

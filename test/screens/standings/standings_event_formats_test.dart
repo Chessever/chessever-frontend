@@ -748,6 +748,67 @@ void main() {
       expect(story(event(), score: 2.5, here: 1).isInPoints, isFalse);
     });
 
+    test('says nothing twice on the boards of one card', () {
+      // Two draws of one length, then first place taken over and over again.
+      final told = PerformanceStory(
+        player: 'Player 1',
+        playerTitle: null,
+        federation: '',
+        fideId: 1,
+        event: null,
+        score: null,
+        scoreGames: 6,
+        performance: null,
+        ratingDiff: null,
+        rating: 2400,
+        games: [
+          for (final (index, (score, moves, before, after)) in const [
+            (.5, 30, 1, 2),
+            (.5, 30, 2, 2),
+            (1.0, 31, 2, 1),
+            (1.0, 32, 2, 1),
+            (1.0, 33, 2, 1),
+            (1.0, 60, 1, 1),
+          ].indexed)
+            PerformanceGame(
+              index: index,
+              game: _game(
+                'g$index',
+                1,
+                index + 2,
+                result: score == 1 ? GameStatus.whiteWins : GameStatus.draw,
+                round: 'round-${index + 1}',
+              ).copyWith(
+                fen: '4k3/pppp4/8/8/8/8/PPPP4/4K3 w - - 0 ${moves + 1}',
+                lastMove: 'e1e2',
+              ),
+              isWhite: true,
+              label: '',
+              score: score,
+              unplayed: false,
+              myRating: 2400,
+              opponentRating: index == 5 ? 2410 : 2400,
+              round: index + 1,
+            )
+              ..title = 'Round ${index + 1}'
+              ..placeBefore = before
+              ..placeAfter = after,
+        ],
+      );
+      final said = {
+        for (final game in told.shelf) game.round: PerformanceStory.says(game),
+      };
+      expect(said.values.toSet(), hasLength(6), reason: '$said');
+      // The later game keeps the sentence, and nobody is said to have taken
+      // a lead they already had.
+      expect(said[5], 'This win put Player in first place');
+      expect(said[4], 'Took the lead');
+      expect(said[3], isNot(contains('lead')));
+      expect(said[6], isNot(contains('lead')));
+      expect(said[2], 'Drew in 30 moves');
+      expect(said[1], 'Drew in round 1');
+    });
+
     test('leads nobody before the first result', () {
       final before = PerformanceEvent.withPlaces(
         name: 'Test 2026',

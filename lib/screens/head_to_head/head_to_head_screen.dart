@@ -1237,34 +1237,50 @@ class _Duo extends ConsumerWidget {
               ),
             ),
             if (board != null)
+              // Its shadow ends with the photos: below them it would read, on a
+              // light page, as the board hanging out of the picture.
               Positioned(
-                left: (width - size) / 2,
-                top: top,
-                child: Semantics(
-                  button: true,
-                  label: round.live ? 'Watch the game' : 'Open the game',
-                  child: GestureDetector(
-                    onTap: onBoard,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x66000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 4),
+                left: 0,
+                right: 0,
+                top: 0,
+                height: free,
+                child: ClipRect(
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: (width - size) / 2,
+                        top: top,
+                        child: Semantics(
+                          button: true,
+                          label: round.live
+                              ? 'Watch the game'
+                              : 'Open the game',
+                          child: GestureDetector(
+                            onTap: onBoard,
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(8),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x66000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: _LiveMiniBoard(
+                                  game: round.game,
+                                  size: size.toDouble(),
+                                  batchKey: liveBatchKey,
+                                ),
+                              ),
+                            ),
                           ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: _LiveMiniBoard(
-                          game: round.game,
-                          size: size.toDouble(),
-                          batchKey: liveBatchKey,
                         ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
