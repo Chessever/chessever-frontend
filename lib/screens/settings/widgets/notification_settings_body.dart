@@ -868,21 +868,26 @@ class _MoreRows extends ConsumerWidget {
     final hasAccount = ref.watch(
       currentUserProvider.select((user) => user != null),
     );
-    NotifSwitchRow alert(
+    Widget alert(
       String key,
       String title,
       String note,
       bool value,
       Future<void> Function(bool) set, {
       bool always = false,
-    }) => NotifSwitchRow(
-      title: title,
-      note: note,
-      value: value,
-      onChanged: !hasAccount || phoneOn == false && !always
-          ? null
-          : (on) => save(key, on, set(on)),
-    );
+    }) {
+      final off = !hasAccount || phoneOn == false && !always;
+      return _DimmedWhenOff(
+        dimmed: off,
+        child: NotifSwitchRow(
+          title: title,
+          note: note,
+          value: value,
+          onChanged: off ? null : (on) => save(key, on, set(on)),
+        ),
+      );
+    }
+
     return NotifRows(
       children: [
         alert(
