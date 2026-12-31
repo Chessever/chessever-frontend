@@ -46,13 +46,10 @@ class EventNoSpoilersFlags {
 
   Future<void> _read() async {
     try {
-      final hidden = <String>{};
-      for (final key in await _db.getAllKeys()) {
-        if (key.startsWith(_prefix) && await _db.getBool(key) == true) {
-          hidden.add(key.substring(_prefix.length));
-        }
-      }
-      _hidden = hidden;
+      _hidden = {
+        for (final key in await _db.trueKeys(_prefix))
+          key.substring(_prefix.length),
+      };
     } catch (_) {
       _reading = null;
       rethrow;

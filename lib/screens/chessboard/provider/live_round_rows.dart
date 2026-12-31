@@ -131,9 +131,9 @@ class LiveRoundRows {
           id != roundId &&
           round.watchers.isEmpty &&
           !round.asking &&
-          now - (round.answeredAt ?? now) > offPause,
+          now - (round.answeredAt ?? round.since) > offPause,
     );
-    final round = _rounds.putIfAbsent(roundId, _Round.new);
+    final round = _rounds.putIfAbsent(roundId, () => _Round(now));
     (round.watchers[gameId] ??= {}).add(onRow);
     final answered = round.answeredAt;
     if (answered == null || now - answered > lookAgain) {
@@ -252,6 +252,11 @@ class LiveRoundRows {
 }
 
 class _Round {
+  _Round(this.since);
+
+  /// When it was first asked for: one that never answers goes as well.
+  final Duration since;
+
   final Map<String, Set<void Function(LiveRoundRow?)>> watchers = {};
   final Map<String, LiveRoundRow> rows = {};
 

@@ -337,13 +337,13 @@ class _Settings implements AppDatabase {
   int reads = 0;
 
   @override
-  Future<List<String>> getAllKeys() async {
+  Future<List<String>> trueKeys(String prefix) async {
     reads++;
-    return [...saved.keys, 'theme'];
+    return [
+      for (final MapEntry(:key, :value) in saved.entries)
+        if (value && key.startsWith(prefix)) key,
+    ];
   }
-
-  @override
-  Future<bool?> getBool(String key) async => saved[key];
 
   @override
   Future<void> setBool(String key, bool value) async => saved[key] = value;
