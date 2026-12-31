@@ -64,6 +64,19 @@ class StandingsPicture extends StatelessWidget {
     StandingsPictureKind.favorites => story.favorites.take(5).toList(),
   };
 
+  /// Whether [kind] draws its photos larger than the app's own small file: on
+  /// the podium, and for one player alone.
+  static bool hasLargePhotos(
+    StandingsPictureKind kind,
+    StandingsShareStory story, {
+    StandingsCountry? country,
+  }) => switch (kind) {
+    StandingsPictureKind.podium => true,
+    StandingsPictureKind.top => false,
+    StandingsPictureKind.country => country?.rows.length == 1,
+    StandingsPictureKind.favorites => story.favorites.length == 1,
+  };
+
   @override
   Widget build(BuildContext context) => Theme(
     data: AppTheme.darkTheme,

@@ -100,7 +100,8 @@ class _StandingsShareSheetState extends ConsumerState<StandingsShareSheet> {
   bool _choosing = false;
   bool _busy = false;
 
-  /// The podium's photos are large; the round faces do with the app's own.
+  /// The podium's photos are large, and so is that of one player alone; the
+  /// round faces do with the app's own.
   final Map<StandingsStepRow, ImageProvider> _large = {};
   final Map<StandingsStepRow, ImageProvider> _small = {};
   final Map<(StandingsStepRow, bool), Future<void>> _coming = {};
@@ -132,8 +133,11 @@ class _StandingsShareSheetState extends ConsumerState<StandingsShareSheet> {
       widget.story,
       country: _country,
     ))
-      _load(row, large: kind == StandingsPictureKind.podium),
+      _load(row, large: _isLarge(kind)),
   ]);
+
+  bool _isLarge(StandingsPictureKind kind) =>
+      StandingsPicture.hasLargePhotos(kind, widget.story, country: _country);
 
   Future<void> _load(StandingsStepRow row, {required bool large}) =>
       _coming[(row, large)] ??= () async {
@@ -163,7 +167,7 @@ class _StandingsShareSheetState extends ConsumerState<StandingsShareSheet> {
   StandingsPicture _picture(StandingsPictureKind kind) => StandingsPicture(
     kind: kind,
     story: widget.story,
-    photos: kind == StandingsPictureKind.podium ? _large : _small,
+    photos: _isLarge(kind) ? _large : _small,
     country: _country,
   );
 
