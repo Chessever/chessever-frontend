@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:chessever2/widgets/glass_surface.dart';
@@ -38,7 +39,8 @@ import 'package:motor/motor.dart';
 /// * the outermost vertical list of the region, by the reader's own scroll:
 ///   their drag and the coast after it. Never a horizontal scroll, a list
 ///   nested in another, or a list too short to need the room ([minRange]);
-/// * heading up by [listTravel] brings the bars back; heading down by as
+/// * heading up by [listTravel] brings the bars back at the pace required
+///   by [ScrollChromeRegion.quickRevealOnly]; heading down by as
 ///   much sends them away, once the list is past its top region (the top
 ///   bar's height): a thumb wobbling on the glass, short of [listTravel]
 ///   either way, never pumps them;
@@ -385,6 +387,11 @@ class ScrollChromeController extends ChangeNotifier
 
   /// The region pages rather than scrolls (see [ScrollChromeRegion.paged]).
   bool _paged = false;
+
+  bool _quickRevealOnly = false;
+  static const _revealWindow = Duration(milliseconds: 140);
+  static const double _revealDistance = 60;
+  final _upwardSamples = Queue<({Duration time, double distance})>();
 
   /// In a paged region, the page the pager stood on at the last
   /// notification, rounded the way [PageView] reports its page.
@@ -953,6 +960,7 @@ class ScrollChromeController extends ChangeNotifier
     _moving = list;
     _runWay = 0;
     _run = 0;
+    _upwardSamples.clear();
     _bounced = false;
     _fingerWay = 0;
     _fingerBack = 0;
@@ -1066,6 +1074,20 @@ class ScrollChromeController extends ChangeNotifier
   static bool _atTop(ScrollMetrics m) =>
       m.pixels <= m.minScrollExtent + topSlack;
 
+  /// Require sustained travel under the finger. A single speed spike or
+  /// the coast after a short drag cannot reveal the bars. A rolling window
+  /// lets a slow drag turn into a fast one without lifting the finger.
+  bool _quickReturn() {
+    if (_mover != _Mover.finger) return false;
+    final now = _speedAt!;
+    while (_upwardSamples.isNotEmpty &&
+        now - _upwardSamples.first.time > _revealWindow) {
+      _upwardSamples.removeFirst();
+    }
+    _upwardSamples.addLast((time: now, distance: _run));
+    return _run - _upwardSamples.first.distance >= _revealDistance;
+  }
+
   /// Runs [d] of the reader's travel (positive down the list) and, once
   /// it has run [listTravel] one way, springs the bars that way: back when
   /// heading up; away when heading down, if the list can take them away and
@@ -1078,8 +1100,10 @@ class ScrollChromeController extends ChangeNotifier
     if (way != _runWay) {
       _runWay = way;
       _run = 0;
+      _upwardSamples.clear();
     }
     _run += d.abs();
+    if (way < 0 && _quickRevealOnly && _aim == 0 && !_quickReturn()) return;
     if (_run < listTravel) return;
     if (way < 0) {
       _settleOver(list, 1);
@@ -1380,6 +1404,7 @@ class ScrollChromeRegion extends StatefulWidget {
     required this.child,
     this.enabled = true,
     this.paged = false,
+    this.quickRevealOnly = false,
   });
 
   final ScrollChromeController controller;
@@ -1395,6 +1420,10 @@ class ScrollChromeRegion extends StatefulWidget {
   /// never takes any of the drag. Content under it keeps its size: its
   /// pages are laid out clear of the bars, which slide over them.
   final bool paged;
+
+  /// Keep hidden bars out of the way during slow upward reading. A quick
+  /// scroll back or reaching the top of the list still reveals them.
+  final bool quickRevealOnly;
 
   @override
   State<ScrollChromeRegion> createState() => _ScrollChromeRegionState();
@@ -1485,6 +1514,7 @@ class _ScrollChromeRegionState extends State<ScrollChromeRegion> {
     final controller = widget.controller
       ..reduceMotion = reduceMotion
       .._paged = widget.paged
+      .._quickRevealOnly = widget.quickRevealOnly
       // Reduced motion only drops the springs (the bars snap): on Android
       // it is on whenever the animator scale is 0, which many battery
       // savers set, and the bars must still step away there. A screen
