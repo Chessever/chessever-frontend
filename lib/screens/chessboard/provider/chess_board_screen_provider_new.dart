@@ -1044,7 +1044,14 @@ class ChessBoardScreenNotifierNew
       // Audit Optimization: Fast-path incremental move application.
       // If we have a single new move (UCI) and its resulting FEN matches
       // the server's new FEN, we can just append it instead of reparsing the whole PGN.
-      if (liveFen != null && liveUci != null) {
+      //
+      // Not before the game is parsed: the board shows the live position by
+      // then, but its move list is still empty, and appending to it left a
+      // game of one move that the parse then took as done.
+      if (liveFen != null &&
+          liveUci != null &&
+          !currentState.isLoadingMoves &&
+          currentState.startingPosition != null) {
         try {
           // Reuse currentState.position directly in O(1) when available,
           // falling back to replaying allMoves only if position is null.
