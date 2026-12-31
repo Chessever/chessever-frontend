@@ -260,7 +260,25 @@ Future<void> sharePicture(
   required String failure,
   Future<void> Function()? without,
 }) async {
+  // One at a time: a second tap opens no second preview.
+  if (_SharePreviewSheetState.isOpen) return;
   final messenger = ScaffoldMessenger.maybeOf(context);
+  void sayFailed() {
+    if (messenger != null && messenger.mounted) {
+      showAppSnackOn(messenger, failure, tone: AppSnackTone.danger);
+    }
+  }
+
+  // The preview is closed by then, so what goes wrong is said on the page.
+  Future<void> send(Future<void> Function() share) async {
+    try {
+      await share();
+    } catch (error) {
+      debugPrint('The share failed: $error');
+      sayFailed();
+    }
+  }
+
   final link = url?.trim() ?? '';
   // The sheet's surface is the popups' frosted glass, toned to the surface
   // it used to be painted on; the scrim under it is a plain tint.
@@ -275,53 +293,89 @@ Future<void> sharePicture(
       radius: 16.br,
       tone: sheetContext.colors.surface,
       inkSurface: true,
-      child: SharePreviewSheet(
-        aspectRatio: aspectRatio,
-        draw: (context) async {
-          final drawn = await card(context);
-          if (drawn == null || !context.mounted) return null;
-          final bytes = await captureCardPng(
-            context,
-            width: width,
-            pixelRatio: pixelRatio,
-            child: drawn,
-          );
-          if (bytes == null) throw StateError('The picture came out empty');
-          final folder = await getTemporaryDirectory();
-          final file = io.File('${folder.path}/$fileName');
-          await file.writeAsBytes(bytes);
-          return (bytes: bytes, path: file.path);
-        },
-        onShareImage: (path) => shareFilesWithText(
-          [XFile(path, mimeType: 'image/png')],
-          text: link.isEmpty ? null : link,
-          subject: subject,
-          sharePositionOrigin: sharePreviewOrigin(),
-          telemetryObject: telemetryObject,
+      child: OutlastsDoubleTap(
+        child: SharePreviewSheet(
+          aspectRatio: aspectRatio,
+          draw: (context) async {
+            final drawn = await card(context);
+            if (drawn == null || !context.mounted) return null;
+            final bytes = await captureCardPng(
+              context,
+              width: width,
+              pixelRatio: pixelRatio,
+              child: drawn,
+            );
+            if (bytes == null) throw StateError('The picture came out empty');
+            final folder = await getTemporaryDirectory();
+            final file = io.File('${folder.path}/$fileName');
+            await file.writeAsBytes(bytes);
+            return (bytes: bytes, path: file.path);
+          },
+          onShareImage: (path) => send(
+            () => shareFilesWithText(
+              [XFile(path, mimeType: 'image/png')],
+              text: link.isEmpty ? null : link,
+              subject: subject,
+              sharePositionOrigin: sharePreviewOrigin(),
+              telemetryObject: telemetryObject,
+            ),
+          ),
+          onShareLink: link.isEmpty
+              ? null
+              : () => send(() async {
+                  final shared = await Share.share(
+                    link,
+                    subject: subject,
+                    sharePositionOrigin: sharePreviewOrigin(),
+                  );
+                  logContentShared(
+                    object: telemetryObject,
+                    method: 'system_sheet',
+                    contentKind: 'link',
+                    status: shared.status,
+                  );
+                }),
         ),
-        onShareLink: link.isEmpty
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  link,
-                  subject: subject,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: telemetryObject,
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
       ),
     ),
   );
   if (made != false) return;
   if (without != null) return without();
-  if (messenger != null && messenger.mounted) {
-    showAppSnackOn(messenger, failure, tone: AppSnackTone.danger);
+  sayFailed();
+}
+
+/// A sheet that a double tap on its button opens and does not close again:
+/// the second tap lands on the page behind it.
+class OutlastsDoubleTap extends StatefulWidget {
+  const OutlastsDoubleTap({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<OutlastsDoubleTap> createState() => _OutlastsDoubleTapState();
+}
+
+class _OutlastsDoubleTapState extends State<OutlastsDoubleTap> {
+  bool _closes = false;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _closes = true);
+    });
   }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      PopScope(canPop: _closes, child: widget.child);
 }
 
 /// Bottom sheet that previews a share picture before committing to the native
@@ -353,12 +407,30 @@ class SharePreviewSheet extends StatefulWidget {
 }
 
 class _SharePreviewSheetState extends State<SharePreviewSheet> {
+  static _SharePreviewSheetState? _last;
+
+  /// Asked of the sheet itself, so that one that went in any way blocks
+  /// nothing.
+  static bool get isOpen {
+    final last = _last;
+    return last != null &&
+        last.mounted &&
+        ModalRoute.of(last.context)?.isCurrent == true;
+  }
+
   ({Uint8List bytes, String path})? _picture;
 
   @override
   void initState() {
     super.initState();
+    _last = this;
     WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_draw()));
+  }
+
+  @override
+  void dispose() {
+    if (identical(_last, this)) _last = null;
+    super.dispose();
   }
 
   Future<void> _draw() async {
@@ -441,24 +513,28 @@ class _SharePreviewSheetState extends State<SharePreviewSheet> {
                     aspectRatio: picture == null
                         ? widget.aspectRatio
                         : shareImageAspectRatio(picture.bytes),
-                    child: picture == null
-                        ? ColoredBox(color: context.colors.skeleton)
-                        // Decoded at the size it is shown (never above the
-                        // render's own), not at the full share render's.
-                        : LayoutBuilder(
-                            builder: (context, constraints) => Image.memory(
-                              picture.bytes,
-                              fit: BoxFit.fitWidth,
-                              width: double.infinity,
-                              cacheWidth: constraints.maxWidth.isFinite
-                                  ? (constraints.maxWidth *
-                                            MediaQuery.devicePixelRatioOf(
-                                              context,
-                                            ))
-                                        .ceil()
-                                  : null,
+                    // Under the picture too, until it is decoded.
+                    child: ColoredBox(
+                      color: context.colors.skeleton,
+                      child: picture == null
+                          ? null
+                          // Decoded at the size it is shown (never above the
+                          // render's own), not at the full share render's.
+                          : LayoutBuilder(
+                              builder: (context, constraints) => Image.memory(
+                                picture.bytes,
+                                fit: BoxFit.fitWidth,
+                                width: double.infinity,
+                                cacheWidth: constraints.maxWidth.isFinite
+                                    ? (constraints.maxWidth *
+                                              MediaQuery.devicePixelRatioOf(
+                                                context,
+                                              ))
+                                          .ceil()
+                                    : null,
+                              ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ),

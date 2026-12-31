@@ -48,13 +48,15 @@ Future<void> showStandingsShareSheet(
     radius: 16.br,
     tone: context.colors.surface,
     inkSurface: true,
-    child: StandingsShareSheet(
-      story: story,
-      shareUrl: shareUrl,
-      subject: subject,
-      fileStem: fileStem,
-      country: country,
-      start: start,
+    child: OutlastsDoubleTap(
+      child: StandingsShareSheet(
+        story: story,
+        shareUrl: shareUrl,
+        subject: subject,
+        fileStem: fileStem,
+        country: country,
+        start: start,
+      ),
     ),
   ),
 );
@@ -157,11 +159,14 @@ class _StandingsShareSheetState extends ConsumerState<StandingsShareSheet> {
       );
     }
     final url = Completer<String?>();
-    ref.listenManual(playerPhotoProvider(player.fideId), (_, next) {
+    final asked = ref.listenManual(playerPhotoProvider(player.fideId), (
+      _,
+      next,
+    ) {
       if (url.isCompleted || next.isLoading) return;
       url.complete(next.valueOrNull);
     }, fireImmediately: true);
-    return url.future;
+    return url.future.whenComplete(asked.close);
   }
 
   StandingsPicture _picture(StandingsPictureKind kind) => StandingsPicture(
@@ -268,18 +273,30 @@ class _StandingsShareSheetState extends ConsumerState<StandingsShareSheet> {
   }
 
   Future<void> _shareLink(String url) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
     Navigator.of(context).pop();
-    final shared = await Share.share(
-      url,
-      subject: widget.subject,
-      sharePositionOrigin: sharePreviewOrigin(),
-    );
-    logContentShared(
-      object: 'standings',
-      method: 'system_sheet',
-      contentKind: 'link',
-      status: shared.status,
-    );
+    try {
+      final shared = await Share.share(
+        url,
+        subject: widget.subject,
+        sharePositionOrigin: sharePreviewOrigin(),
+      );
+      logContentShared(
+        object: 'standings',
+        method: 'system_sheet',
+        contentKind: 'link',
+        status: shared.status,
+      );
+    } catch (error) {
+      debugPrint('Failed to share standings: $error');
+      if (messenger != null && messenger.mounted) {
+        showAppSnackOn(
+          messenger,
+          'Could not share standings. Please try again.',
+          tone: AppSnackTone.danger,
+        );
+      }
+    }
   }
 
   @override
