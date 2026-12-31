@@ -235,13 +235,19 @@ bool? watchWhiteToMove(String? fen) {
 bool watchIsLive(String? status) =>
     status == '*' || status == 'live' || status == 'ongoing';
 
-String watchResult(String? status) => switch (status) {
-  '1/2-1/2' => '½–½',
-  '1-0' => '1–0',
-  '0-1' => '0–1',
-  '*' || 'live' || 'ongoing' => 'Live',
-  _ => 'Scheduled',
-};
+/// Every spelling of a draw the broadcasts store. Read as only '1/2-1/2', a
+/// game drawn as '½-½' stood as one still to be played.
+bool watchIsDraw(String? status) =>
+    const ['1/2-1/2', '½-½', '1/2', '½'].contains(status?.trim());
+
+String watchResult(String? status) => watchIsDraw(status)
+    ? '½–½'
+    : switch (status) {
+        '1-0' => '1–0',
+        '0-1' => '0–1',
+        '*' || 'live' || 'ongoing' => 'Live',
+        _ => 'Scheduled',
+      };
 
 String watchScore(double? value) {
   if (value == null) return 'Unavailable';
@@ -294,7 +300,8 @@ class WatchRoundState {
 }
 
 bool watchGameIsFinished(Games game) =>
-    const ['1-0', '0-1', '1/2-1/2'].contains(game.status?.trim());
+    watchIsDraw(game.status) ||
+    const ['1-0', '0-1'].contains(game.status?.trim());
 
 WatchRoundState watchRoundState(
   WatchRound? round,
@@ -376,8 +383,7 @@ List<WatchTeamMatch>? watchTeamMatches(List<Games> games) {
     final (double w, double b) = switch (game.status?.trim()) {
       '1-0' => (1, 0),
       '0-1' => (0, 1),
-      '1/2-1/2' => (0.5, 0.5),
-      _ => (0, 0),
+      final status => watchIsDraw(status) ? (0.5, 0.5) : (0, 0),
     };
     match.homeScore += whiteIsHome ? w : b;
     match.awayScore += whiteIsHome ? b : w;

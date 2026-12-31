@@ -1,7 +1,8 @@
 import 'package:chessever2/repository/supabase/game/games.dart';
 
 String gameResultSearchText(Games game) {
-  final status = game.status?.trim();
+  // Broadcasts store a draw in two spellings; a search types the first.
+  final status = game.status?.trim().replaceFirst('½-½', '1/2-1/2');
   if (_isSupportedPgnResult(status)) return status!;
 
   final pgn = game.pgn;

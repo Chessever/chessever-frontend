@@ -189,7 +189,11 @@ void main() {
       ),
       isTrue,
     );
-    expect(watchResult('1/2-1/2'), '½–½');
+    // Broadcasts store a draw in both ways.
+    for (final draw in ['1/2-1/2', '½-½']) {
+      expect(watchResult(draw), '½–½');
+      expect(watchGameIsFinished(game.copyWith(status: draw)), isTrue);
+    }
     expect(
       watchPlayerMatches(
         game.players!.first,
