@@ -1094,11 +1094,13 @@ class ChessBoardScreenNotifierNew
 
               final displayedMoveIndex =
                   currentState.analysisState.currentMoveIndex;
-              final wasViewingLastMove =
-                  displayedMoveIndex == currentState.allMoves.length - 1;
-              final isFollowing = game.gameStatus.isOngoing
-                  ? _isFollowingLive || currentState.allMoves.isEmpty
-                  : wasViewingLastMove;
+              // Finished: [_isFollowingLive] was just cleared, and the index
+              // counts a variation's moves too.
+              final isFollowing =
+                  currentState.allMoves.isEmpty ||
+                  (game.gameStatus.isOngoing
+                      ? _isFollowingLive
+                      : currentState.isAtLiveTail);
               final newMoveIndex = isFollowing
                   ? newAllMoves.length - 1
                   : displayedMoveIndex
@@ -1653,18 +1655,17 @@ class ChessBoardScreenNotifierNew
           ref.read(lastSeenMoveCountProvider)[game.gameId] ?? 0;
       final currentMoveCount = moveSans.length;
       final hasNewMoves = currentMoveCount > lastSeenMoveCount;
-      final hadMovesPreviously =
-          currentState?.analysisState.allMoves.isNotEmpty ?? false;
+      final hadMovesPreviously = currentState?.allMoves.isNotEmpty ?? false;
       final hasMovesNow = moveSans.isNotEmpty;
 
       // Use instance-level initial load flag instead of global lastSeenMoveCount
       final isFirstLoad = _isInitialLoad;
-      // Raw navigator state: was the UI actually on the last move index?
+      // Whether the board stood on the last move. analysisState.allMoves does
+      // not tell: it is the path to the move on the board, so every move is the
+      // last of it, and the end of a live game threw a reader who had gone back
+      // to its last move.
       final baseWasViewingLastMove =
-          currentState != null &&
-          currentState.analysisState.allMoves.isNotEmpty &&
-          currentState.analysisState.currentMoveIndex ==
-              currentState.analysisState.allMoves.length - 1;
+          currentState != null && hadMovesPreviously && currentState.isAtLiveTail;
       final shouldForceLatestPosition =
           isFirstLoad || (!hadMovesPreviously && hasMovesNow);
       // For live games, use the explicit _isFollowingLive flag to avoid race

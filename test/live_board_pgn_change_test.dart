@@ -14,6 +14,7 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
@@ -154,14 +155,17 @@ void main() {
     WidgetTester tester,
     _FakeGameStreamRepository stream,
     String movesText,
-    String lastUci,
-  ) async {
+    String lastUci, {
+    String result = '*',
+  }) async {
     stream.controllers['game-0']?.add({
       'id': 'game-0',
-      'pgn': '[Event "Live PGN change"]\n[Result "*"]\n\n$movesText *',
+      'pgn':
+          '[Event "Live PGN change"]\n[Result "$result"]\n\n'
+          '$movesText $result',
       'fen': null,
       'last_move': lastUci,
-      'status': '*',
+      'status': result,
     });
     await settle(tester);
   }
@@ -296,6 +300,43 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 2));
     c.dispose();
+  });
+
+  testWidgets('a reader who went back stays there when the game ends', (
+    tester,
+  ) async {
+    for (final (pointer, index) in [
+      (const [1], 1),
+      (const <int>[], -1),
+    ]) {
+      final (c, stream, games) = await boot(tester);
+      final params = ChessBoardProviderParams(game: games[0], index: 0);
+      ChessBoardStateNew board() =>
+          c.read(chessBoardScreenProviderNew(params)).requireValue;
+      await live(tester, stream, '1. e4 e5 2. Nf3 Nc6', 'b8c6');
+      expect(board().analysisState.currentMoveIndex, 3, reason: 'following');
+
+      c.read(chessBoardScreenProviderNew(params).notifier).goToMovePointer(
+        pointer,
+      );
+      await settle(tester);
+      await live(tester, stream, '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6', 'a7a6');
+      expect(board().analysisState.currentMoveIndex, index);
+      await live(
+        tester,
+        stream,
+        '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4',
+        'b5a4',
+        result: '1-0',
+      );
+      expect(board().game.gameStatus, GameStatus.whiteWins);
+      expect(mainline(c, params), hasLength(7));
+      expect(board().analysisState.currentMoveIndex, index);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+      c.dispose();
+    }
   });
 
   testWidgets(
