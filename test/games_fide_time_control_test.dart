@@ -30,15 +30,28 @@ void main() {
     'group_broadcasts': {'time_control': 'rapid'},
   };
 
-  test('the section label is read beside the event label, not over it', () {
+  test('a section\'s default label is read beside the event label', () {
     final game = Games.fromJson(_row(croatia));
-    // Filters, cards and saved games still see the event's label.
+    // `standard` is what Lichess fills in: filters, cards and saved games
+    // still see the event's label.
     expect(game.timeControl, 'rapid');
     expect(game.timeControlText, '90/40 + 30 min + 30 sec/move');
     expect(game.fideTimeControl, 'standard');
     expect(game.sectionName, 'Croatian Team Championship 2026 - 1. A HŠL');
     // The section name is not the list-only tour name other screens show.
     expect(game.tourName, isNull);
+  });
+
+  test('the blitz of a rapid and blitz event is blitz', () {
+    // World Rapid & Blitz Championships 2026: Favorites under Blitz had none
+    // of its games, and Rapid had them all.
+    const worldBlitz = {
+      'fide_tc': 'blitz',
+      'group_broadcasts': {'time_control': 'rapid'},
+    };
+    final game = Games.fromJson(_row(worldBlitz));
+    expect(game.timeControl, 'blitz');
+    expect(Games.fromJson(game.toJson()).timeControl, 'blitz');
   });
 
   test('either spelling of the section label is read', () {

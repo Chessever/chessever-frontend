@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/online_play.dart';
 
 class Games {
@@ -27,7 +28,7 @@ class Games {
   final String? eco;
   final String? openingName;
   final String?
-  timeControl; // From group_broadcasts: 'standard', 'rapid', 'blitz'
+  timeControl; // 'standard', 'rapid', 'blitz': the section's ([playedSpeed])
   /// Raw tournament time control text from `tours.info->>'tc'`, e.g.
   /// `90 min / 40 moves + 30 min + 30 sec / move`. Needed to spot the FIDE
   /// 40-move bonus that broadcast relays credit late.
@@ -228,6 +229,7 @@ class Games {
       timeControl ??= json['time_control'] as String?;
       timeControlText ??= json['time_control_text'] as String?;
       fideTimeControl ??= _text(json['fide_tc']);
+      timeControl = playedSpeed(section: fideTimeControl, event: timeControl);
       sectionName ??= _text(json['section_name']);
       tourName ??= json['tour_name'] as String?;
       eventName ??= json['event_name'] as String?;
