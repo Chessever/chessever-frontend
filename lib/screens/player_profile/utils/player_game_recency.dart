@@ -1,3 +1,4 @@
+import 'package:chessever2/repository/supabase/game/games.dart' show DayPlace;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 
 /// Matches the first number in a round label, so `6`, `Round 6` and `6.1` all
@@ -30,16 +31,19 @@ int comparePlayerProfileGamesNewestFirst(GamesTourModel a, GamesTourModel b) {
   );
   if (dateComparison != 0) return dateComparison;
 
-  final aRound = _roundNumber(_roundLabel(a));
-  final bRound = _roundNumber(_roundLabel(b));
-  if (aRound != null || bRound != null) {
-    // A row with no round sorts below one that has a round, rather than
-    // colliding with round 0.
-    final roundComparison = (bRound ?? -1).compareTo(aRound ?? -1);
-    if (roundComparison != 0) return roundComparison;
-  }
+  final roundComparison = compareRoundsNewestFirst(a, b);
+  if (roundComparison != 0) return roundComparison;
 
   return a.gameId.compareTo(b.gameId);
+}
+
+/// The later round first, for two games of one day.
+int compareRoundsNewestFirst(GamesTourModel a, GamesTourModel b) {
+  // A row with no round sorts below one that has a round, rather than
+  // colliding with round 0.
+  final aRound = _roundNumber(_roundLabel(a)) ?? -1;
+  final bRound = _roundNumber(_roundLabel(b)) ?? -1;
+  return bRound.compareTo(aRound);
 }
 
 /// The round text to rank by, or `null` when the row never carried one.
@@ -48,6 +52,7 @@ int comparePlayerProfileGamesNewestFirst(GamesTourModel a, GamesTourModel b) {
 /// field; treating it as a label would make every such row compare equal on a
 /// number parsed out of nothing.
 String? _roundLabel(GamesTourModel game) {
+  if (game.dayPlace?.roundTag case final tag?) return tag;
   if (game.roundId == 'twic_profile') return null;
   final slug = game.roundSlug;
   if (slug != null && slug.trim().isNotEmpty) return slug;
@@ -60,17 +65,11 @@ double? _roundNumber(String? value) {
   return match == null ? null : double.tryParse(match.group(0)!);
 }
 
-/// Reads the Gamebase row's own `round` field.
+/// Where a Gamebase row stands in its day, for [comparePlayerProfileGamesNewestFirst].
 ///
-/// The player-games endpoint returns `round` per game, but the profile mappers
-/// used to overwrite it with an ECO code or time control before the model was
-/// built — which is exactly why same-date events lost their ordering. Keeping
-/// the server's value is what makes the tie-break above possible; [fallback]
-/// preserves the previous display text for rows that genuinely have no round.
-String playerProfileRoundLabel(
-  Map<String, dynamic> row, {
-  required String fallback,
-}) {
-  final round = row['round']?.toString().trim();
-  return (round != null && round.isNotEmpty) ? round : fallback;
+/// Not the row's `roundId`: a card with a real one passes for a broadcast game,
+/// is never given its final position and stands at the start of the game.
+DayPlace? playerProfileDayPlace(Map<String, dynamic> row) {
+  final round = row['roundTag']?.toString().trim();
+  return round == null || round.isEmpty ? null : DayPlace(roundTag: round);
 }

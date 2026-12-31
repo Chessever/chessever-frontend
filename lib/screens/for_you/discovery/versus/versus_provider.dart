@@ -2,6 +2,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/player_profile/utils/player_game_recency.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -42,9 +43,7 @@ class VersusResult {
     List<GamesTourModel> fresh,
     VersusScore freshScore,
   ) : games = List.unmodifiable(
-        fresh.isEmpty
-            ? archive.map((game) => game.card)
-            : _newestFirst([...fresh, ...archive.map((game) => game.card)]),
+        _newestFirst([...fresh, ...archive.map((game) => game.card)]),
       ),
       score = versusScoreOfArchive(archive) + freshScore,
       _archive = archive,
@@ -150,7 +149,11 @@ List<GamesTourModel> _newestFirst(List<GamesTourModel> games) {
       final byDay = at(y.$2).compareTo(at(x.$2));
       if (byDay != 0) return byDay;
       final a = x.$2.dayPlace?.roundStart, b = y.$2.dayPlace?.roundStart;
-      final byRound = a == null || b == null ? 0 : b.compareTo(a);
+      final byRound = a != null && b != null
+          ? b.compareTo(a)
+          : a == null && b == null
+          ? compareRoundsNewestFirst(x.$2, y.$2)
+          : 0;
       return byRound != 0 ? byRound : x.$1.compareTo(y.$1);
     });
   return [for (final (_, game) in indexed) game];

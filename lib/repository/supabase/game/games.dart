@@ -7,7 +7,7 @@ import 'package:chessever2/utils/online_play.dart';
 /// round began. A section's own average splits an event: the World Blitz final
 /// (2725) stood below the rounds before it (2730).
 class DayPlace {
-  const DayPlace({this.event, this.eventElo, this.roundStart});
+  const DayPlace({this.event, this.eventElo, this.roundStart, this.roundTag});
 
   static DayPlace? fromJson(Object? json) {
     if (json is! Map) return null;
@@ -23,6 +23,9 @@ class DayPlace {
   final String? event;
   final int? eventElo;
   final DateTime? roundStart;
+
+  /// An archive game's Round ("26.1"): the archive knows its day, not its time.
+  final String? roundTag;
 }
 
 class Games {

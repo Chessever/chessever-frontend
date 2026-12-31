@@ -857,13 +857,11 @@ Future<List<GamesTourModel>> _getTwicGamesViaDedicatedEndpoint(
           whiteClockCentiseconds: 0,
           blackClockCentiseconds: 0,
           gameStatus: GameStatus.fromString(result),
-          roundId: playerProfileRoundLabel(row, fallback: 'twic_profile'),
-          roundSlug: playerProfileRoundLabel(
-            row,
-            fallback: (eco != null && eco.trim().isNotEmpty)
-                ? eco.trim()
-                : (timeControl ?? ''),
-          ),
+          roundId: 'twic_profile',
+          roundSlug: (eco != null && eco.trim().isNotEmpty)
+              ? eco.trim()
+              : (timeControl ?? ''),
+          dayPlace: playerProfileDayPlace(row),
           tourId: tourId.isNotEmpty ? tourId : canonicalEvent,
           tourSlug: canonicalEvent,
           pgn: pgn,
@@ -1044,13 +1042,11 @@ Future<List<GamesTourModel>> _getTwicGamesFromGamebase(
           whiteClockCentiseconds: 0,
           blackClockCentiseconds: 0,
           gameStatus: GameStatus.fromString(result),
-          roundId: playerProfileRoundLabel(row, fallback: 'twic_profile'),
-          roundSlug: playerProfileRoundLabel(
-            row,
-            fallback: (eco != null && eco.trim().isNotEmpty)
-                ? eco.trim()
-                : (timeControl ?? ''),
-          ),
+          roundId: 'twic_profile',
+          roundSlug: (eco != null && eco.trim().isNotEmpty)
+              ? eco.trim()
+              : (timeControl ?? ''),
+          dayPlace: playerProfileDayPlace(row),
           tourId: tourId.isNotEmpty ? tourId : canonicalEvent,
           tourSlug: canonicalEvent,
           pgn: pgn,
