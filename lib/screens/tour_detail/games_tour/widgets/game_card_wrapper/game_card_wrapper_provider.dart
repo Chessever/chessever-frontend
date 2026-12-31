@@ -584,7 +584,6 @@ class _GameCardWrapperProvider {
     final previousViewSource = _ref.read(chessboardViewFromProviderNew);
     final previousBoardGames = _ref.read(chessBoardAllGamesProvider);
     final previousVisibleIndex = _ref.read(currentlyVisiblePageIndexProvider);
-    final previousShouldStream = _ref.read(shouldStreamProvider);
     _ref.read(chessboardViewFromProviderNew.notifier).state = viewSource;
 
     // Critical path: open with the already-available card/list model. Full-event
@@ -602,14 +601,9 @@ class _GameCardWrapperProvider {
         viewSource: previousViewSource,
         games: previousBoardGames,
         visibleIndex: previousVisibleIndex,
-        shouldStream: previousShouldStream,
       );
       return;
     }
-
-    // Disable tournament streaming while inside the chessboard to avoid
-    // periodic refreshes and repeated fetch logs.
-    _ref.read(shouldStreamProvider.notifier).state = false;
 
     int? returnedIndex;
     var boardGamesAtPop = launch.currentGames;
@@ -659,7 +653,14 @@ class _GameCardWrapperProvider {
       gameId: tappedGame.gameId,
     );
     try {
-      returnedIndex = await Navigator.push<int>(context, boardRoute);
+      final popped = Navigator.push<int>(context, boardRoute);
+      // Disable tournament streaming while inside the chessboard to avoid
+      // periodic refreshes and repeated fetch logs.
+      _ref
+          .read(liveStreamHoldsProvider.notifier)
+          .hold(streams: false)
+          .until(boardRoute);
+      returnedIndex = await popped;
       boardGamesAtPop = List<GamesTourModel>.of(launch.currentGames);
       // `Navigator.push` completes when the pop starts. Wait for the route's
       // exit animation and disposal so outgoing dropdown/board callbacks cannot
@@ -667,17 +668,16 @@ class _GameCardWrapperProvider {
       await boardRoute.completed;
     } finally {
       // Board navigation is stack-scoped. A nested board (for example one
-      // opened from a score card) must not leak its list, page, source, or
-      // streaming state into the route revealed underneath it.
+      // opened from a score card) must not leak its list, page or source into
+      // the route revealed underneath it.
       callerWasRevealed = callerRoute?.isCurrent ?? context.mounted;
       if (callerWasRevealed) {
         _restoreBoardNavigationContext(
           viewSource: previousViewSource,
           games: previousBoardGames,
           visibleIndex: previousVisibleIndex,
-          shouldStream: previousShouldStream,
         );
-        if (previousShouldStream) {
+        if (_ref.read(shouldStreamProvider)) {
           _ref.invalidate(gameUpdatesStreamProvider);
           _ref.invalidate(liveGameUpdateStreamProvider);
           _ref.invalidate(gameUpdatesBatchStreamProvider);
@@ -706,12 +706,10 @@ class _GameCardWrapperProvider {
     required ChessboardView viewSource,
     required List<GamesTourModel> games,
     required int visibleIndex,
-    required bool shouldStream,
   }) {
     _ref.read(chessboardViewFromProviderNew.notifier).state = viewSource;
     _ref.read(chessBoardAllGamesProvider.notifier).state = games;
     _ref.read(currentlyVisiblePageIndexProvider.notifier).state = visibleIndex;
-    _ref.read(shouldStreamProvider.notifier).state = shouldStream;
   }
 }
 

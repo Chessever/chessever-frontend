@@ -763,10 +763,10 @@ void main() {
     await tester.pump(const Duration(seconds: 2));
     expect(repository.polls, 1);
     container.read(tournamentDetailVisibleProvider.notifier).state = false;
-    container.read(shouldStreamProvider.notifier).state = false;
+    final streaming = container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
     await tester.pump();
     // This is the existing switcher action in chess_board_screen_new.dart.
-    container.read(shouldStreamProvider.notifier).state = true;
+    streaming.streams = true;
     await tester.pump(const Duration(seconds: 30));
     expect(repository.polls, 1);
     container.read(tournamentDetailVisibleProvider.notifier).state = true;

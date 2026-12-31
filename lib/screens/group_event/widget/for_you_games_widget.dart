@@ -217,11 +217,13 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   void dispose() {
     _isDisposing = true;
     final list = widget.scrollController;
+    final storiesHold = _storiesHold;
     // Riverpod forbids provider mutations from dispose. Queue the cleanup so
     // it runs after this tree update; a replacement widget publishes its own
     // visibility in the subsequent post-frame callback.
     unawaited(
       Future<void>.microtask(() {
+        storiesHold?.release();
         _publishReaderAway(list);
         if (!_surfaceVisibility.mounted) return;
         if (_surfaceVisibility.state) {
@@ -321,6 +323,9 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     ForegroundTaskScheduler.cancel('for_you_games_resume_$hashCode');
   }
 
+  /// Today's cards pause under the collection stories while this is held.
+  LiveStreamHold? _storiesHold;
+
   /// The collection stories hide Today: they fill the screen, or a page
   /// opened from them is on top. They are not a page route, so Today stays
   /// in the tree under them (their row has to be there to land back in);
@@ -329,18 +334,22 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
   void _onStoriesCover() {
     if (!mounted || _isDisposing) return;
     _stopTransientWork();
-    final streaming = ref.read(shouldStreamProvider.notifier);
-    if (streaming.state) streaming.state = false;
+    _storiesHold ??= ref
+        .read(liveStreamHoldsProvider.notifier)
+        .hold(streams: false);
   }
 
   /// The stories are gone: Today is back, as on a page's pop
   /// ([didPopNext]), with its streams on and its feed caught up.
   void _onStoriesClosed() {
     if (!mounted || _isDisposing) return;
+    final covered = _storiesHold != null;
+    _storiesHold?.release();
+    _storiesHold = null;
     _publishSurfaceVisibility();
     ForegroundTaskScheduler.schedule(
       key: 'for_you_games_route_return_$hashCode',
-      task: () => _refreshRealtimeGamesNow(resetStreams: false),
+      task: () => _refreshRealtimeGamesNow(resetStreams: covered),
     );
   }
 
@@ -362,11 +371,7 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     if (!_routeIsCurrent || !_appIsResumed) return;
     if (_pageRoute?.isCurrent != true) return;
     if (ref.read(forYouTodayTabActiveProvider)) {
-      final wasStreaming = ref.read(shouldStreamProvider);
-      if (!wasStreaming) {
-        ref.read(shouldStreamProvider.notifier).state = true;
-      }
-      if (resetStreams || !wasStreaming) {
+      if (resetStreams) {
         ref.invalidate(gameUpdatesStreamProvider);
         ref.invalidate(liveGameUpdateStreamProvider);
         ref.invalidate(gameUpdatesBatchStreamProvider);

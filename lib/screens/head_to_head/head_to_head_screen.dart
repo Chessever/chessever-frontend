@@ -84,6 +84,7 @@ class HeadToHeadScreen extends ConsumerStatefulWidget {
     required this.game,
     this.meKey,
     this.match,
+    this.streaming,
   });
 
   /// The game the page opens on.
@@ -93,6 +94,9 @@ class HeadToHeadScreen extends ConsumerStatefulWidget {
   final String? meKey;
   final KnockoutMatchFacts? match;
 
+  /// This page's say in whether live games move; it ends with the route.
+  final LiveStreamHold? streaming;
+
   static Future<void> open(
     BuildContext context,
     GamesTourModel game, {
@@ -101,29 +105,25 @@ class HeadToHeadScreen extends ConsumerStatefulWidget {
   }) async {
     HapticFeedbackService.navigation();
     // The page under this one pauses the live rows as it is covered. This
-    // page shows a live game too, so it switches them back on for as long as
-    // it is open, then leaves the switch as it was, as the board does.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final streaming = container.read(shouldStreamProvider.notifier);
-    final before = streaming.state;
+    // page shows a live game too, so it keeps them on for as long as it is
+    // open.
+    final holds = ProviderScope.containerOf(
+      context,
+      listen: false,
+    ).read(liveStreamHoldsProvider.notifier);
+    late final LiveStreamHold streaming;
     final route = MaterialPageRoute<void>(
       settings: const RouteSettings(name: '/head_to_head'),
       builder: (_) => HeadToHeadScreen(
         game: game,
         meKey: me == null ? null : eventPlayerKey(me),
         match: match,
+        streaming: streaming,
       ),
     );
     final closed = Navigator.of(context).push(route);
-    unawaited(Future.microtask(() => streaming.state = true));
+    streaming = holds.hold(streams: true)..until(route);
     await closed;
-    // Do not wait for route.completed (~300ms after pop) or overwrite the
-    // visible TournamentDetailScreen's didPopNext() stream reactivation.
-    Future.microtask(() {
-      if (!container.read(tournamentDetailVisibleProvider)) {
-        streaming.state = before;
-      }
-    });
   }
 
   @override
@@ -183,9 +183,10 @@ class _HeadToHeadScreenState extends ConsumerState<HeadToHeadScreen>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _stop();
-      if (_inSight) ref.read(shouldStreamProvider.notifier).state = false;
-    } else if (state == AppLifecycleState.resumed && _inSight) {
-      ref.read(shouldStreamProvider.notifier).state = true;
+      widget.streaming?.streams = false;
+    } else if (state == AppLifecycleState.resumed) {
+      widget.streaming?.streams = true;
+      if (!_inSight) return;
       // This page's own channels: the rest of the app looks after its own.
       for (final key in _liveBatchKeys.values.toSet()) {
         ref.invalidate(gameUpdatesBatchStreamProvider(key));

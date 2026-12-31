@@ -273,14 +273,42 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     });
   }
 
+  /// The event page [tournamentDetailVisibleProvider] speaks of.
+  static _TournamentDetailViewState? _visiblePage;
+
+  /// This page's say in whether live games move. It ends with the route.
+  LiveStreamHold? _streaming;
+
   void _setRouteActive(bool active) {
     final visibility = ref.read(tournamentDetailVisibleProvider.notifier);
-    final streaming = ref.read(shouldStreamProvider.notifier);
+    final holds = ref.read(liveStreamHoldsProvider.notifier);
+    final route = _route;
     Future.microtask(() {
-      if (active && !mounted) return;
-      visibility.state = active;
-      streaming.state = active;
+      if (active) {
+        if (!mounted) return;
+        _visiblePage = this;
+        visibility.state = true;
+        if (_streaming == null && route != null) {
+          _streaming = holds.hold(streams: true)..until(route);
+          unawaited(
+            route.completed.whenComplete(() => _leaveSight(visibility)),
+          );
+        } else {
+          _streaming?.resume();
+        }
+      } else {
+        _leaveSight(visibility);
+        _streaming?.streams = false;
+      }
     });
+  }
+
+  /// A link that clears the pages above the first takes this one out without
+  /// telling it, so its route's end calls this too.
+  void _leaveSight(StateController<bool> visibility) {
+    if (_visiblePage != this) return;
+    _visiblePage = null;
+    if (visibility.mounted) visibility.state = false;
   }
 
   @override
@@ -294,7 +322,10 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
   void didPop() {
     EventPageState.reclaimed(this);
     clearGamesTourScrollScopeActive(_scrollScopeId);
-    _setRouteActive(false);
+    // The page it leaves for keeps its live cards: this one's say ends with
+    // its route, and turns nothing off on the way out.
+    final visibility = ref.read(tournamentDetailVisibleProvider.notifier);
+    Future.microtask(() => _leaveSight(visibility));
     super.didPop();
   }
 
@@ -389,7 +420,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
         markGamesTourScrollScopeActive(_scrollScopeId);
         debugPrint('🔥 TournamentDetail: App resumed - refreshing games');
         // Re-enable streaming when app comes back to foreground
-        ref.read(shouldStreamProvider.notifier).state = true;
+        _streaming?.streams = true;
         ref.invalidate(gameUpdatesStreamProvider);
         ref.invalidate(liveGameUpdateStreamProvider);
         ref.invalidate(gameUpdatesBatchStreamProvider);
@@ -449,7 +480,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     debugPrint('🔥 TournamentDetail: App paused - stopping streaming');
     clearGamesTourScrollScopeActive(_scrollScopeId);
     // Stop streaming when app goes to background to save resources
-    ref.read(shouldStreamProvider.notifier).state = false;
+    _streaming?.streams = false;
   }
 
   @override

@@ -104,7 +104,7 @@ void main() {
         chessBoardPersistenceEnabledProvider.overrideWithValue(false),
       ],
     );
-    container.read(shouldStreamProvider.notifier).state = false;
+    container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
