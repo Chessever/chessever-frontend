@@ -922,38 +922,40 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       card: (context) async {
         // A slow answer leaves its part out of the picture; none of them may
         // keep the reader waiting for it.
-        Future<T?> soon<T>(Future<T?> answer) async {
+        Future<T?> soon<T>(ProviderListenable<Future<T?>> asked) async {
+          // Held until it answers: on the other tabs nobody else listens, and
+          // it would be thrown away before that.
+          final held = ref.listenManual(asked, (_, _) {});
           try {
             // Made nullable first: the time limit answers with null.
-            return await answer
+            return await held
+                .read()
                 .then<T?>((value) => value)
                 .timeout(const Duration(seconds: 6), onTimeout: () => null);
           } catch (_) {
             return null;
+          } finally {
+            held.close();
           }
         }
 
         final profile = soon(
-          ref.read(playerProfileDataKeyProvider(playerKey).future),
+          playerProfileDataKeyProvider(playerKey).future,
         );
         final memorialIdentity = widget.memorialSourceIdentity?.trim();
         final isMemorial = memorialIdentity?.isNotEmpty == true;
         final overview = isMemorial
             ? soon(
-                ref.read(
-                  memorialPlayerOverviewProvider(memorialIdentity!).future,
-                ),
+                memorialPlayerOverviewProvider(memorialIdentity!).future,
               )
             : null;
         final stats = soon(
-          ref.read(
-            twicPlayerStatsProvider(
-              TwicPlayerStatsRequest(
-                playerKey: playerKey,
-                scope: TwicStatsScope.allGames,
-              ),
-            ).future,
-          ),
+          twicPlayerStatsProvider(
+            TwicPlayerStatsRequest(
+              playerKey: playerKey,
+              scope: TwicStatsScope.allGames,
+            ),
+          ).future,
         );
         final activeProfile = await profile;
         final memorialOverview = await overview;
@@ -963,7 +965,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
         if (!mounted) return null;
         if (analytics == null) {
           final games = await soon(
-            ref.read(playerGamesDataKeyProvider(playerKey).future),
+            playerGamesDataKeyProvider(playerKey).future,
           );
           if (games != null) {
             analytics = PlayerAnalytics.fromGames(games, fideId, name);
