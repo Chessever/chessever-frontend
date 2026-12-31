@@ -1,4 +1,3 @@
-import 'dart:io' as io;
 import 'dart:math' as math;
 
 import 'package:chessever2/services/in_app_messaging/surface.dart';
@@ -17,13 +16,10 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/share_card.dart';
-import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/player_name_share_target.dart';
 import 'package:chessever2/widgets/team_crest_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 const Color _drawGrey = Color(0xFF9AA0A6);
 
@@ -50,17 +46,15 @@ class TeamScoreCardScreen extends ConsumerWidget {
     // A team opened from another category's Combined standings: the card
     // names and links that category, not the one selected underneath.
     final categoryTourId = ref.watch(selectedTeamTourIdProvider);
-    final category =
-        categoryTourId == null
-            ? null
-            : detail?.tours
-                .where((model) => model.tour.id == categoryTourId)
-                .firstOrNull
-                ?.tour;
-    final about =
-        category == null
-            ? detail?.aboutTourModel
-            : AboutTourModel.fromTour(category);
+    final category = categoryTourId == null
+        ? null
+        : detail?.tours
+              .where((model) => model.tour.id == categoryTourId)
+              .firstOrNull
+              ?.tour;
+    final about = category == null
+        ? detail?.aboutTourModel
+        : AboutTourModel.fromTour(category);
     final eventName = about?.name;
     final eventShareId = about?.groupBroadcastId?.isNotEmpty == true
         ? about!.groupBroadcastId!
@@ -449,89 +443,41 @@ Future<void> _shareTeamScorecard({
   required String? eventName,
   required String? shareUrl,
 }) async {
-  try {
-    final logicalWidth = math.min(MediaQuery.of(context).size.width, 430.0);
-    final matchRows = <TeamEventShareMatchRow>[
-      for (final m in matches)
-        TeamEventShareMatchRow(
-          opponentTeam: m.opponentTeam,
-          ourPointsLabel: m.ourPointsLabel,
-          opponentPointsLabel: m.opponentPointsLabel,
-          result: m.result,
-          roundLabel: teamMatchHasRoundNumber(m) ? m.roundLabel : null,
-        ),
-    ];
-    final avgElo =
-        ref.read(teamAvgEloProvider(team.teamName)).valueOrNull ??
-        teamAverageEloFromStandings(team);
-
-    final imageBytes = await captureCardPng(
-      context,
-      width: logicalWidth,
-      pixelRatio: 3.0,
-      child: TeamEventShareImageCard(
-        width: logicalWidth,
-        team: team,
-        eventName: eventName,
-        matches: matchRows,
-        averageElo: avgElo,
+  final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
+  final matchRows = <TeamEventShareMatchRow>[
+    for (final m in matches)
+      TeamEventShareMatchRow(
+        opponentTeam: m.opponentTeam,
+        ourPointsLabel: m.ourPointsLabel,
+        opponentPointsLabel: m.opponentPointsLabel,
+        result: m.result,
+        roundLabel: teamMatchHasRoundNumber(m) ? m.roundLabel : null,
       ),
-    );
-    if (imageBytes == null) {
-      throw StateError('Team share card render produced no image');
-    }
-    if (!context.mounted) return;
+  ];
+  final avgElo =
+      ref.read(teamAvgEloProvider(team.teamName)).valueOrNull ??
+      teamAverageEloFromStandings(team);
 
-    final tempDir = await getTemporaryDirectory();
-    final safe = team.teamName
-        .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '')
-        .toLowerCase();
-    final file = io.File(
-      '${tempDir.path}/${safe.isEmpty ? 'team' : safe}-scorecard.png',
-    );
-    await file.writeAsBytes(imageBytes);
-    if (!context.mounted) return;
-
-    final subject = eventName?.trim().isNotEmpty == true
+  final safe = team.teamName
+      .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '')
+      .toLowerCase();
+  await sharePicture(
+    context,
+    width: width,
+    card: (_) async => TeamEventShareImageCard(
+      width: width,
+      team: team,
+      eventName: eventName,
+      matches: matchRows,
+      averageElo: avgElo,
+    ),
+    fileName: '${safe.isEmpty ? 'team' : safe}-scorecard.png',
+    subject: eventName?.trim().isNotEmpty == true
         ? '${team.teamName} — $eventName'
-        : team.teamName;
-
-    await showShareImagePreview(
-      context,
-      imageBytes: imageBytes,
-      onShareImage: () async {
-        await shareFilesWithText(
-          [XFile(file.path, mimeType: 'image/png')],
-          text: shareUrl,
-          subject: subject,
-          sharePositionOrigin: sharePreviewOrigin(),
-          telemetryObject: 'team_scorecard',
-        );
-      },
-      onShareLink: shareUrl == null || shareUrl.isEmpty
-          ? null
-          : () async {
-              final shared = await Share.share(
-                shareUrl,
-                subject: subject,
-                sharePositionOrigin: sharePreviewOrigin(),
-              );
-              logContentShared(
-                object: 'team_scorecard',
-                method: 'system_sheet',
-                contentKind: 'link',
-                status: shared.status,
-              );
-            },
-    );
-  } catch (e) {
-    debugPrint('Failed to share team scorecard: $e');
-    if (!context.mounted) return;
-    showAppSnack(
-      context,
-      'Could not share team scorecard',
-      tone: AppSnackTone.danger,
-    );
-  }
+        : team.teamName,
+    url: shareUrl,
+    telemetryObject: 'team_scorecard',
+    failure: 'Could not share team scorecard',
+  );
 }

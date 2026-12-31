@@ -1,6 +1,5 @@
 import 'package:chessever2/screens/standings/player_standing_sections_provider.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:chessever2/providers/country_dropdown_provider.dart';
@@ -30,8 +29,6 @@ import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/event_card/event_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 /// The `?tab=` of the link an individual-standings share carries: the tab
 /// whose table the image shows. A team event's individual table is its
@@ -162,11 +159,6 @@ Future<void> shareTournamentStandings(
       return;
     }
 
-    final photos = teams
-        ? const <ImageProvider?>[]
-        : await loadStandingsPhotos(context, standings);
-    if (!context.mounted) return;
-
     await _presentStandingsShare(
       context,
       title: standingsTitle,
@@ -174,7 +166,7 @@ Future<void> shareTournamentStandings(
       fileSuffix: teams ? 'team-standings' : 'standings',
       telemetryObject: teams ? 'team_standings' : 'standings',
       shareUrl: shareUrl,
-      card: (width) => teams
+      card: (context, width) async => teams
           ? TeamStandingsShareImageCard(
               width: width,
               eventName: about.name,
@@ -184,7 +176,7 @@ Future<void> shareTournamentStandings(
               width: width,
               eventName: standingsTitle,
               standings: standings,
-              photos: photos,
+              photos: await loadStandingsPhotos(context, standings),
             ),
     );
   } catch (e) {
@@ -213,56 +205,21 @@ Future<void> _presentStandingsShare(
   required String fileStem,
   required String fileSuffix,
   required String? shareUrl,
-  required Widget Function(double width) card,
+  required Future<Widget?> Function(BuildContext context, double width) card,
   String telemetryObject = 'standings',
-}) async {
-  final width = math.min(MediaQuery.of(context).size.width, 430.0);
-  final imageBytes = await captureCardPng(
+}) {
+  final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
+  return sharePicture(
     context,
     width: width,
-    pixelRatio: 3.0,
-    child: card(width),
-  );
-  if (imageBytes == null) {
-    throw StateError('Standings share render produced no image');
-  }
-  if (!context.mounted) return;
-
-  final tempDir = await getTemporaryDirectory();
-  final file = File('${tempDir.path}/${_fileStem(fileStem)}-$fileSuffix.png');
-  await file.writeAsBytes(imageBytes);
-  if (!context.mounted) return;
-
-  final subject =
-      title.trim().isNotEmpty ? '$title standings' : 'ChessEver standings';
-  await showShareImagePreview(
-    context,
-    imageBytes: imageBytes,
-    onShareImage: () async {
-      await shareFilesWithText(
-        [XFile(file.path, mimeType: 'image/png')],
-        text: shareUrl,
-        subject: subject,
-        sharePositionOrigin: sharePreviewOrigin(),
-        telemetryObject: telemetryObject,
-      );
-    },
-    onShareLink:
-        shareUrl == null
-            ? null
-            : () async {
-              final result = await Share.share(
-                shareUrl,
-                subject: subject,
-                sharePositionOrigin: sharePreviewOrigin(),
-              );
-              logContentShared(
-                object: telemetryObject,
-                method: 'system_sheet',
-                contentKind: 'link',
-                status: result.status,
-              );
-            },
+    card: (context) => card(context, width),
+    fileName: '${_fileStem(fileStem)}-$fileSuffix.png',
+    subject: title.trim().isNotEmpty
+        ? '$title standings'
+        : 'ChessEver standings',
+    url: shareUrl,
+    telemetryObject: telemetryObject,
+    failure: 'Could not share standings. Please try again.',
   );
 }
 
@@ -373,32 +330,24 @@ Future<void> shareCombinedStandingsSection(
       return;
     }
 
-    final photos =
-        teams
-            ? const <ImageProvider?>[]
-            : await loadStandingsPhotos(context, players);
-    if (!context.mounted) return;
-
     await _presentStandingsShare(
       context,
       title: title,
       fileStem: tableName,
       fileSuffix: teams ? 'team-standings' : 'standings',
       shareUrl: shareUrl,
-      card:
-          (width) =>
-              teams
-                  ? TeamStandingsShareImageCard(
-                    width: width,
-                    eventName: title,
-                    standings: teamTable,
-                  )
-                  : StandingsShareImageCard(
-                    width: width,
-                    eventName: title,
-                    standings: players,
-                    photos: photos,
-                  ),
+      card: (context, width) async => teams
+          ? TeamStandingsShareImageCard(
+              width: width,
+              eventName: title,
+              standings: teamTable,
+            )
+          : StandingsShareImageCard(
+              width: width,
+              eventName: title,
+              standings: players,
+              photos: await loadStandingsPhotos(context, players),
+            ),
     );
   } catch (e) {
     debugPrint('Failed to share standings: $e');

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
@@ -8,7 +7,6 @@ import 'package:chessever2/screens/collections/collection_share_image_card.dart'
 import 'package:chessever2/services/analytics/analytics_service.dart';
 import 'package:chessever2/utils/share_card.dart';
 import 'package:flutter/widgets.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// The path segment a shared collection lives under on chessever.com. The
@@ -77,78 +75,40 @@ Future<void> shareCollection(
       'collection_kind': collection.kind.name,
     },
   );
-  try {
-    if (await _previewCollectionImage(context, collection, url)) return;
-  } catch (e) {
-    debugPrint('[Collections] share image failed: $e');
+  Future<void> sendLink() async {
+    try {
+      await Share.share(url, sharePositionOrigin: origin);
+    } catch (e) {
+      debugPrint('[Collections] share failed: $e');
+    }
   }
-  // The reader left while the cover loaded: no sheet over another screen.
-  if (!context.mounted) return;
-  try {
-    await Share.share(url, sharePositionOrigin: origin);
-  } catch (e) {
-    debugPrint('[Collections] share failed: $e');
-  }
-}
 
-/// Draws the share picture and opens its preview. False when there is none to
-/// draw (no cover, or it would not load), so the caller sends the link.
-Future<bool> _previewCollectionImage(
-  BuildContext context,
-  Collection collection,
-  String url,
-) async {
   final coverUrl = collection.coverUrl;
-  if (coverUrl == null || !context.mounted) return false;
-  final cover = CachedNetworkImageProvider(coverUrl);
-  final aspectRatio = await _aspectRatioOf(cover);
-  if (aspectRatio == null || !context.mounted) return false;
-
+  if (coverUrl == null || !context.mounted) return sendLink();
   final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
-  final bytes = await captureCardPng(
+  await sharePicture(
     context,
     width: width,
-    pixelRatio: 3.0,
-    child: CollectionShareImageCard(
-      width: width,
-      collection: collection,
-      cover: cover,
-      coverAspectRatio: aspectRatio,
-    ),
-  );
-  if (bytes == null) return false;
-  final directory = await getTemporaryDirectory();
-  final file = File(
-    '${directory.path}/chessever-collection-${collection.id}.png',
-  );
-  await file.writeAsBytes(bytes);
-  if (!context.mounted) return false;
-
-  await showShareImagePreview(
-    context,
-    imageBytes: bytes,
-    onShareImage: () => shareFilesWithText(
-      [XFile(file.path, mimeType: 'image/png')],
-      text: url,
-      subject: collection.title,
-      sharePositionOrigin: sharePreviewOrigin(),
-      telemetryObject: 'collection',
-    ),
-    onShareLink: () async {
-      final result = await Share.share(
-        url,
-        subject: collection.title,
-        sharePositionOrigin: sharePreviewOrigin(),
-      );
-      logContentShared(
-        object: 'collection',
-        method: 'system_sheet',
-        contentKind: 'link',
-        status: result.status,
-      );
+    card: (_) async {
+      final cover = CachedNetworkImageProvider(coverUrl);
+      final aspectRatio = await _aspectRatioOf(cover);
+      return aspectRatio == null
+          ? null
+          : CollectionShareImageCard(
+              width: width,
+              collection: collection,
+              cover: cover,
+              coverAspectRatio: aspectRatio,
+            );
     },
+    fileName: 'chessever-collection-${collection.id}.png',
+    subject: collection.title,
+    url: url,
+    telemetryObject: 'collection',
+    failure: 'Could not share the collection',
+    // The cover would not load: the link says it too.
+    without: sendLink,
   );
-  return true;
 }
 
 /// Width over height of [image], decoding it into the cache on the way. Null

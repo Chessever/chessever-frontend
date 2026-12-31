@@ -3,7 +3,6 @@ import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
-import 'dart:io' as io;
 import 'dart:math' as math;
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/player_backfill_provider.dart';
@@ -82,8 +81,6 @@ import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_poster.dart';
 import 'package:chessever2/widgets/player_name_share_target.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:motor/motor.dart';
 
 final selectedPlayerProvider = StateProvider<PlayerStandingModel?>(
@@ -2134,79 +2131,18 @@ class _ScoreCardPage extends HookConsumerWidget {
     required String? subject,
     required String? shareUrl,
     required Widget Function(ImageProvider? photo) picture,
-  }) async {
-    try {
-      final photo = await loadSharePhoto(context, photoFuture);
-      if (!context.mounted) return;
-
-      // Render the card from the real (but off-screen) widget tree rather than
-      // ScreenshotController.captureFromLongWidget. That helper builds a detached
-      // pipeline and does a single synchronous paint flush; any async image
-      // (network photo, country flags, bundle icons) that settles mid-capture
-      // dirties a repaint boundary with no layer and throws
-      // 'node._layerHandle.layer != null'. A boundary mounted in the live tree is
-      // driven by the engine's frame loop, so every image loads and paints before
-      // we snapshot. Height stays intrinsic (no row dropped on long event runs).
-      final imageBytes = await captureCardPng(
-        context,
-        width: width,
-        pixelRatio: 3.0,
-        child: picture(photo),
-      );
-      if (imageBytes == null) {
-        throw StateError('Share card render produced no image');
-      }
-      if (!context.mounted) return;
-
-      final tempDir = await getTemporaryDirectory();
-      final file = io.File('${tempDir.path}/chessever_player_profile.png');
-      await file.writeAsBytes(imageBytes);
-      if (!context.mounted) return;
-
-      // shareUrl already encodes /player/<fideId> when a FIDE id is available
-      // (built via buildEventShareUrl). Opening it pushes the event then this
-      // player's scorecard in-app, and renders the player OG card on the web.
-      final playerShareUrl = shareUrl;
-      final title = subject?.trim().isNotEmpty == true ? subject! : 'ChessEver';
-
-      await showShareImagePreview(
-        context,
-        imageBytes: imageBytes,
-        onShareImage: () async {
-          await shareFilesWithText(
-            [XFile(file.path, mimeType: 'image/png')],
-            text: playerShareUrl,
-            subject: title,
-            sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: 'scorecard',
-          );
-        },
-        onShareLink: playerShareUrl == null || playerShareUrl.isEmpty
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  playerShareUrl,
-                  subject: title,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: 'scorecard',
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
-      );
-    } catch (error) {
-      debugPrint('Failed to share player profile: $error');
-      if (!context.mounted) return;
-      showAppSnack(
-        context,
-        'Failed to share player profile',
-        tone: AppSnackTone.danger,
-      );
-    }
-  }
+  }) => sharePicture(
+    context,
+    width: width,
+    card: (context) async => picture(await loadSharePhoto(context, photoFuture)),
+    fileName: 'chessever_player_profile.png',
+    subject: subject?.trim().isNotEmpty == true ? subject! : 'ChessEver',
+    // Encodes /player/<fideId> when a FIDE id is available: it opens the event
+    // and then this player's scorecard, and renders the player card on the web.
+    url: shareUrl,
+    telemetryObject: 'scorecard',
+    failure: 'Failed to share player profile',
+  );
 
   void _navigateToPlayerProfile(
     BuildContext context,

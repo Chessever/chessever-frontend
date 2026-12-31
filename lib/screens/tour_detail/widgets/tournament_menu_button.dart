@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/event_mute_provider.dart';
@@ -37,7 +36,6 @@ import 'package:chessever2/screens/tour_detail/widgets/event_bar_lead.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 String _eventFallbackId(AboutTourModel about) {
@@ -501,56 +499,21 @@ class TournamentMenuButton extends ConsumerWidget {
       final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
       final card = await draw(width);
       if (card == null || !context.mounted) return;
-      final imageBytes = await captureCardPng(
+      final safeName = _safeFileName(eventName);
+      await sharePicture(
         context,
         width: width,
         pixelRatio: pixelRatio,
-        child: card,
-      );
-      if (imageBytes == null) {
-        throw StateError('The $what share render produced no image');
-      }
-      if (!context.mounted) return;
-
-      final tempDir = await getTemporaryDirectory();
-      final safeName = _safeFileName(eventName);
-      final file = File(
-        '${tempDir.path}/${safeName.isEmpty ? 'chessever-event' : safeName}'
-        '-${what.replaceAll(' ', '-')}.png',
-      );
-      await file.writeAsBytes(imageBytes);
-      if (!context.mounted) return;
-
-      final subject = eventName.trim().isNotEmpty
-          ? '$eventName $what'
-          : 'ChessEver $what';
-      await showShareImagePreview(
-        context,
-        imageBytes: imageBytes,
-        onShareImage: () async {
-          await shareFilesWithText(
-            [XFile(file.path, mimeType: 'image/png')],
-            text: shareUrl,
-            subject: subject,
-            sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: telemetryObject,
-          );
-        },
-        onShareLink: shareUrl == null
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  shareUrl,
-                  subject: subject,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: telemetryObject,
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
+        card: (_) async => card,
+        fileName:
+            '${safeName.isEmpty ? 'chessever-event' : safeName}'
+            '-${what.replaceAll(' ', '-')}.png',
+        subject: eventName.trim().isNotEmpty
+            ? '$eventName $what'
+            : 'ChessEver $what',
+        url: shareUrl,
+        telemetryObject: telemetryObject,
+        failure: failure,
       );
     } catch (e) {
       debugPrint('Failed to share $what: $e');
