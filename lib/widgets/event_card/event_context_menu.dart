@@ -531,12 +531,14 @@ Future<void> _shareEvent({
   // Resolve the primary tour so the share link mirrors the Lichess shape
   // `<tour.slug>/<tour.id>`. This keeps the path tail an 8-char Lichess
   // short id (e.g. `QXavbhIZ`) instead of repeating the slug. Fall back to
-  // the group_broadcast id if the lookup fails, so sharing never blocks.
+  // the group_broadcast id if the lookup fails or takes too long, so sharing
+  // never blocks.
   ({String id, String slug})? tour;
   try {
     tour = await ref
         .read(groupBroadcastRepositoryProvider)
-        .getPrimaryTourSlugAndId(model.id);
+        .getPrimaryTourSlugAndId(model.id)
+        .timeout(const Duration(seconds: 3));
   } catch (_) {
     tour = null;
   }
