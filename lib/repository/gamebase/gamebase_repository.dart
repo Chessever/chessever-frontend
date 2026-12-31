@@ -106,6 +106,11 @@ typedef GamebaseTobyReply = ({
   Duration? retryAfter,
 });
 
+final _uuid = RegExp(
+  r'^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$',
+  caseSensitive: false,
+);
+
 class GamebaseRepository {
   final Dio _dio;
   final GamebaseConnection _connection;
@@ -687,6 +692,9 @@ class GamebaseRepository {
     if (GamebaseLocalGames.isLocalId(id)) {
       return GamebaseLocalGames.gameResolver?.call(id);
     }
+    // The archive's ids are UUIDs and it refuses any other. A broadcast game
+    // that has no move yet asked here and made its board wait for the refusal.
+    if (!_uuid.hasMatch(id)) return null;
     if (kDebugMode) {
       debugPrint('[GamebaseRepository] getGameWithPgn called with id: $id');
     }

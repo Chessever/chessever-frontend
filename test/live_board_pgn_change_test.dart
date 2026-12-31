@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
@@ -20,11 +21,14 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/services/linked_game_board.dart';
+import 'package:chessever2/services/pip_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -362,6 +366,46 @@ void main() {
       c.dispose();
     },
   );
+
+  // Last: it leaves a reader signed in.
+  test('the floating board asks for its game without the reader\'s login, which '
+      'ends after an hour with nothing to renew it', () async {
+    await Supabase.instance.client.auth.recoverSession(
+      jsonEncode(
+        Session(
+          accessToken: 'login-of-an-hour',
+          tokenType: 'bearer',
+          expiresIn: 3600,
+          user: const User(
+            id: 'reader',
+            appMetadata: {},
+            userMetadata: {},
+            aud: 'authenticated',
+            createdAt: '2026-01-01T00:00:00Z',
+          ),
+        ).toJson(),
+      ),
+    );
+    dotenv.testLoad(
+      fileInput: 'SUPABASE_URL=https://live\nSUPABASE_ANON_KEY=guest',
+    );
+    final sent = <Object?>[];
+    const channel = MethodChannel('com.chessever/pip');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      sent.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await PipService.instance.setActiveGame({'gameId': 'live'});
+    await PipService.instance.updatePosition({'gameId': 'live'});
+
+    expect(sent, hasLength(2));
+    expect('$sent', contains('supabaseAnonKey: guest'));
+    expect('$sent', isNot(contains('login-of-an-hour')));
+  });
 }
 
 Games _rawGame({
