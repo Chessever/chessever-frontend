@@ -214,6 +214,24 @@ void main() {
       calendarEvents = (_) => const [];
     });
 
+    test('a search of common words only asks for each of them', () async {
+      Future<String?> asked(String query) async {
+        broadcastCalls.clear();
+        await GroupBroadcastRepository().searchGroupBroadcastsFromSupabase(
+          query,
+        );
+        return [
+          for (final call in broadcastCalls)
+            ?call.queryParameters['search_fts'],
+        ].firstOrNull;
+      }
+
+      expect(await asked('chess festival'), 'fts.chess:* & festival:*');
+      expect(await asked('Мемориал Таля'), 'fts.мемориал:* & таля:*');
+      expect(await asked('hastings festival'), 'fts.hastings:*');
+      expect(await asked('!!!'), isNull);
+    });
+
     test('matches countries, diacritics and cities without false hits', () {
       expect(eventLocationSearchPatterns('india'), hasLength(1));
       expect(matchesEventLocation('Bhilwara, India', 'india'), isTrue);

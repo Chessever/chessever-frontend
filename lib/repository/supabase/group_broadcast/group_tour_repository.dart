@@ -764,8 +764,10 @@ class GroupBroadcastRepository extends BaseRepository {
       // Use full-text search with search_fts column (GIN indexed) for performance.
       // Prefer AND of prefix tokens; fall back to OR when AND is too sparse so
       // multi-word queries (dates, extra descriptors) do not hide the event.
-      final tokens = _extractSearchTokens(trimmedQuery);
-      final searchTerms = tokens.isNotEmpty ? tokens : [trimmedQuery];
+      final telling = _extractSearchTokens(trimmedQuery);
+      final searchTerms = telling.isNotEmpty
+          ? telling
+          : _everyWord(trimmedQuery);
       final ftsAndQuery = searchTerms.map((t) => '$t:*').join(' & ');
       final ftsOrQuery = searchTerms.map((t) => '$t:*').join(' | ');
       final locationPatterns = eventLocationSearchPatterns(trimmedQuery);
@@ -819,7 +821,10 @@ class GroupBroadcastRepository extends BaseRepository {
       }
 
       final (_, locationMatches) =
-          await (runFts(ftsAndQuery), runLocationSearch()).wait;
+          await (
+            searchTerms.isEmpty ? Future<void>.value() : runFts(ftsAndQuery),
+            runLocationSearch(),
+          ).wait;
       for (final broadcast in locationMatches) {
         final existing = resultsById[broadcast.id];
         if (existing == null ||
@@ -828,7 +833,7 @@ class GroupBroadcastRepository extends BaseRepository {
         }
       }
       if (resultsById.length < 20 &&
-          searchTerms.length > 1 &&
+          telling.length > 1 &&
           ftsOrQuery != ftsAndQuery) {
         await runFts(ftsOrQuery);
       }
@@ -1081,6 +1086,16 @@ class GroupBroadcastRepository extends BaseRepository {
     'teams',
     'event',
   };
+
+  /// The words of a search that has only words half the events share, or none
+  /// in Latin letters. "chess festival" went to the server as one piece, which
+  /// it cannot read, and found 8 events of 191.
+  static List<String> _everyWord(String query) => query
+      .toLowerCase()
+      .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
+      .where((word) => word.isNotEmpty)
+      .toSet()
+      .toList();
 
   List<String> _extractSearchTokens(String query) {
     // Keep dots that sit INSIDE a token so domain-style names survive as one
