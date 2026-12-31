@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart'
     show storedFavoriteFor;
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
@@ -131,6 +132,10 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
   Set<StandingsStepRow> _mine = const {};
   Set<StandingsStepRow> _countrymen = const {};
 
+  /// The favorites or the country came after the table: the chips' row has
+  /// its height from the start, so that nothing moves down for them.
+  bool _holdsChips = false;
+
   @override
   void didUpdateWidget(StandingsStepsView oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -167,13 +172,16 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
   @override
   Widget build(BuildContext context) {
     final table = widget.table;
-    final country =
-        ref
-            .watch(countryDropdownProvider)
-            .valueOrNull
-            ?.countryCode
-            .toUpperCase() ??
-        '';
+    final land = ref.watch(countryDropdownProvider);
+    final country = land.valueOrNull?.countryCode.toUpperCase() ?? '';
+    _holdsChips =
+        _holdsChips ||
+        !land.hasValue && land.isLoading ||
+        ref.watch(
+          favoritePlayersProviderNew.select(
+            (players) => !players.hasValue && players.isLoading,
+          ),
+        );
     if (!identical(_readTable, table) ||
         !identical(_readFavorites, widget.favorites)) {
       _mine = favoriteStandingsRows(table, widget.favorites);
@@ -349,6 +357,7 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
                 countrymen: _countrymen.length,
                 selected: filter,
                 showTiebreak: whole && table.hasTiebreaks,
+                holds: _holdsChips,
                 onPick: () {
                   if (widget.controller.hasClients) widget.controller.jumpTo(0);
                 },
@@ -459,6 +468,7 @@ class _Chips extends ConsumerWidget {
     required this.countrymen,
     required this.selected,
     required this.showTiebreak,
+    required this.holds,
     required this.onPick,
   });
 
@@ -467,6 +477,9 @@ class _Chips extends ConsumerWidget {
   final int countrymen;
   final WatchFilter? selected;
   final bool showTiebreak;
+
+  /// Keeps the height of a row with chips, whether it has any or not.
+  final bool holds;
   final VoidCallback onPick;
 
   @override
@@ -475,8 +488,11 @@ class _Chips extends ConsumerWidget {
       if (favorites > 0) (WatchFilter.favorites, favorites),
       if (countrymen > 0) (WatchFilter.countrymen, countrymen),
     ];
-    if (chips.isEmpty && !showTiebreak) return SizedBox(height: 8.sp);
-    return Padding(
+    if (chips.isEmpty && !showTiebreak && !holds) {
+      return SizedBox(height: 8.sp);
+    }
+    return Container(
+      constraints: holds ? const BoxConstraints(minHeight: 44) : null,
       padding: EdgeInsets.fromLTRB(16.sp, 0, 14.sp, 0),
       child: Row(
         children: [
