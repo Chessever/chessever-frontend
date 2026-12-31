@@ -95,6 +95,19 @@ class _PlayerTourScreenState extends ConsumerState<PlayerTourScreen>
     final nextBucket = _standingsScrollBucket(query);
     if (nextBucket == _scrollBucket) return;
 
+    // A search starts among everybody, not only among the favorites or the
+    // countrymen the table is down to.
+    if (query.trim().isNotEmpty) {
+      final tourId = ref
+          .read(tourDetailScreenProvider)
+          .valueOrNull
+          ?.aboutTourModel
+          .id;
+      if (tourId != null) {
+        ref.read(standingsFilterProvider(tourId).notifier).state = null;
+      }
+    }
+
     _rememberScrollOffset();
     _scrollBucket = nextBucket;
     _restoreScrollOffset();
