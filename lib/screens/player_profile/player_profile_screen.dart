@@ -922,9 +922,16 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       card: (context) async {
         // A slow answer leaves its part out of the picture; none of them may
         // keep the reader waiting for it.
-        Future<T?> soon<T>(Future<T?> answer) => answer
-            .timeout(const Duration(seconds: 6), onTimeout: () => null)
-            .then<T?>((value) => value, onError: (_) => null);
+        Future<T?> soon<T>(Future<T?> answer) async {
+          try {
+            // Made nullable first: the time limit answers with null.
+            return await answer
+                .then<T?>((value) => value)
+                .timeout(const Duration(seconds: 6), onTimeout: () => null);
+          } catch (_) {
+            return null;
+          }
+        }
 
         final profile = soon(
           ref.read(playerProfileDataKeyProvider(playerKey).future),
