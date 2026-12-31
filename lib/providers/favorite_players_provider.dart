@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import '../services/watch_companion_service.dart';
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
@@ -129,6 +130,9 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
   Future<List<FavoritePlayer>> build() async {
     _alive = true;
     ref.onDispose(() => _alive = false);
+    // Followed on another phone meanwhile: Home went on saying "Follow
+    // players" until Favorites was opened or the app closed.
+    ref.listen(appResumedSignalProvider, (_, _) => unawaited(fetchChanges()));
     return await _loadFavorites();
   }
 
@@ -664,8 +668,9 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) return;
       final untouched = _metadataWrites.untouched();
+      final refreshes = _refreshes;
       final fresh = await _readFromSupabase(userId);
-      if (!_alive || !untouched()) return;
+      if (!_alive || !untouched() || refreshes != _refreshes) return;
       if (_supabase.auth.currentUser?.id != userId) return;
       unawaited(_cachePlayers(fresh));
       if (_hasDifferentPlayers(state.valueOrNull ?? const [], fresh)) {

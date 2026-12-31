@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:chessever2/utils/confirmed_saved_row_edit.dart';
 import '../services/watch_companion_service.dart';
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/repository/favorites/favorite_metadata.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
@@ -48,6 +49,8 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
   Future<List<FavoriteEvent>> build() async {
     _alive = true;
     ref.onDispose(() => _alive = false);
+    // Starred or unstarred on another phone meanwhile.
+    ref.listen(appResumedSignalProvider, (_, _) => unawaited(fetchChanges()));
     return await _loadFavorites();
   }
 
@@ -615,6 +618,7 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
       if (userId == null) return;
       final untouched = _metadataWrites.untouched();
       final epoch = _confirmedEditEpoch;
+      final writes = _writes;
       final rows = await _supabase
           .from('user_favorite_events')
           .select()
@@ -622,7 +626,15 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
           .order('created_at', ascending: false);
       if (!_alive || !untouched() || _getCurrentUserId() != userId) return;
       if (_confirmedEdits > 0 || epoch != _confirmedEditEpoch) return;
+      if (writes != _writes) return;
       final events = [for (final row in rows) FavoriteEvent.fromSupabase(row)];
+      String mark(FavoriteEvent event) => '${event.id} ${event.updatedAt}';
+      if (listEquals(
+        state.valueOrNull?.map(mark).toList(),
+        events.map(mark).toList(),
+      )) {
+        return;
+      }
       state = AsyncValue.data(events);
       unawaited(_cacheEvents(events, userId));
     } catch (e) {
