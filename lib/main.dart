@@ -30,6 +30,7 @@ import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/config/test_network_isolation.dart';
+import 'package:chessever2/utils/share_anchor.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/release_console.dart';
 import 'package:chessever2/utils/run_app_once.dart';
@@ -349,6 +350,7 @@ Future<void> runChessEver(AppFlavor flavor) async {
       }
       _e2eStartupLog('binding initialized: ${widgetsBinding.runtimeType}');
       StartupTrace.mark('binding');
+      AnchoredSharePlatform.install();
 
       // Warm the small reviewed Memorial index only after first paint. Its JSON
       // parse runs in a worker isolate and never enters the normal network
