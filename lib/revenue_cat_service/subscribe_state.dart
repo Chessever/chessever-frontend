@@ -141,6 +141,9 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   Timer? _periodicSyncTimer;
   Timer? _expirationTimer;
 
+  /// The end date that was already past and has been asked about.
+  DateTime? _syncedPastEnd;
+
   /// In-flight offerings fetch, so concurrent callers share one request.
   Future<void>? _productsFetch;
 
@@ -485,8 +488,12 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     final now = DateTime.now();
     final timeUntilExpiration = expirationDate.difference(now);
 
-    // If already expired, sync immediately
+    // If already expired, sync immediately, but once per end date: a phone
+    // whose clock runs ahead hears "still Premium" each time, and asked again
+    // at once, without end. The periodic sync goes on asking.
     if (timeUntilExpiration.isNegative) {
+      if (_syncedPastEnd == expirationDate) return;
+      _syncedPastEnd = expirationDate;
       debugPrint('⚠️ Subscription already expired, syncing now');
       syncAndRefresh();
       return;

@@ -323,6 +323,27 @@ void main() {
     });
   });
 
+  test('Premium whose end the phone\'s fast clock has passed is asked about '
+      'once, not without end', () {
+    fakeAsync((async) {
+      var asked = 0;
+      final app = launch(
+        cache: MemoryPremiumCache({}),
+        backend: () async {
+          asked++;
+          return BackendEntitlementSnapshot(
+            isActive: true,
+            expiresAt: now.subtract(const Duration(hours: 2)),
+          );
+        },
+      );
+      app.container.read(subscriptionProvider);
+      async.elapse(const Duration(minutes: 5));
+      expect(app.container.read(subscriptionProvider).isSubscribed, isTrue);
+      expect(asked, lessThan(6));
+    });
+  });
+
   test('no answer at all is not a "no"', () async {
     BackendEntitlementSnapshot? answer;
     final app = launch(
