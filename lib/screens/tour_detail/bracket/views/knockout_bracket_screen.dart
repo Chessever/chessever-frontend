@@ -5,6 +5,7 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_screen.dart';
+import 'package:chessever2/screens/tour_detail/about/results_cover.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever2/screens/tour_detail/bracket/providers/bracket_share_provider.dart';
 import 'package:chessever2/screens/tour_detail/bracket/providers/knockout_bracket_provider.dart';
@@ -78,6 +79,10 @@ class _KnockoutBracketScreenState extends ConsumerState<KnockoutBracketScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    return CoveredResults(child: _content(context));
+  }
+
+  Widget _content(BuildContext context) {
     final state = ref.watch(knockoutBracketProvider);
     final bracket = state.valueOrNull;
 

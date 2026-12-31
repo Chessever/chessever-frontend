@@ -1044,7 +1044,14 @@ class ChessBoardScreenNotifierNew
       // Audit Optimization: Fast-path incremental move application.
       // If we have a single new move (UCI) and its resulting FEN matches
       // the server's new FEN, we can just append it instead of reparsing the whole PGN.
-      if (liveFen != null && liveUci != null) {
+      //
+      // Not before the game is parsed: the board shows the live position by
+      // then, but its move list is still empty, and appending to it left a
+      // game of one move that the parse then took as done.
+      if (liveFen != null &&
+          liveUci != null &&
+          !currentState.isLoadingMoves &&
+          currentState.startingPosition != null) {
         try {
           // Reuse currentState.position directly in O(1) when available,
           // falling back to replaying allMoves only if position is null.
@@ -2010,61 +2017,6 @@ class ChessBoardScreenNotifierNew
       if (isNavigatingToLastMove && currentState.hasUnseenMoves) {
         _updateLastSeenMoveCount(currentState.moveSans.length);
       }
-
-      _cancelEvaluation = false;
-      _updateEvaluation(force: true);
-    } finally {
-      _isProcessingMove = false;
-    }
-  }
-
-  Future<void> normalModeGoToMove(int moveIndex) async {
-    if (_isProcessingMove) return;
-    _isProcessingMove = true;
-
-    final currentState = state.value;
-    try {
-      if (currentState == null || currentState.isLoadingMoves) {
-        return;
-      }
-      if (moveIndex < -1 || moveIndex >= currentState.allMoves.length) {
-        return;
-      }
-
-      _cancelEvaluation = true;
-      await StockfishSingleton().cancelEvaluationsForOwner(_stockfishOwnerId);
-      _clearActiveEvalState();
-
-      Position newPosition = currentState.startingPosition!;
-      Move? newLastMove;
-
-      for (int i = 0; i <= moveIndex; i++) {
-        newLastMove = currentState.allMoves[i];
-        newPosition = newPosition.play(currentState.allMoves[i]);
-      }
-
-      state = AsyncValue.data(
-        currentState.copyWith(
-          position: newPosition,
-          lastMove: newLastMove,
-          currentMoveIndex: moveIndex,
-          evaluation: null, // Reset evaluation for new position
-          mate: null,
-          isEvaluating: true, // Show loading indicator while evaluating
-          analysisState: currentState.analysisState.copyWith(
-            suggestionLines: const [],
-          ),
-          principalVariations: const [],
-          principalVariationsBaseFen: null,
-          selectedVariantIndex: null,
-          variantMovePointer: const [],
-          variantBaseFen: null,
-          variantBaseMovePointer: null,
-          variantBaseLastMove: null,
-          variantBaseMoveIndex: null,
-          shapes: const ISet.empty(),
-        ),
-      );
 
       _cancelEvaluation = false;
       _updateEvaluation(force: true);

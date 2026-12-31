@@ -337,13 +337,13 @@ class _Settings implements AppDatabase {
   int reads = 0;
 
   @override
-  Future<List<String>> getAllKeys() async {
+  Future<List<String>> trueKeys(String prefix) async {
     reads++;
-    return [...saved.keys, 'theme'];
+    return [
+      for (final MapEntry(:key, :value) in saved.entries)
+        if (value && key.startsWith(prefix)) key,
+    ];
   }
-
-  @override
-  Future<bool?> getBool(String key) async => saved[key];
 
   @override
   Future<void> setBool(String key, bool value) async => saved[key] = value;
@@ -621,14 +621,88 @@ void main() {
         WatchFilter.countrymen: 3,
         WatchFilter.upsets: 1,
       });
-      // No Spoilers: a count of upsets would tell results.
-      expect(chips(hidesResults: true).keys, [
-        WatchFilter.favorites,
-        WatchFilter.onFire,
-      ]);
+      // No Spoilers: upsets, form and a lost shield would tell results, and a
+      // filter picked before goes with them.
+      expect(chips(hidesResults: true).keys, [WatchFilter.favorites]);
       // One big round is enough, many small ones are not.
       expect(offersWhatToWatch(const [3, 12, 1]), isTrue);
       expect(offersWhatToWatch(const [11, 11, 11]), isFalse);
+    });
+
+    test('No Spoilers covers pages of results until they are asked for', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(
+            _Settings({'event_no_spoilers_a': true}),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      bool? covered(String ids) =>
+          container.read(eventResultsCoveredProvider(ids));
+      container
+        ..listen(eventResultsCoveredProvider('a'), (_, _) {})
+        ..listen(eventResultsCoveredProvider('a,b'), (_, _) {})
+        ..listen(eventResultsCoveredProvider('b'), (_, _) {});
+      // Neither the results nor the cover flash while the choice is read.
+      expect(covered('b'), isNull);
+      await pumpEventQueue();
+      expect(covered('b'), isFalse);
+      expect(covered('a'), isTrue);
+      expect(covered('a,b'), isTrue);
+
+      container.read(eventResultsShownProvider.notifier).state = {'a'};
+      expect(covered('a,b'), isFalse);
+      // Turned on again, it hides them again.
+      await container.read(eventNoSpoilersProvider('a').notifier).setEnabled(true);
+      expect(covered('a'), isTrue);
+    });
+
+    test('No Spoilers reaches the stages that are tours of their own', () async {
+      final detail = _event();
+      final container = ProviderContainer(
+        overrides: [
+          combinedCategorySelectedProvider.overrideWithValue(false),
+          tourDetailScreenProviderOverride(
+            TourDetailViewModel(
+              aboutTourModel: detail.aboutTourModel,
+              liveTourIds: const [],
+              tours: [
+                ...detail.tours,
+                TourModel(
+                  tour: Tour.virtual(
+                    id: 'semis',
+                    name: 'Semifinals',
+                    slug: 'semis',
+                    dates: const [],
+                    players: const [],
+                  ),
+                  roundStatus: RoundStatus.ongoing,
+                ),
+              ],
+            ),
+          ),
+          gamesAppBarTourIdProvider.overrideWith((ref) => null),
+          appDatabaseProvider.overrideWithValue(AppDatabase.instance),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(eventSpoilerTourIdsProvider, (_, _) {});
+      container.read(gamesAppBarProvider.notifier).state = const AsyncData(
+        GamesAppBarViewModel(
+          gamesAppBarModels: [
+            GamesAppBarModel(
+              id: '$kKnockoutStagePrefix-semis',
+              name: 'Semifinals',
+              startsAt: null,
+              roundStatus: RoundStatus.ongoing,
+            ),
+          ],
+          selectedId: '$kKnockoutStagePrefix-semis',
+        ),
+      );
+      await container.pump();
+      expect(container.read(eventSpoilerTourIdsProvider), ['tour-1', 'semis']);
     });
 
     test('a filter runs over every round and gives the reader back', () {

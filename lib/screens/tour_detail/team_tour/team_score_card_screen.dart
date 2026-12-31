@@ -6,7 +6,11 @@ import 'package:chessever2/screens/standings/team_avg_elo.dart';
 import 'package:chessever2/screens/standings/team_standing_model.dart';
 import 'package:chessever2/screens/standings/team_standings_builder.dart';
 import 'package:chessever2/screens/standings/utils/player_event_share_utils.dart';
+import 'package:chessever2/screens/tour_detail/about/results_cover.dart';
 import 'package:chessever2/screens/tour_detail/combined/standings_category_scope.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart'
+    show PlayerCard;
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/widgets/team_event_share_image_card.dart';
@@ -76,6 +80,7 @@ class TeamScoreCardScreen extends ConsumerWidget {
         ref,
         team: team,
         matches: matches,
+        tourId: about?.id ?? '',
         eventName: eventName,
         shareUrl: shareUrl,
         horizontalPadding: horizontalPadding,
@@ -88,10 +93,22 @@ class TeamScoreCardScreen extends ConsumerWidget {
     WidgetRef ref, {
     required TeamStandingModel team,
     required List<TeamMatch> matches,
+    required String tourId,
     required String? eventName,
     required String? shareUrl,
     required double horizontalPadding,
   }) {
+    // No Spoilers, as on the event's own pages.
+    final covered = ref.watch(eventResultsCoveredProvider(tourId));
+    final hides = covered != false && matches.isNotEmpty;
+    final name = Text(
+      team.teamName,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: AppTypography.textMdBold.copyWith(
+        color: context.colors.textPrimary,
+      ),
+    );
     return Scaffold(
       backgroundColor: context.colors.background,
       body: SafeArea(
@@ -116,7 +133,7 @@ class TeamScoreCardScreen extends ConsumerWidget {
                     ),
                     onPressed: () => Navigator.of(context).pop(),
                   ),
-                  title: PlayerNameShareTarget(
+                  title: hides ? name : PlayerNameShareTarget(
                     playerName: team.teamName,
                     onShare: () => _shareTeamScorecard(
                       context: context,
@@ -128,14 +145,7 @@ class TeamScoreCardScreen extends ConsumerWidget {
                     ),
                     coachmarkMessage:
                         'Tap the team’s name to share this performance.',
-                    child: Text(
-                      team.teamName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTypography.textMdBold.copyWith(
-                        color: context.colors.textPrimary,
-                      ),
-                    ),
+                    child: name,
                   ),
                   actions: [
                     // Average roster Elo for the event's time control
@@ -146,6 +156,28 @@ class TeamScoreCardScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (hides)
+                  SliverFillRemaining(
+                    child: covered == null
+                        ? null
+                        : PlayerResultsCover(
+                            tourIds: [tourId],
+                            title: eventName ?? '',
+                            players: [
+                              for (final player in team.players)
+                                PlayerCard(
+                                  name: player.name,
+                                  federation: player.countryCode,
+                                  title: player.title ?? '',
+                                  rating: player.score,
+                                  countryCode: player.countryCode,
+                                  team: team.teamName,
+                                  fideId: player.fideId,
+                                ),
+                            ],
+                          ),
+                  )
+                else ...[
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: EdgeInsets.symmetric(
@@ -234,6 +266,7 @@ class TeamScoreCardScreen extends ConsumerWidget {
                     height: 24.h + MediaQuery.of(context).padding.bottom,
                   ),
                 ),
+                ],
               ],
             ),
           ),

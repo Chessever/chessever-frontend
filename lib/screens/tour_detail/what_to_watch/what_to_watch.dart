@@ -4,7 +4,20 @@
 
 /// The ways to narrow an event to the boards worth opening, in the order their
 /// chips stand.
-enum WatchFilter { favorites, countrymen, onFire, unbeaten, upsets }
+enum WatchFilter {
+  favorites,
+  countrymen,
+  onFire,
+  unbeaten,
+  upsets;
+
+  /// Made of the event's results: No Spoilers takes it away, and the flame and
+  /// the shield with it. A shield gone after a loss tells the loss.
+  bool get tellsResults => switch (this) {
+    favorites || countrymen => false,
+    onFire || unbeaten || upsets => true,
+  };
+}
 
 /// A round with fewer boards than this is read at a glance. An event of such
 /// rounds alone has no filters.

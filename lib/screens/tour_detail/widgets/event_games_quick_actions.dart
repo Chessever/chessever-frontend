@@ -11,6 +11,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_ba
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_grouped_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_list_presentation_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_stage_round_resolver.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/match_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expansion_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -376,18 +377,38 @@ void toggleEventGamesSections(EventProviderReader read) {
   }
 }
 
-/// The categories No Spoilers acts on: the one in view, or every one Combined
-/// lists.
-List<String> _spoilerTourIds(EventProviderReader read) =>
-    read(combinedCategorySelectedProvider)
-    ? read(combinedCategoriesProvider).tourIds
-    : [?read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id];
+/// The tours No Spoilers acts on: every category Combined lists, or the one in
+/// view with the stages of its knockout that are tours of their own and share
+/// its Games list.
+final eventSpoilerTourIdsProvider = Provider.autoDispose<List<String>>((ref) {
+  if (ref.watch(combinedCategorySelectedProvider)) {
+    return ref.watch(combinedCategoriesProvider).tourIds;
+  }
+  final (id, known) = ref.watch(
+    tourDetailScreenProvider.select(
+      (state) => (
+        state.valueOrNull?.aboutTourModel.id,
+        state.valueOrNull?.tours,
+      ),
+    ),
+  );
+  if (id == null || id.isEmpty) return const [];
+  return [
+    ...representedTournamentIdsForDisplayRounds(
+      rounds:
+          ref.watch(gamesAppBarProvider).valueOrNull?.gamesAppBarModels ??
+          const [],
+      selectedTourId: id,
+      knownTourIds: [for (final tour in known ?? const []) tour.tour.id],
+    ),
+  ];
+});
 
-/// Whether the event's Games list hides its results: in Combined, only while
-/// every category does.
+/// Whether the event's Games list hides its results: only while every tour of
+/// the list does.
 final eventGamesNoSpoilersProvider = Provider.autoDispose<bool>((ref) {
   final states = [
-    for (final tourId in _spoilerTourIds(ref.watch))
+    for (final tourId in ref.watch(eventSpoilerTourIdsProvider))
       ref.watch(eventNoSpoilersProvider(tourId)),
   ];
   return states.isNotEmpty && states.every((state) => state.enabled);
@@ -396,7 +417,7 @@ final eventGamesNoSpoilersProvider = Provider.autoDispose<bool>((ref) {
 /// Hides the results of the event's Games list, or shows them again. Answers
 /// whether they are hidden now.
 bool toggleEventGamesNoSpoilers(EventProviderReader read) {
-  final tourIds = _spoilerTourIds(read);
+  final tourIds = read(eventSpoilerTourIdsProvider);
   final hide = !read(eventGamesNoSpoilersProvider);
   for (final tourId in tourIds) {
     unawaited(read(eventNoSpoilersProvider(tourId).notifier).setEnabled(hide));

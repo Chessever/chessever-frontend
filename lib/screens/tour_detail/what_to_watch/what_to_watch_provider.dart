@@ -492,16 +492,6 @@ final whatToWatchRoundsProvider = Provider.autoDispose<WatchedRounds?>((ref) {
 bool offersWhatToWatch(Iterable<int> boards) =>
     boards.any((count) => count >= whatToWatchMinimumBoards);
 
-/// Whether this event hides its results (No Spoilers): counting its upsets
-/// would tell them.
-final _hidesResultsProvider = Provider.autoDispose.family<bool, String>(
-  (ref, tourId) => ref.watch(
-    eventNoSpoilersProvider(
-      tourId,
-    ).select((state) => state.isLoading || state.enabled),
-  ),
-);
-
 /// The filter in force: the picked one, with its games in all rounds.
 @immutable
 class WatchedFilter {
@@ -542,8 +532,8 @@ final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
     ),
   );
   if (filter == null ||
-      (filter == WatchFilter.upsets &&
-          ref.watch(_hidesResultsProvider(tourId)))) {
+      (filter.tellsResults &&
+          ref.watch(eventHidesResultsProvider(tourId)))) {
     return null;
   }
   return WatchedFilter(filter: filter, tourId: tourId, gameIds: gameIds);
@@ -634,7 +624,7 @@ final whatToWatchChipsProvider = Provider.autoDispose<List<WatchChip>>((ref) {
       selected: ref.watch(
         whatToWatchProvider(tourId).select((watch) => watch.selected),
       ),
-      hidesResults: ref.watch(_hidesResultsProvider(tourId)),
+      hidesResults: ref.watch(eventHidesResultsProvider(tourId)),
     ),
   );
 });
@@ -689,7 +679,7 @@ List<WatchChip> watchChipsOf(
       !(filter == WatchFilter.countrymen && count * 2 > counts.total);
   return [
     for (final filter in WatchFilter.values)
-      if (!(hidesResults && filter == WatchFilter.upsets))
+      if (!(hidesResults && filter.tellsResults))
         if ((filter: filter, count: counts.byFilter[filter] ?? 0)
             case final chip
             when filter == selected || isOffered(filter, chip.count))
@@ -709,7 +699,9 @@ PlayerForm? watchOpenBoardForm(
   required bool lost,
 }) {
   final event = whatToWatchProvider(tourId);
-  if (!ref.exists(event)) return null;
+  if (!ref.exists(event) || ref.watch(eventHidesResultsProvider(tourId))) {
+    return null;
+  }
   return ref.watch(
     event.select(
       (watch) => PlayerForm.of(

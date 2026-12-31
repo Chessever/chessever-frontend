@@ -2298,7 +2298,6 @@ class DeepLinkService {
       if (superseded()) return true;
       if (!await mayOpen()) return superseded();
       if (superseded()) return true;
-      ref.read(shouldStreamProvider.notifier).state = false;
 
       final navigator = navigatorKey.currentState;
       final boardPage = debugBoardPageBuilder;
@@ -2343,6 +2342,7 @@ class DeepLinkService {
         final board = preserveCurrentRoute
             ? navigator.push(route)
             : navigator.pushAndRemoveUntil(route, (route) => route.isFirst);
+        _pauseLiveCardsUnder(route, ref);
         final release = releaseSection;
         releaseSection = null;
         if (release != null) unawaited(board.whenComplete(release));
@@ -2381,6 +2381,13 @@ class DeepLinkService {
       releaseSection?.call();
     }
   }
+
+  /// The board covers the live cards, as one opened from a card does.
+  void _pauseLiveCardsUnder(TransitionRoute<dynamic> board, WidgetRef ref) =>
+      ref
+          .read(liveStreamHoldsProvider.notifier)
+          .hold(streams: false)
+          .until(board);
 
   /// Resolve a TWIC/gamebase archive game by its gamebase uuid and open it
   /// on the board. Archive games have no round/tournament context in the
@@ -2425,7 +2432,6 @@ class DeepLinkService {
 
     ref.read(chessboardViewFromProviderNew.notifier).state =
         ChessboardView.forYou;
-    ref.read(shouldStreamProvider.notifier).state = false;
 
     _addBreadcrumb('navigating to gamebase game', data: {'gameId': gameId});
     unawaited(
@@ -2464,16 +2470,16 @@ class DeepLinkService {
         showClock: false,
       ),
     );
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return;
     // In-app references open above the screen that asked, like the
     // Supabase-game path does; shared links still reset to the root.
     if (preserveCurrentRoute) {
-      navigatorKey.currentState?.push(route);
+      navigator.push(route);
     } else {
-      navigatorKey.currentState?.pushAndRemoveUntil(
-        route,
-        (route) => route.isFirst,
-      );
+      navigator.pushAndRemoveUntil(route, (route) => route.isFirst);
     }
+    _pauseLiveCardsUnder(route, ref);
   }
 
   Future<bool> _waitForAuthenticatedSession(WidgetRef ref) async {

@@ -532,7 +532,7 @@ class EventPageFrame extends StatelessWidget {
     super.key,
     required this.title,
     required this.words,
-    required this.onDetails,
+    this.onDetails,
     required this.ground,
     this.caption,
     this.action,
@@ -543,7 +543,7 @@ class EventPageFrame extends StatelessWidget {
 
   final String title;
   final (String, String) words;
-  final VoidCallback onDetails;
+  final VoidCallback? onDetails;
   final Widget ground;
 
   /// "During round 7", the round in the page's stronger ink.
@@ -586,7 +586,8 @@ class EventPageFrame extends StatelessWidget {
                     ),
                   ),
                 ),
-                _Link('Details', onDetails),
+                if (onDetails case final onDetails?)
+                  _Link('Details', onDetails),
               ],
             ),
           ),

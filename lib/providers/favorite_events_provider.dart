@@ -669,11 +669,11 @@ class FavoriteEventsNotifier extends AsyncNotifier<List<FavoriteEvent>> {
     }
   }
 
-  /// Clear cache (useful on sign out)
-  Future<void> clearCache() async {
+  /// Clears what the phone keeps for [userId], the account that is left: by
+  /// now the session is already gone, or somebody else's.
+  Future<void> clearCache(String? userId) async {
     try {
       final db = AppDatabase.instance;
-      final userId = _getCurrentUserId();
       await db.removeCache(key: _cacheKey, userId: userId);
       debugPrint('[FavoriteEvents] Cleared cache');
     } catch (e) {

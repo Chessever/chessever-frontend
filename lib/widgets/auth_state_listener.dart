@@ -220,8 +220,14 @@ class AuthStateListener extends ConsumerWidget {
 
             // Clear cached favorites when switching accounts to avoid cross-user bleed
             if (userChanged) {
-              await ref.read(favoriteEventsProvider.notifier).clearCache();
-              await ref.read(favoritePlayersProviderNew.notifier).clearCache();
+              if (previousUserId != currentUserId) {
+                await ref
+                    .read(favoriteEventsProvider.notifier)
+                    .clearCache(previousUserId);
+                await ref
+                    .read(favoritePlayersProviderNew.notifier)
+                    .clearCache(previousUserId);
+              }
               ref.invalidate(favoriteEventsProvider);
               ref.invalidate(favoritePlayersProviderNew);
             }
@@ -336,9 +342,14 @@ class AuthStateListener extends ConsumerWidget {
           );
 
           // Clear favorite caches and state so the next user starts clean
-          await ref.read(favoriteEventsProvider.notifier).clearCache();
+          final leftUserId = previousState?.user?.id;
+          await ref
+              .read(favoriteEventsProvider.notifier)
+              .clearCache(leftUserId);
           if (!context.mounted) return;
-          await ref.read(favoritePlayersProviderNew.notifier).clearCache();
+          await ref
+              .read(favoritePlayersProviderNew.notifier)
+              .clearCache(leftUserId);
           if (!context.mounted) return;
           ref.invalidate(favoriteEventsProvider);
           ref.invalidate(favoritePlayersProviderNew);

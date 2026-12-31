@@ -22,16 +22,17 @@ import 'package:chessever2/screens/tour_detail/about/event_words.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_ground.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_story.dart';
 import 'package:chessever2/screens/tour_detail/about/race_ground.dart';
+import 'package:chessever2/screens/tour_detail/about/results_cover.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_schedule.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_star_reminder.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart'
     show combinedRoundsKey, combinedRoundsProvider;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
-import 'package:chessever2/screens/tour_detail/team_tour/team_player_nav.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:flutter/foundation.dart' show setEquals;
 import 'package:chessever2/utils/event_location.dart';
@@ -70,7 +71,6 @@ class _EventPageState extends ConsumerState<EventPage>
   bool _startedPlayAtWall = false;
   int? _day;
   int? _calendar;
-  bool _reveal = false;
 
   /// Cached outside AnimatedBuilder so scrubbing/playing does not regroup
   /// boards or scan favorites on every frame.
@@ -86,7 +86,6 @@ class _EventPageState extends ConsumerState<EventPage>
   EventBoards? _cachedBoards;
 
   EventPageData get _data => widget.data;
-  bool get _hidden => _data.hidden && !_reveal;
 
   int get _last =>
       _data.race?.last ??
@@ -99,9 +98,6 @@ class _EventPageState extends ConsumerState<EventPage>
   @override
   void didUpdateWidget(EventPage old) {
     super.didUpdateWidget(old);
-    if (widget.data.hidden && !old.data.hidden) {
-      _reveal = false;
-    }
     final was =
         old.data.race?.last ??
         old.data.knockout?.done ??
@@ -208,25 +204,8 @@ class _EventPageState extends ConsumerState<EventPage>
     _openCard(racer.card, racer.standing);
   }
 
-  void _openCard(PlayerCard card, [PlayerStandingModel? standing]) {
-    HapticFeedbackService.navigation();
-    openPlayerScoreCard(
-      context,
-      ref,
-      standing ??
-          PlayerStandingModel(
-            countryCode: card.countryCode,
-            title: card.title.isEmpty ? null : card.title,
-            name: card.name,
-            score: card.rating,
-            scoreChange: 0,
-            hasRatingDiff: false,
-            hasRating: card.rating > 0,
-            matchScore: null,
-            fideId: card.fideId,
-          ),
-    );
-  }
+  void _openCard(PlayerCard card, [PlayerStandingModel? standing]) =>
+      openEventPlayerCard(context, ref, card, standing);
 
   /// Before the start: the pairing if there is one, else the player.
   Future<void> _openComing(WallPlayer player) async {
@@ -306,8 +285,13 @@ class _EventPageState extends ConsumerState<EventPage>
     if (_data.moment == EventMoment.before) {
       return _before(context, clearCorner: clearCorner, day24: day24);
     }
-    if (_hidden) {
-      return _covered(context, clearCorner: clearCorner, day24: day24);
+    if (_data.hidden &&
+        !ref.watch(
+          eventResultsShownProvider.select(
+            (shown) => shown.contains(_data.tour?.id),
+          ),
+        )) {
+      return _covered(clearCorner: clearCorner);
     }
     final favorites =
         ref.watch(favoritePlayersProviderNew).valueOrNull ??
@@ -668,38 +652,36 @@ class _EventPageState extends ConsumerState<EventPage>
     ];
   }
 
-  Widget _wall([bool Function(PlayerCard)? isLoved]) {
+  void _everyone() => widget.onOpenTab(TournamentDetailScreenMode.standings);
+
+  List<WallPlayer> _wallPlayers([bool Function(PlayerCard)? isLoved]) {
     final loved = isLoved ?? watchFavorites(ref);
-    return EventWall(
-      onPlayer: (player) => unawaited(_openComing(player)),
-      onEveryone: () =>
-          widget.onOpenTab(TournamentDetailScreenMode.standings),
-      players: [
-        for (final card in _data.players)
-          WallPlayer(
-            key: eventPlayerKey(card),
-            card: card,
-            name: _data.event!.shortName(card),
-            loved: loved(card),
-          ),
-      ],
-    );
+    return [
+      for (final card in _data.players)
+        WallPlayer(
+          key: eventPlayerKey(card),
+          card: card,
+          name: _data.event!.shortName(card),
+          loved: loved(card),
+        ),
+    ];
   }
 
-  /// No Spoilers: who plays, and not how it went.
-  Widget _covered(
-    BuildContext context, {
-    required bool clearCorner,
-    required bool day24,
-  }) => _frame(
+  Widget _wall([bool Function(PlayerCard)? isLoved]) => EventWall(
+    onPlayer: (player) => unawaited(_openComing(player)),
+    onEveryone: _everyone,
+    players: _wallPlayers(isLoved),
+  );
+
+  Widget _covered({required bool clearCorner}) => ResultsCover(
+    title: _title,
+    players: _wallPlayers(),
+    onPlayer: (player) => unawaited(_openComing(player)),
+    onEveryone: _everyone,
+    onDetails: _details,
+    onShow: () => showEventResults(ref, [?_data.tour?.id]),
+    plan: _planStrip(),
     clearCorner: clearCorner,
-    words: (
-      'Results are hidden',
-      'No Spoilers is on for this event. Everyone who plays is here.',
-    ),
-    ground: _wall(),
-    caption: ('${_data.players.length} ', 'players'),
-    action: ('Show results', () => setState(() => _reveal = true)),
   );
 
   // ------------------------------------------------------------------ the race
