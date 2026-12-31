@@ -22,6 +22,7 @@ import 'package:chessever2/screens/player_profile/utils/twic_event_identity.dart
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/eco_openings.dart';
+import 'package:chessever2/utils/owned_stream.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:flutter/material.dart';
@@ -755,9 +756,12 @@ Future<List<GamesTourModel>> _getTwicGamesViaDedicatedEndpoint(
 }) async {
   final repo = ref.read(gamebaseRepositoryProvider);
   final allRows = <Map<String, dynamic>>[];
+  // Nobody waits for the rest once the screen is left.
+  var left = false;
+  ref.onDispose(() => left = true);
 
   var page = 0;
-  while (true) {
+  while (!left) {
     final response = playerId != null && playerId.isNotEmpty
         ? await repo.getPlayerGames(
             playerId: playerId,
@@ -1440,49 +1444,62 @@ final playerEventsProvider = FutureProvider.family
       }
     });
 
-/// Provider to fetch events using PlayerProfileKey (supports both fideId and name lookup)
-final playerEventsKeyProvider = FutureProvider.family
-    .autoDispose<List<PlayerEventData>, PlayerProfileKey>((
-      ref,
-      playerKey,
-    ) async {
-      try {
-        if (playerKey.source == PlayerProfileDataSource.twic) {
-          return await _getTwicPlayerEvents(ref, playerKey);
-        }
+/// A player's events by [PlayerProfileKey] (FIDE id or name).
+///
+/// From the database's own list of them, a page at a time: the newest are
+/// there at once, and leaving the screen stops the rest. They used to be put
+/// together from every game of the player, for a long career some 8 MB.
+final playerEventsKeyProvider = StreamProvider.family
+    .autoDispose<List<PlayerEventData>, PlayerProfileKey>(
+      (ref, playerKey) => ownedStream(ref, _playerEvents(ref, playerKey)),
+    );
 
-        final supabase = Supabase.instance.client;
-        return await _getPlayerEventsFromGamesWithKey(supabase, playerKey);
-      } catch (e) {
-        debugPrint('[playerEventsKeyProvider] Error: $e');
-        return [];
-      }
-    });
-
-Future<List<PlayerEventData>> _getTwicPlayerEvents(
+Stream<List<PlayerEventData>> _playerEvents(
   Ref ref,
   PlayerProfileKey playerKey,
-) async {
-  final games = await ref.watch(playerGamesDataKeyProvider(playerKey).future);
-  if (games.isNotEmpty) {
-    return _buildTwicPlayerEventsFromGames(games);
+) async* {
+  try {
+    if (playerKey.source == PlayerProfileDataSource.twic) {
+      yield* _twicPlayerEvents(ref, playerKey);
+      return;
+    }
+
+    final supabase = Supabase.instance.client;
+    yield await _getPlayerEventsFromGamesWithKey(supabase, playerKey);
+  } catch (e) {
+    debugPrint('[playerEventsKeyProvider] Error: $e');
+    yield const [];
+  }
+}
+
+Stream<List<PlayerEventData>> _twicPlayerEvents(
+  Ref ref,
+  PlayerProfileKey playerKey,
+) async* {
+  final repo = ref.read(gamebaseRepositoryProvider);
+  final playerId = await ref.watch(twicPlayerIdProvider(playerKey).future);
+  if (playerId == null || playerId.isEmpty) {
+    // A memorial profile, or a name the index does not know.
+    final games = await ref.watch(playerGamesDataKeyProvider(playerKey).future);
+    yield _buildTwicPlayerEventsFromGames(games);
+    return;
   }
 
-  final repo = ref.read(gamebaseRepositoryProvider);
-  final playerId = await _resolveTwicPlayerId(ref, playerKey);
-  if (playerId == null || playerId.isEmpty) return const [];
-
-  final response = await repo.getPlayerEvents(
-    playerId: playerId,
-    pageNumber: 0,
-    pageSize: 100,
-  );
-
-  return mergePlayerEventsByCanonical(
-    response.events
-        .where((item) => item.event.trim().isNotEmpty)
-        .map(playerEventDataFromGamebaseEvent),
-  );
+  final rows = <PlayerEventData>[];
+  for (var page = 0; page < 100; page++) {
+    final response = await repo.getPlayerEvents(
+      playerId: playerId,
+      pageNumber: page,
+      pageSize: 100,
+    );
+    rows.addAll(
+      response.events
+          .where((item) => item.event.trim().isNotEmpty)
+          .map(playerEventDataFromGamebaseEvent),
+    );
+    yield mergePlayerEventsByCanonical(rows);
+    if (!response.metadata.hasMore || response.events.isEmpty) return;
+  }
 }
 
 PlayerEventData playerEventDataFromGamebaseEvent(GamebaseEventSearchItem item) {
