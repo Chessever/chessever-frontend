@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareScreenBottomOrigin;
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game_navigator.dart';
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
@@ -155,7 +157,7 @@ LibraryMenuAction? boardShareEventAction(
       await Share.share(
         url,
         subject: name,
-        sharePositionOrigin: origin ?? const Rect.fromLTWH(0, 0, 1, 1),
+        sharePositionOrigin: origin ?? shareScreenBottomOrigin(),
       );
     },
   );

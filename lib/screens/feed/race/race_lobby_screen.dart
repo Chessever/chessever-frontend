@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/screens/feed/race/puzzle_rating_range.dart';
 import 'package:chessever2/screens/feed/race/race_controller.dart';
 import 'package:chessever2/screens/feed/race/race_copy.dart';
@@ -1400,10 +1402,7 @@ class _RoomView extends ConsumerWidget {
 
   Future<void> _share(BuildContext context, String code) async {
     unawaited(HapticFeedbackService.buttonPress());
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box != null && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : const Rect.fromLTWH(0, 0, 1, 1);
+    final origin = shareOriginOf(context);
     try {
       final shareResult = await Share.share(raceInviteText(code), sharePositionOrigin: origin);
       Telemetry.log(TelemetryEvents.contentShared, {

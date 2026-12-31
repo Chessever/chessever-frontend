@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/screens/feed/race/race_chess.dart';
 import 'package:chessever2/screens/feed/race/race_controller.dart';
 import 'package:chessever2/screens/feed/race/race_copy.dart';
@@ -194,10 +196,7 @@ class RaceResults extends ConsumerWidget {
 
   Future<void> _share(BuildContext context, RaceState state) async {
     unawaited(HapticFeedbackService.buttonPress());
-    final box = context.findRenderObject() as RenderBox?;
-    final origin = box != null && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : const Rect.fromLTWH(0, 0, 1, 1);
+    final origin = shareOriginOf(context);
     final messenger = ScaffoldMessenger.maybeOf(context);
     final my = state.myResult;
     final text = raceShareText(

@@ -18,7 +18,8 @@ class EventBarAction {
     required this.id,
     required this.label,
     required this.glyph,
-    required this.onTap,
+    this.onTap,
+    this.onTapFrom,
     this.on,
     this.badgeCount = 0,
     this.haptic = HapticFeedbackService.buttonPress,
@@ -36,6 +37,9 @@ class EventBarAction {
 
   /// Null while there is nothing for it to do yet: drawn faint, no taps.
   final VoidCallback? onTap;
+
+  /// The same, handed the mark's own context: something rises from it.
+  final ValueChanged<BuildContext>? onTapFrom;
 
   /// Null for a plain action; true/false for a toggle.
   final bool? on;
@@ -361,9 +365,10 @@ class _BarMark extends StatelessWidget {
 
   final EventBarAction action;
 
-  void _activate() {
+  void _activate(BuildContext context) {
     action.haptic();
     action.onTap?.call();
+    action.onTapFrom?.call(context);
   }
 
   @override
@@ -371,7 +376,7 @@ class _BarMark extends StatelessWidget {
     final style = GlassStyle.of(context);
     final accent = context.colors.accentText;
     final on = action.on ?? false;
-    final enabled = action.onTap != null;
+    final enabled = action.onTap != null || action.onTapFrom != null;
     final ink = !enabled
         ? style.ink.withValues(alpha: style.ink.a * 0.4)
         : on
@@ -388,11 +393,11 @@ class _BarMark extends StatelessWidget {
         toggled: action.on,
         enabled: enabled,
         label: count > 0 ? '${action.label}, $count unread' : action.label,
-        onTap: enabled ? _activate : null,
+        onTap: enabled ? () => _activate(context) : null,
         excludeSemantics: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: enabled ? _activate : null,
+          onTap: enabled ? () => _activate(context) : null,
           child: SizedBox(
             width: EventBottomBar.slot,
             height: EventBottomBar.height,

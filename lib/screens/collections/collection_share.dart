@@ -64,10 +64,9 @@ Future<void> shareCollection(
 ) async {
   final url = buildCollectionShareUrl(collection.slug);
   if (url == null) return;
-  final box = context.mounted ? context.findRenderObject() : null;
-  final origin = box is RenderBox && box.hasSize
-      ? box.localToGlobal(Offset.zero) & box.size
-      : const Rect.fromLTWH(0, 0, 1, 1);
+  final origin = context.mounted
+      ? shareOriginOf(context)
+      : shareScreenBottomOrigin();
   AnalyticsService.instance.trackEventDetached(
     'Collection Shared',
     properties: {

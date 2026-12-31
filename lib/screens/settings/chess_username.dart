@@ -1,3 +1,5 @@
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/screens/settings/widgets/invite_card.dart';
@@ -112,13 +114,10 @@ class ChessUsernamePage extends HookConsumerWidget {
     }
 
     void share(BuildContext button, String text) {
-      final box = button.findRenderObject() as RenderBox?;
       Share.share(
         text,
         // Where the sheet points on a tablet.
-        sharePositionOrigin: box == null || !box.hasSize
-            ? const Rect.fromLTWH(0, 0, 1, 1)
-            : box.localToGlobal(Offset.zero) & box.size,
+        sharePositionOrigin: shareOriginOf(button),
       );
     }
 

@@ -52,18 +52,22 @@ String standingsShareTab({
 /// opens the same table on the web.
 ///
 /// While No Spoilers covers the table there is no picture of it: the button
-/// sends the event's link, and a [screenshot] nothing.
+/// sends the event's link (from [button], on an iPad), and a [screenshot]
+/// nothing.
 Future<void> shareTournamentStandings(
   BuildContext context,
   WidgetRef ref, {
   bool screenshot = false,
+  BuildContext? button,
 }) async {
   if (eventResultsAreCovered(ref.read)) {
     final about = ref
         .read(tourDetailScreenProvider)
         .valueOrNull
         ?.aboutTourModel;
-    if (about != null && !screenshot) shareEventPage(context, about);
+    if (about != null && !screenshot) {
+      shareEventPage(button ?? context, about);
+    }
     return;
   }
 

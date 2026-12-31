@@ -64,14 +64,14 @@ String? eventPageLink(AboutTourModel about, {String? tab}) {
   );
 }
 
-/// Opens the system's share sheet with the event page's link.
+/// Opens the system's share sheet with the event page's link. An iPad's rises
+/// from [context]'s box.
 void shareEventPage(BuildContext context, AboutTourModel about) {
   final url = eventPageLink(about);
   if (url == null) return;
-  final box = context.mounted ? context.findRenderObject() as RenderBox? : null;
-  final origin = box != null && box.hasSize
-      ? box.localToGlobal(Offset.zero) & box.size
-      : const Rect.fromLTWH(0, 0, 1, 1);
+  final origin = context.mounted
+      ? shareOriginOf(context)
+      : shareScreenBottomOrigin();
   Share.share(url, sharePositionOrigin: origin).then(
     (shared) => logContentShared(
       object: 'event',

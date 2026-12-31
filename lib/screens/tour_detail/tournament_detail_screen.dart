@@ -1577,8 +1577,8 @@ class _EventBarState extends ConsumerState<_EventBar> {
       label: 'Share event',
       glyph: (color, size) =>
           Icon(Icons.ios_share_rounded, color: color, size: size - 1),
-      onTap: () {
-        shareEventPage(context, about);
+      onTapFrom: (mark) {
+        shareEventPage(mark, about);
         _log('share');
       },
     );
@@ -1589,9 +1589,9 @@ class _EventBarState extends ConsumerState<_EventBar> {
     label: 'Share standings',
     glyph: (color, size) =>
         Icon(Icons.ios_share_rounded, color: color, size: size - 1),
-    onTap: () {
+    onTapFrom: (mark) {
       _log('share');
-      unawaited(shareTournamentStandings(context, ref));
+      unawaited(shareTournamentStandings(context, ref, button: mark));
     },
   );
 

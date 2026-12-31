@@ -1,3 +1,5 @@
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/repository/library/library_book_publication.dart';
@@ -320,10 +322,7 @@ List<LibraryMenuAction> spaceLibraryFolderActions(
                 final updated = await repo().generateShareToken(folder.id);
                 container.invalidate(libraryFoldersStreamProvider);
                 if (!context.mounted) return;
-                final box = context.findRenderObject();
-                final origin = box is RenderBox && box.hasSize
-                    ? box.localToGlobal(Offset.zero) & box.size
-                    : const Rect.fromLTWH(0, 0, 1, 1);
+                final origin = shareOriginOf(context);
                 final shareResult = await Share.share(
                   'https://chessever.com/books/${updated.shareToken}',
                   sharePositionOrigin: origin,
