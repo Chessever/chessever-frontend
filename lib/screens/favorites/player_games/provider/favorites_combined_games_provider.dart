@@ -731,65 +731,50 @@ class FavoritesCombinedGamesNotifier
     return game.gameId;
   }
 
-  int _compareByDateDesc(GamesTourModel a, GamesTourModel b) {
-    // Primary sort: by day (most recent first). Use the UI bucket date
-    // (prefers stable date_start over clobberable last_move_time) so sort and
-    // UI grouping agree — otherwise a sync-bumped last_move_time would pull a
-    // week-old game to the top of the list.
-    final aBucket = a.bucketDate ?? DateTime(1900);
-    final bBucket = b.bucketDate ?? DateTime(1900);
-    final aDayOnly = DateTime(aBucket.year, aBucket.month, aBucket.day);
-    final bDayOnly = DateTime(bBucket.year, bBucket.month, bBucket.day);
-    final dayCmp = bDayOnly.compareTo(aDayOnly);
-    if (dayCmp != 0) return dayCmp;
+  int _compareByDateDesc(GamesTourModel a, GamesTourModel b) =>
+      compareFavoriteGames(a, b);
+}
 
-    final aDate = a.lastMoveTime ?? DateTime(1900);
-    final bDate = b.lastMoveTime ?? DateTime(1900);
-
-    // Secondary sort: by event average ELO (highest first)
-    // This groups games from stronger events together on top
-    final aAvgElo = a.avgElo ?? 0;
-    final bAvgElo = b.avgElo ?? 0;
-    if (aAvgElo != bAvgElo) return bAvgElo.compareTo(aAvgElo);
-
-    // Tertiary sort: by board number (lowest first, Board 1 ahead of Board 8)
-    // NULL board numbers go to the end of the event group
-    final aBoard = a.boardNr ?? 999;
-    final bBoard = b.boardNr ?? 999;
-    if (aBoard != bBoard) return aBoard.compareTo(bBoard);
-
-    // Quaternary sort: by exact lastMoveTime (hours/minutes) within the same day
-    final timeCmp = bDate.compareTo(aDate);
-    if (timeCmp != 0) return timeCmp;
-
-    // Quinary sort: by round number descending (latest round first)
-    final aRound = _extractRoundNumber(a.roundSlug ?? a.roundId);
-    final bRound = _extractRoundNumber(b.roundSlug ?? b.roundId);
-    if (aRound != bRound) return bRound.compareTo(aRound);
-
-    // Final fallback: by max rating
-    final aMaxRating = [
-      a.whitePlayer.rating,
-      a.blackPlayer.rating,
-    ].reduce((a, b) => a > b ? a : b);
-    final bMaxRating = [
-      b.whitePlayer.rating,
-      b.blackPlayer.rating,
-    ].reduce((a, b) => a > b ? a : b);
-    return bMaxRating.compareTo(aMaxRating);
+/// The Favorites games list's order: newest day first, in it the strongest
+/// event, in that the newest round, and in that Board 1.
+@visibleForTesting
+int compareFavoriteGames(GamesTourModel a, GamesTourModel b) {
+  // By the day the list shows the game under, which prefers the stable
+  // game_day over a clobberable last_move_time: a sync-bumped move time would
+  // pull a week-old game to the top.
+  DateTime day(GamesTourModel game) {
+    final bucket = game.bucketDate ?? DateTime(1900);
+    return DateTime(bucket.year, bucket.month, bucket.day);
   }
 
-  static final RegExp _roundNumberRegex = RegExp(
-    r'round[-_]?(\d+)',
-    caseSensitive: false,
-  );
+  final byDay = day(b).compareTo(day(a));
+  if (byDay != 0) return byDay;
 
-  /// Extracts round number from round slug/id (e.g., "round-11" -> 11, "round7" -> 7)
-  int _extractRoundNumber(String roundSlugOrId) {
-    final match = _roundNumberRegex.firstMatch(roundSlugOrId);
-    if (match != null) {
-      return int.tryParse(match.group(1)!) ?? 0;
-    }
-    return 0;
-  }
+  int elo(GamesTourModel game) => game.dayPlace?.eventElo ?? game.avgElo ?? 0;
+  final byElo = elo(b).compareTo(elo(a));
+  if (byElo != 0) return byElo;
+  String event(GamesTourModel game) => game.dayPlace?.event ?? game.tourId;
+  final byEvent = event(a).compareTo(event(b));
+  if (byEvent != 0) return byEvent;
+
+  // Not the last move first: a game relayed without move times has none, and
+  // the second game of a final stood below the semifinals.
+  DateTime last(GamesTourModel game) => game.lastMoveTime ?? DateTime(1900);
+  DateTime round(GamesTourModel game) => game.dayPlace?.roundStart ?? last(game);
+  final byRound = round(b).compareTo(round(a));
+  if (byRound != 0) return byRound;
+  final byNumber = _roundNumber(b).compareTo(_roundNumber(a));
+  if (byNumber != 0) return byNumber;
+  final byBoard = (a.boardNr ?? 999).compareTo(b.boardNr ?? 999);
+  if (byBoard != 0) return byBoard;
+  final byMove = last(b).compareTo(last(a));
+  return byMove != 0 ? byMove : b.cardElo.compareTo(a.cardElo);
+}
+
+final _roundNumberRegex = RegExp(r'round[-_]?(\d+)', caseSensitive: false);
+
+/// The number in a round's slug or id (e.g., "round-11" -> 11, "round7" -> 7).
+int _roundNumber(GamesTourModel game) {
+  final match = _roundNumberRegex.firstMatch(game.roundSlug ?? game.roundId);
+  return match == null ? 0 : int.tryParse(match.group(1)!) ?? 0;
 }

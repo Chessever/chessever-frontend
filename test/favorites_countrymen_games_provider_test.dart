@@ -7,12 +7,58 @@ import 'package:chessever2/screens/countrymen/provider/countrymen_combined_games
 import 'package:chessever2/screens/favorites/favorite_players_provider.dart';
 import 'package:chessever2/screens/favorites/player_games/provider/favorites_combined_games_provider.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
+  test('a favorite\'s day goes from the final back to the first round', () {
+    // Carlsen on 30 December 2026: the final stood below the rounds before
+    // it, whose section averages 5 points more, and its second game, relayed
+    // without a move time, at the very end.
+    GamesTourModel game(String id, String round, int elo, String? moved) =>
+        GamesTourModel.fromGame(
+          Games.fromJson({
+            'id': id,
+            'round_id': id,
+            'round_slug': id,
+            'tour_id': '$elo',
+            'tour_slug': '$elo',
+            'game_day': '2026-12-30',
+            'last_move_time': moved == null ? null : '2026-12-30T$moved:00Z',
+            'board_nr': 1,
+            'status': '1-0',
+            'players': [
+              {'name': 'Carlsen, Magnus', 'rating': 2867},
+              {'name': 'Gurel, Ediz', 'rating': 2599},
+            ],
+            'tours': {'avg_elo': elo},
+            'day_place': {
+              'starts_at': '2026-12-30T$round:00Z',
+              'tours': {
+                'group_broadcasts': {'id': 'world', 'max_avg_elo': 2730},
+              },
+            },
+          }),
+        );
+    final day = [
+      game('round-19', '13:32', 2730, '13:41'),
+      game('round-18', '13:02', 2730, '13:09'),
+      game('final-2', '16:57', 2725, null),
+      game('final-3', '17:32', 2725, '17:40'),
+      game('final-1', '16:17', 2725, '16:56'),
+    ]..sort(compareFavoriteGames);
+    expect(day.map((game) => game.gameId), [
+      'final-3',
+      'final-2',
+      'final-1',
+      'round-19',
+      'round-18',
+    ]);
+  });
+
   group('Favorites Games public lifecycle', () {
     test('player chips compose with an active text search', () async {
       final repository = _RecordingGameRepository();

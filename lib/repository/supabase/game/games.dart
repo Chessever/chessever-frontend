@@ -3,6 +3,28 @@ import 'dart:convert';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/online_play.dart';
 
+/// Which event a game belongs to, how strong that is as a whole, and when its
+/// round began. A section's own average splits an event: the World Blitz final
+/// (2725) stood below the rounds before it (2730).
+class DayPlace {
+  const DayPlace({this.event, this.eventElo, this.roundStart});
+
+  static DayPlace? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final tour = json['tours'];
+    final event = tour is Map ? tour['group_broadcasts'] : null;
+    return DayPlace(
+      event: event is Map ? event['id'] as String? : null,
+      eventElo: event is Map ? (event['max_avg_elo'] as num?)?.toInt() : null,
+      roundStart: DateTime.tryParse('${json['starts_at']}'),
+    );
+  }
+
+  final String? event;
+  final int? eventElo;
+  final DateTime? roundStart;
+}
+
 class Games {
   final String id;
   final String roundId;
@@ -52,6 +74,9 @@ class Games {
   final String? eventName;
   final String? groupBroadcastId;
   final int? eventMaxAvgElo;
+
+  /// What orders it among a day's games; read for the Favorites list alone.
+  final DayPlace? dayPlace;
   final DateTime? eventDateStart;
   final DateTime? eventDateEnd;
 
@@ -89,6 +114,7 @@ class Games {
     this.eventName,
     this.groupBroadcastId,
     this.eventMaxAvgElo,
+    this.dayPlace,
     this.eventDateStart,
     this.eventDateEnd,
   });
@@ -164,6 +190,7 @@ class Games {
       eventName: eventName ?? this.eventName,
       groupBroadcastId: groupBroadcastId ?? this.groupBroadcastId,
       eventMaxAvgElo: eventMaxAvgElo ?? this.eventMaxAvgElo,
+      dayPlace: dayPlace,
       eventDateStart: eventDateStart ?? this.eventDateStart,
       eventDateEnd: eventDateEnd ?? this.eventDateEnd,
     );
@@ -301,6 +328,7 @@ class Games {
         eventName: eventName,
         groupBroadcastId: groupBroadcastId,
         eventMaxAvgElo: eventMaxAvgElo,
+        dayPlace: DayPlace.fromJson(json['day_place']),
         eventDateStart: eventDateStart,
         eventDateEnd: eventDateEnd,
       );

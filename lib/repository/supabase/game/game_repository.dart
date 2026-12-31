@@ -344,6 +344,11 @@ const String _gameListPreviewSelectColumnsAtSpeed = '''
           $playedAtColumns
         ''';
 
+/// What puts the Favorites list's games of one day in order ([DayPlace]).
+const String _dayPlaceColumns =
+    'day_place:rounds!games_round_id_fkey(starts_at,tours!rounds_tour_id_fkey('
+    'group_broadcasts!tours_group_broadcast_id_fkey(id,max_avg_elo)))';
+
 const int _tourGamesFetchPageSize = 1000;
 
 /// PostgREST answers at most 1000 rows per request whatever `limit` asks for,
@@ -1303,7 +1308,7 @@ class GameRepository extends BaseRepository {
     return handleApiCall(() async {
       final rows = await supabase
           .from('games')
-          .select(_gameListSelectColumns)
+          .select('$_gameListSelectColumns,$_dayPlaceColumns')
           .inFilter('id', ids);
       return (rows as List).map((row) => Games.fromJson(row)).toList();
     });
@@ -2470,7 +2475,7 @@ class GameRepository extends BaseRepository {
 
       var dbQuery = supabase
           .from('games')
-          .select(selectCols)
+          .select('$selectCols,$_dayPlaceColumns')
           .overlaps('player_fide_ids', fideIdInts)
           .eq('is_mirror', false);
 
@@ -3969,7 +3974,7 @@ class GameRepository extends BaseRepository {
 
       var dbQuery = supabase
           .from('games')
-          .select(selectCols)
+          .select('$selectCols,$_dayPlaceColumns')
           .overlaps('player_fide_ids', fideIdInts)
           .eq('is_mirror', false)
           .or(dayFilter)
