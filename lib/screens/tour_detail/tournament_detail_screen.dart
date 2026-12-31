@@ -1223,9 +1223,9 @@ bool _listHoldsSearchHits(EventProviderReader read) =>
 /// Botvinnik stays on About and Standings only (Trello #1420); everywhere
 /// else it has its own tab.
 ///
-/// The search holds its place whichever tab is in view and however many
-/// marks stand before it. Searching, the bar stays: the search page's host
-/// flies its glass into the field, and back on close.
+/// The bar stands in the middle of the page and the search at its end.
+/// Searching, the bar stays: the search page's host flies its glass into the
+/// field, and back on close.
 class _EventBar extends ConsumerStatefulWidget {
   const _EventBar({
     required this.mode,

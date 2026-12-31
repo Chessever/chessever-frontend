@@ -51,9 +51,9 @@ class EventBarAction {
 /// the home dock's material and its place on the screen, narrower and lower,
 /// so nobody takes it for the way between the app's sections.
 ///
-/// The search is always the last mark, and always in the same place: every
-/// bar, long or short, ends on the page's own right edge, where the cards end
-/// and the other tabs' corner buttons stand.
+/// It stands in the middle of the page, however many marks it holds, and the
+/// search is always the last of them. A tab with more or fewer marks makes it
+/// longer or shorter from the middle, on both sides alike.
 ///
 /// Inside [SlidingFabs] it leaves and comes back with the page's scroll
 /// chrome, as the dock does. Under a [SearchModeHost] the whole bar is the
@@ -287,51 +287,61 @@ class _EventBottomBarState extends State<EventBottomBar> {
                           HomeNavDock.scrimReach,
                       child: IgnorePointer(child: DockScrim(shown: fade)),
                     ),
-                    AnimatedPositioned(
-                      duration: still
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
-                      curve: Curves.easeOutCubic,
-                      onEnd: _onResized,
-                      right: HomeNavMetrics.sideMargin,
+                    Positioned(
+                      left: 0,
+                      right: 0,
                       bottom: widget.gap,
-                      width: width,
                       height: EventBottomBar.height,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          // Laid out (the glass flies back to it) but not drawn
-                          // while the search has it.
-                          KeyedSubtree(
-                            key: _glass,
-                            child: Opacity(
-                              opacity: carried ? 0 : 1,
-                              child: GlassSurface(
+                      // The middle holds while the width glides, and follows a
+                      // page that turns or resizes at once.
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: still
+                              ? Duration.zero
+                              : const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          onEnd: _onResized,
+                          width: width,
+                          height: EventBottomBar.height,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              // Laid out (the glass flies back to it) but not drawn
+                              // while the search has it.
+                              KeyedSubtree(
+                                key: _glass,
+                                child: Opacity(
+                                  opacity: carried ? 0 : 1,
+                                  child: GlassSurface(
+                                    borderRadius: BorderRadius.circular(
+                                      EventBottomBar.height / 2,
+                                    ),
+                                    child: const SizedBox.expand(),
+                                  ),
+                                ),
+                              ),
+                              ClipRRect(
+                                clipBehavior: clips
+                                    ? Clip.antiAlias
+                                    : Clip.none,
                                 borderRadius: BorderRadius.circular(
                                   EventBottomBar.height / 2,
                                 ),
-                                child: const SizedBox.expand(),
-                              ),
-                            ),
-                          ),
-                          ClipRRect(
-                            clipBehavior: clips ? Clip.antiAlias : Clip.none,
-                            borderRadius: BorderRadius.circular(
-                              EventBottomBar.height / 2,
-                            ),
-                            child: OverflowBox(
-                              alignment: Alignment.centerRight,
-                              minWidth: 0,
-                              maxWidth: double.infinity,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: EventBottomBar.padding,
+                                child: OverflowBox(
+                                  alignment: Alignment.centerRight,
+                                  minWidth: 0,
+                                  maxWidth: double.infinity,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: EventBottomBar.padding,
+                                    ),
+                                    child: row,
+                                  ),
                                 ),
-                                child: row,
                               ),
-                            ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
