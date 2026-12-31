@@ -448,7 +448,6 @@ class _LearnLessonPagerState extends State<LearnLessonPager> {
 
   @override
   void dispose() {
-    _turns.dispose();
     _pages.dispose();
     super.dispose();
   }

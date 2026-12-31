@@ -69,7 +69,6 @@ class _PuzzleStreamState extends ConsumerState<PuzzleStream> {
   @override
   void dispose() {
     widget.nextRequests.removeListener(_goNext);
-    _turns.dispose();
     _pages.dispose();
     super.dispose();
   }

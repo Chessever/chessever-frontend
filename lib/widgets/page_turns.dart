@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 /// Turns a [PageView] from a button that stands on its page.
@@ -7,8 +8,7 @@ import 'package:flutter/widgets.dart';
 /// leaving, so a double tap on Continue did nothing. [shield] goes around the
 /// [PageView] and lets no touch through until the page has turned.
 class PageTurns {
-  final _turning = ValueNotifier(false);
-  bool _disposed = false;
+  bool _turning = false;
 
   Future<void> to(
     PageController pages,
@@ -16,23 +16,44 @@ class PageTurns {
     required Duration duration,
     required Curve curve,
   }) async {
-    _turning.value = true;
+    _turning = true;
     try {
       await pages.animateToPage(page, duration: duration, curve: curve);
     } finally {
-      if (!_disposed) _turning.value = false;
+      _turning = false;
     }
   }
 
-  Widget shield({required Widget child}) => ValueListenableBuilder(
-    valueListenable: _turning,
-    builder: (context, turning, child) =>
-        AbsorbPointer(absorbing: turning, child: child),
-    child: child,
-  );
+  Widget shield({required Widget child}) =>
+      _TurnShield(turns: this, child: child);
+}
 
-  void dispose() {
-    _disposed = true;
-    _turning.dispose();
-  }
+/// An [AbsorbPointer] that asks at each touch. Told by a rebuild, it stood up
+/// one frame late, and the second tap of a quick pair came before it.
+class _TurnShield extends SingleChildRenderObjectWidget {
+  const _TurnShield({required this.turns, required super.child});
+
+  final PageTurns turns;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderTurnShield(turns);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderTurnShield renderObject,
+  ) => renderObject.turns = turns;
+}
+
+class _RenderTurnShield extends RenderProxyBox {
+  _RenderTurnShield(this.turns);
+
+  PageTurns turns;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) =>
+      turns._turning
+      ? size.contains(position)
+      : super.hitTest(result, position: position);
 }

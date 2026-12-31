@@ -117,7 +117,6 @@ class OnboardingFlowScreen extends HookConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pageController = usePageController();
     final turns = useMemoized(PageTurns.new);
-    useEffect(() => turns.dispose, [turns]);
     final currentPage = useState(0);
     final journey = useMemoized(OnboardingTelemetry.new);
     int selectedCount() => ref.read(onboardingSelectedFideIdsProvider).length;

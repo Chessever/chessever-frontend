@@ -457,10 +457,14 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 1200));
     final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
-    for (final (step, button) in ['Get started', 'Continue'].indexed) {
+    for (final (step, button, frame) in [
+      // The quicker the pair, the likelier no frame falls between.
+      (0, 'Get started', false),
+      (1, 'Continue', true),
+    ]) {
       final at = tester.getCenter(find.text(button).hitTestable());
       await tester.tapAt(at);
-      await tester.pump(const Duration(milliseconds: 80));
+      if (frame) await tester.pump(const Duration(milliseconds: 80));
       // Stopped the page on its way, and it fell back.
       await tester.tapAt(at);
       for (var i = 0; i < 12; i++) {
