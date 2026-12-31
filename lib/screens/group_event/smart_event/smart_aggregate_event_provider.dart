@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:chessever2/utils/smart_event_mutation.dart';
 import 'dart:convert';
 
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
@@ -15,6 +16,7 @@ import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/eco_openings.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
@@ -928,6 +930,51 @@ SmartEventFetchScope smartEventFetchScopeFor(SmartEventGamesQuery query) {
         : eventTimeControls.toSet().toList(growable: false),
   );
 }
+
+/// Whether a game of a smart event is being played now.
+///
+/// One of its events being live does not say so: an open's beginners play
+/// while its masters rest, and "Game average 2200+" read LIVE over a list of
+/// finished games. Asked the way the list itself asks for its live games, when
+/// it is shown, when a round starts or ends, on return to the app, and every
+/// minute while games are on.
+final smartEventLiveProvider = FutureProvider.autoDispose
+    .family<bool, SmartEventCriteria>((ref, criteria) async {
+      ref.watch(liveRoundsIdProvider.select((r) => r.valueOrNull?.join(',')));
+      final scope = smartEventFetchScopeFor(
+        SmartEventGamesQuery(
+          request: SmartEventRequest(
+            source: SmartEventSource.forYou,
+            tierLabel: '',
+            titleSuffix: '',
+            minElo: criteria.minElo,
+            maxElo: criteria.maxElo,
+            caption: '',
+            countSingular: '',
+            countPlural: '',
+            events: const [],
+            formatsAndStates: criteria.formatsAndStates,
+            eco: criteria.eco,
+          ),
+        ),
+      );
+      if (scope.completedOnly) return false;
+      // Paused with the app, as every poll is.
+      if (ref.watch(appInForegroundProvider)) {
+        final again = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+        ref.onDispose(again.cancel);
+      }
+      final day = await ref
+          .read(gameRepositoryProvider)
+          .getCurrentSmartEventDay(
+            liveOnly: true,
+            minGameAverageElo: scope.minGameAverageElo,
+            maxGameAverageElo: scope.maxGameAverageElo,
+            eventTimeControls: scope.eventTimeControls,
+            extraFilter: GameFilter(eco: criteria.eco),
+          );
+      return day != null;
+    });
 
 /// SERVER-FRESH membership of a smart event: every broadcast in the server's
 /// `group_broadcasts_current` view that matches the event-level criteria now.
