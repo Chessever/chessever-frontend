@@ -31,8 +31,11 @@ Map<String, dynamic> _row(String id, int year, {bool draw = false}) => {
 };
 
 class _Broadcasts extends Fake implements GameRepository {
-  _Broadcasts(this.count);
+  _Broadcasts(this.count, {this.rounds});
   final int? count;
+
+  /// The hour each game's round started on one day, when it matters.
+  final List<int>? rounds;
 
   @override
   Future<({List<Games> games, int rawFetched})> getHeadToHeadGamesPage({
@@ -52,6 +55,10 @@ class _Broadcasts extends Fake implements GameRepository {
           tourSlug: 'event',
           status: '1-0',
           lastMove: 'e2e4',
+          gameDay: rounds == null ? null : DateTime(2026, 12, 30),
+          dayPlace: rounds == null
+              ? null
+              : DayPlace(roundStart: DateTime.utc(2026, 12, 30, rounds![i])),
           players: [
             for (final side in [_pair.a, _pair.b])
               Player(
@@ -73,6 +80,7 @@ class _Broadcasts extends Fake implements GameRepository {
 Future<VersusResult> _match({
   required List<List<Map<String, dynamic>>>? archivePages,
   required int? broadcasts,
+  List<int>? rounds,
 }) {
   final dio = Dio();
   dio.interceptors.add(
@@ -127,7 +135,9 @@ Future<VersusResult> _match({
           apiKey: 'fixture',
         ),
       ),
-      gameRepositoryProvider.overrideWithValue(_Broadcasts(broadcasts)),
+      gameRepositoryProvider.overrideWithValue(
+        _Broadcasts(broadcasts, rounds: rounds),
+      ),
     ],
   );
   addTearDown(container.dispose);
@@ -170,6 +180,19 @@ void main() {
     expect(moreBroadcast.games, hasLength(5));
     expect(moreBroadcast.score.total.aWins, 5);
     expect(moreBroadcast.games.first.source, GameSource.supabase);
+  });
+
+  test('the games of one day go from the newest round back', () async {
+    final match = await _match(
+      archivePages: [[]],
+      broadcasts: 3,
+      rounds: [16, 13, 17],
+    );
+    expect(match.games.map((g) => g.gameId), [
+      'broadcast-2',
+      'broadcast-0',
+      'broadcast-1',
+    ]);
   });
 
   test('either service can supply games if the other fails', () async {

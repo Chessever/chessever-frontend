@@ -139,14 +139,19 @@ class VersusResult {
   }
 }
 
-/// Undated games stay after the dated ones; equal days keep their order.
+/// Undated games stay after the dated ones. Within a day the newest round
+/// comes first: a game relayed without move times has only its day, and the
+/// second game of a final stood above the third. Else a day keeps its order.
 List<GamesTourModel> _newestFirst(List<GamesTourModel> games) {
   int at(GamesTourModel g) =>
       (g.gameDay ?? g.lastMoveTime ?? g.dateStart)?.millisecondsSinceEpoch ?? 0;
   final indexed = games.indexed.toList()
     ..sort((x, y) {
       final byDay = at(y.$2).compareTo(at(x.$2));
-      return byDay != 0 ? byDay : x.$1.compareTo(y.$1);
+      if (byDay != 0) return byDay;
+      final a = x.$2.dayPlace?.roundStart, b = y.$2.dayPlace?.roundStart;
+      final byRound = a == null || b == null ? 0 : b.compareTo(a);
+      return byRound != 0 ? byRound : x.$1.compareTo(y.$1);
     });
   return [for (final (_, game) in indexed) game];
 }
@@ -303,7 +308,7 @@ Future<VersusResult> _broadcastGames(Ref ref, VersusPair pair) async {
     offset += page.rawFetched;
     if (page.rawFetched < _pageSize) break;
   } while (true);
-  return VersusResult.broadcast(pair, games);
+  return VersusResult.broadcast(pair, _newestFirst(games));
 }
 
 Future<VersusResult> _fetchVersusCanonical(

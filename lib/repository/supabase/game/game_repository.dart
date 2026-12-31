@@ -345,6 +345,10 @@ const String _gameListPreviewSelectColumnsAtSpeed = '''
           $playedAtColumns
         ''';
 
+/// What puts two players' games of one day in order ([DayPlace.roundStart]).
+const String _roundStartColumn =
+    'day_place:rounds!games_round_id_fkey(starts_at)';
+
 /// What puts the Favorites list's games of one day in order ([DayPlace]).
 const String _dayPlaceColumns =
     'day_place:rounds!games_round_id_fkey(starts_at,tours!rounds_tour_id_fkey('
@@ -2138,7 +2142,7 @@ class GameRepository extends BaseRepository {
     return handleApiCall(() async {
       final response = await supabase
           .from('games')
-          .select(_headToHeadSelectColumns)
+          .select('$_headToHeadSelectColumns,$_roundStartColumn')
           .contains('player_fide_ids', fideIds)
           .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
