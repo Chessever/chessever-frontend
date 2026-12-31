@@ -261,10 +261,13 @@ Future<void> turnOnEventStarAlerts({
         .read(notificationPreferencesProvider.notifier)
         .setFavoriteEventAlerts(true);
   }
+  final phone = container.read(notificationPermissionProvider.notifier);
+  // Nobody may have looked yet in this run of the app: not known is not a yes.
+  if (container.read(notificationPermissionProvider).valueOrNull == null) {
+    await phone.refresh();
+  }
   if (container.read(notificationPermissionProvider).valueOrNull == false) {
-    await container
-        .read(notificationPermissionProvider.notifier)
-        .handleMasterToggle();
+    await phone.handleMasterToggle();
   }
 }
 
@@ -346,8 +349,10 @@ Future<void> setStarNotifications({
     if (confirm) snack('Notifications turned off');
     return;
   }
-  // An event's has already asked the phone.
-  final reachable = event || await _makeReachable(container, messenger);
+  // An event's has already asked the phone, which may have said no.
+  final reachable = event
+      ? container.read(notificationPermissionProvider).valueOrNull != false
+      : await _makeReachable(container, messenger);
   if (reachable && confirm) snack('Notifications turned on');
 }
 
