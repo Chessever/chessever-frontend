@@ -637,9 +637,8 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                     child: Column(
                       children: [
                         // Folds up under the status bar as the list scrolls
-                        // down, comes back as it scrolls up. Searching, the
-                        // search header takes the header's place whatever
-                        // state the event is in (loaded, loading, failed).
+                        // down, returns on a quick scroll back or at the top.
+                        // Search replaces the header in every loading state.
                         CollapsingChrome(
                           controller: _chrome,
                           statusInset:
@@ -694,7 +693,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                             children: [
                               ScrollChromeRegion(
                                 controller: _chrome,
-                                quickRevealOnly: gamesTab,
+                                quickRevealOnly: true,
                                 // The Bracket is a canvas, not a list.
                                 enabled:
                                     effectiveMode !=
