@@ -75,6 +75,16 @@ final eventNoSpoilersProvider = StateNotifierProvider.family<
   String
 >((ref, tourId) => EventNoSpoilersController(ref: ref, tourId: tourId));
 
+/// Whether [tourId] hides its results; also while the choice is being read, so
+/// nothing flashes.
+final eventHidesResultsProvider = Provider.autoDispose.family<bool, String>(
+  (ref, tourId) => ref.watch(
+    eventNoSpoilersProvider(
+      tourId,
+    ).select((state) => state.isLoading || state.enabled),
+  ),
+);
+
 final eventNoSpoilersRevealedGamesProvider =
     StateNotifierProvider<EventNoSpoilersRevealedGamesController, Set<String>>(
       (ref) => EventNoSpoilersRevealedGamesController(),

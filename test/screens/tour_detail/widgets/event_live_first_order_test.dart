@@ -621,11 +621,9 @@ void main() {
         WatchFilter.countrymen: 3,
         WatchFilter.upsets: 1,
       });
-      // No Spoilers: a count of upsets would tell results.
-      expect(chips(hidesResults: true).keys, [
-        WatchFilter.favorites,
-        WatchFilter.onFire,
-      ]);
+      // No Spoilers: upsets, form and a lost shield would tell results, and a
+      // filter picked before goes with them.
+      expect(chips(hidesResults: true).keys, [WatchFilter.favorites]);
       // One big round is enough, many small ones are not.
       expect(offersWhatToWatch(const [3, 12, 1]), isTrue);
       expect(offersWhatToWatch(const [11, 11, 11]), isFalse);
