@@ -8,28 +8,29 @@ class TimeUtils {
   /// An event's days, always with the year: "Nov 24 - Dec 10, 2026". This is
   /// what gets saved on pins and favorites, so it must still read right next
   /// year; a screen shows [shortDateRange] or [shortDates].
+  ///
+  /// The days are the event's own, as on its page and on chessever.com, not
+  /// the phone's: a morning start in India is the evening before in Chicago,
+  /// and Home gave the event a day more than Events did. Times of rounds are
+  /// the phone's ([formatRoundDateTime]).
   static String formatDateRange(DateTime? start, DateTime? end) {
-    final localStart = toLocal(start);
-    final localEnd = toLocal(end);
-
-    if (localStart != null && localEnd != null) {
-      if (localStart.year == localEnd.year &&
-          localStart.month == localEnd.month &&
-          localStart.day == localEnd.day) {
-        return DateFormat('MMM d, yyyy').format(localStart);
+    if (start != null && end != null) {
+      if (start.year == end.year &&
+          start.month == end.month &&
+          start.day == end.day) {
+        return DateFormat('MMM d, yyyy').format(start);
       }
-      if (localStart.month == localEnd.month &&
-          localStart.year == localEnd.year) {
-        return "${DateFormat('MMM d').format(localStart)} - ${DateFormat('d, yyyy').format(localEnd)}";
-      } else if (localStart.year == localEnd.year) {
-        return "${DateFormat('MMM d').format(localStart)} - ${DateFormat('MMM d, yyyy').format(localEnd)}";
+      if (start.month == end.month && start.year == end.year) {
+        return "${DateFormat('MMM d').format(start)} - ${DateFormat('d, yyyy').format(end)}";
+      } else if (start.year == end.year) {
+        return "${DateFormat('MMM d').format(start)} - ${DateFormat('MMM d, yyyy').format(end)}";
       } else {
-        return "${DateFormat('MMM d, yyyy').format(localStart)} - ${DateFormat('MMM d, yyyy').format(localEnd)}";
+        return "${DateFormat('MMM d, yyyy').format(start)} - ${DateFormat('MMM d, yyyy').format(end)}";
       }
-    } else if (localStart != null) {
-      return DateFormat('MMM d, yyyy').format(localStart);
-    } else if (localEnd != null) {
-      return DateFormat('MMM d, yyyy').format(localEnd);
+    } else if (start != null) {
+      return DateFormat('MMM d, yyyy').format(start);
+    } else if (end != null) {
+      return DateFormat('MMM d, yyyy').format(end);
     } else {
       return "";
     }
