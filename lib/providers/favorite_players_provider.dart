@@ -716,14 +716,14 @@ class FavoritePlayersNotifierNew extends AsyncNotifier<List<FavoritePlayer>> {
     }
   }
 
-  /// Clear cache (useful on sign out)
-  Future<void> clearCache() async {
+  /// Clears what the phone keeps for [userId], the account that is left: by
+  /// now the session is already gone, or somebody else's.
+  Future<void> clearCache(String? userId) async {
     if (ref.exists(favoriteStoryCacheProvider)) {
       ref.read(favoriteStoryCacheProvider).clear();
     }
     try {
       final db = AppDatabase.instance;
-      final userId = _supabase.auth.currentUser?.id;
       await db.removeCache(key: _cacheKey, userId: userId);
       debugPrint('[FavoritePlayers] Cleared cache');
     } catch (e) {
