@@ -3,6 +3,19 @@ import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/screens/standings/performance/performance_event_provider.dart';
+import 'package:chessever2/screens/standings/steps/standings_share_picture.dart';
+import 'package:chessever2/screens/standings/steps/standings_share_sheet.dart';
+import 'package:chessever2/screens/standings/steps/standings_share_story.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps_provider.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps_view.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart'
+    show isTeamEventProvider;
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/standings_share_image_card.dart';
@@ -20,11 +33,22 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
-/// Renders the active tournament's standings to a branded image and opens the
-/// Share Image / Share Link preview. Shared by the tournament menu's "Share
-/// standings" action and the screenshot nudge on the standings tab, so both
-/// produce the same artifact. The link is the event page with the standings tab
-/// marker (`?tab=standings`), which renders standings on the web.
+/// The `?tab=` of the link an individual-standings share carries: the tab
+/// whose table the image shows. A team event's individual table is its
+/// Players tab; its Standings tab is the team table.
+String standingsShareTab({
+  required TournamentDetailScreenMode mode,
+  required bool isTeamEvent,
+}) => isTeamEvent && mode == TournamentDetailScreenMode.players
+    ? kEventPlayersTab
+    : kEventStandingsTab;
+
+/// Shares the table on screen: the bar's share button and the screenshot
+/// nudge of the Standings and Players tabs. An individual event offers its
+/// pictures to choose from ([showStandingsShareSheet]); a team table, a
+/// knockout and an event before its first result have the one picture. The
+/// link is the event page with the tab's marker (`?tab=standings`), which
+/// opens the same table on the web.
 Future<void> shareTournamentStandings(
   BuildContext context,
   WidgetRef ref,
@@ -65,25 +89,72 @@ Future<void> shareTournamentStandings(
         ? about.name
         : '${about.name} | ${section.name}';
 
+    final mode = ref.read(selectedTourModeProvider);
+    final isTeamEvent = ref.read(isTeamEventProvider(about.id));
+    final teams =
+        isTeamEvent && mode == TournamentDetailScreenMode.standings;
     final fallbackId = about.groupBroadcastId?.isNotEmpty == true
         ? about.groupBroadcastId!
         : about.id;
     // Gamebase-only virtual events have no page on chessever.com, so their
     // standings image goes out without a (dead) event link.
-    final shareUrl = section?.sourceUrl ??
-        (isVirtualGamebaseId(about.id)
-            ? null
-            : buildEventShareUrl(
-                id: fallbackId,
-                title: about.name,
-                tourId: about.id,
-                tourSlug: about.slug,
-                tab: kEventStandingsTab,
-              ));
+    final shareUrl = isVirtualGamebaseId(about.id)
+        ? null
+        : buildEventShareUrl(
+            id: fallbackId,
+            title: about.name,
+            tourId: about.id,
+            tourSlug: about.slug,
+            tab: standingsShareTab(mode: mode, isTeamEvent: isTeamEvent),
+          );
 
+    final steps = teams ? null : ref.read(standingsStepsProvider);
+    if (steps != null) {
+      final favorites =
+          ref.read(favoritePlayersProviderNew).valueOrNull ??
+          const <FavoritePlayer>[];
+      await showStandingsShareSheet(
+        context,
+        story: StandingsShareStory(
+          table: steps.table,
+          eventName: standingsTitle,
+          event: steps.section != null
+              ? null
+              : ref.read(performanceEventProvider(about.id)).valueOrNull,
+          over: steps.over,
+          mine: favoriteStandingsRows(steps.table, favorites),
+          games:
+              ref.read(gamesTourProvider(about.id)).valueOrNull ?? const [],
+        ),
+        shareUrl: shareUrl,
+        subject: '$standingsTitle standings',
+        fileStem: _fileStem(about.name),
+        country:
+            ref
+                .read(countryDropdownProvider)
+                .valueOrNull
+                ?.countryCode
+                .toUpperCase() ??
+            '',
+        // The reader is looking at these players already.
+        start: switch (ref.read(standingsFilterProvider(about.id))) {
+          WatchFilter.favorites => StandingsPictureKind.favorites,
+          WatchFilter.countrymen => StandingsPictureKind.country,
+          _ => StandingsPictureKind.podium,
+        },
+      );
+      return;
+    }
+
+    // The team table is built from the players', so awaiting these settles
+    // both.
     final standings = await ref.read(playerTourScreenProvider.future);
     if (!context.mounted) return;
-    if (standings.isEmpty) {
+    final teamTable = teams
+        ? ref.read(teamStandingsProvider).valueOrNull ??
+              const <TeamStandingModel>[]
+        : const <TeamStandingModel>[];
+    if (teams ? teamTable.isEmpty : standings.isEmpty) {
       showAppSnackOn(
         messenger,
         'Standings are still loading. Try again in a moment.',
@@ -91,22 +162,30 @@ Future<void> shareTournamentStandings(
       return;
     }
 
-    final photos = await loadStandingsPhotos(context, standings);
+    final photos = teams
+        ? const <ImageProvider?>[]
+        : await loadStandingsPhotos(context, standings);
     if (!context.mounted) return;
 
     await _presentStandingsShare(
       context,
       title: standingsTitle,
       fileStem: about.name,
-      fileSuffix: 'standings',
+      fileSuffix: teams ? 'team-standings' : 'standings',
+      telemetryObject: teams ? 'team_standings' : 'standings',
       shareUrl: shareUrl,
-      card:
-          (width) => StandingsShareImageCard(
-            width: width,
-            eventName: standingsTitle,
-            standings: standings,
-            photos: photos,
-          ),
+      card: (width) => teams
+          ? TeamStandingsShareImageCard(
+              width: width,
+              eventName: about.name,
+              standings: teamTable,
+            )
+          : StandingsShareImageCard(
+              width: width,
+              eventName: standingsTitle,
+              standings: standings,
+              photos: photos,
+            ),
     );
   } catch (e) {
     debugPrint('Failed to share standings: $e');
@@ -119,6 +198,14 @@ Future<void> shareTournamentStandings(
   }
 }
 
+String _fileStem(String name) {
+  final safe = name
+      .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '')
+      .toLowerCase();
+  return safe.isEmpty ? 'chessever-event' : safe;
+}
+
 /// Renders [card] to an image and opens the Share Image / Share Link preview.
 Future<void> _presentStandingsShare(
   BuildContext context, {
@@ -127,6 +214,7 @@ Future<void> _presentStandingsShare(
   required String fileSuffix,
   required String? shareUrl,
   required Widget Function(double width) card,
+  String telemetryObject = 'standings',
 }) async {
   final width = math.min(MediaQuery.of(context).size.width, 430.0);
   final imageBytes = await captureCardPng(
@@ -141,13 +229,7 @@ Future<void> _presentStandingsShare(
   if (!context.mounted) return;
 
   final tempDir = await getTemporaryDirectory();
-  final safeName = fileStem
-      .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '')
-      .toLowerCase();
-  final file = File(
-    '${tempDir.path}/${safeName.isEmpty ? 'chessever-event' : safeName}-$fileSuffix.png',
-  );
+  final file = File('${tempDir.path}/${_fileStem(fileStem)}-$fileSuffix.png');
   await file.writeAsBytes(imageBytes);
   if (!context.mounted) return;
 
@@ -162,7 +244,7 @@ Future<void> _presentStandingsShare(
         text: shareUrl,
         subject: subject,
         sharePositionOrigin: sharePreviewOrigin(),
-        telemetryObject: 'standings',
+        telemetryObject: telemetryObject,
       );
     },
     onShareLink:
@@ -175,7 +257,7 @@ Future<void> _presentStandingsShare(
                 sharePositionOrigin: sharePreviewOrigin(),
               );
               logContentShared(
-                object: 'standings',
+                object: telemetryObject,
                 method: 'system_sheet',
                 contentKind: 'link',
                 status: result.status,

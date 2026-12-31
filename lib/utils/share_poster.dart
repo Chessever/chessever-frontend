@@ -709,19 +709,23 @@ class SharePosterPodium extends StatelessWidget {
 
 /// The photo behind [photoUrl], decoded and ready to paint on a capture's
 /// first frame, or null when there is none or it does not arrive in time. A
-/// missing photo never holds up or stops a share.
+/// missing photo never holds up or stops a share. A face no larger than the
+/// app's own avatars does without the [large] file.
 Future<ImageProvider?> loadSharePhoto(
   BuildContext context,
-  FutureOr<String?>? photoUrl,
-) => _loadSharePhoto(
+  FutureOr<String?>? photoUrl, {
+  bool large = true,
+}) => _loadSharePhoto(
   context,
   photoUrl,
+  large: large,
 ).timeout(const Duration(seconds: 5), onTimeout: () => null);
 
 Future<ImageProvider?> _loadSharePhoto(
   BuildContext context,
-  FutureOr<String?>? photoUrl,
-) async {
+  FutureOr<String?>? photoUrl, {
+  required bool large,
+}) async {
   try {
     final url = await photoUrl;
     if (url == null || url.isEmpty) return null;
@@ -730,7 +734,7 @@ Future<ImageProvider?> _loadSharePhoto(
     final larger = url
         .replaceFirst('width=300', 'width=900')
         .replaceFirst('height=300', 'height=900');
-    for (final candidate in {larger, url}) {
+    for (final candidate in {if (large) larger, url}) {
       if (!context.mounted) return null;
       final provider = CachedNetworkImageProvider(candidate);
       var failed = false;

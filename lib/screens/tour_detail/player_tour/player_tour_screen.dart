@@ -5,6 +5,8 @@ import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps_provider.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps_view.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart'
     show standingsAreOnlyPlayersProvider;
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
@@ -122,17 +124,25 @@ class _PlayerTourScreenState extends ConsumerState<PlayerTourScreen>
       key: e2eKey(E2eIds.standingsRoot),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              if (sections.isNotEmpty)
-                PlayerStandingSectionSelect(tourId: tourId, sections: sections),
-              Expanded(child: _StandingsList(controller: _scrollController)),
-            ],
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            if (sections.isNotEmpty)
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+                child: PlayerStandingSectionSelect(
+                  tourId: tourId,
+                  sections: sections,
+                ),
+              ),
+            Expanded(
+              child: _StandingsList(
+                controller: _scrollController,
+                gutter: horizontalPadding,
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -142,12 +152,43 @@ class _PlayerTourScreenState extends ConsumerState<PlayerTourScreen>
 /// Only this subtree re-runs when the search query changes. The search bar
 /// itself is rendered above the tab switcher in TournamentDetailScreen.
 class _StandingsList extends ConsumerWidget {
-  const _StandingsList({required this.controller});
+  const _StandingsList({required this.controller, required this.gutter});
 
   final ScrollController controller;
 
+  /// Beside plain rows. The steps reach the screen's edges.
+  final double gutter;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final steps = ref.watch(standingsStepsProvider);
+    if (steps != null) {
+      return StandingsStepsView(
+        tourId: steps.tourId,
+        table: steps.table,
+        isSection: steps.section != null,
+        controller: controller,
+        query: ref.watch(standingsSearchQueryProvider),
+        favorites:
+            ref.watch(favoritePlayersProviderNew).valueOrNull ??
+            const <FavoritePlayer>[],
+        onOpen: (context, player) => openPlayerScoreCard(context, ref, player),
+        onMenu: (context, player, {required isFavorite}) => _showStandingMenu(
+          context,
+          ref,
+          player: player,
+          isFavorite: isFavorite,
+          onOpen: () => openPlayerScoreCard(context, ref, player),
+        ),
+      );
+    }
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: gutter),
+      child: _rows(context, ref),
+    );
+  }
+
+  Widget _rows(BuildContext context, WidgetRef ref) {
     return ref
         .watch(playerTourScreenProvider)
         .when(

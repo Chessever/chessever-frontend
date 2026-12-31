@@ -153,6 +153,7 @@ Future<void> shareFilesWithText(
   String? subject,
   Rect? sharePositionOrigin,
   String telemetryObject = 'image',
+  String? telemetryPicture,
 }) async {
   final isAndroid = !kIsWeb && io.Platform.isAndroid;
   final result = await Share.shareXFiles(
@@ -165,22 +166,26 @@ Future<void> shareFilesWithText(
     object: telemetryObject,
     method: 'system_sheet',
     contentKind: 'image',
+    picture: telemetryPicture,
     status: result.status,
   );
 }
 
 /// Logs `Content Shared` for a finished share sheet. [object] and [method]
-/// are fixed words; [status] is the sheet's answer when known.
+/// are fixed words; [status] is the sheet's answer when known. [picture] says
+/// which of several pictures of it was chosen.
 void logContentShared({
   required String object,
   required String method,
   String? contentKind,
+  String? picture,
   ShareResultStatus? status,
 }) {
   Telemetry.log(TelemetryEvents.contentShared, {
     'object': object,
     'method': method,
     'content_kind': ?contentKind,
+    'picture': ?picture,
     'result': switch (status) {
       ShareResultStatus.success => 'completed',
       ShareResultStatus.dismissed => 'dismissed',
@@ -360,64 +365,100 @@ class SharePreviewSheet extends StatelessWidget {
             16.sp,
             MediaQuery.of(context).padding.bottom + 16.h,
           ),
-          child: Row(
-            children: [
-              if (onShareLink != null) ...[
-                Expanded(
-                  child: Builder(
-                    builder: (buttonContext) => OutlinedButton.icon(
-                      onPressed: () async {
-                        // The iPad popover rises from this button.
-                        _rememberSharePreviewOrigin(buttonContext);
-                        Navigator.of(context).pop();
-                        await onShareLink!();
-                      },
-                      icon: Icon(Icons.link, size: 18.ic),
-                      label: const Text('Share Link'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: context.colors.textPrimary,
-                        // Paper: a recessed fill with no edge, the secondary the
-                        // game share overlay uses, so the row is not an outline
-                        // beside a fill. Same box either way; dark keeps its
-                        // brand-cyan edge.
-                        backgroundColor: context.isLightTheme
-                            ? context.colors.surfaceRecessed
-                            : null,
-                        side: context.isLightTheme
-                            ? BorderSide.none
-                            : BorderSide(color: context.colors.brand),
-                        padding: EdgeInsets.symmetric(vertical: 14.h),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12.br),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                SizedBox(width: 12.w),
-              ],
-              Expanded(
-                child: Builder(
-                  builder: (buttonContext) => FilledButton.icon(
-                    onPressed: () async {
-                      // The iPad popover rises from this button.
-                      _rememberSharePreviewOrigin(buttonContext);
-                      Navigator.of(context).pop();
-                      await onShareImage();
-                    },
-                    icon: Icon(Icons.ios_share, size: 18.ic),
-                    label: const Text('Share Image'),
-                    style: mainButtonStyle(
-                      context,
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 14.h,
-                      ),
-                    ),
+          child: SharePreviewActions(
+            onShareImage: () async {
+              Navigator.of(context).pop();
+              await onShareImage();
+            },
+            onShareLink: onShareLink == null
+                ? null
+                : () async {
+                    Navigator.of(context).pop();
+                    await onShareLink!();
+                  },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Share Link" and "Share Image" at the foot of a share preview.
+class SharePreviewActions extends StatelessWidget {
+  const SharePreviewActions({
+    super.key,
+    required this.onShareImage,
+    required this.onShareLink,
+    this.busy = false,
+  });
+
+  final Future<void> Function() onShareImage;
+
+  /// Null when there is no link to share.
+  final Future<void> Function()? onShareLink;
+
+  /// The picture is being made.
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final onShareLink = this.onShareLink;
+    return Row(
+      children: [
+        if (onShareLink != null) ...[
+          Expanded(
+            child: Builder(
+              builder: (buttonContext) => OutlinedButton.icon(
+                onPressed: () async {
+                  // The iPad popover rises from this button.
+                  _rememberSharePreviewOrigin(buttonContext);
+                  await onShareLink();
+                },
+                icon: Icon(Icons.link, size: 18.ic),
+                label: const Text('Share Link'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: context.colors.textPrimary,
+                  // Paper: a recessed fill with no edge, the secondary the
+                  // game share overlay uses, so the row is not an outline
+                  // beside a fill. Same box either way; dark keeps its
+                  // brand-cyan edge.
+                  backgroundColor: context.isLightTheme
+                      ? context.colors.surfaceRecessed
+                      : null,
+                  side: context.isLightTheme
+                      ? BorderSide.none
+                      : BorderSide(color: context.colors.brand),
+                  padding: EdgeInsets.symmetric(vertical: 14.h),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.br),
                   ),
                 ),
               ),
-            ],
+            ),
+          ),
+          SizedBox(width: 12.w),
+        ],
+        Expanded(
+          child: Builder(
+            builder: (buttonContext) => FilledButton.icon(
+              onPressed: () async {
+                if (busy) return;
+                // The iPad popover rises from this button.
+                _rememberSharePreviewOrigin(buttonContext);
+                await onShareImage();
+              },
+              icon: busy
+                  ? MainButtonSpinner(size: 18.ic)
+                  : Icon(Icons.ios_share, size: 18.ic),
+              label: const Text('Share Image'),
+              style: mainButtonStyle(
+                context,
+                padding: EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 14.h,
+                ),
+              ),
+            ),
           ),
         ),
       ],

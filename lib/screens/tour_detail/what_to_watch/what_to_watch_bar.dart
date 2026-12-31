@@ -42,11 +42,12 @@ class WhatToWatchBar extends ConsumerWidget {
         children: [
           for (final (index, chip) in chips.indexed) ...[
             if (index > 0) SizedBox(width: 6.w),
-            _WatchChip(
+            WatchChip(
               key: ValueKey('what_to_watch_${chip.filter.name}'),
               filter: chip.filter,
               count: chip.count,
               meaning: watchFilterMeaning(chip.filter, pool: pool),
+              counted: chip.count == 1 ? 'game' : 'games',
               selected: chip.filter == selected,
               onTap: () {
                 HapticFeedbackService.selection();
@@ -64,11 +65,14 @@ class WhatToWatchBar extends ConsumerWidget {
   }
 }
 
-class _WatchChip extends StatelessWidget {
-  const _WatchChip({
+/// One filter: its mark and how many it leaves. The Standings tab filters its
+/// players with the same chips.
+class WatchChip extends StatelessWidget {
+  const WatchChip({
     super.key,
     required this.filter,
     required this.count,
+    required this.counted,
     required this.meaning,
     required this.selected,
     required this.onTap,
@@ -76,6 +80,9 @@ class _WatchChip extends StatelessWidget {
 
   final WatchFilter filter;
   final int count;
+
+  /// What [count] counts: "games".
+  final String counted;
   final String meaning;
   final bool selected;
   final VoidCallback onTap;
@@ -91,7 +98,7 @@ class _WatchChip extends StatelessWidget {
       child: Semantics(
         button: true,
         selected: selected,
-        label: '$words. $count ${count == 1 ? 'game' : 'games'}',
+        label: '$words. $count $counted',
         onTap: onTap,
         excludeSemantics: true,
         child: GestureDetector(

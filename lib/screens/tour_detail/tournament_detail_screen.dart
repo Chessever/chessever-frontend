@@ -1217,11 +1217,11 @@ bool _listHoldsSearchHits(EventProviderReader read) =>
 /// first while a game is in play, the event's alerts between rounds, Collapse
 /// all once the event is over. Then the event's stream (or, with none yet,
 /// the way to add one), No Spoilers, Share, and the search at the end.
-/// Standings: Botvinnik and the search. Players: the search. About keeps
-/// Botvinnik alone in the corner, where its round strip leaves room for it;
-/// Bracket keeps that corner for the canvas's zoom controls. Botvinnik stays
-/// on About and Standings only (Trello #1420); everywhere else it has its own
-/// tab.
+/// Standings: Botvinnik, Share and the search. Players: Share and the search.
+/// About keeps Botvinnik alone in the corner, where its round strip leaves
+/// room for it; Bracket keeps that corner for the canvas's zoom controls.
+/// Botvinnik stays on About and Standings only (Trello #1420); everywhere
+/// else it has its own tab.
 ///
 /// The search holds its place whichever tab is in view and however many
 /// marks stand before it. Searching, the bar stays: the search page's host
@@ -1295,9 +1295,10 @@ class _EventBarState extends ConsumerState<_EventBar> {
       case TournamentDetailScreenMode.about:
         return _aboutCorner();
       case TournamentDetailScreenMode.players:
-        actions = const [];
+        actions = [_shareStandings()];
       case TournamentDetailScreenMode.standings:
-        actions = [?_botvinnik()];
+        // The share stands where it does on Games: beside the search.
+        actions = [?_botvinnik(), _shareStandings()];
       case TournamentDetailScreenMode.games:
         // Nothing to search before the first pairings.
         if (ref.watch(eventAwaitsGamesProvider)) return const SizedBox.shrink();
@@ -1539,6 +1540,17 @@ class _EventBarState extends ConsumerState<_EventBar> {
       },
     );
   }
+
+  EventBarAction _shareStandings() => EventBarAction(
+    id: 'share',
+    label: 'Share standings',
+    glyph: (color, size) =>
+        Icon(Icons.ios_share_rounded, color: color, size: size - 1),
+    onTap: () {
+      _log('share');
+      unawaited(shareTournamentStandings(context, ref));
+    },
+  );
 
   EventBarAction? _botvinnik() {
     if (!ref.watch(botvinnikTabAvailableProvider)) return null;

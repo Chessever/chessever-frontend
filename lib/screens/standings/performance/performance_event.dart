@@ -62,6 +62,7 @@ class PerformanceEvent {
     this.format,
     this.table = const [],
     this.roundsDone = 0,
+    this.roundIsOn = false,
     this.totalRounds,
     this.finished = false,
     this.knowsEveryRound = false,
@@ -84,6 +85,9 @@ class PerformanceEvent {
 
   /// Rounds with every game over.
   final int roundsDone;
+
+  /// The round after them has results already, and games still to finish.
+  final bool roundIsOn;
   final int? totalRounds;
   final bool finished;
 
@@ -376,6 +380,7 @@ class PerformanceEvent {
       format: format,
       table: isRanking ? table : const [],
       roundsDone: roundsDone,
+      roundIsOn: !finished && lastStarted > roundsDone,
       totalRounds: !roundsMayGrow
           ? totalRounds
           : finished

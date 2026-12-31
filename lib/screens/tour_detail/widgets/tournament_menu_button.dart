@@ -19,19 +19,12 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_v
 import 'package:chessever2/screens/tour_detail/games_tour/utils/round_space_shortcut.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
-import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen_provider.dart'
-    show teamStandingsProvider;
 import 'package:chessever2/screens/tour_detail/bracket/providers/bracket_share_provider.dart';
 import 'package:chessever2/screens/tour_detail/bracket/widgets/bracket_share_image_card.dart';
-import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart'
-    show playerTourScreenProvider;
-import 'package:chessever2/screens/tour_detail/widgets/standings_share_image_card.dart';
-import 'package:chessever2/screens/tour_detail/widgets/team_standings_share_image_card.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/rendering.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/share_card.dart';
-import 'package:chessever2/utils/share_standings.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:chessever2/widgets/event_card/event_context_menu.dart';
@@ -46,18 +39,6 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
-
-enum TournamentMenuAction {
-  noSpoilers,
-  unpinAll,
-  pinAll,
-  disableNotifications,
-  enableNotifications,
-  shareEvent,
-  shareStandings,
-  shareTeamStandings,
-  shareBrackets,
-}
 
 String _eventFallbackId(AboutTourModel about) {
   final groupId = about.groupBroadcastId;
@@ -373,76 +354,16 @@ class TournamentMenuButton extends ConsumerWidget {
       );
     }
 
-    // Standings share actions are tab-scoped (same idea as Share brackets).
-    // Individual table: Standings on non-team events, Players on team events.
-    // Team table: Standings tab on team events only.
-    final isTeamEvent = ref.read(isTeamEventProvider(aboutModel.id));
-    final mode = ref.read(selectedTourModeProvider);
-    final standingsShares = standingsShareActionsFor(
-      mode: mode,
-      isTeamEvent: isTeamEvent,
-    );
-    // Combined lists every category's table, so the share names the one it
-    // captures: the table at the top of the reader's list.
-    final combinedShare = combinedStandingsShareTarget(ref);
-    if (combinedShare != null) {
-      actions.add(
-        LibraryMenuAction(
-          icon: combinedShare.teams
-              ? Icons.groups_outlined
-              : Icons.leaderboard_outlined,
-          label: 'Share ${combinedShare.label} standings',
-          onSelected: () {
-            unawaited(
-              shareCombinedStandingsSection(
-                context,
-                ref,
-                tourId: combinedShare.tourId,
-                teams: combinedShare.teams,
-              ),
-            );
-          },
-        ),
-      );
-    }
-    if (combinedShare == null &&
-        standingsShares.contains(TournamentMenuAction.shareStandings)) {
-      actions.add(
-        LibraryMenuAction(
-          icon: Icons.leaderboard_outlined,
-          label: "Share standings",
-          onSelected: () {
-            // Standings share = the event link + the tab marker of the table
-            // it pictures: Standings, or a team event's Players tab (its
-            // individual table; ?tab=standings opens the team table there).
-            final url = eventLink(
-              tab: standingsShareTab(mode: mode, isTeamEvent: isTeamEvent),
-            );
-            unawaited(_shareStandings(ref, context, aboutModel.name, url));
-          },
-        ),
-      );
-    }
-    if (combinedShare == null &&
-        standingsShares.contains(TournamentMenuAction.shareTeamStandings)) {
-      actions.add(
-        LibraryMenuAction(
-          icon: Icons.groups_outlined,
-          label: "Share team standings",
-          onSelected: () {
-            final url = eventLink(tab: kEventStandingsTab);
-            unawaited(_shareTeamStandings(ref, context, aboutModel.name, url));
-          },
-        ),
-      );
-    }
+    // A table is shared from the bar under it, not from here.
 
     // Knockout events, only while the Bracket tab is on screen (so the live
     // canvas boundary exists to snapshot the framed area).
     final isKnockout = ref
         .read(knockoutTournamentStateProvider(aboutModel.id))
         .isKnockout;
-    final onBracketTab = mode == TournamentDetailScreenMode.bracket;
+    final onBracketTab =
+        ref.read(selectedTourModeProvider) ==
+        TournamentDetailScreenMode.bracket;
     if (isKnockout && onBracketTab) {
       actions.add(
         LibraryMenuAction(
@@ -505,78 +426,6 @@ class TournamentMenuButton extends ConsumerWidget {
         ),
     ];
   }
-
-  /// Renders the tournament standings to a branded share image and opens the
-  /// preview sheet (Share Image / Share Link). Mirrors the player scorecard
-  /// share. The link is the event page (`/broadcast/<slug>/<id>`), which
-  /// carries its own OG tags.
-  Future<void> _shareStandings(
-    WidgetRef ref,
-    BuildContext context,
-    String eventName,
-    String? shareUrl,
-  ) => _shareTable(
-    context,
-    eventName: eventName,
-    shareUrl: shareUrl,
-    what: 'standings',
-    telemetryObject: 'standings',
-    failure: 'Could not share standings. Please try again.',
-    failureTone: AppSnackTone.danger,
-    draw: (width) async {
-      final standings = await ref.read(playerTourScreenProvider.future);
-      if (!context.mounted) return null;
-      if (standings.isEmpty) {
-        showAppSnack(
-          context,
-          'Standings are still loading. Try again in a moment.',
-        );
-        return null;
-      }
-      final photos = await loadStandingsPhotos(context, standings);
-      return StandingsShareImageCard(
-        width: width,
-        eventName: eventName,
-        standings: standings,
-        photos: photos,
-      );
-    },
-  );
-
-  /// Renders the team-event team standings (teams ranked by match points) to a
-  /// branded share image. Mirrors [_shareStandings] but with the team table.
-  Future<void> _shareTeamStandings(
-    WidgetRef ref,
-    BuildContext context,
-    String eventName,
-    String? shareUrl,
-  ) => _shareTable(
-    context,
-    eventName: eventName,
-    shareUrl: shareUrl,
-    what: 'team standings',
-    telemetryObject: 'team_standings',
-    failure: 'Could not share team standings. Please try again.',
-    draw: (width) async {
-      // The team standings derive from the individual standings; awaiting the
-      // latter guarantees the team AsyncValue has resolved before we read it.
-      await ref.read(playerTourScreenProvider.future);
-      if (!context.mounted) return null;
-      final teams = ref.read(teamStandingsProvider).valueOrNull ?? const [];
-      if (teams.isEmpty) {
-        showAppSnack(
-          context,
-          'Team standings are still loading. Try again in a moment.',
-        );
-        return null;
-      }
-      return TeamStandingsShareImageCard(
-        width: width,
-        eventName: eventName,
-        standings: teams,
-      );
-    },
-  );
 
   /// Snapshots the currently-framed bracket canvas (the live pan/zoom viewport)
   /// and wraps it in branded chrome for sharing. The snapshot target is the
@@ -714,38 +563,4 @@ class TournamentMenuButton extends ConsumerWidget {
       .replaceAll(RegExp(r'[^A-Za-z0-9]+'), '-')
       .replaceAll(RegExp(r'^-+|-+$'), '')
       .toLowerCase();
-}
-
-/// The `?tab=` of the link an individual-standings share carries: the tab
-/// whose table the image shows. A team event's individual table is its
-/// Players tab; its Standings tab is the team table.
-String standingsShareTab({
-  required TournamentDetailScreenMode mode,
-  required bool isTeamEvent,
-}) => isTeamEvent && mode == TournamentDetailScreenMode.players
-    ? kEventPlayersTab
-    : kEventStandingsTab;
-
-/// Which standings-related share actions belong on the tournament detail ⋮ menu
-/// for the current tab and event type.
-///
-/// - Individual standings ("Share standings"): non-team [standings] tab, or
-///   team-event [players] tab (individual table).
-/// - Team standings ("Share team standings"): team-event [standings] tab only.
-///
-/// Games / About / Bracket never include either action.
-List<TournamentMenuAction> standingsShareActionsFor({
-  required TournamentDetailScreenMode mode,
-  required bool isTeamEvent,
-}) {
-  final showIndividualStandingsShare = isTeamEvent
-      ? mode == TournamentDetailScreenMode.players
-      : mode == TournamentDetailScreenMode.standings;
-  final showTeamStandingsShare =
-      isTeamEvent && mode == TournamentDetailScreenMode.standings;
-
-  return [
-    if (showIndividualStandingsShare) TournamentMenuAction.shareStandings,
-    if (showTeamStandingsShare) TournamentMenuAction.shareTeamStandings,
-  ];
 }

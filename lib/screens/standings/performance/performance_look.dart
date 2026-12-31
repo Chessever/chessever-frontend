@@ -203,6 +203,7 @@ class PerformanceName extends StatelessWidget {
     required this.style,
     this.minScale = .8,
     this.alignEnd = false,
+    this.ratingGivesWay = false,
   });
 
   final String? title;
@@ -217,13 +218,16 @@ class PerformanceName extends StatelessWidget {
   final double minScale;
   final bool alignEnd;
 
+  /// Leaves the rating out before the name gets smaller for it.
+  final bool ratingGivesWay;
+
   @override
   Widget build(BuildContext context) {
     final drawn = drawnTextStyle(context, style);
     final colors = context.colors;
     final scaler = MediaQuery.textScalerOf(context);
     final hasTitle = (title ?? '').isNotEmpty;
-    final hasRating = (rating ?? 0) > 0;
+    var hasRating = (rating ?? 0) > 0;
     final titleText = hasTitle ? '$title ' : '';
     final ratingText = hasRating ? '\u2002$rating' : '';
     final baseFontSize = drawn.fontSize!;
@@ -272,8 +276,12 @@ class PerformanceName extends StatelessWidget {
       builder: (context, box) {
         var displayName = name;
         var scale = 1.0;
+        hasRating = (rating ?? 0) > 0;
         if (box.hasBoundedWidth) {
           final maxWidth = box.maxWidth;
+          if (ratingGivesWay && hasRating && measure(name, 1) > maxWidth) {
+            hasRating = false;
+          }
           final forms = candidates;
           if (forms != null && forms.isNotEmpty) {
             displayName = forms.last;

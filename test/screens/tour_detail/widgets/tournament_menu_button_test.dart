@@ -1,5 +1,5 @@
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
-import 'package:chessever2/screens/tour_detail/widgets/tournament_menu_button.dart';
+import 'package:chessever2/utils/share_standings.dart';
 import 'package:flutter/services.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,81 +63,6 @@ void main() {
           isTeamEvent: true,
         ),
         'standings',
-      );
-    });
-  });
-
-  group('standingsShareActionsFor', () {
-    test('games tab never includes standings share actions', () {
-      expect(
-        standingsShareActionsFor(
-          mode: TournamentDetailScreenMode.games,
-          isTeamEvent: false,
-        ),
-        isEmpty,
-      );
-      expect(
-        standingsShareActionsFor(
-          mode: TournamentDetailScreenMode.games,
-          isTeamEvent: true,
-        ),
-        isEmpty,
-      );
-    });
-
-    test('about and bracket tabs never include standings share actions', () {
-      for (final mode in [
-        TournamentDetailScreenMode.about,
-        TournamentDetailScreenMode.bracket,
-      ]) {
-        expect(
-          standingsShareActionsFor(mode: mode, isTeamEvent: false),
-          isEmpty,
-        );
-        expect(
-          standingsShareActionsFor(mode: mode, isTeamEvent: true),
-          isEmpty,
-        );
-      }
-    });
-
-    test('non-team standings tab shows Share standings only', () {
-      expect(
-        standingsShareActionsFor(
-          mode: TournamentDetailScreenMode.standings,
-          isTeamEvent: false,
-        ),
-        [TournamentMenuAction.shareStandings],
-      );
-    });
-
-    test('team standings tab shows Share team standings only', () {
-      expect(
-        standingsShareActionsFor(
-          mode: TournamentDetailScreenMode.standings,
-          isTeamEvent: true,
-        ),
-        [TournamentMenuAction.shareTeamStandings],
-      );
-    });
-
-    test('team players tab (individual table) shows Share standings only', () {
-      expect(
-        standingsShareActionsFor(
-          mode: TournamentDetailScreenMode.players,
-          isTeamEvent: true,
-        ),
-        [TournamentMenuAction.shareStandings],
-      );
-    });
-
-    test('players mode on non-team events shows nothing (tab not used)', () {
-      expect(
-        standingsShareActionsFor(
-          mode: TournamentDetailScreenMode.players,
-          isTeamEvent: false,
-        ),
-        isEmpty,
       );
     });
   });
