@@ -37,6 +37,7 @@ import 'package:flutter/foundation.dart';
 import 'package:chessever2/screens/onboarding/widgets/scene_step.dart'
     show OnboardingSceneArt;
 import 'package:chessever2/utils/adaptive_window.dart';
+import 'package:chessever2/widgets/page_turns.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_hooks/flutter_hooks.dart';
@@ -115,6 +116,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final pageController = usePageController();
+    final turns = useMemoized(PageTurns.new);
+    useEffect(() => turns.dispose, [turns]);
     final currentPage = useState(0);
     final journey = useMemoized(OnboardingTelemetry.new);
     int selectedCount() => ref.read(onboardingSelectedFideIdsProvider).length;
@@ -162,7 +165,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
     }, const []);
 
     Future<void> goToPage(int index) async {
-      await pageController.animateToPage(
+      await turns.to(
+        pageController,
         index,
         duration: const Duration(milliseconds: 500),
         curve: _smoothSpring,
@@ -215,7 +219,8 @@ class OnboardingFlowScreen extends HookConsumerWidget {
             children: [
               // Main content
               Positioned.fill(
-                child: PageView(
+                child: turns.shield(
+                  child: PageView(
                   controller: pageController,
                   physics: const ClampingScrollPhysics(),
                   onPageChanged: (index) {
@@ -368,6 +373,7 @@ class OnboardingFlowScreen extends HookConsumerWidget {
                         }),
                       ),
                   ],
+                ),
                 ),
               ),
 

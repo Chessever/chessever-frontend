@@ -16,6 +16,7 @@ import 'package:chessever2/widgets/home_top_bar.dart' show PageTitle;
 import 'package:chessever2/widgets/hub_tile.dart' show hubGutter;
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
     show PageBackButton, SearchHeaderMetrics;
+import 'package:chessever2/widgets/page_turns.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -443,9 +444,11 @@ class _LearnLessonPagerState extends State<LearnLessonPager> {
   late final PageController _pages = PageController(
     initialPage: widget.initialIndex,
   );
+  final _turns = PageTurns();
 
   @override
   void dispose() {
+    _turns.dispose();
     _pages.dispose();
     super.dispose();
   }
@@ -464,7 +467,8 @@ class _LearnLessonPagerState extends State<LearnLessonPager> {
       _pages.jumpToPage(index);
     } else {
       unawaited(
-        _pages.animateToPage(
+        _turns.to(
+          _pages,
           index,
           duration: const Duration(milliseconds: 360),
           curve: Curves.easeOutCubic,
@@ -476,26 +480,28 @@ class _LearnLessonPagerState extends State<LearnLessonPager> {
   @override
   Widget build(BuildContext context) {
     final lessons = learnLessons;
-    return PageView.builder(
-      controller: _pages,
-      // The next lesson is laid out before the swipe lands on it.
-      allowImplicitScrolling: true,
-      onPageChanged: _changed,
-      itemCount: lessons.length,
-      findChildIndexCallback: (key) {
-        if (key is! ValueKey<String>) return null;
-        final i = lessons.indexWhere((l) => 'learn-page-${l.id}' == key.value);
-        return i < 0 ? null : i;
-      },
-      itemBuilder: (context, index) => TickerMode(
-        enabled: index == _index,
-        child: HeroMode(
+    return _turns.shield(
+      child: PageView.builder(
+        controller: _pages,
+        // The next lesson is laid out before the swipe lands on it.
+        allowImplicitScrolling: true,
+        onPageChanged: _changed,
+        itemCount: lessons.length,
+        findChildIndexCallback: (key) {
+          if (key is! ValueKey<String>) return null;
+          final i = lessons.indexWhere((l) => 'learn-page-${l.id}' == key.value);
+          return i < 0 ? null : i;
+        },
+        itemBuilder: (context, index) => TickerMode(
           enabled: index == _index,
-          child: LearnLessonScreen(
-            key: ValueKey('learn-page-${lessons[index].id}'),
-            lesson: lessons[index],
-            heroScope: widget.heroScope,
-            onOpenLesson: _openLesson,
+          child: HeroMode(
+            enabled: index == _index,
+            child: LearnLessonScreen(
+              key: ValueKey('learn-page-${lessons[index].id}'),
+              lesson: lessons[index],
+              heroScope: widget.heroScope,
+              onOpenLesson: _openLesson,
+            ),
           ),
         ),
       ),
