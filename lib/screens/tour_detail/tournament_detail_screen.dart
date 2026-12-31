@@ -15,6 +15,7 @@ import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dar
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -619,6 +620,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
             _researchAfterRebuild,
           );
           final gamesTab = effectiveMode == TournamentDetailScreenMode.games;
+          final stepsInView =
+              effectiveMode == TournamentDetailScreenMode.standings &&
+              scopedRef.watch(
+                standingsStepsProvider.select((steps) => steps != null),
+              );
           final searchLabel = _searchLabel(
             effectiveMode,
             teamStandings: isTeam && !combinedSelected,
@@ -675,13 +681,14 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                           statusInset:
                               MediaQuery.viewPaddingOf(context).top + 4.h,
                           // Combined standings pin each category's
-                          // header to the list's top: never under the
-                          // clock.
-                          foldsInset:
-                              !combinedSelected ||
-                              effectiveMode ==
-                                  TournamentDetailScreenMode.games ||
-                              effectiveMode == TournamentDetailScreenMode.about,
+                          // header to the list's top, and the steps their
+                          // score: never under the clock.
+                          foldsInset: !combinedSelected
+                              ? !stepsInView
+                              : effectiveMode ==
+                                        TournamentDetailScreenMode.games ||
+                                    effectiveMode ==
+                                        TournamentDetailScreenMode.about,
                           child: SearchModeHeaderSlot(
                             header: Consumer(
                               builder: (context, headerRef, _) {
