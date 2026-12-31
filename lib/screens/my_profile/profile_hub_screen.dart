@@ -594,9 +594,15 @@ class _RestoreRow extends ConsumerWidget {
             .read(subscriptionProvider.notifier)
             .restorePurchases();
         if (!context.mounted) return;
+        final guest =
+            Supabase.instance.client.auth.currentUser?.isAnonymous ?? true;
         showAppSnack(
           context,
-          success ? 'Purchases restored' : 'No purchases found to restore',
+          success
+              ? 'Purchases restored'
+              : guest
+              ? 'Sign in to restore your purchases'
+              : ref.read(subscriptionProvider).error ?? kNothingToRestore,
           tone: success ? AppSnackTone.success : AppSnackTone.neutral,
         );
       },

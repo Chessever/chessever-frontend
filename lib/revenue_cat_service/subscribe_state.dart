@@ -1041,23 +1041,29 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     }
   }
 
+  /// Whether the account has Premium after asking the store again. When it is
+  /// false and the state has an error, that could not be found out.
   Future<bool> restorePurchases() async {
     final account = _beginAccountRead();
     state = state.copyWith(isLoading: true, error: null);
 
+    var asked = true;
     try {
       await _revenueCat.restorePurchases();
-      if (!_ownsAccount(account)) return false;
-      await refresh(force: false);
-      return _ownsAccount(account) && state.isSubscribed;
     } catch (e) {
       debugPrint('❌ Restore purchases error: $e');
+      asked = false;
+    }
+    if (!_ownsAccount(account)) return false;
+    // Also when the store failed: Premium bought on the web is not its to know.
+    await refresh(force: false);
+    if (!_ownsAccount(account)) return false;
+    if (!state.isSubscribed && (!asked || state.unverified)) {
       state = state.copyWith(
         error: 'Could not restore purchases. Please try again.',
-        isLoading: false,
       );
-      return false;
     }
+    return state.isSubscribed;
   }
 
   /// Clear error state

@@ -991,9 +991,10 @@ class RevenueCatService {
     };
   }
 
-  /// Restore purchases
+  /// Asks the store for what this account bought; whether Premium is in it.
+  /// Throws when the store could not be asked, which is no answer.
   Future<bool> restorePurchases() async {
-    if (!_sdkReady) return false;
+    if (!_sdkReady) throw StateError('The store is not ready.');
     try {
       final customerInfo = await _forCurrentAccount(
         Purchases.restorePurchases,
@@ -1006,7 +1007,7 @@ class RevenueCatService {
       return hasEntitlement;
     } catch (e) {
       debugPrint('❌ Restore error: $e');
-      return false;
+      rethrow;
     }
   }
 
