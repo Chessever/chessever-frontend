@@ -629,6 +629,53 @@ void main() {
       expect(offersWhatToWatch(const [11, 11, 11]), isFalse);
     });
 
+    test('No Spoilers reaches the stages that are tours of their own', () async {
+      final detail = _event();
+      final container = ProviderContainer(
+        overrides: [
+          combinedCategorySelectedProvider.overrideWithValue(false),
+          tourDetailScreenProviderOverride(
+            TourDetailViewModel(
+              aboutTourModel: detail.aboutTourModel,
+              liveTourIds: const [],
+              tours: [
+                ...detail.tours,
+                TourModel(
+                  tour: Tour.virtual(
+                    id: 'semis',
+                    name: 'Semifinals',
+                    slug: 'semis',
+                    dates: const [],
+                    players: const [],
+                  ),
+                  roundStatus: RoundStatus.ongoing,
+                ),
+              ],
+            ),
+          ),
+          gamesAppBarTourIdProvider.overrideWith((ref) => null),
+          appDatabaseProvider.overrideWithValue(AppDatabase.instance),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(eventSpoilerTourIdsProvider, (_, _) {});
+      container.read(gamesAppBarProvider.notifier).state = const AsyncData(
+        GamesAppBarViewModel(
+          gamesAppBarModels: [
+            GamesAppBarModel(
+              id: '$kKnockoutStagePrefix-semis',
+              name: 'Semifinals',
+              startsAt: null,
+              roundStatus: RoundStatus.ongoing,
+            ),
+          ],
+          selectedId: '$kKnockoutStagePrefix-semis',
+        ),
+      );
+      await container.pump();
+      expect(container.read(eventSpoilerTourIdsProvider), ['tour-1', 'semis']);
+    });
+
     test('a filter runs over every round and gives the reader back', () {
       // Followed: a player on board 1 of rounds 1 and 2, nobody in round 3.
       final games = [
