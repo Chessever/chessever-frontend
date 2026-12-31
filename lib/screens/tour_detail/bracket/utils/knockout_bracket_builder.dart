@@ -315,8 +315,7 @@ List<KnockoutStage> _splitThirdPlaceFromFinals(List<KnockoutStage> stages) {
 /// [lastDate] where another stage has as many.
 ///
 /// A match gives both players White as often, so three known games can be
-/// three of four: an odd number needs another stage with as many. A round
-/// without a start says nothing about what is still to come.
+/// three of four: an odd number needs another stage with as many.
 List<int> _knownMatchLengths(
   List<_StageSeed> seeds, {
   required DateTime now,
@@ -332,7 +331,7 @@ List<int> _knownMatchLengths(
       if (name.legKind != KnockoutLegKind.game) continue;
       count = math.max(count, name.legIndex ?? 0);
       final at = round.startsAt;
-      toCome |= at != null && at.isAfter(now);
+      toCome |= at == null || at.isAfter(now);
     }
     counts.add(count);
     open.add(toCome);
