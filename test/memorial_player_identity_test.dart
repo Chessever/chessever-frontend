@@ -195,6 +195,10 @@ void main() {
       },
     );
 
+    test('a name in another alphabet finds nobody, not everybody', () async {
+      expect(await searchBundledMemorialPlayers(query: 'Карлсен'), isEmpty);
+    });
+
     test('ships the latest canonical Memorial catalog entry', () async {
       final results = await searchBundledMemorialPlayers(
         query: 'Ahmet Can Yurtseven',
