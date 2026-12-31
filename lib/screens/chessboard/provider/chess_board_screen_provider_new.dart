@@ -2025,61 +2025,6 @@ class ChessBoardScreenNotifierNew
     }
   }
 
-  Future<void> normalModeGoToMove(int moveIndex) async {
-    if (_isProcessingMove) return;
-    _isProcessingMove = true;
-
-    final currentState = state.value;
-    try {
-      if (currentState == null || currentState.isLoadingMoves) {
-        return;
-      }
-      if (moveIndex < -1 || moveIndex >= currentState.allMoves.length) {
-        return;
-      }
-
-      _cancelEvaluation = true;
-      await StockfishSingleton().cancelEvaluationsForOwner(_stockfishOwnerId);
-      _clearActiveEvalState();
-
-      Position newPosition = currentState.startingPosition!;
-      Move? newLastMove;
-
-      for (int i = 0; i <= moveIndex; i++) {
-        newLastMove = currentState.allMoves[i];
-        newPosition = newPosition.play(currentState.allMoves[i]);
-      }
-
-      state = AsyncValue.data(
-        currentState.copyWith(
-          position: newPosition,
-          lastMove: newLastMove,
-          currentMoveIndex: moveIndex,
-          evaluation: null, // Reset evaluation for new position
-          mate: null,
-          isEvaluating: true, // Show loading indicator while evaluating
-          analysisState: currentState.analysisState.copyWith(
-            suggestionLines: const [],
-          ),
-          principalVariations: const [],
-          principalVariationsBaseFen: null,
-          selectedVariantIndex: null,
-          variantMovePointer: const [],
-          variantBaseFen: null,
-          variantBaseMovePointer: null,
-          variantBaseLastMove: null,
-          variantBaseMoveIndex: null,
-          shapes: const ISet.empty(),
-        ),
-      );
-
-      _cancelEvaluation = false;
-      _updateEvaluation(force: true);
-    } finally {
-      _isProcessingMove = false;
-    }
-  }
-
   void evaluateCurrentPosition() {
     _updateEvaluation();
   }
