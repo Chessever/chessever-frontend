@@ -4,7 +4,6 @@ import 'package:chessever2/repository/supabase/fetch_all_pages.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/text_limits.dart';
-import 'package:chessever2/utils/postgrest_or.dart';
 import 'package:country_picker/country_picker.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -223,6 +222,31 @@ List<String> eventLocationSearchPatterns(String query) {
     for (final token in tokens)
       '(^|[^[:alnum:]])${_toAccentInsensitiveRegex(token)}',
   ];
+}
+
+/// Postgres regexes that find a country in `tours.info->>location`: at the
+/// end ("Mumbai, India", "Riga (LAT)", "Auckland, New Zealand.") or in front
+/// of a comma ("Hungary, Budapest").
+///
+/// Names match in any case, FIDE codes in capitals only ("Viet Nam" is not
+/// NAM, Namibia). Two-letter codes are left out: here they are states ("Lisle,
+/// IL", "Manaus/AM"), and without a word boundary they put Spain and Berlin
+/// under India (IN).
+@visibleForTesting
+({String names, String? code}) countryLocationPatterns({
+  required String countryName,
+  String? countryCode,
+}) {
+  final names = {
+    countryName,
+    ...CountryUtils.getGamebaseCountryVariations(countryName),
+  }.map(_toAccentInsensitiveRegex).join('|');
+  final fide = CountryUtils.toFideCode(countryCode?.trim() ?? '');
+  return (
+    names:
+        '(^|[^[:alnum:]])($names)[^[:alnum:]]*\$|^($names)[[:space:]]*,',
+    code: fide.length == 3 ? '(^|[^[:alnum:]])$fide[^[:alnum:]]*\$' : null,
+  );
 }
 
 /// Dart-side counterpart to [eventLocationSearchPatterns] for filtering and
@@ -1279,20 +1303,19 @@ class GroupBroadcastRepository extends BaseRepository {
     int offset = 0,
   }) async {
     return handleApiCall(() async {
-      // Build all country name variations for robust matching
-      // Database locations may contain: "TUR", "Turkiye", "Turkey", etc.
-      final searchVariations = _buildCountrySearchVariations(
+      final country = countryLocationPatterns(
         countryName: countryName,
         countryCode: countryCode,
       );
+      String quoted(String pattern) =>
+          '"${pattern.replaceAll(r'\', r'\\').replaceAll('"', r'\"')}"';
 
       // Step 1: Query tours with country location filter to get group_broadcast_ids
-      // Build OR filter for all country variations
-      // Use end-of-string matching (%, Country) since locations are formatted as "City, Country"
-      // This prevents false positives like "Turkistan, Kazakhstan" matching Turkey
-      final orConditions = searchVariations
-          .map((v) => orLike(const ['info->>location'], '%${escapeLike(v)}'))
-          .join(',');
+      final orConditions = [
+        'info->>location.imatch.${quoted(country.names)}',
+        if (country.code case final code?)
+          'info->>location.match.${quoted(code)}',
+      ].join(',');
 
       var tourQuery = supabase
           .from('tours')
@@ -1399,6 +1422,7 @@ class GroupBroadcastRepository extends BaseRepository {
   bool _isCurrentOrUpcoming(GroupBroadcast broadcast, DateTime now) {
     final endDate = broadcast.dateEnd;
     final startDate = broadcast.dateStart;
+    if (endDate == null && startDate == null) return false;
 
     // If we have end date and it's in the past, it's completed
     if (endDate != null && now.isAfter(endDate)) {
@@ -1477,38 +1501,5 @@ class GroupBroadcastRepository extends BaseRepository {
               : null,
       timeControl: timeControl,
     );
-  }
-
-  /// Build a list of country name variations for robust location matching.
-  /// Database locations may contain various formats:
-  /// - FIDE code: "TUR", "GER", "USA"
-  /// - Official name: "Turkiye", "Germany", "United States"
-  /// - Common name: "Turkey", "USA"
-  List<String> _buildCountrySearchVariations({
-    required String countryName,
-    String? countryCode,
-  }) {
-    final variations = <String>{};
-
-    // Add the original country name
-    variations.add(countryName);
-
-    // Add gamebase variations (e.g., Turkey -> Turkiye)
-    final gamebaseVariations = CountryUtils.getGamebaseCountryVariations(
-      countryName,
-    );
-    variations.addAll(gamebaseVariations);
-
-    // If we have the ISO2 country code, add FIDE code variation
-    if (countryCode != null && countryCode.isNotEmpty) {
-      final fideCode = CountryUtils.toFideCode(countryCode);
-      if (fideCode.isNotEmpty) {
-        variations.add(fideCode);
-      }
-      // Also add the ISO2 code itself (some locations might use "TR" instead of "TUR")
-      variations.add(countryCode.toUpperCase());
-    }
-
-    return variations.toList();
   }
 }

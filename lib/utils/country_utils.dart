@@ -14,7 +14,6 @@ class CountryUtils {
       'United Kingdom':
           'England', // FIDE uses England, Scotland, Wales separately
       'South Korea': 'Korea',
-      'North Korea': 'Korea',
       'Czech Republic': 'Czech Republic', // Database uses 'Czech Republic'
       'Czechia': 'Czech Republic',
       'Iran, Islamic Republic Of': 'Iran',
@@ -59,8 +58,8 @@ class CountryUtils {
       'México': ['Mexico'],
 
       // Czech - database uses both 'Czechia' (8) and 'Czech Republic' (3)
-      'Czech Republic': ['Czechia', 'Czech'],
-      'Czechia': ['Czech Republic', 'Czech'],
+      'Czech Republic': ['Czechia', 'Czech', 'Chequia'],
+      'Czechia': ['Czech Republic', 'Czech', 'Chequia'],
 
       // Peru - database sometimes uses 'Perú' with accent
       'Peru': ['Perú'],
@@ -76,8 +75,14 @@ class CountryUtils {
 
       // Korea - handle both Koreas
       'South Korea': ['Korea'],
-      'North Korea': ['Korea'],
       'Korea': ['South Korea'],
+
+      // Local spellings the database uses
+      'Brazil': ['Brasil'],
+      'Croatia': ['Hrvatska'],
+      'Italy': ['Italia'],
+      'Slovenia': ['Slovenija'],
+      'Spain': ['España'],
     };
 
     final result = <String>{primary};
@@ -100,6 +105,17 @@ class CountryUtils {
   /// Complete mapping based on all FIDE federations.
   static String toFideCode(String iso2Code) {
     const iso2ToFide = {
+      'CW': 'CUR', // Curaçao
+      'GD': 'GRN', // Grenada
+      'BZ': 'BIZ', // Belize
+      'VG': 'IVB', // British Virgin Islands
+      'GL': 'GRL', // Greenland
+      'KM': 'COM', // Comoros
+      'NC': 'NCL', // New Caledonia
+      'SB': 'SOL', // Solomon Islands
+      'KI': 'KIR', // Kiribati
+      'TO': 'TGA', // Tonga
+      'MH': 'MHL', // Marshall Islands
       // Major chess nations
       'US': 'USA',
       'GB': 'ENG', // UK defaults to England in FIDE
@@ -153,7 +169,6 @@ class CountryUtils {
       'GY': 'GUY', // Guyana
       'AW': 'ARU', // Aruba
       'AN': 'AHO', // Netherlands Antilles (historical)
-      'CW': 'AHO', // Curaçao (part of former Neth. Antilles)
       'SX': 'AHO', // Sint Maarten (part of former Neth. Antilles)
       'BQ': 'AHO', // Caribbean Netherlands
       'KY': 'CAY', // Cayman Islands
@@ -425,6 +440,17 @@ class CountryUtils {
   /// Complete mapping based on all FIDE federations.
   static String toIso2Code(String fideCode) {
     const fideToIso2 = {
+      'CUR': 'CW', // Curaçao
+      'GRN': 'GD', // Grenada
+      'BIZ': 'BZ', // Belize
+      'IVB': 'VG', // British Virgin Islands
+      'GRL': 'GL', // Greenland
+      'COM': 'KM', // Comoros
+      'NCL': 'NC', // New Caledonia
+      'SOL': 'SB', // Solomon Islands
+      'KIR': 'KI', // Kiribati
+      'TGA': 'TO', // Tonga
+      'MHL': 'MH', // Marshall Islands
       // Major chess nations
       'USA': 'US',
       'ENG': 'GB', // England (handled specially in FederationFlag)
