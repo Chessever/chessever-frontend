@@ -51,8 +51,9 @@ class EventBarAction {
 /// the home dock's material and its place on the screen, narrower and lower,
 /// so nobody takes it for the way between the app's sections.
 ///
-/// The search is always the last mark, and always in the same place: the bar
-/// is laid out for [places] marks, and one with fewer keeps its right end.
+/// The search is always the last mark, and always in the same place: every
+/// bar, long or short, ends on the page's own right edge, where the cards end
+/// and the other tabs' corner buttons stand.
 ///
 /// Inside [SlidingFabs] it leaves and comes back with the page's scroll
 /// chrome, as the dock does. Under a [SearchModeHost] the whole bar is the
@@ -91,15 +92,12 @@ class EventBottomBar extends StatefulWidget {
   static const double padding = 6;
   static const double mark = 22;
 
-  /// How many marks the bar has room for: the Games tab's.
-  static const int places = 5;
-
   static double widthOf(int count) =>
       count == 0 ? 0 : count * slot + (count - 1) * step + 2 * padding;
 
   /// Space under the bar on the screen [context] is on: the home dock's.
   static double gapOf(BuildContext context) =>
-      HomeNavMetrics.of(context, count: places).gap;
+      HomeNavMetrics.of(context, count: 1).gap;
 
   /// How far up from the screen's bottom edge the bar reaches, for a list
   /// under it to end clear of it. Read it from the list's context.
@@ -276,10 +274,6 @@ class _EventBottomBarState extends State<EventBottomBar> {
                   room - 2 * HomeNavMetrics.sideMargin,
                 );
                 final clips = _clips(width, needed: needed, still: still);
-                final end = math.max(
-                  HomeNavMetrics.sideMargin,
-                  (room - EventBottomBar.widthOf(EventBottomBar.places)) / 2,
-                );
                 return Stack(
                   clipBehavior: Clip.none,
                   children: [
@@ -299,7 +293,7 @@ class _EventBottomBarState extends State<EventBottomBar> {
                           : const Duration(milliseconds: 240),
                       curve: Curves.easeOutCubic,
                       onEnd: _onResized,
-                      right: end,
+                      right: HomeNavMetrics.sideMargin,
                       bottom: widget.gap,
                       width: width,
                       height: EventBottomBar.height,
@@ -411,7 +405,8 @@ class _BarMark extends StatelessWidget {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 160),
                   width: EventBottomBar.slot,
-                  height: EventBottomBar.height - 6,
+                  // As far from the bar's rim above as at its end.
+                  height: EventBottomBar.height - 2 * EventBottomBar.padding,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: accent.withValues(alpha: on ? 0.18 : 0),

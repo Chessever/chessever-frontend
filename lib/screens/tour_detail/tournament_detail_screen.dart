@@ -1469,11 +1469,12 @@ class _EventBarState extends ConsumerState<_EventBar> {
       },
       on: on,
       haptic: HapticFeedbackService.selection,
-      // The board bar's own camera marks.
+      // Lit while it plays, so the camera is whole: a crossed-out one on a
+      // blue ground reads as off.
       glyph: (color, size) => Icon(
         switch (action) {
           TournamentStreamAction.watch => Icons.videocam_outlined,
-          TournamentStreamAction.hide => Icons.videocam_off_outlined,
+          TournamentStreamAction.hide => Icons.videocam_rounded,
           TournamentStreamAction.add => Icons.video_call_outlined,
         },
         color: color,
