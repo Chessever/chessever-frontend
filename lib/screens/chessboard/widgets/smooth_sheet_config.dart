@@ -2,6 +2,7 @@
 /// Provides buttery-smooth, native-feeling bottom sheet animations
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:chessever2/widgets/glass_sheet.dart';
@@ -394,6 +395,43 @@ mixin SpringSheetTransition<T> on TransitionRoute<T> {
   }
 }
 
+/// The page behind a sheet that has only just opened: it takes no tap yet.
+///
+/// The second tap of a double tap landed here and closed the sheet the first
+/// one had opened, so a paywall, say, only flashed.
+class SheetOpeningTap extends StatefulWidget {
+  const SheetOpeningTap({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<SheetOpeningTap> createState() => _SheetOpeningTapState();
+}
+
+class _SheetOpeningTapState extends State<SheetOpeningTap> {
+  late final Timer _timer;
+  bool _opening = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(
+      const Duration(milliseconds: 400),
+      () => setState(() => _opening = false),
+    );
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      AbsorbPointer(absorbing: _opening, child: widget.child);
+}
+
 /// The default springs of a sheet's slide.
 const Motion kSheetEntranceMotion = CupertinoMotion.smooth(
   duration: Duration(milliseconds: 400),
@@ -433,6 +471,10 @@ class MotionSheetRoute<T> extends ModalSheetRoute<T>
 
   @override
   final Motion exitMotion;
+
+  @override
+  Widget buildModalBarrier() =>
+      SheetOpeningTap(child: super.buildModalBarrier());
 }
 
 /// Page route for nested sheet navigation

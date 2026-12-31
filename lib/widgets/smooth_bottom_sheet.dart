@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart'
     show
+        SheetOpeningTap,
         SpringSheetTransition,
         SurfaceSpring,
         kSheetEntranceMotion,
@@ -110,6 +111,10 @@ class GlassModalSheetRoute<T> extends ModalBottomSheetRoute<T>
   /// The scrim fades with the sheet's own spring, 1:1.
   @override
   Curve get barrierCurve => Curves.linear;
+
+  @override
+  Widget buildModalBarrier() =>
+      SheetOpeningTap(child: super.buildModalBarrier());
 
   @override
   AnimationController createAnimationController() {
@@ -405,14 +410,16 @@ class _SmoothBottomSheetWrapperState<T>
         children: [
           // The scrim: a plain tint that fades in. Nothing blurs the page.
           Positioned.fill(
-            child: GestureDetector(
-              onTap: widget.isDismissible ? () => _close() : null,
-              child: SingleMotionBuilder(
-                motion: const SurfaceSpring(CupertinoMotion.smooth()),
-                value: _shown,
-                builder: (context, opacity, _) => ColoredBox(
-                  color: scrim.withValues(
-                    alpha: scrim.a * opacity.clamp(0.0, 1.0),
+            child: SheetOpeningTap(
+              child: GestureDetector(
+                onTap: widget.isDismissible ? () => _close() : null,
+                child: SingleMotionBuilder(
+                  motion: const SurfaceSpring(CupertinoMotion.smooth()),
+                  value: _shown,
+                  builder: (context, opacity, _) => ColoredBox(
+                    color: scrim.withValues(
+                      alpha: scrim.a * opacity.clamp(0.0, 1.0),
+                    ),
                   ),
                 ),
               ),

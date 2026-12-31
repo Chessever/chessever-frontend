@@ -230,6 +230,24 @@ void main() {
     expect(reward.attempts, 0);
   });
 
+  testWidgets('the second tap of a double tap does not close the paywall the '
+      'first one opened', (tester) async {
+    await open(tester);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    final button = tester.getCenter(find.text('Open'));
+
+    await tester.tapAt(button);
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    // Still over the page: the paywall is on its way up.
+    await tester.tapAt(button);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(PremiumPaywallView), findsOneWidget);
+  });
+
   testWidgets('a finished ad closes the paywall and lets the reader in', (
     tester,
   ) async {
