@@ -870,6 +870,9 @@ class _StepRow extends StatelessWidget {
                         candidates: [full, row.name],
                         rating: player.hasRating ? player.score : null,
                         ratingGivesWay: true,
+                        ratingChange: player.hasRatingDiff
+                            ? player.scoreChange
+                            : null,
                         minScale: .74,
                         style: AppTypography.textSmSemiBold.copyWith(
                           fontSize: 15.5.f,

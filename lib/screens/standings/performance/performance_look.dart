@@ -204,6 +204,7 @@ class PerformanceName extends StatelessWidget {
     this.minScale = .8,
     this.alignEnd = false,
     this.ratingGivesWay = false,
+    this.ratingChange,
   });
 
   final String? title;
@@ -221,6 +222,10 @@ class PerformanceName extends StatelessWidget {
   /// Leaves the rating out before the name gets smaller for it.
   final bool ratingGivesWay;
 
+  /// Said after the rating, as quietly. The first to go where there is no
+  /// room.
+  final int? ratingChange;
+
   @override
   Widget build(BuildContext context) {
     final drawn = drawnTextStyle(context, style);
@@ -229,7 +234,12 @@ class PerformanceName extends StatelessWidget {
     final hasTitle = (title ?? '').isNotEmpty;
     var hasRating = (rating ?? 0) > 0;
     final titleText = hasTitle ? '$title ' : '';
-    final ratingText = hasRating ? '\u2002$rating' : '';
+    final change = ratingChange ?? 0;
+    final plainRating = hasRating ? '\u2002$rating' : '';
+    final changedRating = !hasRating || change == 0
+        ? plainRating
+        : '$plainRating\u2009${change > 0 ? '+' : '\u2212'}${change.abs()}';
+    var ratingText = changedRating;
     final baseFontSize = drawn.fontSize!;
 
     TextSpan span(String displayName, double scale) {
@@ -277,8 +287,10 @@ class PerformanceName extends StatelessWidget {
         var displayName = name;
         var scale = 1.0;
         hasRating = (rating ?? 0) > 0;
+        ratingText = changedRating;
         if (box.hasBoundedWidth) {
           final maxWidth = box.maxWidth;
+          if (measure(name, 1) > maxWidth) ratingText = plainRating;
           if (ratingGivesWay && hasRating && measure(name, 1) > maxWidth) {
             hasRating = false;
           }
