@@ -4,6 +4,7 @@ import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/group_event/widget/empty_widget.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/standings/player_standing_section_select.dart';
+import 'package:chessever2/screens/tour_detail/about/results_cover.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_standings.dart';
@@ -105,7 +106,7 @@ class _CombinedStandingsScreenState
       tablet: 24.sp,
     );
 
-    return Center(
+    final standings = Center(
       key: widget.view == CombinedStandingsView.standings
           ? e2eKey(E2eIds.standingsRoot)
           : null,
@@ -117,6 +118,7 @@ class _CombinedStandingsScreenState
         ),
       ),
     );
+    return CoveredResults(child: standings);
   }
 
   Widget _body(

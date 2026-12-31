@@ -629,6 +629,35 @@ void main() {
       expect(offersWhatToWatch(const [11, 11, 11]), isFalse);
     });
 
+    test('No Spoilers covers pages of results until they are asked for', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(
+            _Settings({'event_no_spoilers_a': true}),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      bool? covered(String ids) =>
+          container.read(eventResultsCoveredProvider(ids));
+      container
+        ..listen(eventResultsCoveredProvider('a'), (_, _) {})
+        ..listen(eventResultsCoveredProvider('a,b'), (_, _) {})
+        ..listen(eventResultsCoveredProvider('b'), (_, _) {});
+      // Neither the results nor the cover flash while the choice is read.
+      expect(covered('b'), isNull);
+      await pumpEventQueue();
+      expect(covered('b'), isFalse);
+      expect(covered('a'), isTrue);
+      expect(covered('a,b'), isTrue);
+
+      container.read(eventResultsShownProvider.notifier).state = {'a'};
+      expect(covered('a,b'), isFalse);
+      // Turned on again, it hides them again.
+      await container.read(eventNoSpoilersProvider('a').notifier).setEnabled(true);
+      expect(covered('a'), isTrue);
+    });
+
     test('No Spoilers reaches the stages that are tours of their own', () async {
       final detail = _event();
       final container = ProviderContainer(

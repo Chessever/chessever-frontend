@@ -9,6 +9,7 @@ import 'package:chessever2/screens/standings/steps/standings_steps_provider.dart
 import 'package:chessever2/screens/standings/steps/standings_steps_view.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart'
     show standingsAreOnlyPlayersProvider;
+import 'package:chessever2/screens/tour_detail/about/results_cover.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
@@ -120,7 +121,7 @@ class _PlayerTourScreenState extends ConsumerState<PlayerTourScreen>
       tablet: 24.sp,
     );
 
-    return Center(
+    final standings = Center(
       key: e2eKey(E2eIds.standingsRoot),
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
@@ -146,6 +147,7 @@ class _PlayerTourScreenState extends ConsumerState<PlayerTourScreen>
         ),
       ),
     );
+    return CoveredResults(child: standings);
   }
 }
 

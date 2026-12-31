@@ -85,6 +85,24 @@ final eventHidesResultsProvider = Provider.autoDispose.family<bool, String>(
   ),
 );
 
+/// The tours whose results the reader asked to see all the same, on the event's
+/// page they are on now.
+final eventResultsShownProvider = StateProvider<Set<String>>((_) => const {});
+
+/// Whether a page made of the results of these tours (their ids, joined by
+/// commas) is covered. Null until the reader's choice has been read.
+final eventResultsCoveredProvider = Provider.autoDispose
+    .family<bool?, String>((ref, tourIds) {
+      final shown = ref.watch(eventResultsShownProvider);
+      final states = [
+        for (final id in tourIds.split(','))
+          if (id.isNotEmpty && !shown.contains(id))
+            ref.watch(eventNoSpoilersProvider(id)),
+      ];
+      if (states.any((state) => state.enabled)) return true;
+      return states.any((state) => state.isLoading) ? null : false;
+    });
+
 final eventNoSpoilersRevealedGamesProvider =
     StateNotifierProvider<EventNoSpoilersRevealedGamesController, Set<String>>(
       (ref) => EventNoSpoilersRevealedGamesController(),
@@ -138,6 +156,10 @@ class EventNoSpoilersController extends StateNotifier<EventNoSpoilersState> {
 
   Future<void> setEnabled(bool enabled) async {
     _hasLocalOverride = true;
+    if (enabled) {
+      final shown = ref.read(eventResultsShownProvider.notifier);
+      shown.state = {...shown.state}..remove(tourId);
+    }
     state = state.copyWith(enabled: enabled, isLoading: false);
     if (tourId.isEmpty) return;
 
