@@ -145,6 +145,7 @@ EventPlan planOf({
 }) {
   final clock = clockInWords(tour.info.tc);
   if (!knockout) {
+    final unit = players == 2 ? 'Game' : 'Round';
     final own = _roundsStage(
       format: tour.info.format,
       rounds: steps.total,
@@ -161,9 +162,9 @@ EventPlan planOf({
           : progress.playing
           ? progress.reached > steps.total
                 ? 'Playoff now'
-                : 'Round ${progress.reached} now'
+                : '$unit ${progress.reached} now'
           : progress.done < steps.total
-          ? 'Round ${progress.done + 1} is next'
+          ? '$unit ${progress.done + 1} is next'
           : '',
     );
     return EventPlan(
@@ -292,16 +293,21 @@ PlanStage? _roundsStage({
   required PlanState state,
   String status = '',
 }) {
-  final match = RegExp(
-    r'^\s*(\d+-player )?match\b',
-    caseSensitive: false,
-  ).hasMatch(format ?? '');
+  // The players tell a match, where they are known: "Match Play" is for 16,
+  // and one for the world title was called by the names of the two.
+  final match = players > 0
+      ? players == 2
+      : RegExp(
+          r'^\s*(\d+-player )?match\b',
+          caseSensitive: false,
+        ).hasMatch(format ?? '');
   if (rounds <= 0 && !match) return null;
   final count = players > 0 ? players : playersSaid(format) ?? 0;
   return PlanStage(
     name: match ? _oneMatch : '$rounds round${rounds == 1 ? '' : 's'}',
     text: [
       if (match) 'Two players, one winner.',
+      if (match && rounds > 1) '$rounds games.',
       if (!match && count > 2) '$count players.',
       if (isRoundRobinFormat(format))
         meetsText(format)

@@ -705,11 +705,16 @@ class _EventPageState extends ConsumerState<EventPage>
     final named = steps.steps
         .where((s) => s.number == (race.byRound ? now : race.progress.reached))
         .firstOrNull;
+    // Two players play the games of one match.
+    final unit = race.racers.length == 2 ? 'game' : 'round';
     final caption = race.byRound && now == 0
-        ? ('Before ', 'the first round')
+        ? ('Before ', 'the first $unit')
         : named == null
         ? null
-        : (moving || playing ? 'During ' : 'After ', named.inWords);
+        : (
+            moving || playing ? 'During ' : 'After ',
+            named.inWords.replaceFirst('round', unit),
+          );
     final live = playing ? _firstBoard(race.last) : null;
     void standings() => widget.onOpenTab(TournamentDetailScreenMode.standings);
     // The faces step aside first, then the lanes come and start to move.

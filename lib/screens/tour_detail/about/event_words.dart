@@ -107,6 +107,9 @@ String shapeText({
   DateTime? nextStart,
 }) {
   final total = race.steps.total;
+  // Two players play the games of one match.
+  final match = race.racers.length == 2;
+  final unit = match ? 'game' : 'round';
   final step = (at + .02).floor().clamp(0, race.last);
   final moving = at - step > .02;
   if (moving) {
@@ -122,15 +125,15 @@ String shapeText({
     }
     final left = total - next;
     return (
-      'Round $next',
+      '${capital(unit)} $next',
       left > 0
           ? '${capital(countText(left))} to go after this one.'
-          : 'The last round.',
+          : 'The last $unit.',
     );
   }
   if (race.byRound && step == 0) {
     return (
-      '${race.racers.length} players, $total rounds',
+      '${race.racers.length} players, $total ${unit}s',
       'Press play to see the race.',
     );
   }
@@ -156,7 +159,7 @@ String shapeText({
   final after = mixed
       ? 'so far'
       : done > 0
-      ? 'after ${countText(done)} round${done == 1 ? '' : 's'}'
+      ? 'after ${countText(done)} $unit${done == 1 ? '' : 's'}'
       : 'so far';
 
   if (over && last) {
@@ -216,11 +219,11 @@ String shapeText({
   if (race.hasPlayoffStep && step == total && leaders.length > 1) {
     return (
       '${leaders.length == 2 ? listText([for (final racer in leaders) nameOf(racer)]) : capital(countText(leaders.length))} tie on $points',
-      'Nobody is ahead after the last round, so they play on for the title.',
+      'Nobody is ahead after the last $unit, so they play on for the title.',
     );
   }
   final title = most == 0
-      ? 'The first round'
+      ? 'The first $unit'
       : leaders.length == 1
       ? '${nameOf(leaders.single)} leads'
       : leaders.length == 2
@@ -251,9 +254,11 @@ String shapeText({
     gap = 'They have $points $after.';
   }
   final now = playing && total > 0
-      ? 'Round ${race.progress.reached.clamp(1, total)} of $total is being played.'
+      ? '${capital(unit)} ${race.progress.reached.clamp(1, total)}'
+            // A match can end before all its games are played.
+            '${match ? '' : ' of $total'} is being played.'
       : last && !over && nextStart != null
-      ? 'Round ${(done + 1).clamp(1, total)} starts ${clock.away(nextStart)}.'
+      ? '${capital(unit)} ${(done + 1).clamp(1, total)} starts ${clock.away(nextStart)}.'
       : '';
   return (
     title,
@@ -401,7 +406,9 @@ String _named(
             ? _scoreOf(live.single, nameOf)
             : live.isEmpty
             ? '${story.left(stage)} players are left.'
-            : '${capital(countText(live.length))} matches are still going.',
+            : live.any((duel) => duel.match.isLive)
+            ? '${capital(countText(live.length))} matches are still going.'
+            : '${capital(countText(live.length))} matches are not decided yet.',
       );
     }
     if (stage == 0) {
