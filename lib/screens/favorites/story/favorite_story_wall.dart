@@ -445,7 +445,7 @@ class _StoryCard extends StatelessWidget {
       game: live,
       batch: batch,
       paused: paused,
-      builder: (context, game, text) => game.result == null
+      builder: (context, _, game, text) => game.result == null
           ? card(text, live: game)
           : card(text, detail: 'Just now'),
     );

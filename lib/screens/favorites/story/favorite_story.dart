@@ -100,7 +100,11 @@ String storySurname(String name) {
 /// One game, told from the followed player's side.
 @immutable
 class StoryGame {
-  const StoryGame({required this.game, required this.isWhite});
+  const StoryGame({
+    required this.game,
+    required this.isWhite,
+    this.hidden = false,
+  });
 
   /// Null when [fideId] did not play it.
   static StoryGame? of(GamesTourModel game, int fideId) {
@@ -115,6 +119,9 @@ class StoryGame {
 
   final GamesTourModel game;
   final bool isWhite;
+
+  /// It is over and its event hides results: drawn as played, not how.
+  final bool hidden;
 
   PlayerCard get me => isWhite ? game.whitePlayer : game.blackPlayer;
   PlayerCard get opponent => isWhite ? game.blackPlayer : game.whitePlayer;
