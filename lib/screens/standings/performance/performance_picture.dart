@@ -556,7 +556,7 @@ class PerformancePicture extends StatelessWidget {
       ),
       _at(
         224,
-        120,
+        124,
         Column(
           children: [
             bar(
