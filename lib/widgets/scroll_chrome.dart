@@ -389,8 +389,8 @@ class ScrollChromeController extends ChangeNotifier
   bool _paged = false;
 
   bool _quickRevealOnly = false;
-  static const _revealWindow = Duration(milliseconds: 100);
-  static const double _revealDistance = 90;
+  static const _revealWindow = Duration(milliseconds: 140);
+  static const double _revealDistance = 60;
   final _upwardSamples = Queue<({Duration time, double distance})>();
 
   /// In a paged region, the page the pager stood on at the last
