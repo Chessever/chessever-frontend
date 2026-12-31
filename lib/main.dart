@@ -5,6 +5,7 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/services/pip_service.dart';
 import 'package:chessever2/services/restart_place.dart';
 import 'package:chessever2/services/restart_safety.dart';
+import 'package:chessever2/widgets/second_tap_guard.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
@@ -1632,6 +1633,7 @@ class MyApp extends HookConsumerWidget {
           themeMode: themeMode,
           navigatorKey: navigatorKey,
           navigatorObservers: [
+            SecondTapGuard.observer,
             RewardedNavigationObserver.instance,
             routeObserver,
             contextualSwipeCoaching,
@@ -1707,7 +1709,9 @@ class MyApp extends HookConsumerWidget {
                               reduceMotion: MediaQuery.disableAnimationsOf(
                                 context,
                               ),
-                              child: child ?? const SizedBox.shrink(),
+                              child: SecondTapGuard(
+                                child: child ?? const SizedBox.shrink(),
+                              ),
                             ),
                           ),
                         ),
