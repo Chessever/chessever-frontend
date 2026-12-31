@@ -296,7 +296,9 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
         folded = true;
         shown += leads;
       }
-      final open = _open[step.points] ?? opens;
+      // Folded by hand, a step is still open under a filter or a search: it
+      // has nothing to tap there.
+      final open = !folds || alone || (_open[step.points] ?? opens);
       final named = open
           ? rows
           : [
