@@ -288,11 +288,9 @@ class TournamentMenuButton extends ConsumerWidget {
             final container = ProviderScope.containerOf(context, listen: false);
             try {
               if (star == null) {
-                unawaited(
-                  ref
-                      .read(eventMuteProvider(groupBroadcastId).notifier)
-                      .toggleMute(),
-                );
+                await container
+                    .read(eventMuteProvider(groupBroadcastId).notifier)
+                    .toggleMute();
               } else if (off) {
                 await turnOnEventStarAlerts(
                   container: container,
@@ -300,11 +298,9 @@ class TournamentMenuButton extends ConsumerWidget {
                   groupBroadcastId: groupBroadcastId,
                 );
               } else {
-                unawaited(
-                  ref
-                      .read(eventMuteProvider(groupBroadcastId).notifier)
-                      .toggleMute(),
-                );
+                await container
+                    .read(eventMuteProvider(groupBroadcastId).notifier)
+                    .toggleMute();
                 await container
                     .read(favoriteEventsProvider.notifier)
                     .updateMetadata(star.eventId, {

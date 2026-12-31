@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/providers/auth_state_provider.dart'
+    show currentUserProvider;
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
@@ -862,6 +864,10 @@ class _MoreRows extends ConsumerWidget {
     final pipMode = ref.watch(
       boardSettingsProviderNew.select((a) => a.valueOrNull?.pipMode),
     );
+    // Kept in the account: without one there is nowhere to save them.
+    final hasAccount = ref.watch(
+      currentUserProvider.select((user) => user != null),
+    );
     NotifSwitchRow alert(
       String key,
       String title,
@@ -873,7 +879,7 @@ class _MoreRows extends ConsumerWidget {
       title: title,
       note: note,
       value: value,
-      onChanged: phoneOn == false && !always
+      onChanged: !hasAccount || phoneOn == false && !always
           ? null
           : (on) => save(key, on, set(on)),
     );
