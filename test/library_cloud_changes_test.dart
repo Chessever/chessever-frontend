@@ -56,7 +56,7 @@ class _Server {
     'notes': 'A note',
     'is_favorite': true,
     'created_at': '2026-01-01T00:00:00Z',
-    'updated_at': '2026-01-01T00:00:00Z',
+    'updated_at': '2026-01-01T00:00:00.000Z',
   };
 
   SavedAnalysis get saved => SavedAnalysis.fromSupabase(
@@ -65,16 +65,27 @@ class _Server {
 
   Future<http.Response> answer(http.Request request) async {
     if (offline) throw http.ClientException('Failed host lookup');
-    if (request.method == 'PATCH') {
-      writes++;
-      if (!gone) row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
-    }
-    return http.Response(
-      jsonEncode([if (!gone) row]),
+    final single = '${request.headers['Accept']}'.contains('pgrst.object');
+    http.Response json(List<Object?> rows) => http.Response(
+      jsonEncode(single && rows.isNotEmpty ? rows.first : rows),
       200,
       headers: {'content-type': 'application/json'},
       request: request,
     );
+    if (request.method == 'PATCH') {
+      writes++;
+      final version = request.url.queryParameters['updated_at'];
+      if (version != null && version != 'eq.${row['updated_at']}') {
+        return json(const []);
+      }
+      if (!gone) {
+        row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
+        // The server's own clock, whatever the phone sends.
+        row['updated_at'] = DateTime.utc(2026, 1, 1, 0, writes)
+            .toIso8601String();
+      }
+    }
+    return json([if (!gone) row]);
   }
 }
 
@@ -229,6 +240,124 @@ void main() {
       await _signIn('reader');
       await SavedGameEdits(() => disk).sendWaiting(repository);
       expect(server.row['variation_comments'], {'0': 'Mine'});
+    });
+
+    group('the same game open on two phones', () {
+      const mine = 'reader';
+      late LibraryRepository repository;
+      late SavedGameEdits one;
+      late SavedGameEdits two;
+      setUp(() async {
+        repository = LibraryRepository();
+        final (diskOne, diskTwo) = (_Disk(), _Disk());
+        one = SavedGameEdits(() => diskOne);
+        two = SavedGameEdits(() => diskTwo);
+        await one.over(server.saved);
+        await two.over(server.saved);
+      });
+
+      Future<void> save(
+        SavedGameEdits phone,
+        String moves, {
+        Map<String, String>? comments,
+      }) => phone.save(
+        repository,
+        userId: mine,
+        id: 'saved',
+        columns: {
+          'chess_game': plainJson(
+            ChessGame.fromPgn(
+              'game',
+              '[White "A"]\n[Black "B"]\n\n$moves *',
+            ).toJson(),
+          ),
+          'variation_comments': ?comments,
+        },
+      );
+
+      /// The game on the account: `e4 e5 (c5) Nf3 {a comment}`.
+      String account() {
+        final row = server.saved;
+        String write(ChessLine line, List<int> path) => [
+          for (final (i, move) in line.indexed) ...[
+            move.san,
+            if (row.variationComments[[...path, i].join('-')] case final text?)
+              '{$text}',
+            for (final (v, branch) in (move.variations ?? const []).indexed)
+              '(${write(branch, [...path, i, v])})',
+          ],
+        ].join(' ');
+        return write(row.chessGame.mainline, const []);
+      }
+
+      const game = '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6';
+
+      test('keeps the lines of both, and goes on keeping them', () async {
+        await save(one, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4) 3... a6');
+        await save(two, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Bc5) 3... a6');
+        expect(account(), 'e4 e5 Nf3 Nc6 (Bc4 Bc5) (d4) Bb5 a6');
+
+        // Neither board shows the other's line, and saves again.
+        await save(one, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4 exd4) 3... a6');
+        await save(two, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Nf6) 3... a6');
+        expect(
+          account(),
+          'e4 e5 Nf3 Nc6 (Bc4 Nf6) (d4 exd4) Bb5 a6',
+        );
+        // A line removed on the phone that made it stays removed.
+        await save(two, game);
+        expect(account(), 'e4 e5 Nf3 Nc6 (d4 exd4) Bb5 a6');
+      });
+
+      test('keeps moves both added at the end', () async {
+        await save(one, '$game 4. Ba4 Nf6');
+        await save(two, '$game 4. Bxc6 dxc6');
+        expect(account(), 'e4 e5 Nf3 Nc6 Bb5 a6 (Ba4 Nf6) Bxc6 dxc6');
+      });
+
+      test('keeps each comment on its own move', () async {
+        await save(
+          one,
+          '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4) 3... a6',
+          comments: {'3-0-0': 'Scotch', '4': 'Spanish'},
+        );
+        await save(
+          two,
+          '1. e4 (1. d4 d5) 1... e5 2. Nf3 Nc6 3. Bb5 (3. Bc4) 3... a6',
+          comments: {'3-0-0': 'Italian', '0-0-1': 'Closed'},
+        );
+        expect(
+          account(),
+          'e4 (d4 d5 {Closed}) e5 Nf3 Nc6 (Bc4 {Italian}) (d4 {Scotch}) '
+          'Bb5 {Spanish} a6',
+        );
+      });
+
+      test('keeps a line made offline beside one made elsewhere', () async {
+        server.offline = true;
+        await expectLater(
+          save(one, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4) 3... a6'),
+          throwsA(anything),
+        );
+        server.offline = false;
+        await save(two, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4) 3... a6');
+        final shown = await one.over(server.saved);
+        expect(shown.chessGame.mainline[3].variations, hasLength(2));
+        await one.sendWaiting(repository);
+        expect(account(), 'e4 e5 Nf3 Nc6 (d4) (Bc4) Bb5 a6');
+      });
+
+      test('a whole save keeps the other phone\'s line too', () async {
+        await save(one, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4) 3... a6');
+        final opened = _Server().saved;
+        await repository.updateSavedAnalysis(
+          await two.joined(
+            repository,
+            opened.copyWith(variationComments: {'0': 'Best by test'}),
+          ),
+        );
+        expect(account(), 'e4 {Best by test} e5 Nf3 Nc6 (d4) Bb5 a6');
+      });
     });
 
     test('an edit of a game that is gone is not sent for ever', () async {

@@ -868,7 +868,7 @@ class LibraryRepository extends BaseRepository {
                   'tags': analysis.tags,
                   'notes': analysis.notes,
                   'is_favorite': analysis.isFavorite,
-                  'updated_at': DateTime.now().toIso8601String(),
+                  'updated_at': DateTime.now().toUtc().toIso8601String(),
                 })
                 .eq('id', analysis.id)
                 .eq('user_id', userId)
@@ -884,24 +884,35 @@ class LibraryRepository extends BaseRepository {
   /// undid what had changed meanwhile, here or on another device: a move to
   /// another database, tags, a note, someone else's comments.
   ///
+  /// With [version], only while the row's `updated_at` still is that; the
+  /// server sets it on every write. Returns the new one.
+  ///
   /// Throws the server's own error, which tells a refused value from a lost
-  /// connection ([UnsavedColumns.save]), or [UnsavedRowGone].
-  Future<void> updateSavedAnalysisColumns(
+  /// connection ([UnsavedColumns.save]), [UnsavedRowChanged] when another
+  /// device wrote the row meanwhile, or [UnsavedRowGone].
+  Future<String?> updateSavedAnalysisColumns(
     String analysisId,
-    Map<String, Object?> columns,
-  ) async {
+    Map<String, Object?> columns, {
+    String? version,
+  }) async {
     final userId = supabase.auth.currentUser?.id;
     if (userId == null) throw Exception('User not authenticated');
-    final written = await supabase
+    final update = supabase
         .from('user_saved_analyses')
         .update({
           ...columns,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         })
         .eq('id', analysisId)
-        .eq('user_id', userId)
-        .select('id');
-    if (written.isEmpty) throw const UnsavedRowGone();
+        .eq('user_id', userId);
+    final written =
+        await (version == null ? update : update.eq('updated_at', version))
+            .select('updated_at');
+    if (written.isEmpty) {
+      // Changed or deleted: the next try, which reads the row, tells which.
+      throw version == null ? const UnsavedRowGone() : const UnsavedRowChanged();
+    }
+    return written.first['updated_at'] as String?;
   }
 
   /// Update only the user-facing classification tags for a saved analysis.
@@ -921,7 +932,7 @@ class LibraryRepository extends BaseRepository {
             .from('user_saved_analyses')
             .update({
               'tags': tags,
-              'updated_at': DateTime.now().toIso8601String(),
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
             })
             .eq('id', analysisId)
             .eq('user_id', userId)
@@ -938,7 +949,9 @@ class LibraryRepository extends BaseRepository {
 
     await supabase
         .from('user_saved_analyses')
-        .update({'last_opened_at': DateTime.now().toIso8601String()})
+        .update({
+          'last_opened_at': DateTime.now().toUtc().toIso8601String(),
+        })
         .eq('id', analysisId)
         .eq('user_id', userId);
   });

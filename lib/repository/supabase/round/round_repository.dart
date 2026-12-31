@@ -223,7 +223,7 @@ class RoundRepository extends BaseRepository {
   // Fetch upcoming rounds
   Future<List<Round>> getUpcomingRounds({String? tourId, int? limit}) async {
     return handleApiCall(() async {
-      final now = DateTime.now().toIso8601String();
+      final now = DateTime.now().toUtc().toIso8601String();
       var query = supabase
           .from('rounds')
           .select()
@@ -253,7 +253,7 @@ class RoundRepository extends BaseRepository {
           .from('rounds')
           .select()
           .eq('ongoing', false)
-          .lt('starts_at', DateTime.now().toIso8601String());
+          .lt('starts_at', DateTime.now().toUtc().toIso8601String());
 
       if (tourId != null) {
         query = query.eq('tour_id', tourId);

@@ -12,6 +12,21 @@ class UnsavedRowGone implements Exception {
   const UnsavedRowGone();
 }
 
+/// The row was written by another device after the version a write was for.
+class UnsavedRowChanged implements Exception {
+  const UnsavedRowChanged();
+}
+
+/// Joins the columns `mine` this phone is about to write with the account's
+/// row `theirs`, both made from `base`. `foreign` says that the result holds
+/// something this phone does not show.
+typedef ColumnsJoin =
+    ({Map<String, Object?> columns, bool foreign}) Function({
+      required Map<String, Object?> base,
+      required Map<String, Object?> mine,
+      required Map<String, Object?> theirs,
+    });
+
 /// The columns of an account's settings row that the reader changed and the
 /// server has not confirmed.
 ///
@@ -28,8 +43,18 @@ class UnsavedRowGone implements Exception {
 /// chose something else later: the column is no longer what this phone last
 /// saw there, and the row was written after the change was made. Without both
 /// signs the change made here is kept, because it is the reader's own choice.
+///
+/// A row that holds more than choices, a saved game with its lines, is never
+/// one device's or the other's: with a [join] both sides' changes are kept.
 class UnsavedColumns {
-  UnsavedColumns(this._name, this._database, {this.keepOnlyUnsaved = false});
+  UnsavedColumns(
+    this._name,
+    this._database, {
+    this.keepOnlyUnsaved = false,
+    this.join,
+  });
+
+  final ColumnsJoin? join;
 
   /// Tells apart the settings that share a row.
   final String _name;
@@ -53,6 +78,12 @@ class UnsavedColumns {
     Map<String, dynamic> row,
   ) async {
     final record = await _open(owner).ready;
+    if (join case final join?) {
+      final shown = {...row, ...record.join(join, row).columns};
+      record.rebase(row, shown);
+      unawaited(_store(owner, record));
+      return shown;
+    }
     record.compare(row);
     record.replaced = false;
     // Not waited for: the caller is about to show what it has read.
@@ -129,11 +160,113 @@ class UnsavedColumns {
     return save;
   }
 
+  /// [save] for a row with a [ColumnsJoin].
+  ///
+  /// [write] writes the columns when the row still is the version it is given
+  /// (the row's `updated_at`; null writes over any) and returns the new one,
+  /// or throws [UnsavedRowChanged]. Then the row is read and joined first.
+  Future<void> saveJoined(
+    String owner,
+    Map<String, Object?> changes, {
+    required bool Function() isCurrent,
+    required Future<Map<String, dynamic>?> Function() read,
+    required Future<String?> Function(
+      Map<String, Object?> columns,
+      String? version,
+    )
+    write,
+  }) {
+    final record = _open(owner);
+    final at = DateTime.now().toUtc();
+    for (final MapEntry(:key, :value) in changes.entries) {
+      record.changes[key] = (value: value, at: at);
+    }
+    final recorded = changes.isEmpty
+        ? record.ready
+        : record.ready.then((_) => _store(owner, record));
+    final save = _tail.then((_) async {
+      await recorded;
+      for (var attempt = 1; record.changes.isNotEmpty; attempt++) {
+        if (!isCurrent()) return;
+        final mine = record.values;
+        var columns = mine;
+        var foreign = false;
+        var version = record.waited ? null : record.seen[_version] as String?;
+        if (version == null) {
+          final row = await read().timeout(_timeout);
+          if (row != null) {
+            (:columns, :foreign) = record.join(join!, row);
+            version = row[_version] as String?;
+          }
+        }
+        // What was joined is not this phone's own: an answer that got lost
+        // must not make it look like something removed here.
+        record.sent
+          ..clear()
+          ..addAll(foreign ? const {} : columns);
+        await _store(owner, record);
+        if (!isCurrent()) return;
+        try {
+          version = await write(columns, version).timeout(_timeout);
+        } on UnsavedRowChanged {
+          record.waited = true;
+          if (attempt < 5) continue;
+          rethrow;
+        } catch (e) {
+          record.waited = true;
+          if (e is UnsavedRowGone ||
+              e is PostgrestException &&
+                  RegExp(r'^2[23]\w{3}$').hasMatch(e.code ?? '')) {
+            record.confirm(mine);
+            await _store(owner, record);
+          }
+          rethrow;
+        }
+        record.waited = false;
+        record.sent.clear();
+        // What this phone shows. The next save starts from it, and has to look
+        // at the account again while that holds more.
+        record.seen = {
+          ...record.seen,
+          ...mine,
+          _version: foreign ? null : version,
+        };
+        record.confirm(mine);
+        break;
+      }
+      await _store(owner, record);
+    });
+    _tail = save.catchError((Object _) {});
+    return save;
+  }
+
+  /// [columns], about to be written over the whole row, joined with what
+  /// another device changed since this phone read it. Unchanged when it has
+  /// not read the row.
+  Future<Map<String, Object?>> joined(
+    String owner,
+    Map<String, Object?> columns, {
+    required Future<Map<String, dynamic>?> Function() read,
+  }) async {
+    final record = await _open(owner).ready;
+    if (!columns.keys.every(record.seen.containsKey)) return columns;
+    final row = await read().timeout(_timeout);
+    if (row == null) return columns;
+    final joined = join!(base: record.seen, mine: columns, theirs: row);
+    return {
+      for (final key in columns.keys) key: row[key],
+      ...joined.columns,
+    };
+  }
+
+  static const _version = 'updated_at';
+
   /// [columns] were saved on their own, so older unsaved values are obsolete.
   Future<void> saved(String owner, Map<String, Object?> columns) async {
     final record = await _open(owner).ready;
     columns.keys.forEach(record.changes.remove);
     record.seen.addAll(columns);
+    if (join != null) record.seen[_version] = null;
     await _store(owner, record);
   }
 
@@ -227,6 +360,37 @@ class _Record {
     seen = Map.of(row);
     waited = false;
     return changes.length != before;
+  }
+
+  ({Map<String, Object?> columns, bool foreign}) join(
+    ColumnsJoin join,
+    Map<String, dynamic> row,
+  ) => changes.isEmpty
+      ? (columns: const {}, foreign: false)
+      : join(
+          // A write whose answer got lost did arrive: the account holds what
+          // this phone sent, and starts from there.
+          base:
+              sent.isNotEmpty &&
+                  sent.entries.every((e) => _same(row[e.key], e.value))
+              ? {...seen, ...sent}
+              : seen,
+          mine: values,
+          theirs: row,
+        );
+
+  /// [row] is shown as [shown]: what differs is still to be sent.
+  void rebase(Map<String, dynamic> row, Map<String, Object?> shown) {
+    final at = DateTime.now().toUtc();
+    changes
+      ..clear()
+      ..addAll({
+        for (final MapEntry(:key, :value) in shown.entries)
+          if (!_same(value, row[key])) key: (value: value, at: at),
+      });
+    seen = Map.of(row);
+    sent.clear();
+    waited = false;
   }
 
   Map<String, Object?> toJson() => {

@@ -836,8 +836,11 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
             createdAt: existing.createdAt,
             updatedAt: DateTime.now(),
           );
-          final updated = await repository.updateSavedAnalysis(savedAnalysis);
-          unawaited(container.read(savedGameEditsProvider).saved(updated));
+          final edits = container.read(savedGameEditsProvider);
+          final updated = await repository.updateSavedAnalysis(
+            await edits.joined(repository, savedAnalysis),
+          );
+          unawaited(edits.saved(savedAnalysis));
           _savedAnalysesByFolderId[targetFolderId] = updated;
           savedResults.add(updated);
           continue;
