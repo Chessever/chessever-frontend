@@ -836,7 +836,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                       enabled:
                           effectiveMode == TournamentDetailScreenMode.standings,
                       onShare: () =>
-                          shareTournamentStandings(context, scopedRef),
+                          shareTournamentStandings(
+                            context,
+                            scopedRef,
+                            screenshot: true,
+                          ),
                       child: const CombinedStandingsScreen(),
                     )
                   : isTeam
@@ -848,7 +852,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                       enabled:
                           effectiveMode == TournamentDetailScreenMode.standings,
                       onShare: () =>
-                          shareTournamentStandings(context, scopedRef),
+                          shareTournamentStandings(
+                            context,
+                            scopedRef,
+                            screenshot: true,
+                          ),
                       child: PlayerTourScreen(),
                     ),
             );
@@ -859,7 +867,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
               enabled: effectiveMode == TournamentDetailScreenMode.players,
               child: ScreenshotShareNudge(
                 enabled: effectiveMode == TournamentDetailScreenMode.players,
-                onShare: () => shareTournamentStandings(context, scopedRef),
+                onShare: () => shareTournamentStandings(
+                  context,
+                  scopedRef,
+                  screenshot: true,
+                ),
                 child: combinedSelected
                     ? const CombinedStandingsScreen(
                         view: CombinedStandingsView.players,

@@ -414,6 +414,14 @@ final eventGamesNoSpoilersProvider = Provider.autoDispose<bool>((ref) {
   return states.isNotEmpty && states.every((state) => state.enabled);
 });
 
+/// Whether the event's tabs of results are under No Spoilers' cover now, or
+/// it is not known yet.
+bool eventResultsAreCovered(EventProviderReader read) =>
+    read(
+      eventResultsCoveredProvider(read(eventSpoilerTourIdsProvider).join(',')),
+    ) !=
+    false;
+
 /// Hides the results of the event's Games list, or shows them again. Answers
 /// whether they are hidden now.
 bool toggleEventGamesNoSpoilers(EventProviderReader read) {

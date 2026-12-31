@@ -17,6 +17,8 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tou
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart'
+    show eventResultsAreCovered;
 import 'package:chessever2/screens/tour_detail/widgets/standings_share_image_card.dart';
 import 'package:chessever2/screens/standings/team_standing_model.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
@@ -24,6 +26,8 @@ import 'package:chessever2/screens/tour_detail/combined/combined_standings.dart'
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/team_tour/team_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/team_standings_share_image_card.dart';
+import 'package:chessever2/screens/tour_detail/widgets/tournament_menu_button.dart'
+    show shareEventPage;
 import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/event_card/event_context_menu.dart';
@@ -46,10 +50,23 @@ String standingsShareTab({
 /// knockout and an event before its first result have the one picture. The
 /// link is the event page with the tab's marker (`?tab=standings`), which
 /// opens the same table on the web.
+///
+/// While No Spoilers covers the table there is no picture of it: the button
+/// sends the event's link, and a [screenshot] nothing.
 Future<void> shareTournamentStandings(
   BuildContext context,
-  WidgetRef ref,
-) async {
+  WidgetRef ref, {
+  bool screenshot = false,
+}) async {
+  if (eventResultsAreCovered(ref.read)) {
+    final about = ref
+        .read(tourDetailScreenProvider)
+        .valueOrNull
+        ?.aboutTourModel;
+    if (about != null && !screenshot) shareEventPage(context, about);
+    return;
+  }
+
   // Combined lists every category's table, so "the standings" is the table
   // the reader has in front of them, not the category selected underneath.
   final combined = combinedStandingsShareTarget(ref);

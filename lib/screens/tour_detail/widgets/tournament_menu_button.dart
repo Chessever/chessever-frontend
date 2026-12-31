@@ -362,7 +362,7 @@ class TournamentMenuButton extends ConsumerWidget {
     final onBracketTab =
         ref.read(selectedTourModeProvider) ==
         TournamentDetailScreenMode.bracket;
-    if (isKnockout && onBracketTab) {
+    if (isKnockout && onBracketTab && !eventResultsAreCovered(ref.read)) {
       actions.add(
         LibraryMenuAction(
           icon: Icons.account_tree_outlined,
