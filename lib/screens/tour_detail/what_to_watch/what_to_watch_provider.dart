@@ -103,6 +103,32 @@ String? _shieldsPoolOf(Tour tour, {required DateTime now}) {
   return pool == poolWith(eventLabel: 'blitz') ? pool : null;
 }
 
+/// The highest FIDE rating of each of [fideIds], over classical, rapid and
+/// blitz. Throws when it cannot be read.
+Future<Map<int, int>> readBestFideRatings(Iterable<int> fideIds) async => {
+  // The ids go into the address, so not all of a big event at once.
+  for (final some in fideIds.slices(200))
+    for (final row in await Supabase.instance.client
+        .from('chess_players')
+        .select('fideid,rating,rapid_rating,blitz_rating')
+        .inFilter('fideid', some)
+        .timeout(const Duration(seconds: 10)))
+      if (row['fideid'] case final num id)
+        id.toInt(): [
+          for (final list in const ['rating', 'rapid_rating', 'blitz_rating'])
+            if (row[list] case final num rating) rating.toInt() else 0,
+        ].max,
+};
+
+/// The FIDE ids of everybody in a chess.com event; nobody of another event,
+/// whose flames need no other ratings.
+Set<int> chessComPlayers(Iterable<WatchGame> games) => {
+  if (isChessComEvent(games))
+    for (final game in games)
+      for (final side in [game.white, game.black])
+        if (side.fideId > 0) side.fideId,
+};
+
 /// The reader's own side of the filters: who they follow, and their country.
 final watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
   final favorites = ref.watch(favoritePlayersProviderNew).valueOrNull;
@@ -179,6 +205,21 @@ final whatToWatchProvider = StateNotifierProvider.autoDispose
       final notifier = WhatToWatchNotifier();
       ProviderSubscription<AsyncValue<Map<int, int>>>? shields;
       String? shieldsOf;
+      // Everybody's best rating is read once; who joins later is asked for then.
+      final asked = <int>{};
+      Future<void> readBestRatings() async {
+        final players = notifier.chessComEventPlayers.difference(asked);
+        if (players.isEmpty) return;
+        asked.addAll(players);
+        try {
+          notifier.addBestRatings(await readBestFideRatings(players));
+        } catch (error) {
+          // No flames until the games are read again.
+          asked.removeAll(players);
+          debugPrint('What to watch: ratings not read: $error');
+        }
+      }
+
       void readGames() {
         final games =
             ref.read(gamesTourProvider(tourId)).valueOrNull ?? const <Games>[];
@@ -190,6 +231,7 @@ final whatToWatchProvider = StateNotifierProvider.autoDispose
               .read(gamesTourProvider(tourId).notifier)
               .isCatalogComplete,
         );
+        unawaited(readBestRatings());
         final pool = notifier.pool;
         if (games.isEmpty || !notifier.isCurrent || pool == shieldsOf) return;
         shieldsOf = pool;
@@ -232,6 +274,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   bool _complete = false;
   WatchReader _reader = const WatchReader();
   Map<int, int> _shields = const {};
+  Map<int, int>? _bestRatings;
   Map<int, int> _unbeaten = const {};
   Map<String, Map<String, int>> _onFire = const {};
 
@@ -274,13 +317,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     }
     _complete = complete;
     if (games.isNotEmpty) pool = _poolOf(games.first);
-    if (complete) {
-      final onFire = playersOnFire(_games);
-      // The cards below follow this map, so it changes only with its content.
-      if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
-        _onFire = onFire;
-      }
-    }
+    if (complete) _readOnFire();
     _readUnbeaten();
     _readMatches(WatchFilter.values);
   }
@@ -289,6 +326,26 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     if (!mounted) return;
     _reader = reader;
     _readMatches(const [WatchFilter.favorites, WatchFilter.countrymen]);
+  }
+
+  /// As [chessComPlayers] gives it, of the whole event.
+  Set<int> get chessComEventPlayers =>
+      _complete ? chessComPlayers(_games) : const {};
+
+  void addBestRatings(Map<int, int> ratings) {
+    if (!mounted) return;
+    _bestRatings = {...?_bestRatings, ...ratings};
+    if (!_complete) return;
+    _readOnFire();
+    _readMatches(const [WatchFilter.onFire]);
+  }
+
+  void _readOnFire() {
+    final onFire = playersOnFire(_games, bestRatings: _bestRatings);
+    // The cards below follow this map, so it changes only with its content.
+    if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
+      _onFire = onFire;
+    }
   }
 
   void setShields(Map<int, int> shields) {

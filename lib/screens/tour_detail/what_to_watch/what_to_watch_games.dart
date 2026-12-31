@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/utils/country_utils.dart';
 
@@ -116,22 +118,50 @@ class WatchReader {
   final String country;
 }
 
-/// The rounds of [games] in the order they are played, or nothing when a
-/// round has no start time to place it by.
+/// The rounds of [games] in the order they are played.
+///
+/// An event added after it was played may have start times for some rounds
+/// only: such a round is placed by its first last move. One that nobody has
+/// played yet comes last. Nothing when a played round has neither.
 List<List<WatchGame>> _roundsInOrder(Iterable<WatchGame> games) {
   final rounds = <String, List<WatchGame>>{};
   final starts = <String, DateTime>{};
+  final moves = <String, DateTime>{};
   for (final game in games) {
     (rounds[game.roundId] ??= []).add(game);
     if (game.roundStart case final start?) starts[game.roundId] = start;
+    if (game.lastMoveAt case final move?
+        when moves[game.roundId]?.isAfter(move) ?? true) {
+      moves[game.roundId] = move;
+    }
   }
-  if (starts.length != rounds.length) return const [];
+  final notPlayed = <List<WatchGame>>[];
+  for (final id in [
+    for (final id in rounds.keys)
+      if (!starts.containsKey(id)) id,
+  ]) {
+    if (moves[id] case final move?) {
+      starts[id] = move;
+    } else if (rounds[id]!.every((game) => game.whitePoints == null)) {
+      notPlayed.add(rounds.remove(id)!);
+    } else {
+      return const [];
+    }
+  }
   final ids = rounds.keys.toList()
     ..sort((a, b) => starts[a]!.compareTo(starts[b]!));
-  return [for (final id in ids) rounds[id]!];
+  return [for (final id in ids) rounds[id]!, ...notPlayed];
 }
 
 const _onFireGames = 4;
+
+/// Whether a game was read from chess.com itself.
+bool isChessComGame(String gameId) => gameId.startsWith('chess.com:');
+
+/// Whether an event is chess.com's own: every board of it is here, and its
+/// flames are measured by [playersOnFire]'s best ratings.
+bool isChessComEvent(Iterable<WatchGame> games) =>
+    games.isNotEmpty && games.every((game) => isChessComGame(game.id));
 
 /// The linear performance chessever.com counts with. The scorecard's own
 /// number (FIDE's table) differs by some points, and with it the flames of the
@@ -168,8 +198,22 @@ class _Run {
 /// A performance needs every game. A broadcast of the top boards loses the
 /// games a player had lower down, so a player counts only with a game in every
 /// round so far. Where nearly everybody has that, all boards were broadcast,
-/// and one game missing is a bye.
-Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
+/// and one game missing is a bye. A chess.com event always has all boards, and
+/// people join late, sit out rounds and leave: there no missing game counts.
+///
+/// Those players often have an old blitz rating, far below what they are: the
+/// same boy is 1842 in blitz and 2400 in classical. So in a chess.com event
+/// everybody counts with the highest of their FIDE ratings, [bestRatings] by
+/// FIDE id. Null while they are not read: then nobody there is on fire.
+Map<String, Map<String, int>> playersOnFire(
+  Iterable<WatchGame> games, {
+  Map<int, int>? bestRatings,
+}) {
+  final isChessCom = isChessComEvent(games);
+  if (isChessCom && bestRatings == null) return const {};
+  int ratingOf(WatchSide side) => isChessCom
+      ? max(side.rating, bestRatings![side.fideId] ?? 0)
+      : side.rating;
   final rounds = _roundsInOrder(games);
   if (rounds.length < _onFireGames) return const {};
 
@@ -184,7 +228,11 @@ Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
   final everyRound = appearances.values
       .where((count) => count >= rounds.length)
       .length;
-  final missingAllowed = everyRound >= appearances.length * 0.9 ? 1 : 0;
+  final missingAllowed = isChessCom
+      ? rounds.length
+      : everyRound >= appearances.length * 0.9
+      ? 1
+      : 0;
 
   final runs = <String, _Run>{};
   final onFire = <String, Map<String, int>>{};
@@ -194,14 +242,15 @@ Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
         final run = runs[side.key] ??= _Run();
         run.appearances++;
         final points = game.pointsOf(side);
-        final opponentRating = game.opponentOf(side).rating;
+        final rating = ratingOf(side);
+        final opponentRating = ratingOf(game.opponentOf(side));
         if (points != null && game.played && opponentRating > 0) {
           run
             ..rated += 1
             ..score += points
             ..opponentRatingSum += opponentRating;
         }
-        if (side.rating <= 0 ||
+        if (rating <= 0 ||
             run.rated < _onFireGames ||
             run.appearances < index + 1 - missingAllowed ||
             run.score * 2 < run.rated) {
@@ -213,7 +262,7 @@ Map<String, Map<String, int>> playersOnFire(Iterable<WatchGame> games) {
               games: run.rated,
               opponentRatingSum: run.opponentRatingSum,
             ) -
-            side.rating;
+            rating;
         if (above >= onFireMargin) (onFire[game.id] ??= {})[side.key] = above;
       }
     }

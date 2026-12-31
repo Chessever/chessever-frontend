@@ -8,6 +8,7 @@ class PlayerForm {
     this.pointsAboveRating,
     this.unbeatenGames,
     required this.pool,
+    this.byBestRating = false,
   });
 
   /// How far the player performs above their rating in the event; null when
@@ -19,6 +20,10 @@ class PlayerForm {
 
   /// `standard`, `rapid` or `blitz`: the games [unbeatenGames] counts.
   final String pool;
+
+  /// [pointsAboveRating] is over the highest of their FIDE ratings, not over
+  /// the one beside the name.
+  final bool byBestRating;
 
   /// Null for a player without a mark. [onFire] and [unbeaten] are as
   /// `playersOnFire` and `unbeatenPlayers` give them.
@@ -37,12 +42,14 @@ class PlayerForm {
       pointsAboveRating: points,
       unbeatenGames: games,
       pool: pool,
+      byBestRating: isChessComGame(gameId),
     );
   }
 
   String get meaning => [
     if (pointsAboveRating case final points?)
-      'On fire: performing $points points above their rating in this event',
+      'On fire: performing $points points above their '
+          '${byBestRating ? 'best FIDE rating' : 'rating'} in this event',
     if (unbeatenGames case final games?)
       'Unbeaten: no loss in their last $games '
           '${pool == 'standard' ? 'classical' : pool} games, in all events',
@@ -53,10 +60,12 @@ class PlayerForm {
       other is PlayerForm &&
       other.pointsAboveRating == pointsAboveRating &&
       other.unbeatenGames == unbeatenGames &&
-      other.pool == pool;
+      other.pool == pool &&
+      other.byBestRating == byBestRating;
 
   @override
-  int get hashCode => Object.hash(pointsAboveRating, unbeatenGames, pool);
+  int get hashCode =>
+      Object.hash(pointsAboveRating, unbeatenGames, pool, byBestRating);
 }
 
 /// Tells the board cards below it which players are on fire or unbeaten.
