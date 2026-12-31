@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:chessever2/repository/supabase/tour/published_tiebreak.dart';
 import 'package:chessever2/screens/favorites/story/favorite_story.dart'
     show StoryPlayer;
 import 'package:chessever2/screens/standings/performance/performance_event.dart'
@@ -21,7 +22,6 @@ class StandingsStepRow {
     required this.points,
     required this.name,
     this.tiebreak,
-    this.decider,
   });
 
   final PlayerStandingModel player;
@@ -33,14 +33,9 @@ class StandingsStepRow {
   /// "Niemann", and "V Pranav" where the event has two of them.
   final String name;
 
-  /// The first published tiebreak that tells the players of the step apart.
+  /// The value of the table's one shown tiebreak ([StandingsSteps.tiebreak]),
+  /// where it orders the players of the step.
   final String? tiebreak;
-
-  /// The next one, where that one is level with a neighbour.
-  final String? decider;
-
-  /// The number that settled this place.
-  String? get settledBy => decider ?? tiebreak;
 
   /// The player's country as an ISO2 code, empty when unknown.
   String get country =>
@@ -69,6 +64,7 @@ class StandingsSteps {
     required this.steps,
     required this.hasPodium,
     required this.hasTiebreaks,
+    required this.tiebreak,
   });
 
   /// First place first.
@@ -79,6 +75,9 @@ class StandingsSteps {
   /// half of the field is level.
   final bool hasPodium;
   final bool hasTiebreaks;
+
+  /// What the rows' number is: "Buchholz Cut 1". Null when none is shown.
+  final String? tiebreak;
 
   /// More than this many players do not fit on a screen or two: the steps
   /// under the first twenty places start folded.
@@ -129,15 +128,15 @@ class StandingsSteps {
     final names = _shortNames(table);
     final steps = <StandingsStep>[];
     final rows = <StandingsStepRow>[];
-    var hasTiebreaks = false;
+    final settling = _settling(table, scores);
+    final shown = settling.shown;
     for (var from = 0; from < table.length;) {
       final points = scores[from].$1;
       var to = from + 1;
       while (to < table.length && scores[to].$1 == points) {
         to++;
       }
-      final ties = _tiebreaks(table.sublist(from, to));
-      hasTiebreaks = hasTiebreaks || ties.any((tie) => tie.$1 != null);
+      final says = shown != null && settling.byStep[steps.length] == shown;
       final step = [
         for (var i = from; i < to; i++)
           StandingsStepRow(
@@ -145,8 +144,7 @@ class StandingsSteps {
             place: table[i].overallRank ?? players.indexOf(table[i]) + 1,
             points: points,
             name: names[i],
-            tiebreak: ties[i - from].$1,
-            decider: ties[i - from].$2,
+            tiebreak: says ? table[i].tiebreaks[shown].formattedPoints : null,
           ),
       ];
       steps.add(StandingsStep(index: steps.length, points: points, rows: step));
@@ -163,7 +161,10 @@ class StandingsSteps {
           rows.length > 3 &&
           (third.$1 ?? 0) > 0 &&
           (over || level <= 8 && (third.$2 ?? 3) >= 3),
-      hasTiebreaks: hasTiebreaks,
+      hasTiebreaks: settling.byStep.isNotEmpty,
+      tiebreak: shown == null
+          ? null
+          : tiebreakName(table.first.tiebreaks[shown]),
     );
   }
 
@@ -205,44 +206,83 @@ class StandingsSteps {
     ];
   }
 
-  /// For everybody on one step the tiebreak that ordered them, and the next
-  /// one where that is level with a neighbour. A tiebreak that says nothing
-  /// here (all equal), or that the order does not follow (a playoff settled
-  /// it), is not shown.
-  static List<(String?, String?)> _tiebreaks(List<PlayerStandingModel> step) {
-    final none = List<(String?, String?)>.filled(step.length, (null, null));
-    if (step.length < 2) return none;
+  /// By step the tiebreak that ordered its players, and the one the table
+  /// shows: that of most players, if it has a name anybody knows. One number
+  /// without a name, or two kinds of it in one column, say nothing.
+  static ({Map<int, int> byStep, int? shown}) _settling(
+    List<PlayerStandingModel> table,
+    List<(double?, int?)> scores,
+  ) {
+    final byStep = <int, int>{};
+    final players = <int, int>{};
+    for (var from = 0, step = 0; from < table.length; step++) {
+      var to = from + 1;
+      while (to < table.length && scores[to].$1 == scores[from].$1) {
+        to++;
+      }
+      if (_settledBy(table.sublist(from, to)) case final tie?) {
+        byStep[step] = tie;
+        players.update(tie, (n) => n + to - from, ifAbsent: () => to - from);
+      }
+      from = to;
+    }
+    int? shown;
+    for (final MapEntry(key: tie, value: count) in players.entries) {
+      if (tiebreakName(table.first.tiebreaks.elementAtOrNull(tie)) == null) {
+        continue;
+      }
+      if (shown == null || count > players[shown]!) shown = tie;
+    }
+    return (byStep: byStep, shown: shown);
+  }
+
+  /// The first tiebreak that tells the players of a step apart. One that says
+  /// nothing here (all equal), or that the order does not follow (a playoff
+  /// settled it), is passed over.
+  static int? _settledBy(List<PlayerStandingModel> step) {
+    if (step.length < 2) return null;
     final many = step.map((player) => player.tiebreaks.length).reduce(math.min);
     num value(int row, int tie) => step[row].tiebreaks[tie].points;
-    int? first;
-    for (var tie = 0; tie < many && first == null; tie++) {
+    for (var tie = 0; tie < many; tie++) {
       var differs = false, falls = true;
       for (var row = 1; row < step.length; row++) {
         differs = differs || value(row, tie) != value(row - 1, tie);
         falls = falls && value(row, tie) <= value(row - 1, tie);
       }
-      if (differs && falls) first = tie;
+      if (differs && falls) return tie;
     }
-    if (first == null) return none;
-    int? settles(int a, int b) {
-      if (b < 0 || b >= step.length || value(a, first!) != value(b, first)) {
-        return null;
-      }
-      for (var tie = first + 1; tie < many; tie++) {
-        if (value(a, tie) != value(b, tie)) return tie;
-      }
-      return null;
-    }
-
-    return [
-      for (var row = 0; row < step.length; row++)
-        () {
-          final next = settles(row, row - 1) ?? settles(row, row + 1);
-          return (
-            step[row].tiebreaks[first!].formattedPoints,
-            next == null ? null : step[row].tiebreaks[next].formattedPoints,
-          );
-        }(),
-    ];
+    return null;
   }
+}
+
+/// A published tiebreak in words a reader knows, or null. The sources write
+/// "Buchholz Tie-Break Variable (2026) (Gamepoints, Cut1)" and "BH-C1".
+String? tiebreakName(PublishedTiebreak? tiebreak) {
+  if (tiebreak == null) return null;
+  final words = tiebreak.description.toLowerCase();
+  final code = (tiebreak.extendedCode ?? '').toUpperCase();
+  bool says(String word, String short) =>
+      words.contains(word) ||
+      code.startsWith(short) ||
+      words.toUpperCase().startsWith(short);
+  final cut = RegExp(
+    r'(?:cut[ -]?|/c|-c|bhc)(\d)',
+  ).firstMatch('$words ${code.toLowerCase()}');
+  if (says('sonneborn', 'SB')) return 'Sonneborn-Berger';
+  if (says('buchholz', 'BH')) {
+    return words.contains('median')
+        ? 'Median Buchholz'
+        : cut == null
+        ? 'Buchholz'
+        : 'Buchholz Cut ${cut[1]}';
+  }
+  if (says('direct encounter', 'DE')) return 'Direct encounter';
+  if (says('progressive', 'PS')) return 'Progressive score';
+  if (says('rating of opponents', 'ARO')) return 'Opponents’ average rating';
+  if (says('won with black', 'BWG') || words.contains('wins with black')) {
+    return 'Wins with Black';
+  }
+  if (says('played with black', 'BPG')) return 'Games with Black';
+  if (says('number of wins', 'WIN') || code == 'WON') return 'Wins';
+  return null;
 }

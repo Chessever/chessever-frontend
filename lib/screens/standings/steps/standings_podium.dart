@@ -103,7 +103,7 @@ class StandingsPodium extends StatelessWidget {
         fontFeatures: const [FontFeature.tabularFigures()],
       );
       final score = row.points == null ? '–' : performancePoints(row.points!);
-      final settled = showTiebreaks ? row.settledBy : null;
+      final settled = showTiebreaks ? row.tiebreak : null;
       final column = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

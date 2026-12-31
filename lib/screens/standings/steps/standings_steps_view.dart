@@ -9,6 +9,8 @@ import 'package:chessever2/screens/favorites/story/favorite_story.dart'
     show StoryPlayer, storyPlace;
 import 'package:chessever2/screens/favorites/story/story_face.dart'
     show largePlayerPhotoUrl;
+import 'package:chessever2/screens/favorites/story/story_text.dart'
+    show SnugText;
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
 import 'package:chessever2/screens/group_event/widget/empty_widget.dart';
@@ -335,7 +337,7 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
                 favorites: _mine.length,
                 countrymen: _countrymen.length,
                 selected: filter,
-                showTiebreak: whole && table.hasTiebreaks,
+                tiebreak: whole ? table.tiebreak : null,
                 holds: _holdsChips,
                 onPick: () {
                   if (widget.controller.hasClients) widget.controller.jumpTo(0);
@@ -351,7 +353,7 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
                     size: u.podium,
                     photo: (row, height) => _PodiumPhoto(row, height: height),
                     isFavorite: _mine.contains,
-                    showTiebreaks: table.hasTiebreaks,
+                    showTiebreaks: table.tiebreak != null,
                     onTap: _card,
                     onLongPress: _menu,
                   ),
@@ -446,7 +448,7 @@ class _Chips extends ConsumerWidget {
     required this.favorites,
     required this.countrymen,
     required this.selected,
-    required this.showTiebreak,
+    required this.tiebreak,
     required this.holds,
     required this.onPick,
   });
@@ -455,7 +457,9 @@ class _Chips extends ConsumerWidget {
   final int favorites;
   final int countrymen;
   final WatchFilter? selected;
-  final bool showTiebreak;
+
+  /// What the number at the end of the rows is.
+  final String? tiebreak;
 
   /// Keeps the height of a row with chips, whether it has any or not.
   final bool holds;
@@ -467,7 +471,8 @@ class _Chips extends ConsumerWidget {
       if (favorites > 0) (WatchFilter.favorites, favorites),
       if (countrymen > 0) (WatchFilter.countrymen, countrymen),
     ];
-    if (chips.isEmpty && !showTiebreak && !holds) {
+    final tiebreak = this.tiebreak;
+    if (chips.isEmpty && tiebreak == null && !holds) {
       return SizedBox(height: 8.sp);
     }
     return Container(
@@ -492,14 +497,20 @@ class _Chips extends ConsumerWidget {
             ),
             SizedBox(width: 6.w),
           ],
-          const Spacer(),
-          if (showTiebreak)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: chips.isEmpty ? 8.sp : 0),
-              child: Text(
-                'Tiebreak',
-                style: AppTypography.textXsMedium.copyWith(
-                  color: context.colors.textSecondary,
+          if (tiebreak != null)
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: chips.isEmpty ? 8.sp : 0,
+                ),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: SnugText(
+                    tiebreak,
+                    style: AppTypography.textXsMedium.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -922,16 +933,6 @@ class _StepRow extends StatelessWidget {
                 if (row.tiebreak case final tiebreak?) ...[
                   SizedBox(width: 6.sp),
                   Text(tiebreak, style: quiet),
-                  if (row.decider case final decider?) ...[
-                    SizedBox(width: 5.sp),
-                    Text(
-                      decider,
-                      style: quiet.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                  ],
                 ],
             ],
           ),
