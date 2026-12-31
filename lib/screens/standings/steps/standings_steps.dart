@@ -80,8 +80,8 @@ class StandingsSteps {
   final bool hasPodium;
   final bool hasTiebreaks;
 
-  /// More than this many players do not fit on a screen or two: the lower
-  /// steps start folded.
+  /// More than this many players do not fit on a screen or two: the steps
+  /// under the first twenty places start folded.
   static const _allOpen = 24;
   bool get folds => rows.length > _allOpen;
 

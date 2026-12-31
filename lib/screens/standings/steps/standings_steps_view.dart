@@ -68,9 +68,8 @@ Set<StandingsStepRow> countrymenStandingsRows(
 };
 
 /// The Standings tab of an individual event: the first three with their
-/// photos, then one step for every score. A big field starts with its first
-/// steps open; the lower ones are a wall of flags that a tap turns into
-/// names.
+/// photos, then one step for every score. A big field names its first twenty;
+/// the others on a step are flags that a tap turns into names.
 class StandingsStepsView extends ConsumerStatefulWidget {
   const StandingsStepsView({
     super.key,
@@ -108,6 +107,8 @@ class StandingsStepsView extends ConsumerStatefulWidget {
 
 class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
     with SingleTickerProviderStateMixin {
+  static const _alwaysNamed = 20;
+
   /// The steps the reader opened or folded, by score.
   final Map<double?, bool> _open = {};
 
@@ -218,13 +219,8 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
           if (list == null || width != listWidth) {
             listWidth = width;
             list = Builder(
-              builder: (context) => _list(
-                context,
-                width: width,
-                country: country,
-                filter: filter,
-                event: event,
-              ),
+              builder: (context) =>
+                  _list(context, width: width, filter: filter, event: event),
             );
           }
           return list!;
@@ -236,7 +232,6 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
   Widget _list(
     BuildContext context, {
     required double width,
-    required String country,
     required WatchFilter? filter,
     required PerformanceEvent? event,
   }) {
@@ -271,45 +266,28 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
         : standingsMoves(table, event);
 
     final steps = <Widget>[];
-    // How many names the open steps show before the rest folds.
-    final room = podium ? 9 : 12;
-    var shown = 0;
-    var folded = false;
+    // The first twenty are always named; the flags begin after them.
+    final first = table.rows.take(_alwaysNamed).toSet();
     for (final step in table.steps) {
       final rows = [
         for (final row in step.rows)
           if (isIn(row) && !onPodium.contains(row)) row,
       ];
       if (rows.isEmpty) continue;
-      final folds = table.folds && whole;
-      // One flag is as tall as its player's name.
-      final alone = rows.length == 1;
-      final opens = !folds || alone || !folded && shown + rows.length <= room;
-      // Half of a big field may share the first score: its best tiebreaks
-      // stand there by name.
-      final leads = !opens && shown == 0 ? 10 : 0;
-      if (alone) {
-        if (!folded) shown++;
-      } else if (opens) {
-        shown += rows.length;
-      } else {
-        folded = true;
-        shown += leads;
-      }
+      bool stays(StandingsStepRow row) =>
+          first.contains(row) || _mine.contains(row);
+      // A flag or two stand for nobody: so few are named as well.
+      final folds =
+          table.folds && whole && rows.where((row) => !stays(row)).length > 2;
       // Folded by hand, a step is still open under a filter or a search: it
       // has nothing to tap there.
-      final open = !folds || alone || (_open[step.points] ?? opens);
-      final named = open
-          ? rows
-          : [
-              for (final (index, row) in rows.indexed)
-                if (index < leads || _mine.contains(row)) row,
-            ];
+      final open = !folds || (_open[step.points] ?? false);
+      final named = open ? rows : rows.where(stays).toList();
       final flags = open
           ? const <StandingsStepRow>[]
           : [
-              for (final (index, row) in rows.indexed)
-                if (index >= leads && !_mine.contains(row)) row,
+              for (final row in rows)
+                if (!stays(row)) row,
             ];
       steps.add(
         _StepSliver(
@@ -317,15 +295,14 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
           units: u,
           width: width,
           step: step,
-          count: folds && !alone ? rows.length : null,
+          count: folds ? rows.length : null,
           open: open,
           named: named,
           flags: flags,
-          country: country,
           comingIn: _justOpened == step.points && _justOpened != null
               ? _comingIn
               : null,
-          onToggle: folds && !alone ? () => _toggle(step, open: !open) : null,
+          onToggle: folds ? () => _toggle(step, open: !open) : null,
           onLaidOut: (top) => _tops[step.points] = top,
           row: (row) => _StepRow(
             key: ValueKey(
@@ -544,7 +521,6 @@ class _StepSliver extends StatelessWidget {
     required this.open,
     required this.named,
     required this.flags,
-    required this.country,
     required this.comingIn,
     required this.onToggle,
     required this.onLaidOut,
@@ -560,7 +536,6 @@ class _StepSliver extends StatelessWidget {
   final bool open;
   final List<StandingsStepRow> named;
   final List<StandingsStepRow> flags;
-  final String country;
   final Animation<double>? comingIn;
   final VoidCallback? onToggle;
   final ValueChanged<double> onLaidOut;
@@ -616,7 +591,6 @@ class _StepSliver extends StatelessWidget {
                   index * perLine,
                   math.min(flags.length, (index + 1) * perLine),
                 ),
-                country: country,
                 label: index == 0
                     ? 'Show the ${flags.length} players '
                           '${step.points == null ? 'without a score' : 'on ${performancePoints(step.points!)} points'}'
@@ -761,14 +735,12 @@ class _FlagLine extends StatelessWidget {
   const _FlagLine({
     required this.units,
     required this.players,
-    required this.country,
     required this.label,
     required this.onTap,
   });
 
   final _Units units;
   final List<StandingsStepRow> players;
-  final String country;
   final String? label;
   final VoidCallback? onTap;
 
@@ -781,39 +753,25 @@ class _FlagLine extends StatelessWidget {
         children: [
           for (final (index, player) in players.indexed) ...[
             if (index > 0) SizedBox(width: units.flagGap),
-            DecoratedBox(
-              // The reader's own country is framed.
-              position: DecorationPosition.foreground,
-              decoration: country.isNotEmpty && player.country == country
-                  ? BoxDecoration(
+            SizedBox(
+              width: units.flagWidth,
+              height: units.flagHeight,
+              child: FederationFlag.hasVisibleFlag(player.player.countryCode)
+                  ? FederationFlag(
+                      federation: player.player.countryCode,
+                      width: units.flagWidth,
+                      height: units.flagHeight,
                       borderRadius: BorderRadius.circular(2.5),
-                      border: Border.all(
-                        color: context.colors.textPrimary,
-                        width: 2,
-                        strokeAlign: BorderSide.strokeAlignOutside,
-                      ),
                     )
-                  : const BoxDecoration(),
-              child: SizedBox(
-                width: units.flagWidth,
-                height: units.flagHeight,
-                child: FederationFlag.hasVisibleFlag(player.player.countryCode)
-                    ? FederationFlag(
-                        federation: player.player.countryCode,
-                        width: units.flagWidth,
-                        height: units.flagHeight,
-                        borderRadius: BorderRadius.circular(2.5),
-                      )
-                    // Nobody is left out for a missing country.
-                    : DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: context.colors.textPrimary.withValues(
-                            alpha: .18,
-                          ),
-                          borderRadius: BorderRadius.circular(2.5),
+                  // Nobody is left out for a missing country.
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: context.colors.textPrimary.withValues(
+                          alpha: .18,
                         ),
+                        borderRadius: BorderRadius.circular(2.5),
                       ),
-              ),
+                    ),
             ),
           ],
         ],
