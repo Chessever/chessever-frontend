@@ -195,18 +195,32 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
         ? null
         : ref.watch(performanceEventProvider(widget.tourId)).valueOrNull;
 
+    Widget? list;
+    double? listWidth;
     // The steps are a dense table: they take a little of the reader's larger
     // type and keep their columns.
     return CappedTextScale(
       maxScale: 1.2,
       child: LayoutBuilder(
-        builder: (context, box) => _list(
-          context,
-          width: math.min(box.maxWidth, performanceColumn),
-          country: country,
-          filter: filter,
-          event: event,
-        ),
+        builder: (context, box) {
+          // The page's bar folds away while the list scrolls, and gives it
+          // another height on every frame. Only a new width is a new table:
+          // the same widget again rebuilds nothing.
+          final width = math.min(box.maxWidth, performanceColumn);
+          if (list == null || width != listWidth) {
+            listWidth = width;
+            list = Builder(
+              builder: (context) => _list(
+                context,
+                width: width,
+                country: country,
+                filter: filter,
+                event: event,
+              ),
+            );
+          }
+          return list!;
+        },
       ),
     );
   }
