@@ -367,7 +367,7 @@ Future<void> _createDatabase(
   if (!await canCreateMoreDatabases(context) || !context.mounted) return;
   final container = ProviderScope.containerOf(context, listen: false);
   final repository = ref.read(libraryRepositoryProvider);
-  final data = await showCreateFolderDialog(context);
+  final data = await showCreateFolderDialog(context, defaultToDatabase: true);
   if (data == null || data.name.isEmpty) return;
   try {
     final created = await repository.createFolder(
