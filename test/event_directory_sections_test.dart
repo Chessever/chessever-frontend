@@ -11,6 +11,7 @@ import 'package:chessever2/screens/group_event/directory/event_directory_reader.
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -75,6 +76,17 @@ class _SlowEvents extends Fake implements GroupBroadcastRepository {
 }
 
 void main() {
+  test('an event over New Year reads the same on both sides of it', () {
+    String dates(DateTime now) => TimeUtils.shortDateRange(
+      DateTime(2026, 12, 27),
+      DateTime(2027, 1, 5),
+      now: now,
+    );
+    expect(dates(DateTime(2026, 12, 31)), 'Dec 27 - Jan 5');
+    expect(dates(DateTime(2027, 1, 1)), 'Dec 27 - Jan 5');
+    expect(dates(DateTime(2028, 1, 1)), 'Dec 27 - Jan 5, 2027');
+  });
+
   testWidgets('larger text never cuts the average rating of an event', (
     tester,
   ) async {
