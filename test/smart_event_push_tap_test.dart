@@ -6,6 +6,7 @@ import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
@@ -218,6 +219,61 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('Retry'), findsWidgets);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a game among many events has no Pin: it has no event to be '
+      'pinned in', (tester) async {
+    _LoadedAggregateNotifier.all.clear();
+    await tap(tester, _push(_najdorf));
+    PlayerCard player(String name) => PlayerCard(
+      name: name,
+      federation: 'NOR',
+      title: 'GM',
+      rating: 2750,
+      countryCode: 'NOR',
+      team: null,
+    );
+    for (final games in _LoadedAggregateNotifier.all) {
+      games.show(
+        AsyncValue.data(
+          SmartAggregateEvent.empty.copyWith(
+            games: [
+              GamesTourModel(
+                gameId: 'game',
+                eco: 'B90',
+                whitePlayer: player('Carlsen, Magnus'),
+                blackPlayer: player('Yu, Yangyi'),
+                whiteTimeDisplay: '--:--',
+                blackTimeDisplay: '--:--',
+                whiteClockCentiseconds: 0,
+                blackClockCentiseconds: 0,
+                gameStatus: GameStatus.whiteWins,
+                fen: '8/8/8/8/8/4k3/8/4K2R w - - 0 1',
+                roundId: 'round',
+                tourId: 'tour',
+                lastMoveTime: DateTime.now().toUtc(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.longPress(
+      find.byWidgetPredicate(
+        (widget) => switch (widget.key) {
+          ValueKey(value: final String key) =>
+            key == 'smart_game' || key == 'smart_grid_game',
+          _ => false,
+        },
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Share'), findsOneWidget);
+    expect(find.text('Pin'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(minutes: 1));
   });
 
   testWidgets('each push opens its own smart event, not another starred one', (

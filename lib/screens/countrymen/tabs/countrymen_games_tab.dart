@@ -1216,6 +1216,7 @@ class _CountrymenGamesTabState extends ConsumerState<CountrymenGamesTab>
             );
       },
       pinnedIds: const [],
+      showPin: false,
       onPinToggle: (_) {},
     );
   }
@@ -1533,6 +1534,7 @@ class _CountrymenLiveBoardGameCardState
             widget.streamEnabled &&
             !ref.watch(liveGameCardsPausedProvider) &&
             ref.watch(shouldStreamProvider),
+        showPin: false,
         onPinToggle: (_) {},
         scoreCardViewSource: ChessboardView.countryman,
         scoreCardGamesContext: updatedGames,

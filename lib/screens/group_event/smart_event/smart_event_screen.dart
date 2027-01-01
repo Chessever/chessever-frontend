@@ -49,7 +49,6 @@ import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
@@ -2940,6 +2939,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             gameIndex: gameIndex < 0 ? 0 : gameIndex,
             isChessBoardVisible: viewMode == GamesListViewMode.chessBoard,
             viewSource: _viewSource,
+            showPin: false,
             onReturnFromChessboard: (_) {},
             liveBatchKey: liveBatchKeyByGameId[game.gameId],
             allowStockfishFallback: allowStockfishFallback,
@@ -3283,9 +3283,9 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       // Carried for the player-name tap, which opens the score card straight
       // from the card without going through [navigateToChessBoard].
       viewSource: _viewSource,
-      onPinToggle: (g) async => await ref
-          .read(gamesTourScreenProvider.notifier)
-          .togglePinGame(g.gameId, sourceTourId: g.tourId),
+      // Its games come from many events: none to pin them in.
+      showPin: false,
+      onPinToggle: (_) {},
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -3914,9 +3914,8 @@ class _EventsTabState extends ConsumerState<_EventsTab>
       allowStockfishFallback: true,
       streamEnabled: streamEnabled,
       viewSource: ChessboardView.smartEvent,
-      onPinToggle: (updated) async => await ref
-          .read(gamesTourScreenProvider.notifier)
-          .togglePinGame(updated.gameId, sourceTourId: updated.tourId),
+      showPin: false,
+      onPinToggle: (_) {},
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -4124,6 +4123,7 @@ class _EventsTabState extends ConsumerState<_EventsTab>
                       isChessBoardVisible:
                           viewMode == GamesListViewMode.chessBoard,
                       viewSource: ChessboardView.smartEvent,
+                      showPin: false,
                       onReturnFromChessboard: (_) {},
                       liveBatchKey: liveBatchKeyByGameId[game.gameId],
                       allowStockfishFallback: true,

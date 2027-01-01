@@ -1098,6 +1098,7 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
               );
         },
         pinnedIds: const [],
+        showPin: false,
         onPinToggle: (_) {},
       );
 
@@ -1196,6 +1197,7 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
             );
       },
       pinnedIds: const [],
+      showPin: false,
       onPinToggle: (_) {},
     );
 
