@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:chessever2/screens/chessboard/widgets/smooth_sheet_config.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -213,7 +214,8 @@ class NotationActionSheet extends StatelessWidget {
       return;
     }
 
-    Navigator.of(hostContext).pop();
+    popOwnRoute(context);
+    if (!hostContext.mounted) return;
     await Future.sync(() => action.onSelected(hostContext));
   }
 

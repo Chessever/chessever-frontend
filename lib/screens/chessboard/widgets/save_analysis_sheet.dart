@@ -2726,7 +2726,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                   ? null
                   : () {
                       HapticFeedback.lightImpact();
-                      Navigator.of(widget.config.hostContext).pop();
+                      popOwnRoute(context);
                     },
               style: TextButton.styleFrom(
                 foregroundColor: context.colors.textSecondary,

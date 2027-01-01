@@ -988,6 +988,29 @@ void main() {
       expect(parsePgnDate('????.??.??'), isNull);
     });
 
+    testWidgets('Cancel closes it also when the page under it is gone', (
+      tester,
+    ) async {
+      await openSheet(tester, _FlakyLibrary(), paid: false);
+      // As an alert or a link does that clears the pages under it.
+      final navigator = Navigator.of(
+        tester.element(find.text('Cancel')),
+        rootNavigator: true,
+      );
+      var sheet = ModalRoute.of(tester.element(find.text('Cancel')))!;
+      while (sheet.navigator != navigator) {
+        sheet = ModalRoute.of(sheet.navigator!.context)!;
+      }
+      navigator.removeRouteBelow(sheet);
+      await tester.pumpAndSettle();
+      expect(find.text('Save', skipOffstage: false), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Cancel'), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
+    });
+
     testWidgets('makes one new database when the first try is cut off', (
       tester,
     ) async {
