@@ -1,10 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
+import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
@@ -55,7 +62,71 @@ FavoriteEvent _favorite({
   updatedAt: createdAt,
 );
 
+/// A server that takes its time.
+class _SlowEvents extends Fake implements GroupBroadcastRepository {
+  final answer = Completer<GroupBroadcast>();
+
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) => answer.future;
+}
+
 void main() {
+  testWidgets('a tapped event opens without waiting for a slow server', (
+    tester,
+  ) async {
+    final events = _SlowEvents();
+    final routes = <String?>[];
+    late WidgetRef ref;
+    late BuildContext page;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [groupBroadcastRepositoryProvider.overrideWithValue(events)],
+        child: MaterialApp(
+          onGenerateRoute: (settings) {
+            routes.add(settings.name);
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => Consumer(
+                builder: (context, r, _) {
+                  if (settings.name == '/') (page, ref) = (context, r);
+                  return const Scaffold();
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    unawaited(
+      openEventDirectoryCard(
+        page,
+        ref,
+        _card(
+          slug: 'rilton',
+          title: 'Rilton Cup',
+          startsAt: '2026-12-27T12:00:00Z',
+          end: '2027-01-05',
+          groupIds: const ['54th_rilton_cup'],
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(routes, ['/', '/tournament_detail_screen']);
+    final open = ref.read(selectedBroadcastModelProvider)!;
+    expect(open.id, '54th_rilton_cup');
+    expect(open.name, 'Rilton Cup');
+    expect(open.dateStart, DateTime.utc(2026, 12, 27, 12));
+    expect(open.dateEnd, DateTime.utc(2027, 1, 5));
+    expect(open.writerKnown, isFalse);
+
+    // A late no is not an error any more.
+    events.answer.completeError(StateError('offline'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+  });
+
   group('currentEventGroups', () {
     test('buckets every card and orders the sections', () {
       final now = DateTime(2026, 12, 28, 15);

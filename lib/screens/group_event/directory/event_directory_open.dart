@@ -79,6 +79,28 @@ Future<String?> _namedTourId(EventCardData card) async {
   return rows.isEmpty ? null : rows.first['tour_id'] as String?;
 }
 
+/// How long a tap waits for the server's own row of an event. A slow one must
+/// not leave the tap without an answer: the event page reads the row again.
+const _rowPatience = Duration(milliseconds: 300);
+
+/// The event as its card has it.
+GroupBroadcast _broadcastOfCard(EventCardData card, String groupId) {
+  DateTime? time(String? raw) => raw == null
+      ? null
+      : DateTime.tryParse(raw.contains('T') ? raw : '${raw}T00:00:00Z');
+  return GroupBroadcast(
+    id: groupId,
+    createdAt: DateTime.now(),
+    name: card.title,
+    search: const [],
+    maxAvgElo: card.maxAvgElo > 0 ? card.maxAvgElo : null,
+    dateStart: time(card.startsAt ?? card.start),
+    dateEnd: time(card.end),
+    location: card.location ?? card.venue,
+    pinnedAt: card.pinnedAt,
+  );
+}
+
 /// Asks for Premium before a finished event; anything else opens freely.
 Future<bool> _mayOpen(BuildContext context, {required bool isPast}) =>
     eventDirectoryPastAccess(
@@ -119,7 +141,11 @@ Future<void> openEventDirectoryCard(
     try {
       broadcast = await ref
           .read(groupBroadcastRepositoryProvider)
-          .getGroupBroadcastById(groupId);
+          .getGroupBroadcastById(groupId)
+          .timeout(
+            _rowPatience,
+            onTimeout: () => _broadcastOfCard(card, groupId),
+          );
     } on NotFoundException {
       continue;
     } catch (_) {
