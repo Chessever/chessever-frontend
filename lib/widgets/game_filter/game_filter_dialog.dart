@@ -491,7 +491,7 @@ class _GameFilterDialogState extends State<GameFilterDialog> {
               child: FilledButton(
                 onPressed: _applyFilters,
                 style: mainButtonStyle(context),
-                child: const Text('Apply Filters'),
+                child: const MainButtonLabel('Apply Filters'),
               ),
             ),
           ),

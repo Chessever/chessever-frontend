@@ -22,7 +22,9 @@ import 'package:chessever2/screens/library/widgets/move_game_to_database_sheet.d
 import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/game_filter/filter_popup_components.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -778,6 +780,37 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
     });
   }
+
+  testWidgets('a filter window on a small phone with larger text shows its '
+      'button whole', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) {
+          ResponsiveHelper.init(context);
+          return MediaQuery.withClampedTextScaling(
+            minScaleFactor: 1.15,
+            child: child!,
+          );
+        },
+        home: Builder(
+          builder: (context) => Center(
+            child: FilterPopupFrame(
+              sections: const [],
+              onReset: () {},
+              onApply: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final label = tester.renderObject<RenderParagraph>(
+      find.text('Apply Filters'),
+    );
+    expect(label.didExceedMaxLines, isFalse);
+  });
 
   testWidgets('without a connection both save buttons say so', (tester) async {
     final repository = _FlakyLibrary()..offline = true;

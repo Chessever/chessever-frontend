@@ -751,7 +751,7 @@ class _ReportsFilterDialogState extends State<ReportsFilterDialog> {
               key: const ValueKey('reports_filter_apply'),
               onPressed: _apply,
               style: mainButtonStyle(context),
-              child: const Text('Apply Filters'),
+              child: const MainButtonLabel('Apply Filters'),
             ),
           ),
         ),

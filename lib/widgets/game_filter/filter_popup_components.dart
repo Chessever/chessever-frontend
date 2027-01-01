@@ -78,11 +78,7 @@ class FilterPopupFrame extends StatelessWidget {
                           context,
                           padding: const EdgeInsets.symmetric(horizontal: 12),
                         ),
-                        child: Text(
-                          'Apply Filters',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                        child: const MainButtonLabel('Apply Filters'),
                       ),
                     ),
                   ),
