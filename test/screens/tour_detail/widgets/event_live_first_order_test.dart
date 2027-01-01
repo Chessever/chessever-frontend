@@ -2,7 +2,10 @@ import 'dart:math';
 
 import 'package:chessever2/providers/live_game_ids_provider.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/repository/supabase/round/round.dart';
+import 'package:chessever2/repository/supabase/round/round_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
@@ -26,10 +29,12 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expans
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_games.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_place.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
+import 'package:chessever2/utils/online_ratings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -45,6 +50,79 @@ import '../../../support/fake_live_game_ids.dart';
 
 /// A board after 1. e4.
 const _afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKB1R b KQkq - 0 1';
+
+/// Nakamura's game of a chess.com round: 2800 is his FIDE rating.
+Games _onlineGame(int round, {int? mine, int? theirs, String? result}) =>
+    Games.fromJson({
+      'id': 'chess.com:$round',
+      'round_id': 'round-$round',
+      'round_slug': 'round-$round',
+      'tour_id': 'tour-1',
+      'tour_slug': 'tour-1',
+      'status': result ?? '*',
+      'last_move': 'e2e4',
+      'players': [
+        {
+          'name': 'Nakamura, Hikaru',
+          'fideId': 2016192,
+          'rating': 2800,
+          'onlineRating': ?mine,
+        },
+        {
+          'name': 'P$round',
+          'fideId': round,
+          'rating': 2300,
+          'onlineRating': ?theirs,
+        },
+      ],
+    });
+
+/// What the server answers for the games and rounds of one event.
+class _EventResults extends Fake implements GameRepository, RoundRepository {
+  _EventResults(this.games);
+
+  final List<Games> games;
+  int asked = 0;
+
+  /// The games each read brought.
+  final read = <List<String>>[];
+
+  @override
+  Future<bool> hasOnlineRatings(String tourId) async {
+    asked++;
+    return games.any(
+      (game) => game.players!.any((player) => player.onlineRating != null),
+    );
+  }
+
+  @override
+  Future<List<Games>> getEventResults(
+    String tourId, {
+    Set<String> except = const {},
+  }) async {
+    final rows = [
+      for (final game in games)
+        if (!except.contains(game.roundId)) game,
+    ];
+    read.add([for (final game in rows) game.id]);
+    return rows;
+  }
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async => [
+    for (var n = 1; n <= games.length; n++)
+      Round(
+        id: 'round-$n',
+        slug: 'round-$n',
+        tourId: tourId,
+        tourSlug: tourId,
+        name: 'Round $n',
+        createdAt: DateTime.utc(2026, 12, 31),
+        startsAt: DateTime.utc(2026, 12, 31, 20, n * 7),
+        url: '',
+      ),
+  ];
+}
 
 /// One player per name, with an id of their own.
 Player _player(String name) => Player(
@@ -337,13 +415,13 @@ class _Settings implements AppDatabase {
   int reads = 0;
 
   @override
-  Future<List<String>> getAllKeys() async {
+  Future<List<String>> trueKeys(String prefix) async {
     reads++;
-    return [...saved.keys, 'theme'];
+    return [
+      for (final MapEntry(:key, :value) in saved.entries)
+        if (value && key.startsWith(prefix)) key,
+    ];
   }
-
-  @override
-  Future<bool?> getBool(String key) async => saved[key];
 
   @override
   Future<void> setBool(String key, bool value) async => saved[key] = value;
@@ -464,6 +542,168 @@ void main() {
       expect(onFire['r4'], {'fide:1': 1000});
       // Only some boards were broadcast: the missing game may be a loss.
       expect(playersOnFire(event(rounds: 6, missing: {3})), isEmpty);
+    });
+
+    test('on fire in a chess.com event', () {
+      // As they are added afterwards: only the first round has a start time.
+      // Every board is there, so round 3 was sat out.
+      final games = [
+        for (final game in event(rounds: 6, missing: {3}))
+          WatchGame(
+            id: 'chess.com:${game.id}',
+            roundId: game.roundId,
+            roundStart: game.roundId == 'round-1' ? game.roundStart : null,
+            white: game.white,
+            black: game.black,
+            whitePoints: game.whitePoints,
+            lastMoveAt: game.roundStart!.add(const Duration(minutes: 9)),
+          ),
+      ];
+      Set<String> flames(Map<int, int>? best) =>
+          playersOnFire(games.reversed, bestRatings: best).keys.toSet();
+      expect(flames(const {}), {'chess.com:r5', 'chess.com:r6'});
+      // Better than the old rating beside the name says.
+      expect(flames(const {1: 3200}), isEmpty);
+      expect(flames(null), isEmpty);
+    });
+
+    test('a chess.com event has chess.com ratings, its games keep FIDE', () {
+      // 3+0 Thursday, 24 December 2026: round 1 came with chess.com's
+      // ratings, the other rounds with none of them. Chess.com's own page had
+      // Tahmasebi at 3130 before round 2.
+      Games game(int round, {int? mine, int? theirs, String? result}) =>
+          Games.fromJson({
+            'id': 'chess.com:$round',
+            'round_id': 'round-$round',
+            'round_slug': 'round-$round',
+            'tour_id': 'tour-1',
+            'tour_slug': 'tour-1',
+            'status': result ?? '*',
+            'last_move_time': DateTime.utc(
+              2026,
+              12,
+              24,
+              18,
+              round * 7,
+            ).toIso8601String(),
+            'players': [
+              for (final (name, id, fide, online) in [
+                ('Tahmasebi, Hamidreza', 12537527, 2327, mine),
+                ('P$round', round, 2300, theirs),
+              ])
+                {
+                  'name': name,
+                  'fideId': id,
+                  'rating': fide,
+                  'onlineRating': ?online,
+                },
+            ],
+          });
+      final container = _singleCategory(
+        liveFirst: false,
+        games: [
+          game(3, theirs: 2800),
+          // Ended while the page was open: a result without a move.
+          game(1, mine: 3145, theirs: 2657, result: '0-1'),
+          game(2, theirs: 2604, result: '0-1'),
+        ],
+      );
+      final shown = eventOnlineRatingsProvider('tour-1');
+      addTearDown(container.listen(shown, (_, _) {}).close);
+      final online = container.read(shown)!;
+      const me = 'fide:12537527';
+      expect(
+        [for (var n = 1; n <= 3; n++) online.ratingIn('chess.com:$n', me)],
+        [3145, 3130, 3115],
+      );
+      expect(online.changeIn('chess.com:1', me), -15);
+      expect(online.runOf(me)!.start, 3145);
+      // What leaves the event, also through the saved copy of the list.
+      final kept = Games.fromJson(
+        container.read(gamesTourProvider('tour-1')).value!.last.toJson(),
+      );
+      expect(GamesTourModel.fromGame(kept).whitePlayer.rating, 2327);
+      expect(kept.players!.last.onlineRating, 2604);
+    });
+
+    test('a chess.com game on Home has the ratings of its event', () async {
+      const me = 'fide:2016192';
+      final results = _EventResults([
+        _onlineGame(1, mine: 3422, theirs: 2900, result: '1-0'),
+      ]);
+      final container = ProviderContainer(
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(results),
+          roundRepositoryProvider.overrideWithValue(results),
+        ],
+      );
+      addTearDown(container.dispose);
+      Future<EventOnlineRatings?> round(int round) => container.read(
+        eventRoundRatingsProvider((
+          tourId: 'tour-1',
+          roundId: 'round-$round',
+        )).future,
+      );
+
+      expect((await round(1))!.ratingIn('chess.com:1', me), 3422);
+      // The next round came after the event was read.
+      results.games.add(_onlineGame(2, theirs: 3000));
+      final second = await round(2);
+      expect(
+        second!.ratingIn('chess.com:2', me),
+        second.runOf(me)!.now,
+      );
+      expect(second.runOf(me)!.change, greaterThan(0));
+      await round(2);
+      results.games
+        ..[1] = _onlineGame(2, theirs: 3000, result: '0-1')
+        ..add(_onlineGame(3, theirs: 3100));
+      final third = (await round(3))!;
+      results.games
+        ..[2] = _onlineGame(3, theirs: 3100, result: '1-0')
+        ..add(_onlineGame(4));
+      final fourth = (await round(4))!;
+      // As if every game was read each time.
+      final whole = onlineRatingsOf([
+        for (final (i, game) in results.games.indexed)
+          watchGameOf(
+            game,
+            roundStart: DateTime.utc(2026, 12, 31, 20, (i + 1) * 7),
+          )!,
+      ])!;
+      expect(
+        third.ratingIn('chess.com:3', me),
+        whole.ratingIn('chess.com:3', me),
+      );
+      expect(
+        fourth.ratingIn('chess.com:4', me),
+        whole.ratingIn('chess.com:4', me),
+      );
+      expect(results.read, [
+        ['chess.com:1'],
+        ['chess.com:1', 'chess.com:2'],
+        ['chess.com:2', 'chess.com:3'],
+        ['chess.com:3', 'chess.com:4'],
+      ], reason: 'the new round and the one before it, once each');
+    });
+
+    test('an event without chess.com ratings is not read for a card', () async {
+      final results = _EventResults([
+        for (var n = 1; n <= 3; n++) _onlineGame(n, result: '1-0'),
+      ]);
+      final container = ProviderContainer(
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(results),
+          roundRepositoryProvider.overrideWithValue(results),
+        ],
+      );
+      addTearDown(container.dispose);
+      for (var n = 1; n <= 3; n++) {
+        final round = (tourId: 'tour-1', roundId: 'round-$n');
+        final shown = eventRoundRatingsProvider(round);
+        expect(await container.read(shown.future), isNull);
+      }
+      expect((results.asked, results.read.length), (1, 0));
     });
 
     test('on fire is what adding up every performance gives', () {
@@ -621,14 +861,88 @@ void main() {
         WatchFilter.countrymen: 3,
         WatchFilter.upsets: 1,
       });
-      // No Spoilers: a count of upsets would tell results.
-      expect(chips(hidesResults: true).keys, [
-        WatchFilter.favorites,
-        WatchFilter.onFire,
-      ]);
+      // No Spoilers: upsets, form and a lost shield would tell results, and a
+      // filter picked before goes with them.
+      expect(chips(hidesResults: true).keys, [WatchFilter.favorites]);
       // One big round is enough, many small ones are not.
       expect(offersWhatToWatch(const [3, 12, 1]), isTrue);
       expect(offersWhatToWatch(const [11, 11, 11]), isFalse);
+    });
+
+    test('No Spoilers covers pages of results until they are asked for', () async {
+      final container = ProviderContainer(
+        overrides: [
+          appDatabaseProvider.overrideWithValue(
+            _Settings({'event_no_spoilers_a': true}),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      bool? covered(String ids) =>
+          container.read(eventResultsCoveredProvider(ids));
+      container
+        ..listen(eventResultsCoveredProvider('a'), (_, _) {})
+        ..listen(eventResultsCoveredProvider('a,b'), (_, _) {})
+        ..listen(eventResultsCoveredProvider('b'), (_, _) {});
+      // Neither the results nor the cover flash while the choice is read.
+      expect(covered('b'), isNull);
+      await pumpEventQueue();
+      expect(covered('b'), isFalse);
+      expect(covered('a'), isTrue);
+      expect(covered('a,b'), isTrue);
+
+      container.read(eventResultsShownProvider.notifier).state = {'a'};
+      expect(covered('a,b'), isFalse);
+      // Turned on again, it hides them again.
+      await container.read(eventNoSpoilersProvider('a').notifier).setEnabled(true);
+      expect(covered('a'), isTrue);
+    });
+
+    test('No Spoilers reaches the stages that are tours of their own', () async {
+      final detail = _event();
+      final container = ProviderContainer(
+        overrides: [
+          combinedCategorySelectedProvider.overrideWithValue(false),
+          tourDetailScreenProviderOverride(
+            TourDetailViewModel(
+              aboutTourModel: detail.aboutTourModel,
+              liveTourIds: const [],
+              tours: [
+                ...detail.tours,
+                TourModel(
+                  tour: Tour.virtual(
+                    id: 'semis',
+                    name: 'Semifinals',
+                    slug: 'semis',
+                    dates: const [],
+                    players: const [],
+                  ),
+                  roundStatus: RoundStatus.ongoing,
+                ),
+              ],
+            ),
+          ),
+          gamesAppBarTourIdProvider.overrideWith((ref) => null),
+          appDatabaseProvider.overrideWithValue(AppDatabase.instance),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(eventSpoilerTourIdsProvider, (_, _) {});
+      container.read(gamesAppBarProvider.notifier).state = const AsyncData(
+        GamesAppBarViewModel(
+          gamesAppBarModels: [
+            GamesAppBarModel(
+              id: '$kKnockoutStagePrefix-semis',
+              name: 'Semifinals',
+              startsAt: null,
+              roundStatus: RoundStatus.ongoing,
+            ),
+          ],
+          selectedId: '$kKnockoutStagePrefix-semis',
+        ),
+      );
+      await container.pump();
+      expect(container.read(eventSpoilerTourIdsProvider), ['tour-1', 'semis']);
     });
 
     test('a filter runs over every round and gives the reader back', () {

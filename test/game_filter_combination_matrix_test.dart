@@ -106,9 +106,9 @@ void main() {
 
       expect(
         filter,
-        'name.ilike."%Carlsen, \\"Magnus\\" \\\\ test (rapid)%",'
-        'eco.ilike."%Carlsen, \\"Magnus\\" \\\\ test (rapid)%",'
-        'opening_name.ilike."%Carlsen, \\"Magnus\\" \\\\ test (rapid)%"',
+        'name.ilike."%Carlsen, \\"Magnus\\" \\\\\\\\ test (rapid)%",'
+        'eco.ilike."%Carlsen, \\"Magnus\\" \\\\\\\\ test (rapid)%",'
+        'opening_name.ilike."%Carlsen, \\"Magnus\\" \\\\\\\\ test (rapid)%"',
       );
     });
 
@@ -117,9 +117,9 @@ void main() {
 
       expect(
         filter,
-        'name.ilike."%100\\%\\_sure%",'
-        'eco.ilike."%100\\%\\_sure%",'
-        'opening_name.ilike."%100\\%\\_sure%"',
+        'name.ilike."%100\\\\%\\\\_sure%",'
+        'eco.ilike."%100\\\\%\\\\_sure%",'
+        'opening_name.ilike."%100\\\\%\\\\_sure%"',
       );
     });
   });
@@ -323,7 +323,7 @@ void _expectCommonPredicates(
       contains(
         _QueryCall(
           'eq',
-          'tours.group_broadcasts.time_control',
+          'of_event.group_broadcasts.time_control',
           _timeControlDbValue(filter.timeControl),
         ),
       ),
@@ -368,7 +368,8 @@ class _QueryCall {
 class _QueryRecorder {
   final List<_QueryCall> calls = [];
 
-  _QueryRecorder or(String filters) => _record('or', filters, null);
+  _QueryRecorder or(String filters, {String? referencedTable}) =>
+      _record('or', filters, referencedTable);
   _QueryRecorder not(String column, String operator, Object? value) =>
       _record('not', column, operator);
   _QueryRecorder neq(String column, Object value) =>

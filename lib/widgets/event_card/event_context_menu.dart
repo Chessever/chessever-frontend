@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
@@ -531,12 +533,14 @@ Future<void> _shareEvent({
   // Resolve the primary tour so the share link mirrors the Lichess shape
   // `<tour.slug>/<tour.id>`. This keeps the path tail an 8-char Lichess
   // short id (e.g. `QXavbhIZ`) instead of repeating the slug. Fall back to
-  // the group_broadcast id if the lookup fails, so sharing never blocks.
+  // the group_broadcast id if the lookup fails or takes too long, so sharing
+  // never blocks.
   ({String id, String slug})? tour;
   try {
     tour = await ref
         .read(groupBroadcastRepositoryProvider)
-        .getPrimaryTourSlugAndId(model.id);
+        .getPrimaryTourSlugAndId(model.id)
+        .timeout(const Duration(seconds: 3));
   } catch (_) {
     tour = null;
   }
@@ -548,10 +552,7 @@ Future<void> _shareEvent({
     tourSlug: tour?.slug,
   );
   if (!context.mounted) return;
-  final box = context.findRenderObject() as RenderBox?;
-  final origin = box != null
-      ? box.localToGlobal(Offset.zero) & box.size
-      : const Rect.fromLTWH(0, 0, 1, 1);
+  final origin = shareOriginOf(context);
 
   AnalyticsService.instance.trackEventDetached(
     'Event Shared',
@@ -620,10 +621,7 @@ Future<void> _copyEventPgn({
     return;
   }
   final messenger = ScaffoldMessenger.of(context);
-  final cardBox = context.findRenderObject() as RenderBox?;
-  final shareOrigin = cardBox != null
-      ? cardBox.localToGlobal(Offset.zero) & cardBox.size
-      : const Rect.fromLTWH(0, 0, 1, 1);
+  final shareOrigin = shareOriginOf(context);
 
   try {
     final tourIds = await ref

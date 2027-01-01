@@ -74,12 +74,15 @@ class MainActivity : FlutterActivity() {
   private var moveSfxId = 0
   private var captureSfxId = 0
   private var touchExplorationBridge: TouchExplorationBridge? = null
+  private var appExitBridge: AppExitBridge? = null
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
     touchExplorationBridge?.dispose()
     touchExplorationBridge =
       TouchExplorationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+    appExitBridge?.dispose()
+    appExitBridge = AppExitBridge(this, flutterEngine.dartExecutor.binaryMessenger)
     pushPermissionBridge = PushPermissionBridge(this, flutterEngine.dartExecutor.binaryMessenger)
     mediaPickerChannel = MethodChannel(
       flutterEngine.dartExecutor.binaryMessenger,
@@ -179,6 +182,8 @@ class MainActivity : FlutterActivity() {
     pushPermissionBridge = null
     touchExplorationBridge?.dispose()
     touchExplorationBridge = null
+    appExitBridge?.dispose()
+    appExitBridge = null
     stopClockTicker()
     stopNativePolling()
     removePipOverlay()

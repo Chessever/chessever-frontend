@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/settings/chess_username.dart';
@@ -158,15 +160,12 @@ class ContestAd extends StatelessWidget {
   Future<void> _invite(BuildContext context, BuildContext button) async {
     HapticFeedbackService.buttonPress();
     _track('Invite Tapped');
-    final box = button.findRenderObject() as RenderBox?;
     try {
       final result = await Share.share(
         'I use ChessEver to follow live chess tournaments. '
         'Join me here: $invite',
         // Where the sheet points on a tablet.
-        sharePositionOrigin: box == null || !box.hasSize
-            ? const Rect.fromLTWH(0, 0, 1, 1)
-            : box.localToGlobal(Offset.zero) & box.size,
+        sharePositionOrigin: shareOriginOf(button),
       );
       if (result.status == ShareResultStatus.success && context.mounted) {
         Navigator.of(context).pop();

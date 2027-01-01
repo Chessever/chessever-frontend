@@ -76,6 +76,7 @@ class EventMuteNotifier extends AutoDisposeFamilyAsyncNotifier<bool, String> {
     }
   }
 
+  /// Fails when the change was not saved, with the old state back in place.
   Future<void> toggleMute() async {
     final userId = _currentUserId();
     if (userId == null) return;
@@ -103,6 +104,7 @@ class EventMuteNotifier extends AutoDisposeFamilyAsyncNotifier<bool, String> {
       debugPrint('[EventMute] Error toggling mute: $e');
       // Revert on failure
       state = AsyncValue.data(currentlyMuted);
+      rethrow;
     }
   }
 }

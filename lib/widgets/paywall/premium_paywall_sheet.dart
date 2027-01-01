@@ -53,6 +53,9 @@ typedef PremiumResume = FutureOr<void> Function();
 const kPremiumUnverifiedMessage =
     "Couldn't check your Premium. Check your connection and try again.";
 
+/// The answer to a restore that found no Premium.
+const kNothingToRestore = 'No purchases found to restore';
+
 String? _paywallErrorMessage(String? raw) {
   final trimmed = raw?.trim();
   if (trimmed == null || trimmed.isEmpty) return null;
@@ -601,6 +604,7 @@ class _PaywallContent extends HookConsumerWidget {
     // Said on the paywall itself: a snack would lie under it.
     final adProblem = useState<String?>(null);
     final unverified = useState(false);
+    final nothingToRestore = useState(false);
     // A guest who signs in to an account with Premium has bought nothing: the
     // paywall closes without the celebration.
     final checkingBuyer = useRef(false);
@@ -717,6 +721,7 @@ class _PaywallContent extends HookConsumerWidget {
     }
 
     Future<void> handlePurchase() async {
+      nothingToRestore.value = false;
       final package = selectedPlan.value == PlanType.annual
           ? annualPackage
           : monthlyPackage;
@@ -789,13 +794,18 @@ class _PaywallContent extends HookConsumerWidget {
     }
 
     Future<void> handleRestore() async {
+      nothingToRestore.value = false;
       if (!await readyToBuy()) return;
       isLoading.value = true;
-      await ref.read(subscriptionProvider.notifier).restorePurchases();
-      if (context.mounted) isLoading.value = false;
+      final restored = await ref
+          .read(subscriptionProvider.notifier)
+          .restorePurchases();
       // ref.listen closes the sheet if the restore actually reactivated
-      // a subscription; otherwise we stay on the paywall so the user can
-      // see the "no purchases found" feedback that the notifier surfaces.
+      // a subscription; otherwise the paywall says that nothing was found, or
+      // the notifier's error that it could not look.
+      if (!context.mounted) return;
+      isLoading.value = false;
+      nothingToRestore.value = !restored;
     }
 
     Future<void> handleHaveCode() async {
@@ -864,7 +874,8 @@ class _PaywallContent extends HookConsumerWidget {
       loadingProducts: subscriptionState.isLoadingProducts,
       error: unverified.value
           ? kPremiumUnverifiedMessage
-          : _paywallErrorMessage(subscriptionState.error),
+          : _paywallErrorMessage(subscriptionState.error) ??
+                (nothingToRestore.value ? kNothingToRestore : null),
       productsError: subscriptionState.productsError,
       onSelect: (plan) {
         selectedPlan.value = plan;

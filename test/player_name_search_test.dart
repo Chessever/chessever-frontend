@@ -214,6 +214,24 @@ void main() {
       calendarEvents = (_) => const [];
     });
 
+    test('a search of common words only asks for each of them', () async {
+      Future<String?> asked(String query) async {
+        broadcastCalls.clear();
+        await GroupBroadcastRepository().searchGroupBroadcastsFromSupabase(
+          query,
+        );
+        return [
+          for (final call in broadcastCalls)
+            ?call.queryParameters['search_fts'],
+        ].firstOrNull;
+      }
+
+      expect(await asked('chess festival'), 'fts.chess:* & festival:*');
+      expect(await asked('Мемориал Таля'), 'fts.мемориал:* & таля:*');
+      expect(await asked('hastings festival'), 'fts.hastings:*');
+      expect(await asked('!!!'), isNull);
+    });
+
     test('matches countries, diacritics and cities without false hits', () {
       expect(eventLocationSearchPatterns('india'), hasLength(1));
       expect(matchesEventLocation('Bhilwara, India', 'india'), isTrue);
@@ -378,10 +396,54 @@ void main() {
       calendarEvents = (_) => const [];
       await CalendarEventRepository().searchCalendarEvents('turkey');
       final orClause = calendarCalls.single.queryParameters['or'] ?? '';
-      expect(orClause, contains('country.ilike.%turkey%'));
-      expect(orClause, contains('city.ilike.%turkey%'));
-      expect(orClause, contains('country.ilike.%türkiye%'));
-      expect(orClause, contains('location.ilike.%türkiye%'));
+      expect(orClause, contains('country.ilike."%turkey%"'));
+      expect(orClause, contains('city.ilike."%turkey%"'));
+      expect(orClause, contains('country.ilike."%türkiye%"'));
+      expect(orClause, contains('location.ilike."%türkiye%"'));
     });
   });
+  // Countrymen > Events listed Spain, Germany and Berlin under India, because
+  // "Spain" ends with India's code IN (31 Dec 2026).
+  test('a country lists its own events, not places that end like its code', () {
+    bool listed(String place, String name, String code) {
+      final (:names, code: fide) = countryLocationPatterns(
+        countryName: name,
+        countryCode: code,
+      );
+      RegExp dart(String pattern, {required bool caseSensitive}) => RegExp(
+        pattern
+            .replaceAll('[^[:alnum:]]', r'[^\p{L}\p{N}]')
+            .replaceAll('[[:space:]]', r'\s'),
+        caseSensitive: caseSensitive,
+        unicode: true,
+      );
+      return dart(names, caseSensitive: false).hasMatch(place) ||
+          fide != null && dart(fide, caseSensitive: true).hasMatch(place);
+    }
+
+    for (final (place, name, code) in const [
+      ('Madurai, India', 'India', 'IN'),
+      ('Auckland, New Zealand.', 'New Zealand', 'NZ'),
+      ('Riga (LAT)', 'Latvia', 'LV'),
+      ('Ciudad de México, México', 'Mexico', 'MX'),
+      ('Hungary, Budapest', 'Hungary', 'HU'),
+      ('New York City, USA.', 'United States', 'US'),
+    ]) {
+      expect(listed(place, name, code), isTrue, reason: '$place in $name');
+    }
+    for (final (place, name, code) in const [
+      ('Madrid, Spain', 'India', 'IN'),
+      ('Berlin', 'India', 'IN'),
+      ('Various', 'United States', 'US'),
+      ('Querétaro, México', 'Colombia', 'CO'),
+      ('San Jose, Costa Rica', 'Canada', 'CA'),
+      ('Ninh Binh City, Viet Nam', 'Namibia', 'NA'),
+      ('Lisle, IL', 'Israel', 'IL'),
+      ('Turkistan, Kazakhstan', 'Turkey', 'TR'),
+      ('Goyang, South Korea', 'North Korea', 'KP'),
+    ]) {
+      expect(listed(place, name, code), isFalse, reason: '$place in $name');
+    }
+  });
+
 }

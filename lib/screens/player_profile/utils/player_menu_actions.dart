@@ -186,7 +186,7 @@ LibraryMenuAction? sharePlayerProfileAction(
   // Measured now, while the pressed row is certainly laid out: iPad anchors
   // the share sheet to it, and the row may have scrolled by the time the menu
   // closes.
-  final origin = _originOf(context);
+  final origin = shareOriginOf(context);
   return LibraryMenuAction(
     icon: Icons.ios_share_rounded,
     label: label,
@@ -232,12 +232,4 @@ void openPlayerProfileFor(
       ),
     ),
   );
-}
-
-Rect _originOf(BuildContext context) {
-  final box = context.findRenderObject();
-  if (box is RenderBox && box.hasSize && box.attached) {
-    return box.localToGlobal(Offset.zero) & box.size;
-  }
-  return const Rect.fromLTWH(0, 0, 1, 1);
 }

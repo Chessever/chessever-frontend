@@ -197,7 +197,7 @@ void main() {
       );
 
       // Streams off (a board pushed over Today): no checks either.
-      container.read(shouldStreamProvider.notifier).state = false;
+      container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
       async.elapse(kForYouLiveBoardCheckInterval * 3);
       expect(games.liveChecks, 2);
 

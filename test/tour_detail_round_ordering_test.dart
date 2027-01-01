@@ -3,6 +3,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_ba
 import 'package:chessever2/screens/tour_detail/games_tour/providers/round_ordering.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -24,6 +25,67 @@ List<String> _ids(List<GamesAppBarModel> rounds) =>
     rounds.map((round) => round.id).toList(growable: false);
 
 void main() {
+  test('a round that was played before its planned start is not next', () async {
+    final now = DateTime.utc(2026, 12, 31, 14);
+    Round round(int number, Duration untilStart) => Round(
+      id: 'r$number',
+      slug: 'runda-$number',
+      tourId: 'tour',
+      tourSlug: 'tour',
+      name: 'Runda $number',
+      createdAt: now,
+      startsAt: now.add(untilStart),
+      url: '',
+    );
+    final asked = <List<String>>[];
+    Future<String?> next(List<Round> rounds, Set<String> played) async {
+      asked.clear();
+      final begun = await begunBeforeNext(
+        rounds,
+        now: now,
+        read: (ids) async {
+          asked.add(ids);
+          return ids.toSet().intersection(played);
+        },
+      );
+      return pickNextRound(rounds, begunRoundIds: begun!, now: now)?.name;
+    }
+
+    final rounds = [
+      round(7, const Duration(hours: -24)),
+      round(9, const Duration(hours: -5)),
+      round(8, const Duration(hours: 1)),
+      round(10, const Duration(hours: 20)),
+    ];
+    expect(await next(rounds, {'r7', 'r8', 'r9'}), 'Runda 10');
+    expect(await next(rounds.sublist(0, 3), {'r7', 'r8', 'r9'}), isNull);
+    expect(await next(rounds, {'r7', 'r9'}), 'Runda 8');
+    expect(asked, [
+      ['r9', 'r8'],
+    ], reason: 'one read tells of the late round and of the next');
+    // Nothing is read for an event that is yet to start.
+    expect(await next(rounds.sublist(2), const {}), 'Runda 8');
+    expect(asked, isEmpty);
+    expect(
+      await begunBeforeNext(
+        rounds,
+        now: now,
+        read: (_) async => throw StateError('offline'),
+      ),
+      isNull,
+    );
+  });
+
+  test('every country in the player list has a code both ways', () {
+    // 890 players had no flag, and Countrymen was empty for them.
+    for (final code in const [
+      'CUR', 'NCL', 'SOL', 'BIZ', 'COM', 'GRN', //
+      'KIR', 'IVB', 'TGA', 'GRL', 'MHL',
+    ]) {
+      expect(CountryUtils.toFideCode(CountryUtils.toIso2Code(code)), code);
+    }
+  });
+
   group('GamesAppBarModel.status', () {
     test('treats backend live ids as live even when startsAt is missing', () {
       final status = GamesAppBarModel.status(

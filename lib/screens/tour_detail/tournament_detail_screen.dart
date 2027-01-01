@@ -15,6 +15,7 @@ import 'package:chessever2/screens/favorites/widgets/games_list_refetch_line.dar
 import 'package:chessever2/screens/gamebase/event_view/gamebase_virtual_event_id.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -273,14 +274,42 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     });
   }
 
+  /// The event page [tournamentDetailVisibleProvider] speaks of.
+  static _TournamentDetailViewState? _visiblePage;
+
+  /// This page's say in whether live games move. It ends with the route.
+  LiveStreamHold? _streaming;
+
   void _setRouteActive(bool active) {
     final visibility = ref.read(tournamentDetailVisibleProvider.notifier);
-    final streaming = ref.read(shouldStreamProvider.notifier);
+    final holds = ref.read(liveStreamHoldsProvider.notifier);
+    final route = _route;
     Future.microtask(() {
-      if (active && !mounted) return;
-      visibility.state = active;
-      streaming.state = active;
+      if (active) {
+        if (!mounted) return;
+        _visiblePage = this;
+        visibility.state = true;
+        if (_streaming == null && route != null) {
+          _streaming = holds.hold(streams: true)..until(route);
+          unawaited(
+            route.completed.whenComplete(() => _leaveSight(visibility)),
+          );
+        } else {
+          _streaming?.resume();
+        }
+      } else {
+        _leaveSight(visibility);
+        _streaming?.streams = false;
+      }
     });
+  }
+
+  /// A link that clears the pages above the first takes this one out without
+  /// telling it, so its route's end calls this too.
+  void _leaveSight(StateController<bool> visibility) {
+    if (_visiblePage != this) return;
+    _visiblePage = null;
+    if (visibility.mounted) visibility.state = false;
   }
 
   @override
@@ -294,7 +323,10 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
   void didPop() {
     EventPageState.reclaimed(this);
     clearGamesTourScrollScopeActive(_scrollScopeId);
-    _setRouteActive(false);
+    // The page it leaves for keeps its live cards: this one's say ends with
+    // its route, and turns nothing off on the way out.
+    final visibility = ref.read(tournamentDetailVisibleProvider.notifier);
+    Future.microtask(() => _leaveSight(visibility));
     super.didPop();
   }
 
@@ -389,7 +421,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
         markGamesTourScrollScopeActive(_scrollScopeId);
         debugPrint('🔥 TournamentDetail: App resumed - refreshing games');
         // Re-enable streaming when app comes back to foreground
-        ref.read(shouldStreamProvider.notifier).state = true;
+        _streaming?.streams = true;
         ref.invalidate(gameUpdatesStreamProvider);
         ref.invalidate(liveGameUpdateStreamProvider);
         ref.invalidate(gameUpdatesBatchStreamProvider);
@@ -449,7 +481,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     debugPrint('🔥 TournamentDetail: App paused - stopping streaming');
     clearGamesTourScrollScopeActive(_scrollScopeId);
     // Stop streaming when app goes to background to save resources
-    ref.read(shouldStreamProvider.notifier).state = false;
+    _streaming?.streams = false;
   }
 
   @override
@@ -588,6 +620,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
             _researchAfterRebuild,
           );
           final gamesTab = effectiveMode == TournamentDetailScreenMode.games;
+          final stepsInView =
+              effectiveMode == TournamentDetailScreenMode.standings &&
+              scopedRef.watch(
+                standingsStepsProvider.select((steps) => steps != null),
+              );
           final searchLabel = _searchLabel(
             effectiveMode,
             teamStandings: isTeam && !combinedSelected,
@@ -644,13 +681,14 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                           statusInset:
                               MediaQuery.viewPaddingOf(context).top + 4.h,
                           // Combined standings pin each category's
-                          // header to the list's top: never under the
-                          // clock.
-                          foldsInset:
-                              !combinedSelected ||
-                              effectiveMode ==
-                                  TournamentDetailScreenMode.games ||
-                              effectiveMode == TournamentDetailScreenMode.about,
+                          // header to the list's top, and the steps their
+                          // score: never under the clock.
+                          foldsInset: !combinedSelected
+                              ? !stepsInView
+                              : effectiveMode ==
+                                        TournamentDetailScreenMode.games ||
+                                    effectiveMode ==
+                                        TournamentDetailScreenMode.about,
                           child: SearchModeHeaderSlot(
                             header: Consumer(
                               builder: (context, headerRef, _) {
@@ -805,7 +843,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                       enabled:
                           effectiveMode == TournamentDetailScreenMode.standings,
                       onShare: () =>
-                          shareTournamentStandings(context, scopedRef),
+                          shareTournamentStandings(
+                            context,
+                            scopedRef,
+                            screenshot: true,
+                          ),
                       child: const CombinedStandingsScreen(),
                     )
                   : isTeam
@@ -817,7 +859,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                       enabled:
                           effectiveMode == TournamentDetailScreenMode.standings,
                       onShare: () =>
-                          shareTournamentStandings(context, scopedRef),
+                          shareTournamentStandings(
+                            context,
+                            scopedRef,
+                            screenshot: true,
+                          ),
                       child: PlayerTourScreen(),
                     ),
             );
@@ -828,7 +874,11 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
               enabled: effectiveMode == TournamentDetailScreenMode.players,
               child: ScreenshotShareNudge(
                 enabled: effectiveMode == TournamentDetailScreenMode.players,
-                onShare: () => shareTournamentStandings(context, scopedRef),
+                onShare: () => shareTournamentStandings(
+                  context,
+                  scopedRef,
+                  screenshot: true,
+                ),
                 child: combinedSelected
                     ? const CombinedStandingsScreen(
                         view: CombinedStandingsView.players,
@@ -1223,9 +1273,9 @@ bool _listHoldsSearchHits(EventProviderReader read) =>
 /// Botvinnik stays on About and Standings only (Trello #1420); everywhere
 /// else it has its own tab.
 ///
-/// The search holds its place whichever tab is in view and however many
-/// marks stand before it. Searching, the bar stays: the search page's host
-/// flies its glass into the field, and back on close.
+/// The bar stands in the middle of the page and the search at its end.
+/// Searching, the bar stays: the search page's host flies its glass into the
+/// field, and back on close.
 class _EventBar extends ConsumerStatefulWidget {
   const _EventBar({
     required this.mode,
@@ -1534,8 +1584,8 @@ class _EventBarState extends ConsumerState<_EventBar> {
       label: 'Share event',
       glyph: (color, size) =>
           Icon(Icons.ios_share_rounded, color: color, size: size - 1),
-      onTap: () {
-        shareEventPage(context, about);
+      onTapFrom: (mark) {
+        shareEventPage(mark, about);
         _log('share');
       },
     );
@@ -1546,9 +1596,9 @@ class _EventBarState extends ConsumerState<_EventBar> {
     label: 'Share standings',
     glyph: (color, size) =>
         Icon(Icons.ios_share_rounded, color: color, size: size - 1),
-    onTap: () {
+    onTapFrom: (mark) {
       _log('share');
-      unawaited(shareTournamentStandings(context, ref));
+      unawaited(shareTournamentStandings(context, ref, button: mark));
     },
   );
 

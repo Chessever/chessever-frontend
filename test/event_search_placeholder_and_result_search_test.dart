@@ -45,6 +45,10 @@ void main() {
         gameResultMatchesSearchQuery(_game(status: '1/2-1/2'), '1/2-1/2'),
         isTrue,
       );
+      expect(
+        gameResultMatchesSearchQuery(_game(status: '½-½'), '1/2-1/2'),
+        isTrue,
+      );
     });
 
     test('falls back to PGN Result tag when status is not a result', () {

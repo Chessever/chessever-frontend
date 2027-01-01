@@ -373,7 +373,7 @@ void main() {
       expect(container.exists(baseGameProvider('g')), isFalse);
       // A board switcher can still enable the global stream flag. Hidden cards
       // must not reacquire their data until Flutter reveals the route.
-      container.read(shouldStreamProvider.notifier).state = true;
+      container.read(liveStreamHoldsProvider.notifier).hold(streams: true);
       await tester.pump(const Duration(seconds: 1));
       expect(repo.requests.length, 1);
       enabled.value = true;

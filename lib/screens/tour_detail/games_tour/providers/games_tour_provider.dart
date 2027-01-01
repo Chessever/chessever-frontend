@@ -9,6 +9,7 @@ import 'games_app_bar_provider.dart'
     show pendingRoundNavigationProvider, userSelectedRoundProvider;
 import 'initial_tour_round.dart';
 import 'live_rounds_id_provider.dart';
+import 'live_stream_holds.dart';
 
 import 'package:chessever2/repository/local_storage/tournament/games/games_local_storage.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -27,7 +28,8 @@ import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-final shouldStreamProvider = StateProvider((ref) => true);
+export 'live_stream_holds.dart';
+
 // The board switcher can enable card streams while this route is covered.
 // Its switch must never restart the tournament-wide safety-net poll.
 final tournamentDetailVisibleProvider = StateProvider((ref) => false);

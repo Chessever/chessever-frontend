@@ -704,10 +704,10 @@ enum WatchOutcome {
 
 WatchOutcome watchOutcome(String? status, {required bool white}) {
   if (watchIsLive(status)) return WatchOutcome.live;
+  if (watchIsDraw(status)) return WatchOutcome.draw;
   return switch (status?.trim()) {
     '1-0' => white ? WatchOutcome.win : WatchOutcome.loss,
     '0-1' => white ? WatchOutcome.loss : WatchOutcome.win,
-    '1/2-1/2' => WatchOutcome.draw,
     _ => WatchOutcome.pending,
   };
 }

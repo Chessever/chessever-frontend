@@ -756,9 +756,9 @@ void main() {
         expect(during(600), 0);
         go(comeBack);
         expect(during(1), 1);
-        container.read(shouldStreamProvider.notifier).state = false;
+        final streaming = container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
         expect(during(600), 0);
-        container.read(shouldStreamProvider.notifier).state = true;
+        streaming.streams = true;
         expect(during(1), 1);
         container.dispose();
       }, initialTime: movedAt(4));
@@ -806,6 +806,58 @@ void main() {
       final board = lost(onlyCards: false);
       expect(board.reads, greaterThan(0));
       expect(board.ply, 21);
+    });
+  });
+
+  group('whether live cards move', () {
+    late ProviderContainer container;
+    late LiveStreamHolds holds;
+    setUp(() {
+      container = ProviderContainer();
+      addTearDown(container.dispose);
+      holds = container.read(liveStreamHoldsProvider.notifier);
+    });
+    bool moving() => container.read(shouldStreamProvider);
+
+    test('the page on top decides, and gives it back', () {
+      final event = holds.hold(streams: true);
+      event.streams = false;
+      final board = holds.hold(streams: false);
+      expect(moving(), isFalse);
+      final switcher = holds.hold(streams: true);
+      expect(moving(), isTrue);
+      switcher.release();
+      expect(moving(), isFalse);
+      // The event is back in view before the board's route has ended.
+      event.resume();
+      expect(moving(), isTrue);
+      board.release();
+      expect(moving(), isTrue);
+    });
+
+    test('nothing stays behind, in whatever order the pages go', () {
+      final event = holds.hold(streams: true)..streams = false;
+      final linkedBoard = holds.hold(streams: false);
+      event.release();
+      expect(moving(), isFalse);
+      linkedBoard.release();
+      expect(moving(), isTrue);
+      // A late word from a page that is gone.
+      event.streams = false;
+      event.resume();
+      linkedBoard.release();
+      expect(moving(), isTrue);
+    });
+
+    test('a hold ends with its route', () async {
+      final route = PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => const SizedBox(),
+      );
+      holds.hold(streams: false).until(route);
+      expect(moving(), isFalse);
+      route.dispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(moving(), isTrue);
     });
   });
 
@@ -1077,7 +1129,7 @@ void main() {
       );
       addTearDown(container.dispose);
 
-      container.read(shouldStreamProvider.notifier).state = false;
+      final streaming = container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
       container.read(baseGameProvider('game-1').notifier).state = _game(
         id: 'game-1',
         status: GameStatus.ongoing,
@@ -1101,7 +1153,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(sub.read()?.fen, afterE4);
 
-      container.read(shouldStreamProvider.notifier).state = true;
+      streaming.streams = true;
       await Future<void>.delayed(Duration.zero);
       expect(repository.individualSubscriptions, 0);
       expect(repository.batchSubscriptions, 1);

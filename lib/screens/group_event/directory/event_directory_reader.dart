@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/repository/local_storage/group_broadcast/group_broadcast_local_storage.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/screens/group_event/group_event_screen.dart'
     show GroupEventCategory;
@@ -16,8 +18,12 @@ import 'package:http/http.dart' as http;
 /// and broadcasts (`filter=fide&include=broadcasts`), which
 /// [EventDirectoryFeeds] puts into the two groups the list draws.
 class EventDirectoryReader {
-  EventDirectoryReader(this._client);
+  EventDirectoryReader(this._client, {this.savedBroadcasts});
   final http.Client _client;
+
+  /// The Current events that versions before the directory (40.12.27) left on
+  /// the phone: all there is offline until this one has read its first list.
+  final Future<List<GroupBroadcast>> Function()? savedBroadcasts;
 
   /// The last good page of all Current events, so the dock's Events tab
   /// still opens with its list when the website cannot be reached.
@@ -84,12 +90,18 @@ class EventDirectoryReader {
         }(),
     ]);
     if (error != null) {
-      final copy = offlineCopy(selection, anyAge: true);
+      final copy =
+          offlineCopy(selection, anyAge: true) ??
+          await _savedBroadcastFeeds(selection);
       if (copy != null) return copy;
       throw error!;
     }
     final feeds = EventDirectoryFeeds(selection.period, pages, failed: failed);
-    if (failed.isEmpty && _cacheable(selection)) {
+    if (_cacheable(selection)) {
+      // A list that failed keeps what the phone had of it.
+      final before = failed.isEmpty
+          ? null
+          : offlineCopy(selection, anyAge: true);
       final prefs = SharedPreferencesService.instance.prefsOrNull;
       unawaited(prefs?.remove(_oldCacheKey));
       unawaited(
@@ -97,12 +109,46 @@ class EventDirectoryReader {
           _offlineCacheKey,
           jsonEncode({
             'savedAt': DateTime.now().millisecondsSinceEpoch,
-            'feeds': feeds.toJson(),
+            'feeds': EventDirectoryFeeds(selection.period, {
+              ...pages,
+              for (final filter in failed) filter: ?before?.pages[filter],
+            }).toJson(),
           }),
         ),
       );
     }
     return feeds;
+  }
+
+  Future<EventDirectoryFeeds?> _savedBroadcastFeeds(
+    EventDirectorySelection selection,
+  ) async {
+    if (!_cacheable(selection)) return null;
+    final today = DateTime.now().toUtc();
+    final events = [
+      for (final event in await savedBroadcasts?.call() ?? const [])
+        if (event.dateEnd == null ||
+            event.dateEnd!.add(const Duration(days: 1)).isAfter(today))
+          event,
+    ];
+    if (events.isEmpty) return null;
+    return EventDirectoryFeeds.fromJson(selection.period, {
+      // Every broadcast there is, as in this list of the directory.
+      EventDirectoryFilter.fide.name: [
+        for (final event in events)
+          {
+            'slug': event.id,
+            'title': event.name,
+            'state': 'current',
+            'start': event.dateStart?.toIso8601String(),
+            'end': event.dateEnd?.toIso8601String(),
+            'location': event.location,
+            'groupIds': [event.id],
+            'maxAvgElo': event.maxAvgElo,
+            'pinnedAt': event.pinnedAt?.toIso8601String(),
+          },
+      ],
+    });
   }
 
   /// The next pages of [filters], read together.
@@ -149,7 +195,12 @@ class EventDirectoryReader {
 final eventDirectoryReaderProvider = Provider<EventDirectoryReader>((ref) {
   final client = http.Client();
   ref.onDispose(client.close);
-  return EventDirectoryReader(client);
+  return EventDirectoryReader(
+    client,
+    savedBroadcasts: ref
+        .read(groupBroadcastLocalStorage(GroupEventCategory.current))
+        .getGroupBroadcasts,
+  );
 });
 
 final eventDirectoryPageProvider = FutureProvider.autoDispose

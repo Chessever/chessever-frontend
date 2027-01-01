@@ -8,6 +8,7 @@ import 'package:chessever2/utils/time_control_bonus.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -194,10 +195,9 @@ const String _feedCandidateSelectColumns = '''
           )
         ''';
 
-/// Same column list as [_gameListSelectColumns], but forces an INNER join on
-/// `tours` + `group_broadcasts` so that filtering by `tours.group_broadcasts.time_control`
-/// narrows rows instead of just narrowing the embedded payload.
-const String _gameListSelectColumnsInnerTc = '''
+/// Same column list as [_gameListSelectColumns], with what filtering by speed
+/// needs ([wherePlayedAt]).
+const String _gameListSelectColumnsAtSpeed = '''
           id,
           round_id,
           round_slug,
@@ -223,14 +223,15 @@ const String _gameListSelectColumnsInnerTc = '''
           last_clock_black,
           eco,
           opening_name,
-          tours!games_tour_id_fkey!inner(
+          tours!games_tour_id_fkey(
             avg_elo,
             tc:info->>tc,
             fide_tc:info->>fideTC,
             fide_tc_legacy:info->>fideTc,
             section_name:name,
-            group_broadcasts!tours_group_broadcast_id_fkey!inner(time_control)
-          )
+            group_broadcasts!tours_group_broadcast_id_fkey(time_control)
+          ),
+          $playedAtColumns
         ''';
 
 /// Lightweight projection for list/search surfaces. The full PGN is intentionally
@@ -307,9 +308,9 @@ const String _headToHeadSelectColumns = '''
           )
         ''';
 
-/// Same projection as [_gameListPreviewSelectColumns], but with inner joins for
-/// time-control filters.
-const String _gameListPreviewSelectColumnsInnerTc = '''
+/// Same projection as [_gameListPreviewSelectColumns], with what filtering by
+/// speed needs ([wherePlayedAt]).
+const String _gameListPreviewSelectColumnsAtSpeed = '''
           id,
           round_id,
           round_slug,
@@ -333,15 +334,25 @@ const String _gameListPreviewSelectColumnsInnerTc = '''
           last_clock_black,
           eco,
           opening_name,
-          tours!games_tour_id_fkey!inner(
+          tours!games_tour_id_fkey(
             avg_elo,
             tc:info->>tc,
             fide_tc:info->>fideTC,
             fide_tc_legacy:info->>fideTc,
             section_name:name,
-            group_broadcasts!tours_group_broadcast_id_fkey!inner(time_control)
-          )
+            group_broadcasts!tours_group_broadcast_id_fkey(time_control)
+          ),
+          $playedAtColumns
         ''';
+
+/// What puts two players' games of one day in order ([DayPlace.roundStart]).
+const String _roundStartColumn =
+    'day_place:rounds!games_round_id_fkey(starts_at)';
+
+/// What puts the Favorites list's games of one day in order ([DayPlace]).
+const String _dayPlaceColumns =
+    'day_place:rounds!games_round_id_fkey(starts_at,tours!rounds_tour_id_fkey('
+    'group_broadcasts!tours_group_broadcast_id_fkey(id,max_avg_elo)))';
 
 const int _tourGamesFetchPageSize = 1000;
 
@@ -501,6 +512,7 @@ String repertoireStampSelectColumns({
   'rounds!games_round_id_fkey!inner(starts_at)',
   if (timeControls)
     'tours!games_tour_id_fkey('
+        'fide_tc:info->>fideTC,fide_tc_legacy:info->>fideTc,'
         'group_broadcasts!tours_group_broadcast_id_fkey(time_control))',
 ].join(',');
 
@@ -523,17 +535,13 @@ class RepertoireRowStamp {
   factory RepertoireRowStamp.fromJson(Map<dynamic, dynamic> row) {
     DateTime? time(Object? raw) =>
         raw is String ? DateTime.tryParse(raw) : null;
-    final tour = row['tours'];
-    final broadcast = tour is Map ? tour['group_broadcasts'] : null;
     final players = row['players'];
     return RepertoireRowStamp(
       id: row['id'] as String,
       status: row['status'] as String?,
       lastMoveTime: time(row['last_move_time']),
       gameDay: time(row['game_day']),
-      timeControl: broadcast is Map
-          ? broadcast['time_control'] as String?
-          : null,
+      timeControl: _speedOfSection(row['tours']),
       players: players is List
           ? _playersMark([
               for (final player in players)
@@ -814,6 +822,16 @@ Map<String, dynamic>? liveGameIdsRpcParams({
   return {...params, ...filterParams};
 }
 
+/// [playedSpeed] of a `tours` embed with its event's.
+String? _speedOfSection(Object? tour) {
+  if (tour is! Map) return null;
+  final event = tour['group_broadcasts'];
+  return playedSpeed(
+    section: (tour['fide_tc'] ?? tour['fide_tc_legacy']) as String?,
+    event: event is Map ? event['time_control'] as String? : null,
+  );
+}
+
 String? _timeControlDbValue(GameTimeControlFilter tc) {
   switch (tc) {
     case GameTimeControlFilter.classical:
@@ -876,6 +894,14 @@ String _yearUpperBoundFilter(int year) {
       'and(game_day.is.null,last_move_time.is.null,date_start.lt.$nextYearDateStr)';
 }
 
+const _smartEventSearchColumns = [
+  'name',
+  'player_white',
+  'player_black',
+  'eco',
+  'opening_name',
+];
+
 /// Builds the raw PostgREST `or` expression used by the Games search.
 ///
 /// `.or()` accepts PostgREST grammar rather than plain values, so user text
@@ -884,16 +910,7 @@ String _yearUpperBoundFilter(int year) {
 /// being parsed as an extra filter branch.
 @visibleForTesting
 String buildGameSearchOrFilter(String searchText) {
-  final escaped = searchText
-      .trim()
-      .replaceAll(r'\', r'\\')
-      .replaceAll('"', r'\"')
-      .replaceAll('%', r'\%')
-      .replaceAll('_', r'\_');
-  final pattern = '"%$escaped%"';
-  return 'name.ilike.$pattern,'
-      'eco.ilike.$pattern,'
-      'opening_name.ilike.$pattern';
+  return orContains(const ['name', 'eco', 'opening_name'], searchText);
 }
 
 /// Adds every server-side predicate shared by Favorites date and search
@@ -935,7 +952,7 @@ dynamic applyFavoritesFilterToSupabaseQuery({
   }
 
   if (timeControlDbValue != null) {
-    query = query.eq('tours.group_broadcasts.time_control', timeControlDbValue);
+    query = wherePlayedAt(query, timeControlDbValue);
   }
 
   if (filter.minRating > GameFilter.defaultMinRating) {
@@ -999,7 +1016,7 @@ dynamic applyCountryFilterToSupabaseQuery({
   }
 
   if (timeControlDbValue != null) {
-    query = query.eq('tours.group_broadcasts.time_control', timeControlDbValue);
+    query = wherePlayedAt(query, timeControlDbValue);
   }
 
   if (filter.minRating > GameFilter.defaultMinRating) {
@@ -1157,6 +1174,34 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// Every game of an event, with who played whom and how it ended only. The
+  /// rows carry nothing else and must not replace a loaded game. Without the
+  /// rounds of [except].
+  Future<List<Games>> getEventResults(
+    String tourId, {
+    Set<String> except = const {},
+  }) => _getTourGames(
+    tourId,
+    exceptRounds: except,
+    columns:
+        'id,round_id,round_slug,tour_id,tour_slug,status,last_move,players',
+  );
+
+  /// Whether any game of an event came with a chess.com rating. At most one
+  /// row is read.
+  Future<bool> hasOnlineRatings(String tourId) => handleApiCall(() async {
+    final rows = await supabase
+        .from('games')
+        .select('id')
+        .eq('tour_id', tourId)
+        .or(
+          'players->0->>onlineRating.not.is.null,'
+          'players->1->>onlineRating.not.is.null',
+        )
+        .limit(1);
+    return rows.isNotEmpty;
+  });
+
   // Full records remain available to callers that need an export/snapshot.
   Future<List<Games>> getGamesByTourId(
     String tourId, {
@@ -1295,7 +1340,7 @@ class GameRepository extends BaseRepository {
     return handleApiCall(() async {
       final rows = await supabase
           .from('games')
-          .select(_gameListSelectColumns)
+          .select('$_gameListSelectColumns,$_dayPlaceColumns')
           .inFilter('id', ids);
       return (rows as List).map((row) => Games.fromJson(row)).toList();
     });
@@ -1304,6 +1349,7 @@ class GameRepository extends BaseRepository {
   Future<List<Games>> _getTourGames(
     String tourId, {
     required String columns,
+    Set<String> exceptRounds = const {},
     int? limit,
     int offset = 0,
   }) async {
@@ -1321,10 +1367,14 @@ class GameRepository extends BaseRepository {
           break;
         }
 
-        final response = await supabase
+        var query = supabase
             .from('games')
             .select(columns)
-            .eq('tour_id', tourId)
+            .eq('tour_id', tourId);
+        if (exceptRounds.isNotEmpty) {
+          query = query.not('round_id', 'in', exceptRounds.toList());
+        }
+        final response = await query
             .order('id', ascending: true)
             .range(pageOffset, pageOffset + pageSize - 1);
 
@@ -2125,7 +2175,7 @@ class GameRepository extends BaseRepository {
     return handleApiCall(() async {
       final response = await supabase
           .from('games')
-          .select(_headToHeadSelectColumns)
+          .select('$_headToHeadSelectColumns,$_roundStartColumn')
           .contains('player_fide_ids', fideIds)
           .eq('is_mirror', false)
           .order('date_start', ascending: false, nullsFirst: false)
@@ -2395,7 +2445,7 @@ class GameRepository extends BaseRepository {
       );
 
       final selectCols = tcDb != null
-          ? _gameListPreviewSelectColumnsInnerTc
+          ? _gameListPreviewSelectColumnsAtSpeed
           : _gameListPreviewSelectColumns;
 
       var dbQuery = supabase
@@ -2457,12 +2507,12 @@ class GameRepository extends BaseRepository {
         filter?.timeControl ?? GameTimeControlFilter.all,
       );
       final selectCols = tcDb != null
-          ? _gameListPreviewSelectColumnsInnerTc
+          ? _gameListPreviewSelectColumnsAtSpeed
           : _gameListPreviewSelectColumns;
 
       var dbQuery = supabase
           .from('games')
-          .select(selectCols)
+          .select('$selectCols,$_dayPlaceColumns')
           .overlaps('player_fide_ids', fideIdInts)
           .eq('is_mirror', false);
 
@@ -2631,6 +2681,8 @@ class GameRepository extends BaseRepository {
           .select("""
               tour_id,
               tours!games_tour_id_fkey(
+                fide_tc:info->>fideTC,
+                fide_tc_legacy:info->>fideTc,
                 group_broadcasts!tours_group_broadcast_id_fkey(time_control)
               ),
               rounds!games_round_id_fkey!inner(starts_at)
@@ -2648,12 +2700,10 @@ class GameRepository extends BaseRepository {
     final tourIds = <String>{};
     for (final row in candidateRows) {
       final tourId = row['tour_id'] as String?;
-      final tour = row['tours'] as Map?;
-      final broadcast = tour?['group_broadcasts'] as Map?;
       if (tourId != null &&
           tourId.isNotEmpty &&
           broadcastMatchesTimeControlFilter(
-            broadcast?['time_control'] as String?,
+            _speedOfSection(row['tours']),
             timeControls,
           )) {
         tourIds.add(tourId);
@@ -2739,11 +2789,7 @@ class GameRepository extends BaseRepository {
     final trimmedQuery = searchQuery?.trim();
     if (trimmedQuery != null && trimmedQuery.isNotEmpty) {
       scoped = scoped.or(
-        'name.ilike.%$trimmedQuery%,'
-        'player_white.ilike.%$trimmedQuery%,'
-        'player_black.ilike.%$trimmedQuery%,'
-        'eco.ilike.%$trimmedQuery%,'
-        'opening_name.ilike.%$trimmedQuery%',
+        orContains(_smartEventSearchColumns, trimmedQuery),
       );
     }
 
@@ -3329,7 +3375,7 @@ class GameRepository extends BaseRepository {
         filter?.timeControl ?? GameTimeControlFilter.all,
       );
       final baseCols = tcDb != null
-          ? _gameListSelectColumnsInnerTc
+          ? _gameListSelectColumnsAtSpeed
           : _gameListSelectColumns;
       // Inner-join rounds so the .or() below evicts parent games whose round
       // hasn't started — mirrors the home Current/For You contract that the
@@ -3361,11 +3407,7 @@ class GameRepository extends BaseRepository {
 
         if (trimmedQuery != null && trimmedQuery.isNotEmpty) {
           dbQuery = dbQuery.or(
-            'name.ilike.%$trimmedQuery%,'
-            'player_white.ilike.%$trimmedQuery%,'
-            'player_black.ilike.%$trimmedQuery%,'
-            'eco.ilike.%$trimmedQuery%,'
-            'opening_name.ilike.%$trimmedQuery%',
+            orContains(_smartEventSearchColumns, trimmedQuery),
           );
         }
 
@@ -3955,15 +3997,13 @@ class GameRepository extends BaseRepository {
         '[GameRepository] getGamesByFideIdsAndDate: fideIds=${fideIdInts.length}, date=$dateStr, filter=${filter?.hasActiveFilters == true}',
       );
 
-      // Switch to !inner embedding when filtering by time control so the
-      // PostgREST query narrows on tours.group_broadcasts.time_control.
       final selectCols = tcDb != null
-          ? _gameListPreviewSelectColumnsInnerTc
+          ? _gameListPreviewSelectColumnsAtSpeed
           : _gameListPreviewSelectColumns;
 
       var dbQuery = supabase
           .from('games')
-          .select(selectCols)
+          .select('$selectCols,$_dayPlaceColumns')
           .overlaps('player_fide_ids', fideIdInts)
           .eq('is_mirror', false)
           .or(dayFilter)
@@ -4100,7 +4140,7 @@ class GameRepository extends BaseRepository {
       );
 
       final selectCols = tcDb != null
-          ? _gameListPreviewSelectColumnsInnerTc
+          ? _gameListPreviewSelectColumnsAtSpeed
           : _gameListPreviewSelectColumns;
 
       var dbQuery = supabase
@@ -4217,7 +4257,7 @@ class GameRepository extends BaseRepository {
       }
 
       if (tcDb != null) {
-        query = query.eq('tours.group_broadcasts.time_control', tcDb);
+        query = wherePlayedAt(query, tcDb);
       }
 
       query = applyEcoFilterToSupabaseQuery(query, filter.eco);

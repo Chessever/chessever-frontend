@@ -270,10 +270,10 @@ void main() {
       container.read(tournamentDetailVisibleProvider.notifier).state = true;
       await tester.pump(Duration.zero);
       expect(repository.calls, 1);
-      container.read(shouldStreamProvider.notifier).state = false;
+      final streaming = container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
       await tester.pump(const Duration(minutes: 1));
       expect(repository.calls, 1);
-      container.read(shouldStreamProvider.notifier).state = true;
+      streaming.streams = true;
       await tester.pump(Duration.zero);
       expect(repository.calls, 2);
       container.read(tournamentDetailVisibleProvider.notifier).state = false;

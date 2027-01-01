@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
@@ -14,16 +15,20 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/services/linked_game_board.dart';
+import 'package:chessever2/services/pip_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -104,7 +109,7 @@ void main() {
         chessBoardPersistenceEnabledProvider.overrideWithValue(false),
       ],
     );
-    container.read(shouldStreamProvider.notifier).state = false;
+    container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
@@ -154,14 +159,17 @@ void main() {
     WidgetTester tester,
     _FakeGameStreamRepository stream,
     String movesText,
-    String lastUci,
-  ) async {
+    String lastUci, {
+    String result = '*',
+  }) async {
     stream.controllers['game-0']?.add({
       'id': 'game-0',
-      'pgn': '[Event "Live PGN change"]\n[Result "*"]\n\n$movesText *',
+      'pgn':
+          '[Event "Live PGN change"]\n[Result "$result"]\n\n'
+          '$movesText $result',
       'fen': null,
       'last_move': lastUci,
-      'status': '*',
+      'status': result,
     });
     await settle(tester);
   }
@@ -298,6 +306,43 @@ void main() {
     c.dispose();
   });
 
+  testWidgets('a reader who went back stays there when the game ends', (
+    tester,
+  ) async {
+    for (final (pointer, index) in [
+      (const [1], 1),
+      (const <int>[], -1),
+    ]) {
+      final (c, stream, games) = await boot(tester);
+      final params = ChessBoardProviderParams(game: games[0], index: 0);
+      ChessBoardStateNew board() =>
+          c.read(chessBoardScreenProviderNew(params)).requireValue;
+      await live(tester, stream, '1. e4 e5 2. Nf3 Nc6', 'b8c6');
+      expect(board().analysisState.currentMoveIndex, 3, reason: 'following');
+
+      c.read(chessBoardScreenProviderNew(params).notifier).goToMovePointer(
+        pointer,
+      );
+      await settle(tester);
+      await live(tester, stream, '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6', 'a7a6');
+      expect(board().analysisState.currentMoveIndex, index);
+      await live(
+        tester,
+        stream,
+        '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6 4. Ba4',
+        'b5a4',
+        result: '1-0',
+      );
+      expect(board().game.gameStatus, GameStatus.whiteWins);
+      expect(mainline(c, params), hasLength(7));
+      expect(board().analysisState.currentMoveIndex, index);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+      c.dispose();
+    }
+  });
+
   testWidgets(
     'a broadcast correction swaps the move instead of resetting the board',
     (tester) async {
@@ -321,6 +366,46 @@ void main() {
       c.dispose();
     },
   );
+
+  // Last: it leaves a reader signed in.
+  test('the floating board asks for its game without the reader\'s login, which '
+      'ends after an hour with nothing to renew it', () async {
+    await Supabase.instance.client.auth.recoverSession(
+      jsonEncode(
+        Session(
+          accessToken: 'login-of-an-hour',
+          tokenType: 'bearer',
+          expiresIn: 3600,
+          user: const User(
+            id: 'reader',
+            appMetadata: {},
+            userMetadata: {},
+            aud: 'authenticated',
+            createdAt: '2026-01-01T00:00:00Z',
+          ),
+        ).toJson(),
+      ),
+    );
+    dotenv.testLoad(
+      fileInput: 'SUPABASE_URL=https://live\nSUPABASE_ANON_KEY=guest',
+    );
+    final sent = <Object?>[];
+    const channel = MethodChannel('com.chessever/pip');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      sent.add(call.arguments);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await PipService.instance.setActiveGame({'gameId': 'live'});
+    await PipService.instance.updatePosition({'gameId': 'live'});
+
+    expect(sent, hasLength(2));
+    expect('$sent', contains('supabaseAnonKey: guest'));
+    expect('$sent', isNot(contains('login-of-an-hour')));
+  });
 }
 
 Games _rawGame({

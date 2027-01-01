@@ -5,6 +5,7 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/services/pip_service.dart';
 import 'package:chessever2/services/restart_place.dart';
 import 'package:chessever2/services/restart_safety.dart';
+import 'package:chessever2/widgets/second_tap_guard.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
@@ -30,7 +31,9 @@ import 'package:chessever2/e2e/e2e_config.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/config/test_network_isolation.dart';
+import 'package:chessever2/utils/share_anchor.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/reader_trail.dart';
 import 'package:chessever2/utils/release_console.dart';
 import 'package:chessever2/utils/run_app_once.dart';
 import 'package:chessever2/utils/startup_trace.dart';
@@ -349,6 +352,7 @@ Future<void> runChessEver(AppFlavor flavor) async {
       }
       _e2eStartupLog('binding initialized: ${widgetsBinding.runtimeType}');
       StartupTrace.mark('binding');
+      AnchoredSharePlatform.install();
 
       // Warm the small reviewed Memorial index only after first paint. Its JSON
       // parse runs in a worker isolate and never enters the normal network
@@ -445,12 +449,9 @@ Future<void> runChessEver(AppFlavor flavor) async {
             // SDK on the UI thread.
             if (kReleaseMode) options.enablePrintBreadcrumbs = false;
 
-            // Disable app lifecycle tracking overhead
-            options.enableAutoSessionTracking = false;
-            options.anrEnabled = false; // ANR detection can cause overhead
-
-            // Sample rate for errors (1.0 = 100% of errors sent)
-            options.sampleRate = 1.0;
+            // Crashes, freezes and the crash-free rate. Never switch one off
+            // here: see the function for what goes dark.
+            turnOnCrashReports(options);
 
             // Disable LoadContextsIntegration to avoid "type 'int' is not a subtype of type 'double?'"
             // error on Android when native layer returns int instead of double for device properties
@@ -467,7 +468,10 @@ Future<void> runChessEver(AppFlavor flavor) async {
               // sign-in, benign plugin platform exceptions) so the dashboard
               // only surfaces actionable crashes.
               if (_shouldDropSentryEvent(event)) return null;
-              ReleaseConsole.attachTo(event);
+              // The console of this run says nothing about the last one's end.
+              if (event.tags?[ReaderTrail.exitReasonTag] == null) {
+                ReleaseConsole.attachTo(event);
+              }
               return event;
             };
           },
@@ -488,6 +492,7 @@ Future<void> runChessEver(AppFlavor flavor) async {
       );
       _e2eStartupLog('SentryFlutter.init completed');
       StartupTrace.mark('sentry:done');
+      unawaited(ReaderTrail.reportLastExit());
     },
     (error, stackTrace) {
       logarte.log(
@@ -1630,6 +1635,7 @@ class MyApp extends HookConsumerWidget {
           themeMode: themeMode,
           navigatorKey: navigatorKey,
           navigatorObservers: [
+            SecondTapGuard.observer,
             RewardedNavigationObserver.instance,
             routeObserver,
             contextualSwipeCoaching,
@@ -1705,7 +1711,9 @@ class MyApp extends HookConsumerWidget {
                               reduceMotion: MediaQuery.disableAnimationsOf(
                                 context,
                               ),
-                              child: child ?? const SizedBox.shrink(),
+                              child: SecondTapGuard(
+                                child: child ?? const SizedBox.shrink(),
+                              ),
                             ),
                           ),
                         ),

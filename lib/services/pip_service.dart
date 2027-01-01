@@ -4,7 +4,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:chessever2/utils/audio_player_service.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:chessever2/config/app_environment.dart';
 
 typedef PipModeChanged = void Function(bool isInPip);
@@ -70,18 +69,17 @@ class PipService {
     }
   }
 
+  /// What the native side needs to keep asking for the game while Flutter
+  /// sleeps. It asks as a guest, since anybody may read a game: a login lasts
+  /// an hour, nothing renews it there, and the floating board then stood still.
   Map<String, dynamic> _withNativeLiveConfig(Map<String, dynamic> payload) {
     final supabaseUrl = _env('SUPABASE_URL');
     final supabaseAnonKey = _env('SUPABASE_ANON_KEY');
-    final accessToken =
-        Supabase.instance.client.auth.currentSession?.accessToken;
 
     return <String, dynamic>{
       ...payload,
       if (supabaseUrl != null) 'supabaseUrl': supabaseUrl,
       if (supabaseAnonKey != null) 'supabaseAnonKey': supabaseAnonKey,
-      if (accessToken != null && accessToken.isNotEmpty)
-        'supabaseAccessToken': accessToken,
     };
   }
 

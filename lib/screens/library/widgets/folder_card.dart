@@ -721,10 +721,7 @@ class FolderCard extends ConsumerWidget {
 
       if (!context.mounted) return;
       final url = 'https://chessever.com/books/${updatedFolder.shareToken}';
-      final box = context.findRenderObject() as RenderBox?;
-      final origin = box != null
-          ? box.localToGlobal(Offset.zero) & box.size
-          : const Rect.fromLTWH(0, 0, 1, 1);
+      final origin = shareOriginOf(context);
       final shared = await Share.share(url, sharePositionOrigin: origin);
       logContentShared(
         object: 'folder',

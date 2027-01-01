@@ -209,7 +209,8 @@ class ChessBoardScreenNotifierNew
     this.initialFen,
     this.initialFenCandidates = const [],
     this.initialMoveIndex,
-  }) : super(const AsyncValue.loading()) {
+  }) : openedSavedGame = savedAnalysisData,
+       super(const AsyncValue.loading()) {
     _stockfishOwnerId = StockfishSingleton.generateOwnerId(game.gameId, index);
     _persistenceEnabled = ref.read(chessBoardPersistenceEnabledProvider);
     _initializeState();
@@ -370,6 +371,10 @@ class ChessBoardScreenNotifierNew
   ChessBoardStateNew? _pvPreviewSnapshot;
   int _pvPreviewEvaluationGeneration = 0;
   Timer? _autoSaveTimer;
+
+  /// The saved game this board was opened with, until its first save tells
+  /// [SavedGameEdits] what the changes were made on.
+  SavedAnalysisData? openedSavedGame;
 
   /// Snapshot of the game tree at last auto-save for diff detection
   String? _lastAutoSavedGameJson;
@@ -1044,7 +1049,14 @@ class ChessBoardScreenNotifierNew
       // Audit Optimization: Fast-path incremental move application.
       // If we have a single new move (UCI) and its resulting FEN matches
       // the server's new FEN, we can just append it instead of reparsing the whole PGN.
-      if (liveFen != null && liveUci != null) {
+      //
+      // Not before the game is parsed: the board shows the live position by
+      // then, but its move list is still empty, and appending to it left a
+      // game of one move that the parse then took as done.
+      if (liveFen != null &&
+          liveUci != null &&
+          !currentState.isLoadingMoves &&
+          currentState.startingPosition != null) {
         try {
           // Reuse currentState.position directly in O(1) when available,
           // falling back to replaying allMoves only if position is null.
@@ -1087,11 +1099,13 @@ class ChessBoardScreenNotifierNew
 
               final displayedMoveIndex =
                   currentState.analysisState.currentMoveIndex;
-              final wasViewingLastMove =
-                  displayedMoveIndex == currentState.allMoves.length - 1;
-              final isFollowing = game.gameStatus.isOngoing
-                  ? _isFollowingLive || currentState.allMoves.isEmpty
-                  : wasViewingLastMove;
+              // Finished: [_isFollowingLive] was just cleared, and the index
+              // counts a variation's moves too.
+              final isFollowing =
+                  currentState.allMoves.isEmpty ||
+                  (game.gameStatus.isOngoing
+                      ? _isFollowingLive
+                      : currentState.isAtLiveTail);
               final newMoveIndex = isFollowing
                   ? newAllMoves.length - 1
                   : displayedMoveIndex
@@ -1646,18 +1660,17 @@ class ChessBoardScreenNotifierNew
           ref.read(lastSeenMoveCountProvider)[game.gameId] ?? 0;
       final currentMoveCount = moveSans.length;
       final hasNewMoves = currentMoveCount > lastSeenMoveCount;
-      final hadMovesPreviously =
-          currentState?.analysisState.allMoves.isNotEmpty ?? false;
+      final hadMovesPreviously = currentState?.allMoves.isNotEmpty ?? false;
       final hasMovesNow = moveSans.isNotEmpty;
 
       // Use instance-level initial load flag instead of global lastSeenMoveCount
       final isFirstLoad = _isInitialLoad;
-      // Raw navigator state: was the UI actually on the last move index?
+      // Whether the board stood on the last move. analysisState.allMoves does
+      // not tell: it is the path to the move on the board, so every move is the
+      // last of it, and the end of a live game threw a reader who had gone back
+      // to its last move.
       final baseWasViewingLastMove =
-          currentState != null &&
-          currentState.analysisState.allMoves.isNotEmpty &&
-          currentState.analysisState.currentMoveIndex ==
-              currentState.analysisState.allMoves.length - 1;
+          currentState != null && hadMovesPreviously && currentState.isAtLiveTail;
       final shouldForceLatestPosition =
           isFirstLoad || (!hadMovesPreviously && hasMovesNow);
       // For live games, use the explicit _isFollowingLive flag to avoid race
@@ -2010,61 +2023,6 @@ class ChessBoardScreenNotifierNew
       if (isNavigatingToLastMove && currentState.hasUnseenMoves) {
         _updateLastSeenMoveCount(currentState.moveSans.length);
       }
-
-      _cancelEvaluation = false;
-      _updateEvaluation(force: true);
-    } finally {
-      _isProcessingMove = false;
-    }
-  }
-
-  Future<void> normalModeGoToMove(int moveIndex) async {
-    if (_isProcessingMove) return;
-    _isProcessingMove = true;
-
-    final currentState = state.value;
-    try {
-      if (currentState == null || currentState.isLoadingMoves) {
-        return;
-      }
-      if (moveIndex < -1 || moveIndex >= currentState.allMoves.length) {
-        return;
-      }
-
-      _cancelEvaluation = true;
-      await StockfishSingleton().cancelEvaluationsForOwner(_stockfishOwnerId);
-      _clearActiveEvalState();
-
-      Position newPosition = currentState.startingPosition!;
-      Move? newLastMove;
-
-      for (int i = 0; i <= moveIndex; i++) {
-        newLastMove = currentState.allMoves[i];
-        newPosition = newPosition.play(currentState.allMoves[i]);
-      }
-
-      state = AsyncValue.data(
-        currentState.copyWith(
-          position: newPosition,
-          lastMove: newLastMove,
-          currentMoveIndex: moveIndex,
-          evaluation: null, // Reset evaluation for new position
-          mate: null,
-          isEvaluating: true, // Show loading indicator while evaluating
-          analysisState: currentState.analysisState.copyWith(
-            suggestionLines: const [],
-          ),
-          principalVariations: const [],
-          principalVariationsBaseFen: null,
-          selectedVariantIndex: null,
-          variantMovePointer: const [],
-          variantBaseFen: null,
-          variantBaseMovePointer: null,
-          variantBaseLastMove: null,
-          variantBaseMoveIndex: null,
-          shapes: const ISet.empty(),
-        ),
-      );
 
       _cancelEvaluation = false;
       _updateEvaluation(force: true);
@@ -4154,6 +4112,7 @@ class ChessBoardScreenNotifierNew
     bool movesOnly = false,
   }) {
     _savedRowMovesOnly = movesOnly;
+    openedSavedGame = null;
     final currentState = state.valueOrNull;
     savedAnalysisData = SavedAnalysisData(
       analysisId: analysisId,
@@ -4334,11 +4293,14 @@ class ChessBoardScreenNotifierNew
       };
       sending = columns.keys.toSet();
       _unsentColumns.addAll(sending);
+      final opened = openedSavedGame;
+      openedSavedGame = null;
       await edits.save(
         repository,
         userId: userId,
         id: analysisId,
         columns: columns,
+        opened: opened,
       );
       // The board may belong to another copy by now, or to none.
       if (savedAnalysisData?.analysisId != analysisId) return;

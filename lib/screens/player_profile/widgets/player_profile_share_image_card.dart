@@ -126,17 +126,22 @@ class PlayerProfileShareImageCard extends StatelessWidget {
                 ),
                 if (ratings.length > 1) ...[
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      for (final (rating, label) in ratings.skip(1)) ...[
-                        SharePosterFigure(
-                          value: '$rating',
-                          label: label,
-                          size: 18,
-                        ),
-                        const SizedBox(width: 22),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      children: [
+                        for (final (i, (rating, label))
+                            in ratings.skip(1).indexed) ...[
+                          if (i > 0) const SizedBox(width: 22),
+                          SharePosterFigure(
+                            value: '$rating',
+                            label: label,
+                            size: 18,
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ],

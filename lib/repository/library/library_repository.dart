@@ -9,6 +9,7 @@ import 'package:chessever2/repository/library/saved_game_order.dart';
 import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 import 'package:flutter/foundation.dart' show protected;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -868,7 +869,7 @@ class LibraryRepository extends BaseRepository {
                   'tags': analysis.tags,
                   'notes': analysis.notes,
                   'is_favorite': analysis.isFavorite,
-                  'updated_at': DateTime.now().toIso8601String(),
+                  'updated_at': DateTime.now().toUtc().toIso8601String(),
                 })
                 .eq('id', analysis.id)
                 .eq('user_id', userId)
@@ -884,24 +885,35 @@ class LibraryRepository extends BaseRepository {
   /// undid what had changed meanwhile, here or on another device: a move to
   /// another database, tags, a note, someone else's comments.
   ///
+  /// With [version], only while the row's `updated_at` still is that; the
+  /// server sets it on every write. Returns the new one.
+  ///
   /// Throws the server's own error, which tells a refused value from a lost
-  /// connection ([UnsavedColumns.save]), or [UnsavedRowGone].
-  Future<void> updateSavedAnalysisColumns(
+  /// connection ([UnsavedColumns.save]), [UnsavedRowChanged] when another
+  /// device wrote the row meanwhile, or [UnsavedRowGone].
+  Future<String?> updateSavedAnalysisColumns(
     String analysisId,
-    Map<String, Object?> columns,
-  ) async {
+    Map<String, Object?> columns, {
+    String? version,
+  }) async {
     final userId = supabase.auth.currentUser?.id;
     if (userId == null) throw Exception('User not authenticated');
-    final written = await supabase
+    final update = supabase
         .from('user_saved_analyses')
         .update({
           ...columns,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         })
         .eq('id', analysisId)
-        .eq('user_id', userId)
-        .select('id');
-    if (written.isEmpty) throw const UnsavedRowGone();
+        .eq('user_id', userId);
+    final written =
+        await (version == null ? update : update.eq('updated_at', version))
+            .select('updated_at');
+    if (written.isEmpty) {
+      // Changed or deleted: the next try, which reads the row, tells which.
+      throw version == null ? const UnsavedRowGone() : const UnsavedRowChanged();
+    }
+    return written.first['updated_at'] as String?;
   }
 
   /// Update only the user-facing classification tags for a saved analysis.
@@ -921,7 +933,7 @@ class LibraryRepository extends BaseRepository {
             .from('user_saved_analyses')
             .update({
               'tags': tags,
-              'updated_at': DateTime.now().toIso8601String(),
+              'updated_at': DateTime.now().toUtc().toIso8601String(),
             })
             .eq('id', analysisId)
             .eq('user_id', userId)
@@ -938,7 +950,9 @@ class LibraryRepository extends BaseRepository {
 
     await supabase
         .from('user_saved_analyses')
-        .update({'last_opened_at': DateTime.now().toIso8601String()})
+        .update({
+          'last_opened_at': DateTime.now().toUtc().toIso8601String(),
+        })
         .eq('id', analysisId)
         .eq('user_id', userId);
   });
@@ -1092,10 +1106,13 @@ class LibraryRepository extends BaseRepository {
     }
   }
 
-  /// Strip characters reserved in the PostgREST `.or()` grammar so a raw
-  /// search term can't break the filter expression.
-  static String _sanitizeOrTerm(String s) =>
-      s.replaceAll(RegExp(r'[(),]'), ' ').trim();
+  /// What a search of saved games looks in.
+  static const _savedGameSearchColumns = [
+    'title',
+    'white_name',
+    'black_name',
+    'event',
+  ];
 
   /// Applies the book filter + free-text search to any query/count builder.
   /// Generic over the builder payload so it serves both the data query
@@ -1118,12 +1135,8 @@ class LibraryRepository extends BaseRepository {
       query = query.overlaps('tags', normalizedTags);
     }
 
-    final term = _sanitizeOrTerm(search);
-    if (term.isNotEmpty) {
-      query = query.or(
-        'title.ilike.%$term%,white_name.ilike.%$term%,'
-        'black_name.ilike.%$term%,event.ilike.%$term%',
-      );
+    if (search.trim().isNotEmpty) {
+      query = query.or(orContains(_savedGameSearchColumns, search));
     }
 
     final resultCode = _bookResultCode(filter.result);
@@ -1338,10 +1351,7 @@ class LibraryRepository extends BaseRepository {
         .select()
         .eq('user_id', userId);
     for (final word in words) {
-      query = query.or(
-        'title.ilike.%$word%,white_name.ilike.%$word%,'
-        'black_name.ilike.%$word%,event.ilike.%$word%',
-      );
+      query = query.or(orContains(_savedGameSearchColumns, word));
     }
 
     final response = await query

@@ -440,6 +440,42 @@ void main() {
     expect(events.toString(), isNot(contains('private')));
   });
 
+  testWidgets('a double tap on Continue goes one step on', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countryDropdownProvider.overrideWith((ref) => _Country()),
+          onboardingPlayerProvider.overrideWith((ref) => _Players()),
+          favoritePlayersProviderNew.overrideWith(_Favorites.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          builder: (_, child) => AdaptiveWindowScope(child: child!),
+          home: const OnboardingFlowScreen(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 1200));
+    final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+    for (final (step, button, frame) in [
+      // The quicker the pair, the likelier no frame falls between.
+      (0, 'Get started', false),
+      (1, 'Continue', true),
+    ]) {
+      final at = tester.getCenter(find.text(button).hitTestable());
+      await tester.tapAt(at);
+      if (frame) await tester.pump(const Duration(milliseconds: 80));
+      // Stopped the page on its way, and it fell back.
+      await tester.tapAt(at);
+      for (var i = 0; i < 12; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(pages.page, closeTo(step + 1, .001), reason: button);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
   for (final light in [false]) {
     testWidgets(
       '${light ? 'light' : 'dark'} actual onboarding retains the current step in every Duo state and transition',

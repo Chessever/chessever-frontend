@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/screens/streaks/models/streak_models.dart';
 import 'package:chessever2/screens/streaks/providers/streak_providers.dart';
 import 'package:chessever2/screens/streaks/widgets/wall_class_switch.dart';
@@ -350,10 +352,7 @@ class _WallHeader extends StatelessWidget {
 
   static void _share(BuildContext button) {
     HapticFeedbackService.light();
-    final box = button.findRenderObject();
-    final origin = box is RenderBox && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : const Rect.fromLTWH(0, 0, 1, 1);
+    final origin = shareOriginOf(button);
     Telemetry.log(TelemetryEvents.contentShared, {
       'object': 'streak',
       'method': 'system_sheet',

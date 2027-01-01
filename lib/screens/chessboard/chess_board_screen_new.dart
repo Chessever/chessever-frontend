@@ -7097,16 +7097,10 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
   static const double _verticalPadding = 10.0;
 
   // Live streaming for the mini-boards is gated by `shouldStreamProvider`, which
-  // `navigateToChessBoard` flips OFF while the board screen is open (to pause the
-  // tournament grid underneath). The switcher's boards ARE live cards the user is
-  // actively looking at, so re-enable streaming for exactly as long as this
-  // dropdown is mounted, restoring the prior value on close.
-  //
-  // The provider is a top-level (non-autoDispose) StateProvider, so its notifier
-  // outlives this widget — capture it in initState and use it directly in
-  // dispose (Riverpod forbids `ref` in dispose).
-  bool? _prevShouldStream;
-  StateController<bool>? _streamNotifier;
+  // the open board holds OFF (to pause the tournament grid underneath). The
+  // switcher's boards ARE live cards the user is actively looking at, so hold
+  // it ON for exactly as long as this dropdown is mounted.
+  LiveStreamHold? _streaming;
   final ValueNotifier<int> _activeRoundNotifier = ValueNotifier<int>(0);
   List<_RoundGroup> _currentRoundGroups = const <_RoundGroup>[];
 
@@ -7147,12 +7141,9 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
     _scrollController.addListener(_onStripScroll);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final notifier = ref.read(shouldStreamProvider.notifier);
-      _streamNotifier = notifier;
-      _prevShouldStream = notifier.state;
-      if (notifier.state != true) {
-        notifier.state = true;
-      }
+      _streaming = ref
+          .read(liveStreamHoldsProvider.notifier)
+          .hold(streams: true);
       _scrollToCurrent(animate: false);
       _onStripScroll();
     });
@@ -7175,15 +7166,9 @@ class _GameDropdownContentState extends ConsumerState<_GameDropdownContent> {
   void dispose() {
     _scrollController.removeListener(_onStripScroll);
     _activeRoundNotifier.dispose();
-    // Restore the streaming flag to whatever it was before the dropdown opened
-    // (false inside the board), pausing the mini-boards again on close. Use the
-    // captured notifier (NOT `ref`, which is illegal in dispose) and defer the
-    // write to a microtask so it never mutates a provider mid-teardown.
-    final notifier = _streamNotifier;
-    final prev = _prevShouldStream;
-    if (notifier != null && prev != null && prev != true) {
-      Future.microtask(() => notifier.state = prev);
-    }
+    // Deferred, so it never changes a provider mid-teardown.
+    final streaming = _streaming;
+    if (streaming != null) Future.microtask(streaming.release);
     _scrollController.dispose();
     super.dispose();
   }

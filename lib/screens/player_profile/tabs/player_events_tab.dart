@@ -144,8 +144,8 @@ class _PlayerEventsTabState extends ConsumerState<PlayerEventsTab>
 
     // Load events straight from the paginated /events endpoint, page by page.
     // Do NOT derive events by downloading the player's entire game history
-    // (playerEventsKeyProvider -> playerGamesDataKeyProvider pages through
-    // every game) — that is what made this tab spin forever. The events
+    // (playerGamesDataKeyProvider pages through every game) — that is what
+    // made this tab spin forever. The events
     // endpoint returns the exact `game.event` names, which also match what
     // /api/event expects when an event card is tapped.
     final token = _loadToken;

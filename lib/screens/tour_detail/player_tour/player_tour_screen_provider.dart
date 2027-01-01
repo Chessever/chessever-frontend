@@ -12,6 +12,9 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provide
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_games.dart'
+    show isChessComGame, watchPlayerKey;
 
 /// Provides player standings for the tournament detail "Players" tab.
 /// Uses [AutoDisposeAsyncNotifier] so the heavy computation only runs when needed
@@ -214,7 +217,27 @@ Future<List<PlayerStandingModel>> buildRankedStandingsForTours(
 
   // Assign 1-based ranks in unfiltered order. These stay attached to each
   // player so in-widget filter preserves the overall standing position.
-  return assignOverallRanks(builtStandings);
+  final ranked = assignOverallRanks(builtStandings);
+  // A chess.com event shows its chess.com ratings, on top of FIDE's.
+  final online =
+      relatedTours.length == 1 &&
+          allGames.isNotEmpty &&
+          isChessComGame(allGames.first.gameId)
+      ? ref.watch(eventOnlineRatingsProvider(relatedTours.first.tour.id))
+      : null;
+  if (online == null) return ranked;
+  return [
+    for (final player in ranked)
+      switch (online.runOf(
+        watchPlayerKey(fideId: player.fideId, name: player.name),
+      )) {
+        null => player,
+        final run => player.copyWith(
+          onlineRating: run.start,
+          onlineRatingChange: run.change,
+        ),
+      },
+  ];
 }
 
 /// The complete catalog of [tourId], depended on through

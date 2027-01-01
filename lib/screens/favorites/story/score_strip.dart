@@ -109,6 +109,8 @@ class _Score extends StatelessWidget {
       selected: selected,
       label: live
           ? 'Playing $opponent now'
+          : game.hidden
+          ? 'Played $opponent'
           : '${storyVerb(game.result!)} $opponent',
       onTap: onOpen,
       excludeSemantics: true,
@@ -152,7 +154,7 @@ class _Score extends StatelessWidget {
                     child: FittedBox(
                       fit: BoxFit.scaleDown,
                       child: Text(
-                        game.score,
+                        game.hidden ? '' : game.score,
                         textScaler: TextScaler.noScaling,
                         style: AppTypography.textXsBold.copyWith(
                           fontSize: selected ? 17.f : 12.f,

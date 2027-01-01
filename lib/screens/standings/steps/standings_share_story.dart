@@ -290,7 +290,8 @@ class StandingsShareStory {
           '${lost.length} ${lost.length == 1 ? 'loss' : 'losses'}',
       ].join(', ');
     }
-    return row.player.hasRating ? 'Rated ${row.player.score}' : '';
+    final rating = row.player.shownRating;
+    return rating == null ? '' : 'Rated $rating';
   }
 
   /// The player's finished games in the order of their rounds.

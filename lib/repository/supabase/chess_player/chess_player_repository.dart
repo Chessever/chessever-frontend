@@ -7,6 +7,7 @@ import 'package:chessever2/screens/favorites/rankings/ranking_filters.dart';
 import 'package:chessever2/screens/standings/standings_search_text.dart';
 import 'package:chessever2/utils/country_utils.dart';
 import 'package:chessever2/utils/text_limits.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 
 // --- Model ---
 
@@ -192,10 +193,11 @@ class ChessPlayerRepository extends BaseRepository {
       return getTopPlayers(limit: limit, offset: offset, titles: titles);
     }
 
-    final term = '%${query.trim()}%';
     final fedCode = CountryUtils.resolveFideCode(query);
 
-    final orFilters = StringBuffer('name.ilike.$term,title.ilike.$term');
+    final orFilters = StringBuffer(
+      orContains(const ['name', 'title'], query),
+    );
     if (fedCode != null) {
       orFilters.write(',country.eq.$fedCode');
     }

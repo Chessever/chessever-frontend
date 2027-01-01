@@ -598,6 +598,48 @@ void main() {
       expect(state.analysisState.position, Chess.initial);
     });
 
+    test('a move that lands before the game is parsed keeps every move', () async {
+      const afterE4E5 =
+          'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2';
+      const afterNf3 =
+          'rnbqkbnr/pppp1ppp/8/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2';
+      final game = _dummyGame(
+        fen: afterE4E5,
+        pgn: '1. e4 e5 *',
+        lastMove: 'e7e5',
+      );
+      final container = _createContainer();
+      addTearDown(container.dispose);
+      container.read(currentlyVisiblePageIndexProvider.notifier).state = 99;
+      final params = ChessBoardProviderParams(game: game, index: 0);
+      final board = container.listen(
+        chessBoardScreenProviderNew(params),
+        (_, __) {},
+      );
+      addTearDown(board.close);
+      expect(board.read().value!.isLoadingMoves, isTrue);
+
+      final notifier = container.read(
+        chessBoardScreenProviderNew(params).notifier,
+      );
+      notifier.applyNavigationGameSnapshot(
+        game.copyWith(
+          pgn: '1. e4 e5 2. Nf3 *',
+          fen: afterNf3,
+          lastMove: 'g1f3',
+        ),
+      );
+      await _waitFor(
+        container,
+        params,
+        () => !board.read().value!.isLoadingMoves,
+      );
+
+      expect(board.read().value!.moveSans, ['e4', 'e5', 'Nf3']);
+      await notifier.analysisModeGoToMove(0);
+      expect(board.read().value!.analysisState.currentMoveIndex, 0);
+    });
+
     test(
       'streamed move does not advance board while viewing an older move',
       () async {

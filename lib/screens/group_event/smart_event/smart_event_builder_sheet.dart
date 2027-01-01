@@ -126,11 +126,21 @@ String? smartEventCardSummary(SmartEventRequest request) =>
 bool smartEventHasLive(SmartEventRequest request) =>
     request.events.any((e) => e.tourEventCategory == TourEventCategory.live);
 
+/// Whether a game of [request] is live now: one of its events is
+/// ([_watchAnyEventLive]), with a game of its level, speed and opening in play
+/// ([smartEventLiveProvider]). Rebuilds the caller only when that answer
+/// changes.
+bool watchSmartEventLive(WidgetRef ref, SmartEventRequest request) =>
+    _watchAnyEventLive(ref, request) &&
+    (ref.watch(
+          smartEventLiveProvider(request.criteria).select((l) => l.valueOrNull),
+        ) ??
+        false);
+
 /// Whether any event [request] gathers is live now, the way an event card
 /// decides its LIVE: the member's category, or the strict live-ids stream,
 /// which is the authority while a category lags a round that just started.
-/// Rebuilds the caller only when that answer changes.
-bool watchSmartEventLive(WidgetRef ref, SmartEventRequest request) {
+bool _watchAnyEventLive(WidgetRef ref, SmartEventRequest request) {
   if (smartEventHasLive(request)) return true;
   final ids = {for (final e in request.events) e.id};
   if (ids.isEmpty) return false;

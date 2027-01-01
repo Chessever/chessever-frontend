@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/event_favorite_players_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -229,6 +230,38 @@ void main() {
           unorderedEquals(['Tata Steel', 'Norway Chess']),
           reason: gap,
         ),
+      );
+    });
+
+    test('what another phone followed shows on returning to the app, and a tap '
+        'just then counts too', () {
+      Future<void> Function(ProviderContainer app) back(String table) =>
+          (app) async {
+            server.add(table, 'Elsewhere');
+            app.read(appResumedSignalProvider.notifier).state++;
+          };
+      tap(
+        favoritePlayersProviderNew,
+        [back('user_favorite_players'), heart('Here')],
+        (app, gap) => expect(
+          hearts(app),
+          unorderedEquals(['Elsewhere', 'Here']),
+          reason: gap,
+        ),
+      );
+      tap(
+        favoriteEventsProvider,
+        [back('user_favorite_events'), star('Here')],
+        (app, gap) => expect(
+          stars(app),
+          unorderedEquals(['Elsewhere', 'Here']),
+          reason: gap,
+        ),
+      );
+      tap(
+        favoritePlayersProviderNew,
+        [back('user_favorite_players')],
+        (app, gap) => expect(hearts(app), ['Elsewhere'], reason: gap),
       );
     });
 

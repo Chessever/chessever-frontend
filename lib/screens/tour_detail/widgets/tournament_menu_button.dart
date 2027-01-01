@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:math' as math;
 import 'package:chessever2/providers/auth_state_provider.dart';
 import 'package:chessever2/providers/event_mute_provider.dart';
@@ -37,7 +36,6 @@ import 'package:chessever2/screens/tour_detail/widgets/event_bar_lead.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 String _eventFallbackId(AboutTourModel about) {
@@ -66,14 +64,14 @@ String? eventPageLink(AboutTourModel about, {String? tab}) {
   );
 }
 
-/// Opens the system's share sheet with the event page's link.
+/// Opens the system's share sheet with the event page's link. An iPad's rises
+/// from [context]'s box.
 void shareEventPage(BuildContext context, AboutTourModel about) {
   final url = eventPageLink(about);
   if (url == null) return;
-  final box = context.mounted ? context.findRenderObject() as RenderBox? : null;
-  final origin = box != null && box.hasSize
-      ? box.localToGlobal(Offset.zero) & box.size
-      : const Rect.fromLTWH(0, 0, 1, 1);
+  final origin = context.mounted
+      ? shareOriginOf(context)
+      : shareScreenBottomOrigin();
   Share.share(url, sharePositionOrigin: origin).then(
     (shared) => logContentShared(
       object: 'event',
@@ -290,11 +288,9 @@ class TournamentMenuButton extends ConsumerWidget {
             final container = ProviderScope.containerOf(context, listen: false);
             try {
               if (star == null) {
-                unawaited(
-                  ref
-                      .read(eventMuteProvider(groupBroadcastId).notifier)
-                      .toggleMute(),
-                );
+                await container
+                    .read(eventMuteProvider(groupBroadcastId).notifier)
+                    .toggleMute();
               } else if (off) {
                 await turnOnEventStarAlerts(
                   container: container,
@@ -302,11 +298,9 @@ class TournamentMenuButton extends ConsumerWidget {
                   groupBroadcastId: groupBroadcastId,
                 );
               } else {
-                unawaited(
-                  ref
-                      .read(eventMuteProvider(groupBroadcastId).notifier)
-                      .toggleMute(),
-                );
+                await container
+                    .read(eventMuteProvider(groupBroadcastId).notifier)
+                    .toggleMute();
                 await container
                     .read(favoriteEventsProvider.notifier)
                     .updateMetadata(star.eventId, {
@@ -364,7 +358,7 @@ class TournamentMenuButton extends ConsumerWidget {
     final onBracketTab =
         ref.read(selectedTourModeProvider) ==
         TournamentDetailScreenMode.bracket;
-    if (isKnockout && onBracketTab) {
+    if (isKnockout && onBracketTab && !eventResultsAreCovered(ref.read)) {
       actions.add(
         LibraryMenuAction(
           icon: Icons.account_tree_outlined,
@@ -501,56 +495,21 @@ class TournamentMenuButton extends ConsumerWidget {
       final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
       final card = await draw(width);
       if (card == null || !context.mounted) return;
-      final imageBytes = await captureCardPng(
+      final safeName = _safeFileName(eventName);
+      await sharePicture(
         context,
         width: width,
         pixelRatio: pixelRatio,
-        child: card,
-      );
-      if (imageBytes == null) {
-        throw StateError('The $what share render produced no image');
-      }
-      if (!context.mounted) return;
-
-      final tempDir = await getTemporaryDirectory();
-      final safeName = _safeFileName(eventName);
-      final file = File(
-        '${tempDir.path}/${safeName.isEmpty ? 'chessever-event' : safeName}'
-        '-${what.replaceAll(' ', '-')}.png',
-      );
-      await file.writeAsBytes(imageBytes);
-      if (!context.mounted) return;
-
-      final subject = eventName.trim().isNotEmpty
-          ? '$eventName $what'
-          : 'ChessEver $what';
-      await showShareImagePreview(
-        context,
-        imageBytes: imageBytes,
-        onShareImage: () async {
-          await shareFilesWithText(
-            [XFile(file.path, mimeType: 'image/png')],
-            text: shareUrl,
-            subject: subject,
-            sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: telemetryObject,
-          );
-        },
-        onShareLink: shareUrl == null
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  shareUrl,
-                  subject: subject,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: telemetryObject,
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
+        card: (_) async => card,
+        fileName:
+            '${safeName.isEmpty ? 'chessever-event' : safeName}'
+            '-${what.replaceAll(' ', '-')}.png',
+        subject: eventName.trim().isNotEmpty
+            ? '$eventName $what'
+            : 'ChessEver $what',
+        url: shareUrl,
+        telemetryObject: telemetryObject,
+        failure: failure,
       );
     } catch (e) {
       debugPrint('Failed to share $what: $e');

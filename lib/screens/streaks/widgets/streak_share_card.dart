@@ -750,7 +750,7 @@ Future<void> shareStreakCard(
       [XFile(file.path, mimeType: 'image/png')],
       text: '${streakShareCaption(player, timeClass)} $url',
       subject: '${player.displayName} on ChessEver Streaks',
-      sharePositionOrigin: origin ?? const Rect.fromLTWH(0, 0, 1, 1),
+      sharePositionOrigin: origin ?? shareScreenBottomOrigin(),
     );
   } catch (error) {
     debugPrint('[Streaks] share card failed: $error');
