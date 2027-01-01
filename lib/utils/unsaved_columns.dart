@@ -165,9 +165,13 @@ class UnsavedColumns {
   /// [write] writes the columns when the row still is the version it is given
   /// (the row's `updated_at`; null writes over any) and returns the new one,
   /// or throws [UnsavedRowChanged]. Then the row is read and joined first.
+  ///
+  /// [shown] is the row as this phone showed it before [changes], where it may
+  /// not have been read through [over].
   Future<void> saveJoined(
     String owner,
     Map<String, Object?> changes, {
+    Map<String, Object?>? shown,
     required bool Function() isCurrent,
     required Future<Map<String, dynamic>?> Function() read,
     required Future<String?> Function(
@@ -177,13 +181,14 @@ class UnsavedColumns {
     write,
   }) {
     final record = _open(owner);
+    final begun = record.startFrom(shown);
     final at = DateTime.now().toUtc();
     for (final MapEntry(:key, :value) in changes.entries) {
       record.changes[key] = (value: value, at: at);
     }
     final recorded = changes.isEmpty
-        ? record.ready
-        : record.ready.then((_) => _store(owner, record));
+        ? begun
+        : begun.then((_) => _store(owner, record));
     final save = _tail.then((_) async {
       await recorded;
       for (var attempt = 1; record.changes.isNotEmpty; attempt++) {
@@ -242,13 +247,15 @@ class UnsavedColumns {
 
   /// [columns], about to be written over the whole row, joined with what
   /// another device changed since this phone read it. Unchanged when it has
-  /// not read the row.
+  /// not read the row. [shown] as for [saveJoined].
   Future<Map<String, Object?>> joined(
     String owner,
     Map<String, Object?> columns, {
+    Map<String, Object?>? shown,
     required Future<Map<String, dynamic>?> Function() read,
   }) async {
-    final record = await _open(owner).ready;
+    final record = _open(owner);
+    await record.startFrom(shown);
     if (!columns.keys.every(record.seen.containsKey)) return columns;
     final row = await read().timeout(_timeout);
     if (row == null) return columns;
@@ -335,6 +342,32 @@ class _Record {
   Map<String, Object?> get values => {
     for (final e in changes.entries) e.key: e.value.value,
   };
+
+  /// The changes to come were made on [shown], so what it holds and they do not
+  /// was removed here. Without it a removal looks like something this phone
+  /// has never seen, and is undone.
+  ///
+  /// What still waits was made on [seen], which stands then.
+  Future<void> startFrom(Map<String, Object?>? shown) {
+    if (shown == null) return ready;
+    void start() {
+      if (shown.entries.every(
+        (e) => seen.containsKey(e.key) && _same(seen[e.key], e.value),
+      )) {
+        return;
+      }
+      // The account may hold more by now: look before writing.
+      seen = {...seen, ...shown, UnsavedColumns._version: null};
+    }
+
+    if (restored && changes.isEmpty) {
+      start();
+      return ready;
+    }
+    return ready.then((_) {
+      if (seen.isEmpty) start();
+    });
+  }
 
   /// The server has [saved]. A column changed again meanwhile is still unsaved.
   void confirm(Map<String, Object?> saved) => changes.removeWhere(

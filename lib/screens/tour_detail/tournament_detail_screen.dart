@@ -734,7 +734,6 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
                             children: [
                               ScrollChromeRegion(
                                 controller: _chrome,
-                                quickRevealOnly: true,
                                 // The Bracket is a canvas, not a list.
                                 enabled:
                                     effectiveMode !=

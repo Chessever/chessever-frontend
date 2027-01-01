@@ -249,7 +249,8 @@ class _StandingsShareSheetState extends ConsumerState<StandingsShareSheet> {
       final folder = await getTemporaryDirectory();
       final file = File('${folder.path}/${widget.fileStem}-${kind.name}.png');
       await file.writeAsBytes(bytes);
-      if (!mounted) return;
+      // Closed meanwhile, or closing: a pop now would close the event under it.
+      if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
       navigator.pop();
       await shareFilesWithText(
         [XFile(file.path, mimeType: 'image/png')],

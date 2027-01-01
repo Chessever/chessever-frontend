@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/reader_trail.dart';
 import 'package:chessever2/utils/release_console.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
@@ -6,10 +7,13 @@ void main() {
   setUp(ReleaseConsole.clear);
   tearDown(ReleaseConsole.clear);
 
-  test('is not quiet outside a release build, so tests and debug still print', () {
-    expect(ReleaseConsole.quiet, isFalse);
-    expect(ReleaseConsole.zoneSpecification, isNull);
-  });
+  test(
+    'is not quiet outside a release build, so tests and debug still print',
+    () {
+      expect(ReleaseConsole.quiet, isFalse);
+      expect(ReleaseConsole.zoneSpecification, isNull);
+    },
+  );
 
   test('an event with nothing buffered is left alone', () {
     final event = SentryEvent();
@@ -60,5 +64,23 @@ void main() {
       'console line',
       'http',
     ]);
+  });
+
+  // They were off on Android for eleven months, and no freeze was ever seen.
+  test('crashes, freezes and sessions are reported', () {
+    final options = SentryFlutterOptions()
+      ..enableAutoSessionTracking = false
+      ..anrEnabled = false;
+    turnOnCrashReports(options);
+    expect([
+      options.sampleRate == 1.0,
+      options.enableAutoSessionTracking,
+      options.enableNativeCrashHandling,
+      options.anrEnabled,
+      options.enableTombstone,
+      options.enableAppHangTracking,
+      options.enableWatchdogTerminationTracking,
+      options.enableNdkScopeSync,
+    ], everyElement(isTrue));
   });
 }

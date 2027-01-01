@@ -10,6 +10,7 @@ import 'video/game_analysis_sources.dart';
 import 'package:chessever2/screens/chessboard/widgets/board_game_menu_host.dart';
 import 'package:chessever2/screens/chessboard/board_edge_guard.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/paywall/game_report_access.dart';
 import 'package:chessever2/config/feature_flags.dart';
@@ -139,7 +140,6 @@ import 'package:chessever2/providers/pip_mode_provider.dart';
 // import 'package:chessever2/utils/keyboard_animation_builder.dart'; // UNUSED: Removed with old dialog
 // import 'package:chessever2/providers/keyboard_total_height_provider.dart'; // UNUSED: Removed with old dialog
 import 'package:chessever2/utils/figurine_notation.dart';
-import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart';
 import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart';
@@ -16743,7 +16743,7 @@ class _EventInfoSheet extends ConsumerWidget {
 
     ref.read(selectedBroadcastModelProvider.notifier).state = groupBroadcast;
 
-    navigator.pop(); // Close the sheet
+    popOwnRoute(context); // Close the sheet
     if (ref.read(selectedBroadcastModelProvider) != null) {
       navigator.pushNamed('/tournament_detail_screen');
     }

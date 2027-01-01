@@ -61,6 +61,10 @@ on:
         description: "Emergency only (Shorebird down): build with plain Flutter. The binary can never take a patch"
         type: boolean
         default: false
+      android_without_shorebird:
+        description: "Android only: build with plain Flutter of the same version, to compare with Shorebird's engine. That binary can never take a patch; iOS is not affected"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -102,6 +106,8 @@ jobs:
           STORE: ${{ inputs.store }}
           MANAGED_PUBLISHING_CONFIRMED: ${{ inputs.managed_publishing_confirmed }}
           ANDROID_DRAFT: ${{ inputs.android_draft }}
+          ANDROID_WITHOUT_SHOREBIRD: ${{ inputs.android_without_shorebird }}
+          SOURCE_RUN: ${{ inputs.source_run }}
           REPLACE_PENDING_IOS_REVIEW: ${{ inputs.replace_pending_ios_review }}
         run: |
           if [ "$RELEASE_REF" != refs/heads/stable ]; then
@@ -110,6 +116,10 @@ jobs:
           fi
           if [ "$BUILD_ANDROID" != true ] && [ "$BUILD_IOS" != true ]; then
             echo '::error::Select at least one platform.'
+            exit 1
+          fi
+          if [ "$ANDROID_WITHOUT_SHOREBIRD" = true ] && { [ "$BUILD_ANDROID" != true ] || [ -n "$SOURCE_RUN" ]; }; then
+            echo '::error::android_without_shorebird builds Android: turn android on and leave source_run empty.'
             exit 1
           fi
           # The watch app only exists inside the iOS build, so an Android-only run ignores the switch.
@@ -175,7 +185,7 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
 
       - name: Require Shorebird token
-        if: inputs.source_run == '' && !inputs.plain_flutter_build
+        if: inputs.source_run == '' && !(inputs.plain_flutter_build || inputs.android_without_shorebird)
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
         run: |
@@ -185,7 +195,7 @@ jobs:
           fi
 
       - name: Set up Shorebird and its Flutter
-        if: inputs.source_run == '' && !inputs.plain_flutter_build
+        if: inputs.source_run == '' && !(inputs.plain_flutter_build || inputs.android_without_shorebird)
         background: true
         uses: shorebirdtech/setup-shorebird@2735756df02d15fa193960618e941c3d2f22d867 # v1.5.0
         with:
@@ -194,7 +204,7 @@ jobs:
           cache: "true"
 
       - name: Set up Flutter (plain build)
-        if: inputs.source_run == '' && inputs.plain_flutter_build
+        if: inputs.source_run == '' && (inputs.plain_flutter_build || inputs.android_without_shorebird)
         background: true
         uses: ./.github/actions/setup-flutter
         with:
@@ -262,7 +272,7 @@ jobs:
         env:
           SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
           SHOREBIRD_FLUTTER_VERSION: ${{ env.SHOREBIRD_FLUTTER_VERSION }}
-          CHESSEVER_PLAIN_FLUTTER_BUILD: ${{ inputs.plain_flutter_build }}
+          CHESSEVER_PLAIN_FLUTTER_BUILD: ${{ inputs.plain_flutter_build || inputs.android_without_shorebird }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           REVENUECAT_API_KEY: ${{ secrets.REVENUECAT_API_KEY }}
@@ -576,7 +586,8 @@ jobs:
     needs: [android, ios]
     if: >-
       always() && inputs.source_run == '' && !inputs.plain_flutter_build &&
-      (needs.android.result == 'success' || needs.ios.result == 'success')
+      ((needs.android.result == 'success' && !inputs.android_without_shorebird) ||
+      needs.ios.result == 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -590,7 +601,8 @@ jobs:
 
       - name: Push shorebird/<version+build>
         env:
-          ANDROID_RESULT: ${{ needs.android.result }}
+          # An Android build without Shorebird is no release a patch could be for.
+          ANDROID_RESULT: ${{ inputs.android_without_shorebird && 'without Shorebird' || needs.android.result }}
           IOS_RESULT: ${{ needs.ios.result }}
           BUILD_WATCH: ${{ inputs.ios && inputs.watch }}
           IOS_XCODE: ${{ needs.ios.outputs.xcode }}

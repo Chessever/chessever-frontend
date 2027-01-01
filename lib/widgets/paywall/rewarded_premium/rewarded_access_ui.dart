@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
 import 'dart:async';
 import 'package:chessever2/services/analytics/telemetry.dart';
@@ -89,7 +90,7 @@ class _AccessChoiceState extends ConsumerState<_AccessChoice> {
     final problem = await watchAdForPremium(context, ref);
     if (!mounted) return;
     if (problem == null) {
-      Navigator.of(context).pop(true);
+      popOwnRoute(context, true);
     } else {
       showAppSnack(
         context,
@@ -108,7 +109,7 @@ class _AccessChoiceState extends ConsumerState<_AccessChoice> {
     });
     try {
       final upgraded = await widget.upgrade(context);
-      if (upgraded && mounted) Navigator.of(context).pop(true);
+      if (upgraded && mounted) popOwnRoute(context, true);
     } catch (_) {
       if (mounted) {
         showAppSnack(

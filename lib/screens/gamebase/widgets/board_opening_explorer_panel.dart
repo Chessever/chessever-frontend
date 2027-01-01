@@ -63,6 +63,8 @@ class BoardOpeningExplorerPanel extends HookConsumerWidget {
 
     useEffect(() {
       Future.microtask(() {
+        // Closed in the same moment.
+        if (!context.mounted) return;
         if (kDebugMode) {
           debugPrint(
             '[BoardOpeningExplorer] sync fen=${currentFen.split(' ').take(2).join(' ')} '

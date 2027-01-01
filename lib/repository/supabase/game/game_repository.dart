@@ -1174,6 +1174,34 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// Every game of an event, with who played whom and how it ended only. The
+  /// rows carry nothing else and must not replace a loaded game. With [rounds]
+  /// only the games of those.
+  Future<List<Games>> getEventResults(
+    String tourId, {
+    Set<String>? rounds,
+  }) => _getTourGames(
+    tourId,
+    rounds: rounds,
+    columns:
+        'id,round_id,round_slug,tour_id,tour_slug,status,last_move,players',
+  );
+
+  /// Whether any game of an event came with a chess.com rating. At most one
+  /// row is read.
+  Future<bool> hasOnlineRatings(String tourId) => handleApiCall(() async {
+    final rows = await supabase
+        .from('games')
+        .select('id')
+        .eq('tour_id', tourId)
+        .or(
+          'players->0->>onlineRating.not.is.null,'
+          'players->1->>onlineRating.not.is.null',
+        )
+        .limit(1);
+    return rows.isNotEmpty;
+  });
+
   // Full records remain available to callers that need an export/snapshot.
   Future<List<Games>> getGamesByTourId(
     String tourId, {
@@ -1321,6 +1349,7 @@ class GameRepository extends BaseRepository {
   Future<List<Games>> _getTourGames(
     String tourId, {
     required String columns,
+    Set<String>? rounds,
     int? limit,
     int offset = 0,
   }) async {
@@ -1338,10 +1367,16 @@ class GameRepository extends BaseRepository {
           break;
         }
 
-        final response = await supabase
+        var query = supabase
             .from('games')
             .select(columns)
-            .eq('tour_id', tourId)
+            .eq('tour_id', tourId);
+        if (rounds != null) {
+          // Never "the event without these": the database can walk its whole
+          // games table for that.
+          query = query.inFilter('round_id', rounds.toList());
+        }
+        final response = await query
             .order('id', ascending: true)
             .range(pageOffset, pageOffset + pageSize - 1);
 
@@ -1712,7 +1747,9 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('pgn')
           .eq('id', gameId)
-          .single();
+          .single()
+          // Readers wait for it under a spinner, and the archive is next.
+          .timeout(const Duration(seconds: 15));
 
       return response['pgn'] as String?;
     });

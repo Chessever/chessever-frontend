@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/share_card.dart'
     show shareOriginOf;
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
@@ -366,7 +367,7 @@ class _UsernameDialog extends HookConsumerWidget {
         if (!context.mounted) return;
         ref.invalidate(chessUsernameProvider(owner));
         refreshFriendRewards(ref);
-        Navigator.of(context).pop();
+        popOwnRoute(context);
         return;
       } on PostgrestException catch (e) {
         if (!context.mounted) return;

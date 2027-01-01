@@ -20,6 +20,7 @@ Future<T?> showAlertModal<T>({
   double verticalPadding = 0,
   Color? backgroundColor,
   bool barrierDismissible = true,
+  Duration dismissibleAfter = Duration.zero,
   Color? barrierColor,
 }) {
   final resolvedBarrier = barrierColor ?? context.colors.scrim;
@@ -35,6 +36,7 @@ Future<T?> showAlertModal<T>({
         verticalPadding: verticalPadding,
         backgroundColor: backgroundColor,
         barrierDismissible: barrierDismissible,
+        dismissibleAfter: dismissibleAfter,
         barrierColor: resolvedBarrier,
         child: child,
       );
@@ -49,6 +51,7 @@ class _SmoothAlertWrapper<T> extends StatefulWidget {
     required this.verticalPadding,
     this.backgroundColor,
     required this.barrierDismissible,
+    required this.dismissibleAfter,
     required this.barrierColor,
   });
 
@@ -57,6 +60,9 @@ class _SmoothAlertWrapper<T> extends StatefulWidget {
   final double verticalPadding;
   final Color? backgroundColor;
   final bool barrierDismissible;
+
+  /// A tap around the popup closes it only once it has stood this long.
+  final Duration dismissibleAfter;
   final Color barrierColor;
 
   @override
@@ -65,6 +71,7 @@ class _SmoothAlertWrapper<T> extends StatefulWidget {
 
 class _SmoothAlertWrapperState<T> extends State<_SmoothAlertWrapper<T>> {
   double _animationProgress = 0.0;
+  final Stopwatch _open = Stopwatch()..start();
 
   @override
   void initState() {
@@ -96,7 +103,11 @@ class _SmoothAlertWrapperState<T> extends State<_SmoothAlertWrapper<T>> {
           horizontalPadding: widget.horizontalPadding,
           verticalPadding: widget.verticalPadding,
           onBarrierTap: widget.barrierDismissible
-              ? () => Navigator.pop(context)
+              ? () {
+                  if (_open.elapsed >= widget.dismissibleAfter) {
+                    Navigator.pop(context);
+                  }
+                }
               : null,
           child: popup!,
         );

@@ -6,14 +6,15 @@ import 'package:flutter/material.dart';
 
 /// The spinner over the page while something it is about to open is fetched.
 ///
-/// Tapping around it does nothing, but Android's back closes it. The fetch
-/// goes on then, and must neither close a page of its own nor open anything:
-/// ask [close], which knows its own route.
+/// Android's back closes it, and after a few seconds a tap around it does: an
+/// iPhone has no back, and a fetch on a bad connection held the whole app. The
+/// fetch goes on then, and must neither close a page of its own nor open
+/// anything: ask [close], which knows its own route.
 class LoadingPopup {
   LoadingPopup.show(BuildContext context) {
     showAlertModal<void>(
       context: context,
-      barrierDismissible: false,
+      dismissibleAfter: const Duration(seconds: 5),
       child: PopupGlass(
         padding: EdgeInsets.all(20.sp),
         borderRadius: BorderRadius.circular(16.br),

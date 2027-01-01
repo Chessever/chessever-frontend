@@ -292,6 +292,7 @@ class _CountrymanGamesListState extends ConsumerState<CountrymanGamesList>
                         showPin: false,
                       )
                       : GameCard(
+                        viewSource: ChessboardView.countryman,
                         onTap: () => _openChessBoard(updatedGames, index),
                         matchComparison: MatchWithComparison(
                           game: game,

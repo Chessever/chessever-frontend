@@ -19,6 +19,7 @@ import '../../repository/authentication/model/app_user.dart';
 import 'package:chessever2/services/analytics/paywall_funnel.dart';
 import 'package:chessever2/services/analytics/screen_tracker.dart';
 import 'package:chessever2/services/appsflyer_service.dart';
+import 'package:chessever2/utils/reader_trail.dart';
 
 /// Centralized Amplitude wrapper to keep event names/metadata consistent.
 class AnalyticsService {
@@ -288,6 +289,7 @@ class AnalyticsService {
       ));
     }
     if (optedOut) return;
+    if (eventName != 'Screen Viewed') ReaderTrail.action(eventName);
     // Existing in-app filters retain their local keys. Search text must not
     // leave the device through either analytics destination.
     if (eventName.endsWith(' Search') || eventName == 'Search Performed') {
