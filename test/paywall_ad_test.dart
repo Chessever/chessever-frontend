@@ -418,6 +418,67 @@ void main() {
     await forgetTap(tester);
   });
 
+  testWidgets('a link that closes the paywall can open its own', (
+    tester,
+  ) async {
+    await open(tester);
+    expect(find.byType(PremiumPaywallView), findsOneWidget);
+    // What a link to a locked place does: it clears the pages over Home and
+    // asks for Premium, all at once.
+    final page = tester.element(find.text('Open', skipOffstage: false));
+    Navigator.of(page).popUntil((route) => route.isFirst);
+    unawaited(showPremiumPaywallSheet(context: page));
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumPaywallView), findsOneWidget);
+
+    // The closed one leaves the new one's mark alone: still one at a time.
+    unawaited(showPremiumPaywallSheet(context: page));
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumPaywallView), findsOneWidget);
+  });
+
+  testWidgets('a link over a guest\'s sign-in sheet opens its own', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    allowRewarded = false;
+    final auth = Supabase.instance.client.auth;
+    final session = auth.currentSession!;
+    Session of({required bool guest}) => Session(
+      accessToken: session.accessToken,
+      refreshToken: session.refreshToken,
+      tokenType: session.tokenType,
+      expiresIn: 3600,
+      user: User(
+        id: 'ad-reader',
+        appMetadata: const {},
+        userMetadata: const {},
+        aud: 'authenticated',
+        createdAt: '2026-12-01T00:00:00Z',
+        isAnonymous: guest,
+      ),
+    );
+    await tester.runAsync(
+      () => auth.recoverSession(jsonEncode(of(guest: true).toJson())),
+    );
+    addTearDown(
+      () => auth.recoverSession(jsonEncode(of(guest: false).toJson())),
+    );
+    final signIn = find.text('Sign in to get Premium');
+    final page = tester.element(find.text('Open'));
+    unawaited(showPremiumPaywallSheet(context: page, allowRewarded: false));
+    await tester.pumpAndSettle();
+    expect(signIn, findsOneWidget);
+
+    Navigator.of(page).popUntil((route) => route.isFirst);
+    unawaited(showPremiumPaywallSheet(context: page, allowRewarded: false));
+    await tester.pumpAndSettle();
+    expect(signIn, findsOneWidget);
+  });
+
   testWidgets('a page opened after an ad can ask for Premium again', (
     tester,
   ) async {

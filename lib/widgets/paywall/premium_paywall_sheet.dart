@@ -165,7 +165,8 @@ Future<bool> showPremiumPaywallSheet({
       return false;
     }
     // One paywall for a double tap.
-    if (_paywallOpen) return false;
+    if (_paywallOpen && !await _paywallJustClosed()) return false;
+    if (!context.mounted) return false;
     Telemetry.log(TelemetryEvents.paywallViewed, {
       'paywall_kind': 'rewarded_choice',
       'trigger': trigger.name,
@@ -181,7 +182,8 @@ Future<bool> showPremiumPaywallSheet({
       offerAd: true,
     );
   }
-  if (_paywallOpen) return false;
+  if (_paywallOpen && !await _paywallJustClosed()) return false;
+  if (!context.mounted) return false;
   final check = _checkBuyer(context, trigger: trigger, featureId: featureId);
   // The check takes the store and the server a second or more. A reader the
   // app knows to be free sees the paywall at once, and it ends there.
@@ -221,6 +223,14 @@ Future<bool> showPremiumPaywallSheet({
 /// A paywall is up, or on its way. Over before the page or the action behind
 /// it starts: that can stay for long, and ask for Premium again.
 bool _paywallOpen = false;
+
+/// A link or an alert closes the paywall, or the sign-in a guest sees before
+/// it, and asks for its own in the same breath: the closed one gets a moment
+/// to report back before it is taken for one that is up.
+Future<bool> _paywallJustClosed() async {
+  await Future<void>.delayed(Duration.zero);
+  return !_paywallOpen;
+}
 
 /// Forgets a paywall a failed test left open, so the next test can show one.
 @visibleForTesting
