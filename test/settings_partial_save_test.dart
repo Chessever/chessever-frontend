@@ -217,6 +217,41 @@ void main() {
     };
   }
 
+  test('opened again, it shows what this phone kept before the account '
+      'answers', () async {
+    failRead = false;
+    await container.read(boardSettingsProviderNew.future);
+    await container.read(engineSettingsProviderNew.future);
+    await pumpEventQueue();
+    start();
+    heldRead = Completer();
+    container
+      ..listen(boardSettingsProviderNew, (_, _) {})
+      ..listen(engineSettingsProviderNew, (_, _) {});
+    // The splash waits for these two.
+    final board = await container
+        .read(boardSettingsProviderNew.future)
+        .timeout(const Duration(seconds: 1));
+    expect(board.gamesListViewModeIndex, 2);
+    expect(board.boardThemeIndex, 4);
+    final engine = await container
+        .read(engineSettingsProviderNew.future)
+        .timeout(const Duration(seconds: 1));
+    expect(engine.showEngineGauge, isFalse);
+    // And then what another device chose since.
+    row.addAll({'board_theme_index': 6, 'show_engine_gauge': true});
+    heldRead!.complete();
+    await pumpEventQueue();
+    expect(
+      container.read(boardSettingsProviderNew).requireValue.boardThemeIndex,
+      6,
+    );
+    expect(
+      container.read(engineSettingsProviderNew).requireValue.showEngineGauge,
+      isTrue,
+    );
+  });
+
   test('a board setting saves alone', () async {
     await container.read(boardSettingsProviderNew.future);
     final board = container.read(boardSettingsProviderNew.notifier);

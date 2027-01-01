@@ -737,6 +737,14 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
   Future<EngineSettings> build() async {
     // Back in the app is when a change made offline can usually be sent.
     ref.listen(appResumedSignalProvider, (_, _) => _sendUnsaved());
+    // What this phone kept stands until the account answers: without it the
+    // app opened with bars the reader has turned off.
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
+    final kept = await _getCachedSettingsMap();
+    if (kept.containsKey('maxArrowsOnBoard') && !disposed) {
+      await _showCached();
+    }
     return await _loadSettings();
   }
 
