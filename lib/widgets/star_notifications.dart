@@ -126,6 +126,19 @@ Future<void> setStarredEventAlerts(
   ]);
 }
 
+/// The star stays as it was: the reader who tapped it is told.
+void sayStarNotSaved(ScaffoldMessengerState? messenger, Object error) {
+  if (messenger == null) return;
+  showAppSnackOn(
+    messenger,
+    userFacingError(
+      error,
+      fallback: 'Failed to update favorite. Please try again.',
+    ),
+    tone: AppSnackTone.danger,
+  );
+}
+
 /// [notify] answers the alerts question for a control that already asked it
 /// ("Star and remind me"): no dialog, and no snack when the phone blocks
 /// notifications, because that control shows it in place.

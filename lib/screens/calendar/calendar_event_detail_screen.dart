@@ -388,6 +388,7 @@ class _CalendarEventFavoriteStar extends ConsumerWidget {
         final allowed = await requireFullAuthGuard(context);
         if (!allowed || !context.mounted) return;
 
+        final messenger = ScaffoldMessenger.maybeOf(context);
         HapticFeedbackService.pin();
 
         try {
@@ -418,6 +419,7 @@ class _CalendarEventFavoriteStar extends ConsumerWidget {
           );
         } catch (e) {
           debugPrint('[CalendarEventDetail] Error toggling favorite: $e');
+          sayStarNotSaved(messenger, e);
         }
       },
       icon: SvgWidget(

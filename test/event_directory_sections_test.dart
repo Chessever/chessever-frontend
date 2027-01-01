@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show SocketException;
 
+import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
@@ -8,11 +10,13 @@ import 'package:chessever2/screens/group_event/directory/event_directory_card.da
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
+import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/time_utils.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart';
+import 'package:chessever2/widgets/event_card/event_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,6 +77,22 @@ class _SlowEvents extends Fake implements GroupBroadcastRepository {
 
   @override
   Future<GroupBroadcast> getGroupBroadcastById(String id) => answer.future;
+}
+
+/// No internet: no star can be given or taken.
+class _OfflineStars extends FavoriteEventsNotifier {
+  @override
+  Future<List<FavoriteEvent>> build() async => [
+    _favorite(
+      eventId: '54th_rilton_cup',
+      eventName: 'Rilton Cup',
+      createdAt: DateTime(2026, 12, 27),
+    ),
+  ];
+
+  @override
+  Future<void> removeFavorite(String eventId, {String? eventName}) async =>
+      throw const SocketException('Failed host lookup');
 }
 
 void main() {
@@ -208,6 +228,44 @@ void main() {
           .right,
       lessThanOrEqualTo(tester.getRect(find.byType(EventMetaLine)).right + 1),
     );
+  });
+
+  testWidgets('a star that could not be saved says so', (tester) async {
+    late WidgetRef ref;
+    late BuildContext page;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [favoriteEventsProvider.overrideWith(_OfflineStars.new)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, r, _) {
+                (page, ref) = (context, r);
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final changed = toggleEventFavorite(
+      context: page,
+      ref: ref,
+      model: GroupEventCardModel.fromGroupBroadcast(
+        GroupBroadcast(
+          id: '54th_rilton_cup',
+          createdAt: DateTime(2026, 12, 27),
+          name: 'Rilton Cup',
+          search: const [],
+        ),
+        const [],
+      ),
+    );
+    await tester.pump();
+    expect(await changed, isNull);
+    await tester.pump();
+    expect(find.textContaining('No internet connection'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
   });
 
   testWidgets('a tapped event opens without waiting for a slow server', (
