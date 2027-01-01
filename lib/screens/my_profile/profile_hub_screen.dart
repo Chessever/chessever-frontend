@@ -605,6 +605,8 @@ class _RestoreRow extends ConsumerWidget {
               : ref.read(subscriptionProvider).error ?? kNothingToRestore,
           tone: success ? AppSnackTone.success : AppSnackTone.neutral,
         );
+        // Said: a paywall opened next must not begin with it.
+        ref.read(subscriptionProvider.notifier).clearError();
       },
     );
   }
