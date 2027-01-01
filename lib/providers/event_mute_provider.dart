@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -32,26 +30,15 @@ Future<void> unmuteEvent(
 
 class EventMuteNotifier extends AutoDisposeFamilyAsyncNotifier<bool, String> {
   SupabaseClient get _supabase => Supabase.instance.client;
-  bool _listening = false;
 
   String get _groupBroadcastId => arg;
 
   @override
   Future<bool> build(String arg) async {
-    if (!_listening) {
-      _listening = true;
-      ref.listen(currentUserProvider, (prev, next) {
-        if (prev?.id != next?.id) {
-          unawaited(_reload());
-        }
-      });
-    }
+    // Read again for another account. Never by setting [state] after a wait:
+    // with the menu closed by then, its future completes twice.
+    ref.watch(currentUserProvider.select((user) => user?.id));
     return _fetchMuted();
-  }
-
-  Future<void> _reload() async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(_fetchMuted);
   }
 
   String? _currentUserId() => _supabase.auth.currentUser?.id;

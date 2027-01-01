@@ -1175,14 +1175,14 @@ class GameRepository extends BaseRepository {
   }
 
   /// Every game of an event, with who played whom and how it ended only. The
-  /// rows carry nothing else and must not replace a loaded game. Without the
-  /// rounds of [except].
+  /// rows carry nothing else and must not replace a loaded game. With [rounds]
+  /// only the games of those.
   Future<List<Games>> getEventResults(
     String tourId, {
-    Set<String> except = const {},
+    Set<String>? rounds,
   }) => _getTourGames(
     tourId,
-    exceptRounds: except,
+    rounds: rounds,
     columns:
         'id,round_id,round_slug,tour_id,tour_slug,status,last_move,players',
   );
@@ -1349,7 +1349,7 @@ class GameRepository extends BaseRepository {
   Future<List<Games>> _getTourGames(
     String tourId, {
     required String columns,
-    Set<String> exceptRounds = const {},
+    Set<String>? rounds,
     int? limit,
     int offset = 0,
   }) async {
@@ -1371,8 +1371,10 @@ class GameRepository extends BaseRepository {
             .from('games')
             .select(columns)
             .eq('tour_id', tourId);
-        if (exceptRounds.isNotEmpty) {
-          query = query.not('round_id', 'in', exceptRounds.toList());
+        if (rounds != null) {
+          // Never "the event without these": the database can walk its whole
+          // games table for that.
+          query = query.inFilter('round_id', rounds.toList());
         }
         final response = await query
             .order('id', ascending: true)
@@ -1745,7 +1747,9 @@ class GameRepository extends BaseRepository {
           .from('games')
           .select('pgn')
           .eq('id', gameId)
-          .single();
+          .single()
+          // Readers wait for it under a spinner, and the archive is next.
+          .timeout(const Duration(seconds: 15));
 
       return response['pgn'] as String?;
     });

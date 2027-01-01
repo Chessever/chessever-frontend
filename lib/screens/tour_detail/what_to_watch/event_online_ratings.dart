@@ -126,10 +126,16 @@ class _EventResults {
         return;
       }
     }
-    final (games, rounds) = await (
-      _games.getEventResults(_tourId, except: _over),
-      _rounds.getRoundsByTourId(_tourId),
-    ).wait;
+    final rounds = await _rounds.getRoundsByTourId(_tourId);
+    final games = await _games.getEventResults(
+      _tourId,
+      rounds: _over.isEmpty
+          ? null
+          : {
+              for (final round in rounds) round.id,
+              for (final game in _read.values) game.roundId,
+            }.difference(_over),
+    );
     final starts = {for (final round in rounds) round.id: round.startsAt};
     _read.removeWhere((_, game) => !_over.contains(game.roundId));
     for (final game in games) {
