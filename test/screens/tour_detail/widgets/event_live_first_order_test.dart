@@ -82,12 +82,30 @@ class _EventResults extends Fake implements GameRepository, RoundRepository {
   _EventResults(this.games);
 
   final List<Games> games;
-  int reads = 0;
+  int asked = 0;
+
+  /// The games each read brought.
+  final read = <List<String>>[];
 
   @override
-  Future<List<Games>> getEventResults(String tourId) async {
-    reads++;
-    return [...games];
+  Future<bool> hasOnlineRatings(String tourId) async {
+    asked++;
+    return games.any(
+      (game) => game.players!.any((player) => player.onlineRating != null),
+    );
+  }
+
+  @override
+  Future<List<Games>> getEventResults(
+    String tourId, {
+    Set<String> except = const {},
+  }) async {
+    final rows = [
+      for (final game in games)
+        if (!except.contains(game.roundId)) game,
+    ];
+    read.add([for (final game in rows) game.id]);
+    return rows;
   }
 
   @override
@@ -637,7 +655,55 @@ void main() {
       );
       expect(second.runOf(me)!.change, greaterThan(0));
       await round(2);
-      expect(results.reads, 2, reason: 'once for each round');
+      results.games
+        ..[1] = _onlineGame(2, theirs: 3000, result: '0-1')
+        ..add(_onlineGame(3, theirs: 3100));
+      final third = (await round(3))!;
+      results.games
+        ..[2] = _onlineGame(3, theirs: 3100, result: '1-0')
+        ..add(_onlineGame(4));
+      final fourth = (await round(4))!;
+      // As if every game was read each time.
+      final whole = onlineRatingsOf([
+        for (final (i, game) in results.games.indexed)
+          watchGameOf(
+            game,
+            roundStart: DateTime.utc(2026, 12, 31, 20, (i + 1) * 7),
+          )!,
+      ])!;
+      expect(
+        third.ratingIn('chess.com:3', me),
+        whole.ratingIn('chess.com:3', me),
+      );
+      expect(
+        fourth.ratingIn('chess.com:4', me),
+        whole.ratingIn('chess.com:4', me),
+      );
+      expect(results.read, [
+        ['chess.com:1'],
+        ['chess.com:1', 'chess.com:2'],
+        ['chess.com:2', 'chess.com:3'],
+        ['chess.com:3', 'chess.com:4'],
+      ], reason: 'the new round and the one before it, once each');
+    });
+
+    test('an event without chess.com ratings is not read for a card', () async {
+      final results = _EventResults([
+        for (var n = 1; n <= 3; n++) _onlineGame(n, result: '1-0'),
+      ]);
+      final container = ProviderContainer(
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(results),
+          roundRepositoryProvider.overrideWithValue(results),
+        ],
+      );
+      addTearDown(container.dispose);
+      for (var n = 1; n <= 3; n++) {
+        final round = (tourId: 'tour-1', roundId: 'round-$n');
+        final shown = eventRoundRatingsProvider(round);
+        expect(await container.read(shown.future), isNull);
+      }
+      expect((results.asked, results.read.length), (1, 0));
     });
 
     test('on fire is what adding up every performance gives', () {

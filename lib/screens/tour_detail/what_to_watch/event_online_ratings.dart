@@ -82,46 +82,110 @@ String onlineRatingKey(PlayerCard player) =>
 /// chess.com sends its ratings since this day: an older event has none.
 final DateTime _firstOnlineRatings = DateTime.utc(2026, 12, 31);
 
-/// Every game of a chess.com event with its players and result, read once for
-/// what shows a few of its games.
-final _eventResultsReadProvider = FutureProvider.autoDispose
-    .family<List<WatchGame>, String>((ref, tourId) async {
-      final kept = ref.keepAlive();
-      final over = Timer(const Duration(minutes: 5), kept.close);
-      ref.onDispose(over.cancel);
-      try {
-        final (games, rounds) = await (
-          ref.read(gameRepositoryProvider).getEventResults(tourId),
-          ref.read(roundRepositoryProvider).getRoundsByTourId(tourId),
-        ).wait;
-        final starts = {for (final round in rounds) round.id: round.startsAt};
-        return [
-          for (final game in games)
-            ?watchGameOf(game, roundStart: starts[game.roundId]),
-        ];
-      } catch (_) {
-        kept.close();
-        rethrow;
+/// What the cards of a chess.com event away from its page have read of it.
+///
+/// A rating is carried from game to game, so it takes the whole event so far.
+/// That is read once, after that only the rounds that were not over, and
+/// nothing of an event without chess.com ratings.
+class _EventResults {
+  _EventResults(this._games, this._rounds, this._tourId);
+
+  final GameRepository _games;
+  final RoundRepository _rounds;
+  final String _tourId;
+
+  final _read = <String, WatchGame>{};
+
+  /// The rounds whose games change no more.
+  final _over = <String>{};
+
+  /// When the event was last found to have no ratings. A list may show many of
+  /// its rounds at once; a new round is minutes away.
+  DateTime? _hadNone;
+  Future<void> _tail = Future<void>.value();
+
+  /// The ratings of the event, read far enough for [roundId].
+  Future<EventOnlineRatings?> ratingsFor(String roundId) {
+    // One after the other: the next may need nothing more.
+    final ratings = _tail.then((_) async {
+      if (!_read.values.any((game) => game.roundId == roundId)) await _more();
+      return onlineRatingsOf(_read.values);
+    });
+    _tail = ratings.then((_) {}, onError: (_) {});
+    return ratings;
+  }
+
+  Future<void> _more() async {
+    if (_read.isEmpty) {
+      if (_hadNone case final at?
+          when DateTime.now().difference(at) < const Duration(minutes: 2)) {
+        return;
       }
+      if (!await _games.hasOnlineRatings(_tourId)) {
+        _hadNone = DateTime.now();
+        return;
+      }
+    }
+    final (games, rounds) = await (
+      _games.getEventResults(_tourId, except: _over),
+      _rounds.getRoundsByTourId(_tourId),
+    ).wait;
+    final starts = {for (final round in rounds) round.id: round.startsAt};
+    _read.removeWhere((_, game) => !_over.contains(game.roundId));
+    for (final game in games) {
+      if (watchGameOf(game, roundStart: starts[game.roundId])
+          case final read?) {
+        _read[read.id] = read;
+      }
+    }
+    // A round is over when every game is and a later one has come.
+    final open = {
+      for (final game in _read.values)
+        if (game.whitePoints == null) game.roundId,
+    };
+    final begun = {for (final game in _read.values) game.roundId};
+    for (final id in begun.difference(open)) {
+      final start = starts[id];
+      if (start != null &&
+          begun.any((later) => starts[later]?.isAfter(start) ?? false)) {
+        _over.add(id);
+      }
+    }
+  }
+}
+
+/// Kept for a while after the last card, so that scrolling or a look at
+/// another tab does not read the event again.
+final _eventResultsProvider = Provider.autoDispose
+    .family<_EventResults, String>((ref, tourId) {
+      final kept = ref.keepAlive();
+      Timer? unused;
+      ref
+        ..onCancel(
+          () => unused = Timer(const Duration(minutes: 30), kept.close),
+        )
+        ..onResume(() => unused?.cancel())
+        ..onDispose(() => unused?.cancel());
+      return _EventResults(
+        ref.read(gameRepositoryProvider),
+        ref.read(roundRepositoryProvider),
+        tourId,
+      );
     });
 
 /// The chess.com ratings of a chess.com event for the games of one round shown
 /// away from the event's page: on Home, among the Countrymen, on a board opened
-/// from there. A game has the rating a player came into it with, so the event
-/// is read again only for a round that began after the last read.
+/// from there. A game has the rating a player came into it with, so more is
+/// read only for a round that began after the last read ([_EventResults]).
 final eventRoundRatingsProvider = FutureProvider.autoDispose
     .family<EventOnlineRatings?, ({String tourId, String roundId})>((
       ref,
       key,
     ) async {
-      final read = _eventResultsReadProvider(key.tourId);
       try {
-        final games = await ref.read(read.future);
-        return onlineRatingsOf(
-          games.any((game) => game.roundId == key.roundId)
-              ? games
-              : await ref.refresh(read.future),
-        );
+        return await ref
+            .watch(_eventResultsProvider(key.tourId))
+            .ratingsFor(key.roundId);
       } catch (_) {
         // A phone loses its connection for a moment: ask again while shown.
         final retry = Timer(const Duration(seconds: 30), ref.invalidateSelf);
