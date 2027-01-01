@@ -130,7 +130,7 @@ class _MiniaturesScreenState extends ConsumerState<MiniaturesScreen>
   void _handleTabSelection(int index) {
     final current = ref.read(selectedMiniaturesModeProvider);
     final target = MiniaturesScreenMode.values[index];
-    if (target == current) {
+    if (target == current && !_pageController.headsElsewhere(index)) {
       // Re-tapping the active tab scrolls it back to the top.
       _scrollToTopBus.request();
       return;
@@ -260,17 +260,21 @@ class _MiniaturesScreenState extends ConsumerState<MiniaturesScreen>
                     bus: _scrollToTopBus,
                     child: ListenableBuilder(
                       listenable: _search,
-                      builder: (context, _) => PageView(
+                      builder: (context, _) => PagesAtRest(
                         controller: _pageController,
-                        onPageChanged: _handlePageChanged,
-                        // Searching holds the tab: the search belongs to it.
-                        physics: _search.pagePhysics(),
-                        // Order must track MiniaturesScreenMode.
-                        children: const [
-                          MiniaturesAboutTab(),
-                          MiniaturesGamesTab(),
-                          MiniaturesPlayersTab(),
-                        ],
+                        onRest: _handlePageChanged,
+                        child: PageView(
+                          controller: _pageController,
+                          onPageChanged: _handlePageChanged,
+                          // Searching holds the tab: the search belongs to it.
+                          physics: _search.pagePhysics(),
+                          // Order must track MiniaturesScreenMode.
+                          children: const [
+                            MiniaturesAboutTab(),
+                            MiniaturesGamesTab(),
+                            MiniaturesPlayersTab(),
+                          ],
+                        ),
                       ),
                     ),
                   ),

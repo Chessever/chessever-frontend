@@ -518,6 +518,15 @@ class _EventViewShellState extends State<EventViewShell>
     );
   }
 
+  void _pageChanged(int index) {
+    if (index == _selected) return;
+    _logTab(index, 'swipe');
+    FocusScope.of(context).unfocus();
+    widget.onTabChanged?.call(index);
+    _chrome.show();
+    setState(() => _selected = index);
+  }
+
   void _select(int index) {
     if (index < 0 || index >= widget.tabs.length) return;
     FocusScope.of(context).unfocus();
@@ -751,31 +760,28 @@ class _EventViewShellState extends State<EventViewShell>
 
   /// The tabs' pages. A search narrows the page it opened on in place, so
   /// it reads as the same list: nothing ever stands in for the pages.
-  Widget _pageStack(BuildContext context) => PageView.builder(
+  Widget _pageStack(BuildContext context) => PagesAtRest(
     controller: _pages,
-    // Searching holds the tab: the search belongs to it.
-    physics: widget.embedded
-        ? const NeverScrollableScrollPhysics()
-        : _searchable
-        ? _search.pagePhysics()
-        : null,
-    itemCount: widget.tabs.length,
-    onPageChanged: (index) {
-      if (index == _selected) return;
-      _logTab(index, 'swipe');
-      FocusScope.of(context).unfocus();
-      widget.onTabChanged?.call(index);
-      _chrome.show();
-      setState(() => _selected = index);
-    },
-    itemBuilder: (context, index) => PrimaryScrollController(
-      controller: _scrolls.putIfAbsent(index, ScrollController.new),
-      child: _EventViewPageScope(
-        // Its list ends clear of the button ([EventViewSearchButtonGap]).
-        underSearchButton: _searchable && _searchesTab(index),
-        underButtonAbove: widget.search?.buttonAbove != null,
-        child: Builder(
-          builder: (context) => widget.pageBuilder(context, index),
+    onRest: _pageChanged,
+    child: PageView.builder(
+      controller: _pages,
+      // Searching holds the tab: the search belongs to it.
+      physics: widget.embedded
+          ? const NeverScrollableScrollPhysics()
+          : _searchable
+          ? _search.pagePhysics()
+          : null,
+      itemCount: widget.tabs.length,
+      onPageChanged: _pageChanged,
+      itemBuilder: (context, index) => PrimaryScrollController(
+        controller: _scrolls.putIfAbsent(index, ScrollController.new),
+        child: _EventViewPageScope(
+          // Its list ends clear of the button ([EventViewSearchButtonGap]).
+          underSearchButton: _searchable && _searchesTab(index),
+          underButtonAbove: widget.search?.buttonAbove != null,
+          child: Builder(
+            builder: (context) => widget.pageBuilder(context, index),
+          ),
         ),
       ),
     ),

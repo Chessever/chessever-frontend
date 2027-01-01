@@ -435,8 +435,18 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
     Telemetry.screenTab(context, 'prep_$tab', method: method);
   }
 
+  void _pageChanged(int index) {
+    if (index == _tab) return;
+    _logTab(index, 'swipe');
+    _chrome.show();
+    setState(() {
+      _tab = index;
+      if (index == 1) _cue = false;
+    });
+  }
+
   Future<void> _select(int index) async {
-    if (index == _tab) {
+    if (index == _tab && !_pages.headsElsewhere(index)) {
       // Games tapped again takes its list back to the top: with the search
       // in the header the list keeps no up arrow of its own.
       if (index == 1) _gamesController.scrollToTop();
@@ -447,7 +457,7 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
       // The tabs stay on the current one while access is asked for.
       setState(() {});
       if (!await ensurePrepAccess(context, feature: feature)) return;
-      if (!mounted || index == _tab) return;
+      if (!mounted) return;
     }
     setState(() {
       _tab = index;
@@ -983,36 +993,32 @@ class _PrepProfileScreenState extends ConsumerState<PrepProfileScreen>
                       children: [
                         ListenableBuilder(
                           listenable: _search,
-                          builder: (context, _) => PageView(
+                          builder: (context, _) => PagesAtRest(
                             controller: _pages,
-                            // Without access the tabs ask before Games or
-                            // Build Tree opens, so a swipe cannot slide one
-                            // in; searching holds Games, whose search it is.
-                            physics: _search.pagePhysics(
-                              unlocked
-                                  ? null
-                                  : const NeverScrollableScrollPhysics(),
-                            ),
-                            onPageChanged: (i) {
-                              if (i == _tab) return;
-                              _logTab(i, 'swipe');
-                              _chrome.show();
-                              setState(() {
-                                _tab = i;
-                                if (i == 1) _cue = false;
-                              });
-                            },
-                            children: [
-                              about,
-                              gamesPage,
-                              PrepTreesTab(
-                                profile: profile,
-                                // The sources the source tabs read.
-                                picked: prepNormalizePicked(profile, _picked),
-                                onSources: () =>
-                                    PrepSourcesScreen.open(context, profile.id),
+                            onRest: _pageChanged,
+                            child: PageView(
+                              controller: _pages,
+                              // Without access the tabs ask before Games or
+                              // Build Tree opens, so a swipe cannot slide one
+                              // in; searching holds Games, whose search it is.
+                              physics: _search.pagePhysics(
+                                unlocked
+                                    ? null
+                                    : const NeverScrollableScrollPhysics(),
                               ),
-                            ],
+                              onPageChanged: _pageChanged,
+                              children: [
+                                about,
+                                gamesPage,
+                                PrepTreesTab(
+                                  profile: profile,
+                                  // The sources the source tabs read.
+                                  picked: prepNormalizePicked(profile, _picked),
+                                  onSources: () =>
+                                      PrepSourcesScreen.open(context, profile.id),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                         // Over the pages' top edge, so it takes no room of

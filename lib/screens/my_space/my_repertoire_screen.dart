@@ -583,6 +583,17 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     if (!saved && _sameAccount) _showMessage('Couldn’t save your filters.');
   }
 
+  void _pageChanged(int index) {
+    if (index == _selectedTab) return;
+    _landed = false;
+    setState(() {
+      _selectedTab = index;
+      if (index == _games) {
+        _unionOpened = true;
+      }
+    });
+  }
+
   /// Games is the whole repertoire. With an opening saved and no Premium it
   /// is a preview: its games and its further pages ask first
   /// ([RepertoireSmartEventGames.premiumGated]).
@@ -709,46 +720,41 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                   // or past its first games. A page off screen
                   // holds no live stream and does not refresh
                   // ([RepertoireSmartEventGames.active]).
-                  child: PageView(
+                  child: PagesAtRest(
                     controller: _pages,
-                    physics: hasEntries
-                        ? null
-                        : const NeverScrollableScrollPhysics(),
-                    onPageChanged: (index) {
-                      if (index == _selectedTab) return;
-                      _landed = false;
-                      setState(() {
-                        _selectedTab = index;
-                        if (index == _games) {
-                          _unionOpened = true;
-                        }
-                      });
-                    },
-                    children: [
-                      if (!hasEntries)
-                        const _EmptyRepertoire()
-                      else if (_unionOpened)
-                        _union(
-                          repertoire,
-                          positions,
-                          match: unionMatch,
-                          unread: unionUnread,
-                        )
-                      else
-                        const SizedBox.shrink(),
-                      if (!hasEntries)
-                        const _EmptyRepertoire()
-                      else
-                        _RepertoireList(
-                          repertoire: repertoire,
-                          subscribed: subscribed,
-                          onOpenOpening: _showOpening,
-                          onRemoveOpening: _removeOpening,
-                          positions: positions,
-                          onOpenPosition: _showPosition,
-                          onRemovePosition: _removePosition,
-                        ),
-                    ],
+                    onRest: _pageChanged,
+                    child: PageView(
+                      controller: _pages,
+                      physics: hasEntries
+                          ? null
+                          : const NeverScrollableScrollPhysics(),
+                      onPageChanged: _pageChanged,
+                      children: [
+                        if (!hasEntries)
+                          const _EmptyRepertoire()
+                        else if (_unionOpened)
+                          _union(
+                            repertoire,
+                            positions,
+                            match: unionMatch,
+                            unread: unionUnread,
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (!hasEntries)
+                          const _EmptyRepertoire()
+                        else
+                          _RepertoireList(
+                            repertoire: repertoire,
+                            subscribed: subscribed,
+                            onOpenOpening: _showOpening,
+                            onRemoveOpening: _removeOpening,
+                            positions: positions,
+                            onOpenPosition: _showPosition,
+                            onRemovePosition: _removePosition,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ],

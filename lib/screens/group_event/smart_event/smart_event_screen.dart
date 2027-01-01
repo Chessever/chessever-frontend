@@ -223,8 +223,15 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
     Telemetry.screenTab(context, 'smart_event_$tab', method: method);
   }
 
+  void _pageChanged(int i) {
+    if (_index == i) return;
+    _logTab(i, 'swipe');
+    _chrome.show();
+    setState(() => _index = i);
+  }
+
   void _select(int i) {
-    if (_index == i) {
+    if (_index == i && !_page.headsElsewhere(i)) {
       _scrollToTopBus.request();
       return;
     }
@@ -541,21 +548,21 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
                               controller: _chrome,
                               child: ScrollToTopScope(
                                 bus: _scrollToTopBus,
-                                child: PageView(
+                                child: PagesAtRest(
                                   controller: _page,
-                                  // Searching holds the tab: the search belongs
-                                  // to it.
-                                  physics: _search.pagePhysics(),
-                                  onPageChanged: (i) {
-                                    if (_index != i) _logTab(i, 'swipe');
-                                    if (_index != i) _chrome.show();
-                                    setState(() => _index = i);
-                                  },
-                                  children: const [
-                                    _AboutTab(),
-                                    _GamesTab(),
-                                    _EventsTab(),
-                                  ],
+                                  onRest: _pageChanged,
+                                  child: PageView(
+                                    controller: _page,
+                                    // Searching holds the tab: the search belongs
+                                    // to it.
+                                    physics: _search.pagePhysics(),
+                                    onPageChanged: _pageChanged,
+                                    children: const [
+                                      _AboutTab(),
+                                      _GamesTab(),
+                                      _EventsTab(),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),

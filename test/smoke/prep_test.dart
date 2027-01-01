@@ -455,6 +455,60 @@ void main() {
   // --------------------------------------------------------- profile screen
 
   group('Prep profile', () {
+    testWidgets('a tab tapped while its page flies past opens', (tester) async {
+      await pump(
+        tester,
+        duoWindowCases.first,
+        1,
+        Consumer(
+          builder: (context, ref, _) {
+            final profiles = ref.watch(
+              prepProfilesOfKindProvider(PrepKind.opponent),
+            );
+            return profiles == null || profiles.isEmpty
+                ? const SizedBox.shrink()
+                // The other tests here show every page without motion.
+                : MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(disableAnimations: false),
+                    child: PrepProfileScreen(profileId: profiles.first.id),
+                  );
+          },
+        ),
+        seed: (p) => seedOpponent(p, two: true),
+      );
+      final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+      await tester.tap(find.text('Build Tree').first);
+      await tester.pump();
+      while (pages.page! < 0.6) {
+        await tester.pump(const Duration(milliseconds: 8));
+      }
+      await tester.pump(const Duration(milliseconds: 8));
+      expect(pages.page, lessThan(1.5));
+      await tester.tap(find.text('Games').first);
+      await tester.pumpAndSettle();
+      expect(pages.page, 1);
+      // And in place, a second tap stays there.
+      await tester.tap(find.text('Games').first);
+      await tester.pumpAndSettle();
+      expect(pages.page, 1);
+
+      // A finger that takes the page back before it got anywhere leaves the
+      // tab free for another tap.
+      await tester.tap(find.text('About').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Build Tree').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 32));
+      await tester.dragFrom(const Offset(100, 500), const Offset(150, 0));
+      await tester.pumpAndSettle();
+      expect(pages.page, 0);
+      await tester.tap(find.text('Build Tree').first);
+      await tester.pumpAndSettle();
+      expect(pages.page, 2);
+    });
+
     for (final window in duoWindowCases) {
       for (final scale in scales) {
         testWidgets('header, Attach source and About, Games, Build Tree fit '

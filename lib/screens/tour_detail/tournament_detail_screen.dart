@@ -789,108 +789,112 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     required bool isTeam,
     required bool combinedSelected,
   }) {
-    return PageView.builder(
+    return PagesAtRest(
       controller: pageController,
-      physics: _search.pagePhysics(
-        effectiveMode == TournamentDetailScreenMode.bracket
-            ? const NeverScrollableScrollPhysics()
-            : null,
-      ),
-      itemCount: visibleModes.length,
-      onPageChanged: (index) => _handlePageChanged(index, visibleModes),
-      itemBuilder: (context, index) {
-        if (index >= visibleModes.length) {
-          return const SizedBox.shrink();
-        }
-        switch (visibleModes[index]) {
-          case TournamentDetailScreenMode.about:
-            return TickerMode(
-              enabled: effectiveMode == TournamentDetailScreenMode.about,
-              child: AboutTourScreen(
-                onOpenTab: (mode) {
-                  final index = visibleModes.indexOf(mode);
-                  if (index >= 0) _handleTabSelection(index, visibleModes);
-                },
-              ),
-            );
-          case TournamentDetailScreenMode.games:
-            // PageView keeps this tab mounted. Release card hydration, clocks
-            // and live listeners while another tab is selected, preserving
-            // its scroll/expansion state for the return.
-            return TickerMode(
-              enabled: effectiveMode == TournamentDetailScreenMode.games,
-              // Its own top: Live first takes the Games list there alone.
-              child: ScrollToTopScope(
-                bus: _gamesTopBus,
-                // Combined swaps the list, not the tab: every category's
-                // rounds in one place.
-                child: GamesTabWithStream(
-                  list: combinedSelected
-                      ? const CombinedGamesScreen()
-                      : const GamesTourScreen(),
+      onRest: (index) => _handlePageChanged(index, visibleModes),
+      child: PageView.builder(
+        controller: pageController,
+        physics: _search.pagePhysics(
+          effectiveMode == TournamentDetailScreenMode.bracket
+              ? const NeverScrollableScrollPhysics()
+              : null,
+        ),
+        itemCount: visibleModes.length,
+        onPageChanged: (index) => _handlePageChanged(index, visibleModes),
+        itemBuilder: (context, index) {
+          if (index >= visibleModes.length) {
+            return const SizedBox.shrink();
+          }
+          switch (visibleModes[index]) {
+            case TournamentDetailScreenMode.about:
+              return TickerMode(
+                enabled: effectiveMode == TournamentDetailScreenMode.about,
+                child: AboutTourScreen(
+                  onOpenTab: (mode) {
+                    final index = visibleModes.indexOf(mode);
+                    if (index >= 0) _handleTabSelection(index, visibleModes);
+                  },
                 ),
-              ),
-            );
-          case TournamentDetailScreenMode.bracket:
-            return TickerMode(
-              enabled: effectiveMode == TournamentDetailScreenMode.bracket,
-              child: const KnockoutBracketScreen(),
-            );
-          case TournamentDetailScreenMode.standings:
-            // Combined swaps the table, not the tab: every category's own
-            // standings in one list, team tables for team categories.
-            return TickerMode(
-              enabled: effectiveMode == TournamentDetailScreenMode.standings,
-              child: combinedSelected
-                  ? ScreenshotShareNudge(
-                      enabled:
-                          effectiveMode == TournamentDetailScreenMode.standings,
-                      onShare: () =>
-                          shareTournamentStandings(
-                            context,
-                            scopedRef,
-                            screenshot: true,
-                          ),
-                      child: const CombinedStandingsScreen(),
-                    )
-                  : isTeam
-                  // Team events: team table (no standings-image share nudge;
-                  // the individual standings the nudge shares now live on the
-                  // Players tab).
-                  ? const TeamStandingsScreen()
-                  : ScreenshotShareNudge(
-                      enabled:
-                          effectiveMode == TournamentDetailScreenMode.standings,
-                      onShare: () =>
-                          shareTournamentStandings(
-                            context,
-                            scopedRef,
-                            screenshot: true,
-                          ),
-                      child: PlayerTourScreen(),
-                    ),
-            );
-          case TournamentDetailScreenMode.players:
-            // Individual standings for team events; the share nudge follows
-            // them here.
-            return TickerMode(
-              enabled: effectiveMode == TournamentDetailScreenMode.players,
-              child: ScreenshotShareNudge(
-                enabled: effectiveMode == TournamentDetailScreenMode.players,
-                onShare: () => shareTournamentStandings(
-                  context,
-                  scopedRef,
-                  screenshot: true,
+              );
+            case TournamentDetailScreenMode.games:
+              // PageView keeps this tab mounted. Release card hydration, clocks
+              // and live listeners while another tab is selected, preserving
+              // its scroll/expansion state for the return.
+              return TickerMode(
+                enabled: effectiveMode == TournamentDetailScreenMode.games,
+                // Its own top: Live first takes the Games list there alone.
+                child: ScrollToTopScope(
+                  bus: _gamesTopBus,
+                  // Combined swaps the list, not the tab: every category's
+                  // rounds in one place.
+                  child: GamesTabWithStream(
+                    list: combinedSelected
+                        ? const CombinedGamesScreen()
+                        : const GamesTourScreen(),
+                  ),
                 ),
+              );
+            case TournamentDetailScreenMode.bracket:
+              return TickerMode(
+                enabled: effectiveMode == TournamentDetailScreenMode.bracket,
+                child: const KnockoutBracketScreen(),
+              );
+            case TournamentDetailScreenMode.standings:
+              // Combined swaps the table, not the tab: every category's own
+              // standings in one list, team tables for team categories.
+              return TickerMode(
+                enabled: effectiveMode == TournamentDetailScreenMode.standings,
                 child: combinedSelected
-                    ? const CombinedStandingsScreen(
-                        view: CombinedStandingsView.players,
+                    ? ScreenshotShareNudge(
+                        enabled:
+                            effectiveMode == TournamentDetailScreenMode.standings,
+                        onShare: () =>
+                            shareTournamentStandings(
+                              context,
+                              scopedRef,
+                              screenshot: true,
+                            ),
+                        child: const CombinedStandingsScreen(),
                       )
-                    : PlayerTourScreen(),
-              ),
-            );
-        }
-      },
+                    : isTeam
+                    // Team events: team table (no standings-image share nudge;
+                    // the individual standings the nudge shares now live on the
+                    // Players tab).
+                    ? const TeamStandingsScreen()
+                    : ScreenshotShareNudge(
+                        enabled:
+                            effectiveMode == TournamentDetailScreenMode.standings,
+                        onShare: () =>
+                            shareTournamentStandings(
+                              context,
+                              scopedRef,
+                              screenshot: true,
+                            ),
+                        child: PlayerTourScreen(),
+                      ),
+              );
+            case TournamentDetailScreenMode.players:
+              // Individual standings for team events; the share nudge follows
+              // them here.
+              return TickerMode(
+                enabled: effectiveMode == TournamentDetailScreenMode.players,
+                child: ScreenshotShareNudge(
+                  enabled: effectiveMode == TournamentDetailScreenMode.players,
+                  onShare: () => shareTournamentStandings(
+                    context,
+                    scopedRef,
+                    screenshot: true,
+                  ),
+                  child: combinedSelected
+                      ? const CombinedStandingsScreen(
+                          view: CombinedStandingsView.players,
+                        )
+                      : PlayerTourScreen(),
+                ),
+              );
+          }
+        },
+      ),
     );
   }
 
@@ -977,7 +981,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     try {
       final selectedMode = tournamentDetailModeForPage(visibleModes, index);
       final currentMode = ref.read(selectedTourModeProvider);
-      if (selectedMode == currentMode) {
+      if (selectedMode == currentMode && !pageController.headsElsewhere(index)) {
         _scrollToTopBus.request();
         _gamesTopBus.request();
         return;

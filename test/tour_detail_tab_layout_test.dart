@@ -8,26 +8,34 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('a page turned by its tab', () {
-    Future<PageController> turning(WidgetTester tester) async {
+    Future<PageController> turning(
+      WidgetTester tester, {
+      ValueNotifier<ScrollPhysics?>? physics,
+    }) async {
       final pages = PageController();
       addTearDown(pages.dispose);
       late BuildContext context;
+      Widget view(ScrollPhysics? physics) => PageView(
+        controller: pages,
+        physics: physics,
+        children: [
+          for (var page = 0; page < 3; page++)
+            Builder(
+              builder: (here) {
+                context = here;
+                return ListView(children: const [SizedBox(height: 3000)]);
+              },
+            ),
+        ],
+      );
       await tester.pumpWidget(
         MaterialApp(
-          home: PageView(
-            controller: pages,
-            children: [
-              for (var page = 0; page < 3; page++)
-                Builder(
-                  builder: (here) {
-                    context = here;
-                    return ListView(
-                      children: const [SizedBox(height: 3000)],
-                    );
-                  },
+          home: physics == null
+              ? view(null)
+              : ValueListenableBuilder(
+                  valueListenable: physics,
+                  builder: (_, physics, _) => view(physics),
                 ),
-            ],
-          ),
         ),
       );
       pages.springTo(2, context: context);
@@ -49,6 +57,26 @@ void main() {
     ) async {
       final pages = await turning(tester);
       await tester.dragFrom(const Offset(400, 300), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(pages.page, 2);
+    });
+
+    testWidgets('gets there when the pages may no longer be swiped', (
+      tester,
+    ) async {
+      // The event page does this as its Bracket comes into view: the page view
+      // starts over with another position, and the flight goes on in it.
+      final physics = ValueNotifier<ScrollPhysics?>(null);
+      addTearDown(physics.dispose);
+      final pages = await turning(tester, physics: physics);
+      final before = pages.position;
+      physics.value = const NeverScrollableScrollPhysics();
+      await tester.pump();
+      expect(pages.position, isNot(before));
+      expect(pages.headsElsewhere(1), isTrue);
+      physics.value = null;
+      await tester.pump();
+      await tester.dragFrom(const Offset(400, 300), const Offset(-5, 2));
       await tester.pumpAndSettle();
       expect(pages.page, 2);
     });

@@ -532,7 +532,7 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
     HapticFeedbackService.buttonPress();
     final nextTab = _availableTabs[index];
     final currentTab = _currentTab;
-    if (nextTab == currentTab) {
+    if (nextTab == currentTab && !_pageController.headsElsewhere(index)) {
       _scrollToTopBus.request();
       // A downloaded source's list keeps no up arrow of its own.
       if (nextTab == PlayerProfileTab.games) _prepGamesController.scrollToTop();
@@ -1931,91 +1931,24 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
 
     return ScrollToTopScope(
       bus: _scrollToTopBus,
-      child: PageView.builder(
-        // The tabs stay in reach while searching (as over the 38.17 search
-        // row), so the swipe does too: the field follows the tab, the words
-        // stay with the list ([_searchFollowTab]).
+      child: PagesAtRest(
         controller: _pageController,
-        physics: _accountOnly && !ref.watch(premiumAccessProvider)
-            ? const NeverScrollableScrollPhysics()
-            : null,
-        itemCount: _availableTabs.length,
-        onPageChanged: _handlePageChanged,
-        itemBuilder: (context, index) {
-          final tab = _availableTabs[index];
-          final Widget page;
-          switch (tab) {
-            case PlayerProfileTab.about:
-              page = PlayerAboutTab(
-                fideId: widget.fideId,
-                playerName: widget.playerName,
-                title: effectiveTitle,
-                federation: effectiveFederation,
-                fallbackRating: widget.rating,
-                dataSource: _source,
-                gamebasePlayerId: _currentGamebasePlayerId,
-                memorialSourceIdentity: widget.memorialSourceIdentity,
-                accountOnly: _accountOnly,
-                hasBiography: _biography != null,
-                biographyResolved: _biographyResolved,
-                onOpenGames: pool == null && !_accountOnly ? _openGames : null,
-                sourceAnalysis: prepBody(pool, games: false),
-                downloadedDatabaseDetails: pool == null
-                    ? prepBody(databasePool, games: false, databaseOnly: true)
-                    : null,
-                sourcePicker: sourcePicker,
-                topActionRow: aboutActionRow,
-                onlineAccount:
-                    pool?.account ??
-                    (pool?.profile?.kind == PrepKind.mine
-                        ? pool?.profile?.accounts
-                              .where((a) => a.source.online)
-                              .firstOrNull
-                        : null),
-                combinedSources: pool?.combined == true,
-              );
-            case PlayerProfileTab.games:
-              if (_accountOnly && pool == null) {
-                page = const SizedBox.shrink();
-              } else {
-                final prepGames = prepBody(pool, games: true);
-                if (prepGames != null) {
-                  if (gamesPinnedSourceBar == null && gamesActionRow == null) {
-                    page = prepGames;
-                  } else {
-                    page = Column(
-                      children: [
-                        if (gamesActionRow != null) gamesActionRow,
-                        if (gamesPinnedSourceBar != null) gamesPinnedSourceBar,
-                        Expanded(child: prepGames),
-                      ],
-                    );
-                  }
-                } else {
-                  page = PlayerGamesTab(
-                    fideId: widget.fideId,
-                    playerName: widget.playerName,
-                    dataSource: _source,
-                    gamebasePlayerId: _currentGamebasePlayerId,
-                    memorialSourceIdentity: widget.memorialSourceIdentity,
-                    isActiveTab: selectedTab == PlayerProfileTab.games,
-                    pinnedBar: gamesPinnedSourceBar,
-                    actionButtons: gamesActionRow,
-                  );
-                }
-              }
-            case PlayerProfileTab.events:
-              page = PlayerEventsTab(
-                pool: pool,
-                sourcePicker: sourcePicker,
-                fideId: widget.fideId,
-                playerName: widget.playerName,
-                dataSource: _source,
-                gamebasePlayerId: _currentGamebasePlayerId,
-                memorialSourceIdentity: widget.memorialSourceIdentity,
-              );
-            case PlayerProfileTab.biography:
-              if (_isMemorial) {
+        onRest: _handlePageChanged,
+        child: PageView.builder(
+          // The tabs stay in reach while searching (as over the 38.17 search
+          // row), so the swipe does too: the field follows the tab, the words
+          // stay with the list ([_searchFollowTab]).
+          controller: _pageController,
+          physics: _accountOnly && !ref.watch(premiumAccessProvider)
+              ? const NeverScrollableScrollPhysics()
+              : null,
+          itemCount: _availableTabs.length,
+          onPageChanged: _handlePageChanged,
+          itemBuilder: (context, index) {
+            final tab = _availableTabs[index];
+            final Widget page;
+            switch (tab) {
+              case PlayerProfileTab.about:
                 page = PlayerAboutTab(
                   fideId: widget.fideId,
                   playerName: widget.playerName,
@@ -2025,22 +1958,93 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
                   dataSource: _source,
                   gamebasePlayerId: _currentGamebasePlayerId,
                   memorialSourceIdentity: widget.memorialSourceIdentity,
-                  onOpenGames: _openGames,
-                  memorialStory: true,
+                  accountOnly: _accountOnly,
+                  hasBiography: _biography != null,
+                  biographyResolved: _biographyResolved,
+                  onOpenGames: pool == null && !_accountOnly ? _openGames : null,
+                  sourceAnalysis: prepBody(pool, games: false),
+                  downloadedDatabaseDetails: pool == null
+                      ? prepBody(databasePool, games: false, databaseOnly: true)
+                      : null,
+                  sourcePicker: sourcePicker,
+                  topActionRow: aboutActionRow,
+                  onlineAccount:
+                      pool?.account ??
+                      (pool?.profile?.kind == PrepKind.mine
+                          ? pool?.profile?.accounts
+                                .where((a) => a.source.online)
+                                .firstOrNull
+                          : null),
+                  combinedSources: pool?.combined == true,
                 );
-              } else {
-                final biography = _biography;
-                page = biography == null
-                    ? const SizedBox.shrink()
-                    : PlayerBiographyTab(
-                        biography: biography,
-                        title: effectiveTitle,
-                        fideId: sourceFideId,
+              case PlayerProfileTab.games:
+                if (_accountOnly && pool == null) {
+                  page = const SizedBox.shrink();
+                } else {
+                  final prepGames = prepBody(pool, games: true);
+                  if (prepGames != null) {
+                    if (gamesPinnedSourceBar == null && gamesActionRow == null) {
+                      page = prepGames;
+                    } else {
+                      page = Column(
+                        children: [
+                          if (gamesActionRow != null) gamesActionRow,
+                          if (gamesPinnedSourceBar != null) gamesPinnedSourceBar,
+                          Expanded(child: prepGames),
+                        ],
                       );
-              }
-          }
-          return TickerMode(enabled: tab == selectedTab, child: page);
-        },
+                    }
+                  } else {
+                    page = PlayerGamesTab(
+                      fideId: widget.fideId,
+                      playerName: widget.playerName,
+                      dataSource: _source,
+                      gamebasePlayerId: _currentGamebasePlayerId,
+                      memorialSourceIdentity: widget.memorialSourceIdentity,
+                      isActiveTab: selectedTab == PlayerProfileTab.games,
+                      pinnedBar: gamesPinnedSourceBar,
+                      actionButtons: gamesActionRow,
+                    );
+                  }
+                }
+              case PlayerProfileTab.events:
+                page = PlayerEventsTab(
+                  pool: pool,
+                  sourcePicker: sourcePicker,
+                  fideId: widget.fideId,
+                  playerName: widget.playerName,
+                  dataSource: _source,
+                  gamebasePlayerId: _currentGamebasePlayerId,
+                  memorialSourceIdentity: widget.memorialSourceIdentity,
+                );
+              case PlayerProfileTab.biography:
+                if (_isMemorial) {
+                  page = PlayerAboutTab(
+                    fideId: widget.fideId,
+                    playerName: widget.playerName,
+                    title: effectiveTitle,
+                    federation: effectiveFederation,
+                    fallbackRating: widget.rating,
+                    dataSource: _source,
+                    gamebasePlayerId: _currentGamebasePlayerId,
+                    memorialSourceIdentity: widget.memorialSourceIdentity,
+                    onOpenGames: _openGames,
+                    memorialStory: true,
+                  );
+                } else {
+                  final biography = _biography;
+                  page = biography == null
+                      ? const SizedBox.shrink()
+                      : PlayerBiographyTab(
+                          biography: biography,
+                          title: effectiveTitle,
+                          fideId: sourceFideId,
+                        );
+                }
+            }
+            return TickerMode(enabled: tab == selectedTab, child: page);
+          },
+        ),
       ),
     );
   }
