@@ -570,7 +570,10 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
                         return _BulkFolderSelectionTile(
                           folder: folder,
                           selected: _selectedFolderIds.contains(folder.id),
-                          onTap: () => _toggleFolder(folder),
+                          // A folder holds databases, not games.
+                          onTap: folder.isDatabase
+                              ? () => _toggleFolder(folder)
+                              : null,
                         );
                       },
                     );
@@ -745,7 +748,7 @@ class _BulkFolderSelectionTile extends StatelessWidget {
 
   final LibraryFolder folder;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -797,16 +800,17 @@ class _BulkFolderSelectionTile extends StatelessWidget {
                 ),
               ),
             ),
-            Icon(
-              selected
-                  ? Icons.check_circle_rounded
-                  : Icons.radio_button_unchecked_rounded,
-              color:
-                  selected
-                      ? context.colors.accentText
-                      : context.textInk(0.35),
-              size: 20.sp,
-            ),
+            if (onTap != null)
+              Icon(
+                selected
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                color:
+                    selected
+                        ? context.colors.accentText
+                        : context.textInk(0.35),
+                size: 20.sp,
+              ),
           ],
         ),
       ),

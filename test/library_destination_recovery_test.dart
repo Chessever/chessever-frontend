@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:chessever2/repository/api_utils/api_exceptions.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
-import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
@@ -517,6 +516,34 @@ void main() {
     expect(find.text(_database.name), findsOneWidget);
     expect(find.text('Couldn’t load your databases'), findsNothing);
     expect(find.text('Error loading folders'), findsNothing);
+  });
+
+  testWidgets('the bulk save picker offers databases, not the folder they are '
+      'in', (tester) async {
+    final folder = _database.copyWith(
+      id: 'folder-1',
+      name: 'My Folder',
+      nodeType: LibraryFolder.nodeTypeFolder,
+    );
+    await _openImportSheet(
+      tester,
+      repository: _LibraryRepository(),
+      bulk: true,
+      streamFactory: () => Stream.value([
+        folder,
+        _database.copyWith(parentId: folder.id),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    // A tick here left the Add button grey, without a word.
+    await tester.tap(find.text('My Folder'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+
+    await tester.tap(find.text(_database.name));
+    await tester.pumpAndSettle();
+    expect(find.text('Add (1)'), findsOneWidget);
   });
 
   testWidgets('live recovery wins over an older in-flight HTTP snapshot', (
