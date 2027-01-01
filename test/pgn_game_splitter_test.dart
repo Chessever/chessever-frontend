@@ -8,6 +8,15 @@ import 'package:flutter_test/flutter_test.dart';
 /// opened from a chat app it went straight to a board with its first game,
 /// and Import PGN listed "1 game".
 void main() {
+  test('games that are only moves do not run into one', () {
+    expect(
+      splitPgnGames('1. e4 e5 {Solid}\n2. Nf3 *\n\n1. d4 d5 1/2-1/2\n\n\n1.c4'),
+      ['1. e4 e5 {Solid}\n2. Nf3 *', '1. d4 d5 1/2-1/2', '1.c4'],
+    );
+    // One game over several paragraphs.
+    expect(splitPgnGames('1. e4 e5\n\n2. Nf3 Nc6\n\n*'), hasLength(1));
+  });
+
   // The shape of the file that showed it: a byte order mark, CRLF line
   // ends, set-up positions, and no Event tag anywhere.
   final eventless = [
