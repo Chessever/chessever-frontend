@@ -64,6 +64,21 @@ void setLiveGameCardsPausedWithNotifier(
 }) {
   if (reason.isEmpty) return;
 
+  // A list that closes while it still moves lets the cards go from its
+  // dispose, where no provider may change: right after the frame then.
+  if (SchedulerBinding.instance.schedulerPhase ==
+      SchedulerPhase.persistentCallbacks) {
+    Future<void>(() {
+      if (!notifier.mounted) return;
+      setLiveGameCardsPausedWithNotifier(
+        notifier,
+        reason: reason,
+        paused: paused,
+      );
+    });
+    return;
+  }
+
   final current = notifier.state;
   final hasReason = current.contains(reason);
   if (paused == hasReason) return;

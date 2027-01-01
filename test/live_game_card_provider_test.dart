@@ -1478,4 +1478,63 @@ void main() {
     }
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  testWidgets('live cards run again after a list that closes while it moves', (
+    tester,
+  ) async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    Future<void> show(Widget list) => tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: [
+              Consumer(
+                builder: (_, ref, _) =>
+                    Text('${ref.watch(liveGameCardsPausedProvider)}'),
+              ),
+              list,
+            ],
+          ),
+        ),
+      ),
+    );
+    final notifier = container.read(liveGameCardsPauseReasonsProvider.notifier);
+    await show(_MovingList(notifier));
+    setLiveGameCardsPausedWithNotifier(notifier, reason: 'list', paused: true);
+    await tester.pump();
+    expect(find.text('true'), findsOneWidget);
+
+    await show(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.text('false'), findsOneWidget);
+  });
+}
+
+class _MovingList extends StatefulWidget {
+  const _MovingList(this.notifier);
+
+  final StateController<Set<String>> notifier;
+
+  @override
+  State<_MovingList> createState() => _MovingListState();
+}
+
+class _MovingListState extends State<_MovingList> {
+  @override
+  void dispose() {
+    setLiveGameCardsPausedWithNotifier(
+      widget.notifier,
+      reason: 'list',
+      paused: false,
+    );
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }
