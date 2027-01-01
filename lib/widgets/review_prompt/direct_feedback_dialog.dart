@@ -93,31 +93,37 @@ class FeedbackPicturePermissionDeniedException implements Exception {
 Future<DirectFeedbackResult?> showDirectFeedbackDialog(
   BuildContext context, {
   FeedbackPicturePicker? pickPicture,
+  DirectFeedbackResult? unsent,
 }) {
   return showAlertModal<DirectFeedbackResult>(
     context: context,
     horizontalPadding: 16,
     verticalPadding: 24,
     barrierDismissible: true,
-    child: DirectFeedbackDialog(pickPicture: pickPicture),
+    child: DirectFeedbackDialog(pickPicture: pickPicture, unsent: unsent),
   );
 }
 
 class DirectFeedbackDialog extends StatefulWidget {
-  const DirectFeedbackDialog({super.key, this.pickPicture});
+  const DirectFeedbackDialog({super.key, this.pickPicture, this.unsent});
 
   final FeedbackPicturePicker? pickPicture;
+
+  /// What could not be sent last time: the form opens with it.
+  final DirectFeedbackResult? unsent;
 
   @override
   State<DirectFeedbackDialog> createState() => _DirectFeedbackDialogState();
 }
 
 class _DirectFeedbackDialogState extends State<DirectFeedbackDialog> {
-  final TextEditingController _feedbackController = TextEditingController();
-  FeedbackPicture? _picture;
+  late final _feedbackController = TextEditingController(
+    text: widget.unsent?.feedback,
+  );
+  late FeedbackPicture? _picture = widget.unsent?.picture;
   String? _pictureError;
   bool _photoPermissionDenied = false;
-  bool _canSend = false;
+  late bool _canSend = widget.unsent != null;
   bool _isPicking = false;
 
   @override

@@ -52,6 +52,9 @@ class ReviewPromptService {
 
   static bool _promptActive = false;
 
+  /// Feedback that could not be sent and whose it is, for their next try.
+  ({String? by, DirectFeedbackResult feedback})? _unsentFeedback;
+
   final InAppReview _inAppReview = InAppReview.instance;
 
   AppDatabase get _db => AppDatabase.instance;
@@ -70,7 +73,11 @@ class ReviewPromptService {
     // pressed, so never gate the relay on `context.mounted`: that guard
     // silently dropped every report on the floor.
     final messenger = ScaffoldMessenger.of(context);
-    final result = await showDirectFeedbackDialog(context);
+    final unsent = _unsentFeedback;
+    final result = await showDirectFeedbackDialog(
+      context,
+      unsent: unsent?.by == _readerId() ? unsent?.feedback : null,
+    );
     if (result == null) {
       debugPrint('[Feedback] direct feedback cancelled');
       return;
@@ -109,6 +116,7 @@ class ReviewPromptService {
       pictureBytes: result.picture?.bytes,
       pictureFileName: result.picture?.fileName,
     );
+    _unsentFeedback = sent ? null : (by: _readerId(), feedback: result);
     if (sent) {
       _showThanksSnackBarOn(messenger);
     } else {
@@ -117,6 +125,15 @@ class ReviewPromptService {
         'Feedback could not be sent. Please try again.',
         tone: AppSnackTone.danger,
       );
+    }
+  }
+
+  static String? _readerId() {
+    try {
+      return Supabase.instance.client.auth.currentUser?.id;
+    } catch (_) {
+      // Feedback is taken without an account too.
+      return null;
     }
   }
 

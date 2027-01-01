@@ -1,6 +1,32 @@
+import 'package:chessever2/services/review_prompt_service.dart';
+import 'package:chessever2/services/telegram_notification_service.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/review_prompt/direct_feedback_dialog.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+/// Sends nothing until [online].
+class _Relay extends Fake implements TelegramNotificationService {
+  bool online = false;
+  final sent = <String>[];
+
+  @override
+  Future<bool> sendDirectFeedbackNotification({
+    required String feedback,
+    required String source,
+    required Object? sender,
+    String? appVersion,
+    String? platform,
+    List<int>? pictureBytes,
+    String? pictureFileName,
+  }) async {
+    if (online) sent.add(feedback);
+    return online;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,5 +84,58 @@ void main() {
     });
 
     expect(pickFeedbackPicture(), throwsA(isA<FeedbackPictureTooLargeException>()));
+  });
+
+  testWidgets('feedback that could not be sent is still there', (tester) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'ChessEver',
+      packageName: 'com.chessever',
+      version: '1.0.0',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+    final relay = _Relay();
+    final service = ReviewPromptService(notifications: relay);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Scaffold(
+              body: TextButton(
+                onPressed: () => service.showDirectFeedback(context: context),
+                child: const Text('Feedback'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    Future<void> open() async {
+      await tester.tap(find.text('Feedback'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> send() async {
+      await tester.tap(find.text('Send'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    }
+
+    await open();
+    await tester.enterText(find.byType(TextField), 'The board is stuck');
+    await tester.pump();
+    await send();
+    expect(relay.sent, isEmpty);
+
+    await open();
+    expect(find.text('The board is stuck'), findsOneWidget);
+    relay.online = true;
+    await send();
+    expect(relay.sent, ['The board is stuck']);
+
+    await open();
+    expect(find.text('The board is stuck'), findsNothing);
   });
 }
