@@ -1405,27 +1405,42 @@ class _NextRoundLine extends ConsumerWidget {
       letterSpacing: 0.1,
     );
 
+    // "Round 1" and a countdown are drawn a little smaller where the card is
+    // narrow: cut, "starts in 29…" says neither minutes nor seconds.
+    final fits = isCountdown && roundName.length <= 10;
+    // One line of words: the round, then when it is played.
+    final words = Text.rich(
+      TextSpan(
+        // Digits of one width, or the size would follow every second.
+        style: fits
+            ? textStyle.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              )
+            : textStyle,
+        children: [
+          if (showName) ...[
+            TextSpan(
+              text: roundName,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const TextSpan(text: '  ·  '),
+          ],
+          TextSpan(text: label),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
     final line = Padding(
       padding: EdgeInsets.only(top: 3.h),
-      // One line of words: the round, then when it is played.
-      child: Text.rich(
-        TextSpan(
-          style: textStyle,
-          children: [
-            if (showName) ...[
-              TextSpan(
-                text: roundName,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const TextSpan(text: '  ·  '),
-            ],
-            TextSpan(text: label),
-          ],
-        ),
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.ellipsis,
-      ),
+      child: fits
+          ? FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: words,
+            )
+          : words,
     );
 
     if (!isInitialLoading) return line;
