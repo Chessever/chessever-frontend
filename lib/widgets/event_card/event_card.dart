@@ -589,13 +589,18 @@ class EventMetaLine extends StatelessWidget {
         ],
       );
       if (MediaQuery.textScalerOf(context).scale(12) <= 12) return row;
-      // Enlarged text needs one flexible prefix. Default-size paragraphs keep
-      // their original baselines; Elo stays outside truncation in both cases
-      // and right after what was written, never pushed to the card's edge.
-      return Row(
-        children: [
-          Flexible(
-            child: Text.rich(
+      // Enlarged text has less room, and a date of last year is long ("Dec 26
+      // - 30, 2026"): cut, the line lost its glyph. It is drawn smaller
+      // instead, as much as it needs. Default-size paragraphs keep their
+      // original baselines; Elo stays right after what was written in both
+      // cases, never pushed to the card's edge.
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text.rich(
               TextSpan(
                 style: style,
                 children: [
@@ -605,21 +610,19 @@ class EventMetaLine extends StatelessWidget {
                 ],
               ),
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               softWrap: false,
-              textWidthBasis: TextWidthBasis.longestLine,
             ),
-          ),
-          Text.rich(
-            TextSpan(
-              style: style,
-              children: [
-                _dotSpan(baseColor),
-                TextSpan(text: 'Ø $elo'),
-              ],
+            Text.rich(
+              TextSpan(
+                style: style,
+                children: [
+                  _dotSpan(baseColor),
+                  TextSpan(text: 'Ø $elo'),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 

@@ -170,6 +170,46 @@ void main() {
     );
   });
 
+  testWidgets("larger text keeps last year's dates whole on a small phone", (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Center(
+              child: SizedBox(
+                width: 180,
+                child: MediaQuery.withClampedTextScaling(
+                  minScaleFactor: 1.15,
+                  child: const EventMetaLine(
+                    dates: 'Dec 26 - 30, 2026',
+                    timeControlSpan: TextSpan(text: 'Blitz'),
+                    showLocation: false,
+                    location: null,
+                    showElo: true,
+                    elo: 2730,
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    final line = tester.renderObject<RenderParagraph>(
+      find.textContaining('2026', findRichText: true),
+    );
+    expect(line.didExceedMaxLines, isFalse);
+    expect(
+      tester
+          .getRect(find.textContaining('2730', findRichText: true))
+          .right,
+      lessThanOrEqualTo(tester.getRect(find.byType(EventMetaLine)).right + 1),
+    );
+  });
+
   testWidgets('a tapped event opens without waiting for a slow server', (
     tester,
   ) async {
