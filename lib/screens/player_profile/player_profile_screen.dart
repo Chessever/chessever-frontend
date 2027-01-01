@@ -4,7 +4,6 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'dart:async';
-import 'dart:io' as io;
 import 'dart:math' as math;
 
 import 'package:chessever2/e2e/e2e_ids.dart';
@@ -93,8 +92,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 /// Enum for player profile screen tabs. [about] is the page with the ratings,
 /// accounts and statistics; [biography] is the life story. Links and shortcuts
@@ -905,30 +902,54 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
       memorialSourceIdentity: widget.memorialSourceIdentity,
     );
 
-    try {
-      final activeProfile = await ref.read(
-        playerProfileDataKeyProvider(playerKey).future,
-      );
-      final memorialIdentity = widget.memorialSourceIdentity?.trim();
-      final memorialOverview = memorialIdentity?.isNotEmpty == true
-          ? await ref.read(
-              memorialPlayerOverviewProvider(memorialIdentity!).future,
-            )
-          : null;
-      final shareName = activeProfile?.name.trim().isNotEmpty == true
-          ? activeProfile!.name
-          : effectiveName;
-      final displayShareName = formatPlayerDisplayName(shareName);
-      final shareTitle = activeProfile?.title ?? effectiveTitle;
-      final shareFederation =
-          activeProfile?.federation ?? effectiveFederation ?? '';
-      final shareFideId = (activeProfile?.fideId ?? 0) > 0
-          ? activeProfile!.fideId
-          : widget.fideId;
+    String nameOf(PlayerProfileData? profile) =>
+        profile?.name.trim().isNotEmpty == true ? profile!.name : effectiveName;
+    int? fideIdOf(PlayerProfileData? profile) =>
+        (profile?.fideId ?? 0) > 0 ? profile!.fideId : widget.fideId;
+    // What the page knows already is enough for the link.
+    final known = ref
+        .read(playerProfileDataKeyProvider(playerKey))
+        .valueOrNull;
+    final identity = widget.memorialSourceIdentity?.trim() ?? '';
+    final knownOverview = identity.isEmpty
+        ? null
+        : ref.read(memorialPlayerOverviewProvider(identity)).valueOrNull;
+    final displayName = formatPlayerDisplayName(nameOf(known));
+    final width = math.min(MediaQuery.sizeOf(context).width, 430.0);
+    await sharePicture(
+      context,
+      width: width,
+      card: (context) async {
+        // A slow answer leaves its part out of the picture; none of them may
+        // keep the reader waiting for it.
+        Future<T?> soon<T>(ProviderListenable<Future<T?>> asked) async {
+          // Held until it answers: on the other tabs nobody else listens, and
+          // it would be thrown away before that.
+          final held = ref.listenManual(asked, (_, _) {});
+          try {
+            // Made nullable first: the time limit answers with null.
+            return await held
+                .read()
+                .then<T?>((value) => value)
+                .timeout(const Duration(seconds: 6), onTimeout: () => null);
+          } catch (_) {
+            return null;
+          } finally {
+            held.close();
+          }
+        }
 
-      PlayerAnalytics? analytics;
-      try {
-        analytics = await ref.read(
+        final profile = soon(
+          playerProfileDataKeyProvider(playerKey).future,
+        );
+        final memorialIdentity = widget.memorialSourceIdentity?.trim();
+        final isMemorial = memorialIdentity?.isNotEmpty == true;
+        final overview = isMemorial
+            ? soon(
+                memorialPlayerOverviewProvider(memorialIdentity!).future,
+              )
+            : null;
+        final stats = soon(
           twicPlayerStatsProvider(
             TwicPlayerStatsRequest(
               playerKey: playerKey,
@@ -936,110 +957,65 @@ class _PlayerProfileScreenState extends ConsumerState<PlayerProfileScreen>
             ),
           ).future,
         );
-      } catch (_) {}
-      if (analytics == null) {
-        final allGames = await ref.read(
-          playerGamesDataKeyProvider(playerKey).future,
+        final activeProfile = await profile;
+        final memorialOverview = await overview;
+        final name = nameOf(activeProfile);
+        final fideId = fideIdOf(activeProfile);
+        var analytics = await stats;
+        if (!mounted) return null;
+        if (analytics == null) {
+          final games = await soon(
+            playerGamesDataKeyProvider(playerKey).future,
+          );
+          if (games != null) {
+            analytics = PlayerAnalytics.fromGames(games, fideId, name);
+          }
+        }
+        if (!context.mounted) return null;
+
+        final photo = await loadSharePhoto(
+          context,
+          isMemorial
+              ? memorialPlayerPhotoUrl(
+                  playerName: name,
+                  sourceIdentity: memorialIdentity,
+                )
+              : FidePhotoService.getPhotoUrlOrNull(fideId?.toString()),
         );
-        analytics = PlayerAnalytics.fromGames(allGames, shareFideId, shareName);
-      }
-
-      final standardRating = activeProfile?.classicalRating ?? widget.rating;
-      final memorialPhotoUrl = memorialPlayerPhotoUrl(
-        playerName: shareName,
-        sourceIdentity: memorialIdentity,
-      );
-      final photoFuture = memorialIdentity?.isNotEmpty == true
-          ? Future<String?>.value(memorialPhotoUrl)
-          : FidePhotoService.getPhotoUrlOrNull(shareFideId?.toString());
-      final birthYear = memorialOverview?.player.birthDate?.split('-').first;
-      final deathYear = memorialOverview?.player.deathDate?.split('-').first;
-      final lifespan =
-          birthYear?.isNotEmpty == true && deathYear?.isNotEmpty == true
-          ? '$birthYear - $deathYear'
-          : null;
-      if (!mounted) return;
-      final logicalWidth = math.min(MediaQuery.of(context).size.width, 430.0);
-
-      final photo = await loadSharePhoto(context, photoFuture);
-      if (!mounted) return;
-
-      final imageBytes = await captureCardPng(
-        context,
-        width: logicalWidth,
-        pixelRatio: 3.0,
-        child: PlayerProfileShareImageCard(
-          width: logicalWidth,
+        final birthYear = memorialOverview?.player.birthDate?.split('-').first;
+        final deathYear = memorialOverview?.player.deathDate?.split('-').first;
+        return PlayerProfileShareImageCard(
+          width: width,
           // As the source writes it: the comma tells the poster which name is
           // the family name, so "Ding, Liren" stays "Ding Liren".
-          playerName: shareName,
-          title: shareTitle,
-          countryCode: shareFederation,
+          playerName: name,
+          title: activeProfile?.title ?? effectiveTitle,
+          countryCode: activeProfile?.federation ?? effectiveFederation ?? '',
           photo: photo,
-          standardRating: standardRating,
+          standardRating: activeProfile?.classicalRating ?? widget.rating,
           rapidRating: activeProfile?.rapidRating,
           blitzRating: activeProfile?.blitzRating,
           analytics: analytics,
           // The immutable identity is authoritative. Rich local biography
           // data is optional and must not make a Memorial share card silently
           // fall back to the live-player labels when that asset is missing.
-          isMemorial: memorialIdentity?.isNotEmpty == true,
-          lifespan: lifespan,
-        ),
-      );
-      if (imageBytes == null) {
-        throw StateError('Share card render produced no image');
-      }
-      if (!mounted) return;
-
-      final tempDir = await getTemporaryDirectory();
-      final file = io.File('${tempDir.path}/chessever_player_profile.png');
-      await file.writeAsBytes(imageBytes);
-      if (!mounted) return;
-
-      final shareUrl = buildPlayerProfileShareUrl(
-        shareFideId,
-        playerName: displayShareName,
-        memorialRouteId:
-            widget.memorialRouteId ?? memorialOverview?.player.routeId,
-      );
-      await showShareImagePreview(
-        context,
-        imageBytes: imageBytes,
-        onShareImage: () async {
-          await shareFilesWithText(
-            [XFile(file.path, mimeType: 'image/png')],
-            text: shareUrl,
-            subject: displayShareName,
-            sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: 'player',
-          );
-        },
-        onShareLink: shareUrl == null
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  shareUrl,
-                  subject: displayShareName,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: 'player',
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
-      );
-    } catch (error) {
-      debugPrint('Failed to share player profile: $error');
-      if (!mounted) return;
-      showAppSnack(
-        context,
-        'Failed to share player profile',
-        tone: AppSnackTone.danger,
-      );
-    }
+          isMemorial: isMemorial,
+          lifespan:
+              birthYear?.isNotEmpty == true && deathYear?.isNotEmpty == true
+              ? '$birthYear - $deathYear'
+              : null,
+        );
+      },
+      fileName: 'chessever_player_profile.png',
+      subject: displayName,
+      url: buildPlayerProfileShareUrl(
+        fideIdOf(known),
+        playerName: displayName,
+        memorialRouteId: widget.memorialRouteId ?? knownOverview?.player.routeId,
+      ),
+      telemetryObject: 'player',
+      failure: 'Failed to share player profile',
+    );
   }
 
   @override

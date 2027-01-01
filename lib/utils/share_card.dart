@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' as io;
 import 'dart:ui' as ui;
 
@@ -7,11 +8,13 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/share_card_palette.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/smooth_bottom_sheet.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// Renders [child] to PNG bytes by briefly mounting it off-screen in a real
@@ -236,18 +239,50 @@ void _rememberSharePreviewOrigin(BuildContext buttonContext) {
 @visibleForTesting
 void debugResetSharePreviewOrigin() => _lastSharePreviewActionOrigin = null;
 
-/// Shows the captured share image in a preview bottom sheet with up to two
-/// actions: "Share Image" (always) and "Share Link" (when [onShareLink] is
-/// provided). Each action dismisses the sheet then runs the native share flow.
-Future<void> showShareImagePreview(
+/// Shares a picture: the preview opens the moment the reader asks for it, and
+/// the picture is made under it. A face may take seconds to arrive, and a
+/// button that shows nothing for so long looks broken.
+///
+/// [card] answers with what to draw, [width] wide, or null when there is
+/// nothing to picture. The preview then closes and [without] runs; with no
+/// [without] the reader is told [failure], as for a picture that fails.
+/// The link, when there is one, can be sent while the picture is still made.
+Future<void> sharePicture(
   BuildContext context, {
-  required Uint8List imageBytes,
-  required Future<void> Function() onShareImage,
-  Future<void> Function()? onShareLink,
+  required Future<Widget?> Function(BuildContext context) card,
+  required double width,
+  double pixelRatio = 3,
+  double aspectRatio = 4 / 5,
+  required String fileName,
+  required String subject,
+  required String? url,
+  required String telemetryObject,
+  required String failure,
+  Future<void> Function()? without,
 }) async {
+  // One at a time: a second tap opens no second preview.
+  if (_SharePreviewSheetState.isOpen) return;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  void sayFailed() {
+    if (messenger != null && messenger.mounted) {
+      showAppSnackOn(messenger, failure, tone: AppSnackTone.danger);
+    }
+  }
+
+  // The preview is closed by then, so what goes wrong is said on the page.
+  Future<void> send(Future<void> Function() share) async {
+    try {
+      await share();
+    } catch (error) {
+      debugPrint('The share failed: $error');
+      sayFailed();
+    }
+  }
+
+  final link = url?.trim() ?? '';
   // The sheet's surface is the popups' frosted glass, toned to the surface
   // it used to be painted on; the scrim under it is a plain tint.
-  await showGlassModalBottomSheet<void>(
+  final made = await showGlassModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     constraints: BoxConstraints(
@@ -258,35 +293,166 @@ Future<void> showShareImagePreview(
       radius: 16.br,
       tone: sheetContext.colors.surface,
       inkSurface: true,
-      child: SharePreviewSheet(
-        imageBytes: imageBytes,
-        onShareImage: onShareImage,
-        onShareLink: onShareLink,
+      child: OutlastsDoubleTap(
+        child: SharePreviewSheet(
+          aspectRatio: aspectRatio,
+          draw: (context) async {
+            final drawn = await card(context);
+            if (drawn == null || !context.mounted) return null;
+            final bytes = await captureCardPng(
+              context,
+              width: width,
+              pixelRatio: pixelRatio,
+              child: drawn,
+            );
+            if (bytes == null) throw StateError('The picture came out empty');
+            final folder = await getTemporaryDirectory();
+            final file = io.File('${folder.path}/$fileName');
+            await file.writeAsBytes(bytes);
+            return (bytes: bytes, path: file.path);
+          },
+          onShareImage: (path) => send(
+            () => shareFilesWithText(
+              [XFile(path, mimeType: 'image/png')],
+              text: link.isEmpty ? null : link,
+              subject: subject,
+              sharePositionOrigin: sharePreviewOrigin(),
+              telemetryObject: telemetryObject,
+            ),
+          ),
+          onShareLink: link.isEmpty
+              ? null
+              : () => send(() async {
+                  final shared = await Share.share(
+                    link,
+                    subject: subject,
+                    sharePositionOrigin: sharePreviewOrigin(),
+                  );
+                  logContentShared(
+                    object: telemetryObject,
+                    method: 'system_sheet',
+                    contentKind: 'link',
+                    status: shared.status,
+                  );
+                }),
+        ),
       ),
     ),
   );
+  if (made != false) return;
+  if (without != null) return without();
+  sayFailed();
 }
 
-/// Bottom sheet that previews a rendered share image before committing to the
-/// native share flow. The image is scrollable so tall cards are fully
-/// previewable.
-class SharePreviewSheet extends StatelessWidget {
+/// A sheet that a double tap on its button opens and does not close again:
+/// the second tap lands on the page behind it.
+class OutlastsDoubleTap extends StatefulWidget {
+  const OutlastsDoubleTap({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<OutlastsDoubleTap> createState() => _OutlastsDoubleTapState();
+}
+
+class _OutlastsDoubleTapState extends State<OutlastsDoubleTap> {
+  bool _closes = false;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer(const Duration(milliseconds: 600), () {
+      if (mounted) setState(() => _closes = true);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      PopScope(canPop: _closes, child: widget.child);
+}
+
+/// Bottom sheet that previews a share picture before committing to the native
+/// share flow, and makes it first. The image is scrollable so tall cards are
+/// fully previewable. It closes with false when there is no picture.
+class SharePreviewSheet extends StatefulWidget {
   const SharePreviewSheet({
     super.key,
-    required this.imageBytes,
+    required this.draw,
+    required this.aspectRatio,
     required this.onShareImage,
     required this.onShareLink,
   });
 
-  final Uint8List imageBytes;
-  final Future<void> Function() onShareImage;
+  /// Makes the picture and saves it. Null when there is none to make.
+  final Future<({Uint8List bytes, String path})?> Function(BuildContext context)
+  draw;
+
+  /// Of the place kept for the picture.
+  final double aspectRatio;
+  final Future<void> Function(String path) onShareImage;
 
   /// Null when no shareable link is available, in which case only the
   /// "Share Image" action is shown.
   final Future<void> Function()? onShareLink;
 
   @override
+  State<SharePreviewSheet> createState() => _SharePreviewSheetState();
+}
+
+class _SharePreviewSheetState extends State<SharePreviewSheet> {
+  static _SharePreviewSheetState? _last;
+
+  /// Asked of the sheet itself, so that one that went in any way blocks
+  /// nothing.
+  static bool get isOpen {
+    final last = _last;
+    return last != null &&
+        last.mounted &&
+        ModalRoute.of(last.context)?.isCurrent == true;
+  }
+
+  ({Uint8List bytes, String path})? _picture;
+
+  @override
+  void initState() {
+    super.initState();
+    _last = this;
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_draw()));
+  }
+
+  @override
+  void dispose() {
+    if (identical(_last, this)) _last = null;
+    super.dispose();
+  }
+
+  Future<void> _draw() async {
+    if (!mounted) return;
+    ({Uint8List bytes, String path})? picture;
+    try {
+      picture = await widget.draw(context);
+    } catch (error) {
+      debugPrint('The share picture failed: $error');
+    }
+    // Closed meanwhile, or closing: the reader has left or sent the link.
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
+    if (picture == null) {
+      Navigator.of(context).pop(false);
+    } else {
+      setState(() => _picture = picture);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final picture = _picture;
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -335,22 +501,39 @@ class SharePreviewSheet extends StatelessWidget {
                   : null,
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(12.br),
-                // Decoded at the size it is shown (never above the render's
-                // own), not at the full share render's. The box is reserved
-                // from the image's header, so the sheet opens at its final
-                // height rather than growing once the picture decodes.
-                child: _ReservedAspect(
-                  aspectRatio: shareImageAspectRatio(imageBytes),
-                  child: LayoutBuilder(
-                    builder: (context, constraints) => Image.memory(
-                      imageBytes,
-                      fit: BoxFit.fitWidth,
-                      width: double.infinity,
-                      cacheWidth: constraints.maxWidth.isFinite
-                          ? (constraints.maxWidth *
-                                    MediaQuery.devicePixelRatioOf(context))
-                                .ceil()
-                          : null,
+                // The place is kept from the start; a taller picture grows
+                // out of it.
+                child: AnimatedSize(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  child: _ReservedAspect(
+                    aspectRatio: picture == null
+                        ? widget.aspectRatio
+                        : shareImageAspectRatio(picture.bytes),
+                    // Under the picture too, until it is decoded.
+                    child: ColoredBox(
+                      color: context.colors.skeleton,
+                      child: picture == null
+                          ? null
+                          // Decoded at the size it is shown (never above the
+                          // render's own), not at the full share render's.
+                          : LayoutBuilder(
+                              builder: (context, constraints) => Image.memory(
+                                picture.bytes,
+                                fit: BoxFit.fitWidth,
+                                width: double.infinity,
+                                cacheWidth: constraints.maxWidth.isFinite
+                                    ? (constraints.maxWidth *
+                                              MediaQuery.devicePixelRatioOf(
+                                                context,
+                                              ))
+                                          .ceil()
+                                    : null,
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -366,15 +549,17 @@ class SharePreviewSheet extends StatelessWidget {
             MediaQuery.of(context).padding.bottom + 16.h,
           ),
           child: SharePreviewActions(
+            busy: picture == null,
             onShareImage: () async {
+              if (picture == null) return;
               Navigator.of(context).pop();
-              await onShareImage();
+              await widget.onShareImage(picture.path);
             },
-            onShareLink: onShareLink == null
+            onShareLink: widget.onShareLink == null
                 ? null
                 : () async {
                     Navigator.of(context).pop();
-                    await onShareLink!();
+                    await widget.onShareLink!();
                   },
           ),
         ),
@@ -453,10 +638,7 @@ class SharePreviewActions extends StatelessWidget {
               label: const Text('Share Image'),
               style: mainButtonStyle(
                 context,
-                padding: EdgeInsets.symmetric(
-                  horizontal: 18,
-                  vertical: 14.h,
-                ),
+                padding: EdgeInsets.symmetric(horizontal: 18, vertical: 14.h),
               ),
             ),
           ),

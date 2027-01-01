@@ -3,7 +3,6 @@ import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/widgets/star_notifications.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
-import 'dart:io' as io;
 import 'dart:math' as math;
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/player_backfill_provider.dart';
@@ -35,6 +34,9 @@ import 'package:chessever2/screens/standings/widget/scoreboard_card_widget.dart'
 import 'package:chessever2/screens/standings/widgets/player_event_share_image_card.dart';
 import 'package:chessever2/screens/standings/widgets/scorecard_player_avatar.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_games.dart'
+    show isChessComGame;
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart'
     show tourDetailScreenProvider;
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
@@ -48,6 +50,7 @@ import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/fide_time_control_pool.dart';
 import 'package:chessever2/utils/location_service_provider.dart';
 import 'package:chessever2/utils/png_asset.dart';
+import 'package:chessever2/utils/online_ratings.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/consultation_pair_label.dart';
@@ -82,8 +85,6 @@ import 'package:chessever2/utils/share_card.dart';
 import 'package:chessever2/utils/share_poster.dart';
 import 'package:chessever2/widgets/player_name_share_target.dart';
 import 'package:chessever2/widgets/paywall/past_event_access.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 import 'package:motor/motor.dart';
 
 final selectedPlayerProvider = StateProvider<PlayerStandingModel?>(
@@ -882,6 +883,32 @@ class _ScoreCardPage extends HookConsumerWidget {
       }
     }
     final playerGames = gameById.values.toList();
+
+    // A chess.com event is shown in chess.com ratings, as on its other pages.
+    // The player and the opponents opened from here keep FIDE's.
+    final online = hasEventContext && pair == null
+        ? {
+            for (final id in {
+              for (final game in playerGames)
+                if (isChessComGame(game.gameId)) game.tourId,
+            })
+              id: ?ref.watch(eventOnlineRatingsProvider(id)),
+          }
+        : const <String, EventOnlineRatings>{};
+    double ratingIn(GamesTourModel game, bool isWhite) {
+      final event = online[game.tourId];
+      if (event == null) return _getPlayerRatingForSide(game, isWhite);
+      final side = isWhite ? game.whitePlayer : game.blackPlayer;
+      return (event.ratingIn(game.gameId, onlineRatingKey(side)) ?? 0)
+          .toDouble();
+    }
+
+    double? changeIn(GamesTourModel game, bool isWhite) => online[game.tourId]
+        ?.changeIn(
+          game.gameId,
+          onlineRatingKey(isWhite ? game.whitePlayer : game.blackPlayer),
+        )
+        ?.toDouble();
     // Sort games based on context using precomputed sort keys (Schwartzian
     // transform) so round regexes run once per game instead of O(N log N).
     final epochFallback = DateTime.fromMillisecondsSinceEpoch(0);
@@ -932,6 +959,32 @@ class _ScoreCardPage extends HookConsumerWidget {
             math.min(2, player.name.trim().length),
           )
         : '';
+
+    // One for every event played, in their order, and named as its own games
+    // name the player.
+    final onlineRuns = [
+      for (final game in {
+        for (final game in playerGames) game.tourId: game,
+      }.values)
+        ?online[game.tourId]?.runOf(
+          onlineRatingKey(
+            playerUtils.isSamePlayerWithFideId(
+                  game.whitePlayer.name,
+                  player.name,
+                  fideId1: game.whitePlayer.fideId,
+                  fideId2: player.fideId,
+                )
+                ? game.whitePlayer
+                : game.blackPlayer,
+          ),
+        ),
+    ];
+    final onlineRun = onlineRuns.isEmpty
+        ? null
+        : OnlineRatingRun(
+            start: onlineRuns.first.start,
+            now: onlineRuns.last.now,
+          );
 
     // Calculate performance rating only when we have event context.
     // Without event context (e.g., from Favorites tab), we can't calculate meaningful performance
@@ -1048,7 +1101,7 @@ class _ScoreCardPage extends HookConsumerWidget {
             ? (isWhite ? whiteScore : blackScore)
             : (isWhite ? points.white : points.black);
         pools.add(ratingPoolForGame(game));
-        final opponentRating = _getPlayerRatingForSide(game, !isWhite);
+        final opponentRating = ratingIn(game, !isWhite);
         // A forfeit is a point in the event and no game for the rating
         // list: the performance is over the games that were played.
         if (!isUnplayedGame(game)) {
@@ -1062,11 +1115,13 @@ class _ScoreCardPage extends HookConsumerWidget {
             ? formatForGame(game)
             : null;
         if (pool != null && isScorecardRatedGame(game)) {
-          final ownRating = _getPlayerRatingForSide(game, isWhite);
+          final ownRating = ratingIn(game, isWhite);
           final rated = (
             opponentRating: opponentRating,
             score: isWhite ? whiteScore : blackScore,
-            ratingChange: ownRating > 0 && opponentRating > 0
+            ratingChange: online.containsKey(game.tourId)
+                ? changeIn(game, isWhite)
+                : ownRating > 0 && opponentRating > 0
                 ? _calculateFideRatingChange(
                     ownRating,
                     opponentRating,
@@ -1194,8 +1249,11 @@ class _ScoreCardPage extends HookConsumerWidget {
             );
           }),
         );
-    final eventRatingDiff =
-        hasEventContext &&
+    final eventRatingDiff = online.isNotEmpty
+        ? (onlineRuns.isEmpty
+              ? null
+              : onlineRuns.fold<int>(0, (sum, run) => sum + run.change))
+        : hasEventContext &&
             !mixedFormats &&
             !hasArmageddon &&
             !isCombined &&
@@ -1304,6 +1362,12 @@ class _ScoreCardPage extends HookConsumerWidget {
         player.score,
         pair?.shortLabel,
         effectiveGamesSig,
+        online.isEmpty
+            ? null
+            : [
+                for (final game in playerGames)
+                  '${ratingIn(game, true)}/${ratingIn(game, false)}',
+              ].join(' '),
         eventScore,
         eventTotalGames,
         performanceRating,
@@ -1334,11 +1398,8 @@ class _ScoreCardPage extends HookConsumerWidget {
               isWhite: row.isWhite,
               label: row.result,
               unplayed: row.isUnplayed,
-              myRating: _getPlayerRatingForSide(game, row.isWhite).round(),
-              opponentRating: _getPlayerRatingForSide(
-                game,
-                !row.isWhite,
-              ).round(),
+              myRating: ratingIn(game, row.isWhite).round(),
+              opponentRating: ratingIn(game, !row.isWhite).round(),
               score: game.isDoubleForfeit
                   ? 0
                   : standardResultValueForSide(
@@ -1351,7 +1412,9 @@ class _ScoreCardPage extends HookConsumerWidget {
                   : slugRound != null && slugRound > 0
                   ? slugRound
                   : null,
-              ratingChange: row.ratingChange,
+              ratingChange: online.containsKey(game.tourId)
+                  ? changeIn(game, row.isWhite)
+                  : row.ratingChange,
               pairName: resolveConsultationPair(
                 opponent,
                 game.tourId,
@@ -1378,7 +1441,7 @@ class _ScoreCardPage extends HookConsumerWidget {
               : null,
           performance: mixedFormats ? stats?.performance : performanceRating,
           ratingDiff: mixedFormats ? stats?.ratingDiff : eventRatingDiff,
-          rating: player.score,
+          rating: online.isEmpty ? player.score : onlineRun?.start ?? 0,
           allGames: !part,
           estimate: mixedFormats && !part,
         );
@@ -1462,6 +1525,7 @@ class _ScoreCardPage extends HookConsumerWidget {
           pools: mixedFormats ? gameFormats.nonNulls.toSet() : const {},
           selected: selectedPool,
           expectFilter: isCombined,
+          online: onlineRun,
           onSelect: (pool) => selection.value = selectedPool == pool
               ? null
               : (scope: filterScope, pool: pool),
@@ -1523,10 +1587,12 @@ class _ScoreCardPage extends HookConsumerWidget {
           eventTitle: title ?? '',
           photoFuture: FidePhotoService.getPhotoUrlOrNull(photoFideId),
           initials: initials,
-          ratingName: PerformanceRatings.names
-              .where((name) => name.$1 == ratingPool)
-              .firstOrNull
-              ?.$2,
+          ratingName: onlineRun != null
+              ? 'Chess.com'
+              : PerformanceRatings.names
+                    .where((name) => name.$1 == ratingPool)
+                    .firstOrNull
+                    ?.$2,
           shareUrl:
               (game == null ? null : buildGameShareUrl(game: game.game)) ??
               playerShareUrl,
@@ -2134,79 +2200,18 @@ class _ScoreCardPage extends HookConsumerWidget {
     required String? subject,
     required String? shareUrl,
     required Widget Function(ImageProvider? photo) picture,
-  }) async {
-    try {
-      final photo = await loadSharePhoto(context, photoFuture);
-      if (!context.mounted) return;
-
-      // Render the card from the real (but off-screen) widget tree rather than
-      // ScreenshotController.captureFromLongWidget. That helper builds a detached
-      // pipeline and does a single synchronous paint flush; any async image
-      // (network photo, country flags, bundle icons) that settles mid-capture
-      // dirties a repaint boundary with no layer and throws
-      // 'node._layerHandle.layer != null'. A boundary mounted in the live tree is
-      // driven by the engine's frame loop, so every image loads and paints before
-      // we snapshot. Height stays intrinsic (no row dropped on long event runs).
-      final imageBytes = await captureCardPng(
-        context,
-        width: width,
-        pixelRatio: 3.0,
-        child: picture(photo),
-      );
-      if (imageBytes == null) {
-        throw StateError('Share card render produced no image');
-      }
-      if (!context.mounted) return;
-
-      final tempDir = await getTemporaryDirectory();
-      final file = io.File('${tempDir.path}/chessever_player_profile.png');
-      await file.writeAsBytes(imageBytes);
-      if (!context.mounted) return;
-
-      // shareUrl already encodes /player/<fideId> when a FIDE id is available
-      // (built via buildEventShareUrl). Opening it pushes the event then this
-      // player's scorecard in-app, and renders the player OG card on the web.
-      final playerShareUrl = shareUrl;
-      final title = subject?.trim().isNotEmpty == true ? subject! : 'ChessEver';
-
-      await showShareImagePreview(
-        context,
-        imageBytes: imageBytes,
-        onShareImage: () async {
-          await shareFilesWithText(
-            [XFile(file.path, mimeType: 'image/png')],
-            text: playerShareUrl,
-            subject: title,
-            sharePositionOrigin: sharePreviewOrigin(),
-            telemetryObject: 'scorecard',
-          );
-        },
-        onShareLink: playerShareUrl == null || playerShareUrl.isEmpty
-            ? null
-            : () async {
-                final shared = await Share.share(
-                  playerShareUrl,
-                  subject: title,
-                  sharePositionOrigin: sharePreviewOrigin(),
-                );
-                logContentShared(
-                  object: 'scorecard',
-                  method: 'system_sheet',
-                  contentKind: 'link',
-                  status: shared.status,
-                );
-              },
-      );
-    } catch (error) {
-      debugPrint('Failed to share player profile: $error');
-      if (!context.mounted) return;
-      showAppSnack(
-        context,
-        'Failed to share player profile',
-        tone: AppSnackTone.danger,
-      );
-    }
-  }
+  }) => sharePicture(
+    context,
+    width: width,
+    card: (context) async => picture(await loadSharePhoto(context, photoFuture)),
+    fileName: 'chessever_player_profile.png',
+    subject: subject?.trim().isNotEmpty == true ? subject! : 'ChessEver',
+    // Encodes /player/<fideId> when a FIDE id is available: it opens the event
+    // and then this player's scorecard, and renders the player card on the web.
+    url: shareUrl,
+    telemetryObject: 'scorecard',
+    failure: 'Failed to share player profile',
+  );
 
   void _navigateToPlayerProfile(
     BuildContext context,

@@ -1,4 +1,5 @@
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/game_display_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_app_bar_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
@@ -23,6 +24,7 @@ void resetEventPageState(WidgetRef ref) {
     ref.invalidate(gameDisplayModeProvider);
     ref.invalidate(playerTourScreenProvider);
     ref.invalidate(searchQueryProvider);
+    ref.invalidate(eventResultsShownProvider);
     // Scroll provider is scoped per screen; it disposes with its ProviderScope.
   } catch (e) {
     // Ignore errors during cleanup

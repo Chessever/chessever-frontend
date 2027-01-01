@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/reader_trail.dart';
 import 'package:flutter/widgets.dart';
 
 /// Knows which screen the reader is on, as a stable snake_case id.
@@ -54,6 +55,7 @@ class ScreenTracker {
   void _apply(String screen) {
     if (_current == screen) return;
     _current = screen;
+    ReaderTrail.screen(screen);
   }
 
   @visibleForTesting

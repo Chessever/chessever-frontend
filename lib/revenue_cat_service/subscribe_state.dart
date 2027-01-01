@@ -141,6 +141,9 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
   Timer? _periodicSyncTimer;
   Timer? _expirationTimer;
 
+  /// The end date that was already past and has been asked about.
+  DateTime? _syncedPastEnd;
+
   /// In-flight offerings fetch, so concurrent callers share one request.
   Future<void>? _productsFetch;
 
@@ -485,8 +488,12 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     final now = DateTime.now();
     final timeUntilExpiration = expirationDate.difference(now);
 
-    // If already expired, sync immediately
+    // If already expired, sync immediately, but once per end date: a phone
+    // whose clock runs ahead hears "still Premium" each time, and asked again
+    // at once, without end. The periodic sync goes on asking.
     if (timeUntilExpiration.isNegative) {
+      if (_syncedPastEnd == expirationDate) return;
+      _syncedPastEnd = expirationDate;
       debugPrint('⚠️ Subscription already expired, syncing now');
       syncAndRefresh();
       return;
@@ -1041,23 +1048,29 @@ class SubscriptionNotifier extends StateNotifier<SubscriptionState> {
     }
   }
 
+  /// Whether the account has Premium after asking the store again. When it is
+  /// false and the state has an error, that could not be found out.
   Future<bool> restorePurchases() async {
     final account = _beginAccountRead();
     state = state.copyWith(isLoading: true, error: null);
 
+    var asked = true;
     try {
       await _revenueCat.restorePurchases();
-      if (!_ownsAccount(account)) return false;
-      await refresh(force: false);
-      return _ownsAccount(account) && state.isSubscribed;
     } catch (e) {
       debugPrint('❌ Restore purchases error: $e');
+      asked = false;
+    }
+    if (!_ownsAccount(account)) return false;
+    // Also when the store failed: Premium bought on the web is not its to know.
+    await refresh(force: false);
+    if (!_ownsAccount(account)) return false;
+    if (!state.isSubscribed && (!asked || state.unverified)) {
       state = state.copyWith(
         error: 'Could not restore purchases. Please try again.',
-        isLoading: false,
       );
-      return false;
     }
+    return state.isSubscribed;
   }
 
   /// Clear error state

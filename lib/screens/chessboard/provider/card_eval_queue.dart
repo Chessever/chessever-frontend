@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:chessever2/screens/chessboard/provider/stockfish_lifecycle_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart' show Provider;
@@ -148,6 +149,8 @@ final cardEvalQueueProvider = Provider<CardEvalQueue>((ref) {
     isForeground: () => engine.appIsForeground,
     enabled: !kDebugMode || kEnableStockfishInDebug,
   );
+  // A card kept from before the background asks for nothing new by itself.
+  ref.listen(stockfishForegroundGenerationProvider, (_, _) => queue._pump());
   ref.onDispose(queue.dispose);
   return queue;
 });

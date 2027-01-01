@@ -46,6 +46,17 @@ NextRoundInfo? pickNextRound(
   required Set<String> begunRoundIds,
   required DateTime now,
 }) {
+  final best = _nextRound(rounds, begunRoundIds: begunRoundIds, now: now);
+  return best == null
+      ? null
+      : NextRoundInfo(name: best.name, startsAt: best.startsAt!.toLocal());
+}
+
+Round? _nextRound(
+  Iterable<Round> rounds, {
+  required Set<String> begunRoundIds,
+  required DateTime now,
+}) {
   Round? best;
   for (final round in rounds) {
     final startsAt = round.startsAt;
@@ -53,9 +64,47 @@ NextRoundInfo? pickNextRound(
     if (!startsAt.isAfter(now) && !_isOverdue(round, now)) continue;
     if (best == null || startsAt.isBefore(best.startsAt!)) best = round;
   }
-  return best == null
-      ? null
-      : NextRoundInfo(name: best.name, startsAt: best.startsAt!.toLocal());
+  return best;
+}
+
+/// The rounds of [rounds] that [pickNextRound] must know to have begun: every
+/// late one, and, once the event is under way, the one it would name. Rounds
+/// are played before their planned start too: "Runda 8 in 1h" stood on an
+/// event whose Runda 8 was a day old. Null when that cannot be read.
+@visibleForTesting
+Future<Set<String>?> begunBeforeNext(
+  Iterable<Round> rounds, {
+  required DateTime now,
+  required Future<Set<String>> Function(List<String> roundIds) read,
+}) async {
+  final late = {
+    for (final round in rounds)
+      if (_isOverdue(round, now)) round.id,
+  };
+  final underWay = rounds.any(
+    (round) => round.startsAt?.isAfter(now) == false,
+  );
+  final begun = <String>{}, asked = <String>{};
+  for (var tries = 0; tries < 4; tries++) {
+    final next = _nextRound(
+      rounds,
+      begunRoundIds: tries == 0 ? late : begun,
+      now: now,
+    );
+    final ask = {
+      ...late,
+      if (underWay && next != null) next.id,
+    }.difference(asked);
+    if (ask.isEmpty) break;
+    try {
+      begun.addAll(await read(ask.toList(growable: false)));
+    } catch (e) {
+      debugPrint('[eventNextRoundProvider] begun rounds: $e');
+      return null;
+    }
+    asked.addAll(ask);
+  }
+  return begun;
 }
 
 /// The round a line may name right now. Once its start has passed, an answer
@@ -71,8 +120,7 @@ NextRoundInfo? nextRoundToShow(AsyncValue<NextRoundInfo?> answer) {
 /// the given group-broadcast event. Calendar/community events have no rounds
 /// in our DB, so we skip the network call for those.
 ///
-/// Two reads, and a third small one only while some round's planned start is
-/// less than [lateRoundGrace] ago. An event in play shows LIVE instead, so
+/// Two reads, and a third small one once the event is under way. An event in play shows LIVE instead, so
 /// nothing is read for it, and the round is resolved again when play stops.
 ///
 /// Kept alive on purpose: keeping the resolved round in cache across
@@ -113,20 +161,18 @@ final eventNextRoundProvider = FutureProvider.autoDispose
         final rounds = grouped.values.expand((rounds) => rounds).toList();
 
         final now = DateTime.now();
-        final overdue = [
-          for (final round in rounds)
-            if (_isOverdue(round, now)) round.id,
-        ];
-        var begun = const <String>{};
-        if (overdue.isNotEmpty) {
-          try {
-            begun = await roundRepo.getBegunRoundIds(overdue);
-          } catch (e) {
-            // Unknown: name no late round rather than one already played.
-            debugPrint('[eventNextRoundProvider] $eventId begun rounds: $e');
-            begun = overdue.toSet();
-          }
-        }
+        final known = await begunBeforeNext(
+          rounds,
+          now: now,
+          read: roundRepo.getBegunRoundIds,
+        );
+        // Unknown: name no late round rather than one already played.
+        final begun =
+            known ??
+            {
+              for (final round in rounds)
+                if (_isOverdue(round, now)) round.id,
+            };
 
         next = pickNextRound(rounds, begunRoundIds: begun, now: now);
       } catch (e) {

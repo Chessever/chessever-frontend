@@ -64,6 +64,19 @@ class StandingsPicture extends StatelessWidget {
     StandingsPictureKind.favorites => story.favorites.take(5).toList(),
   };
 
+  /// Whether [kind] draws its photos larger than the app's own small file: on
+  /// the podium, and for one player alone.
+  static bool hasLargePhotos(
+    StandingsPictureKind kind,
+    StandingsShareStory story, {
+    StandingsCountry? country,
+  }) => switch (kind) {
+    StandingsPictureKind.podium => true,
+    StandingsPictureKind.top => false,
+    StandingsPictureKind.country => country?.rows.length == 1,
+    StandingsPictureKind.favorites => story.favorites.length == 1,
+  };
+
   @override
   Widget build(BuildContext context) => Theme(
     data: AppTheme.darkTheme,
@@ -341,10 +354,10 @@ class StandingsPicture extends StatelessWidget {
                         style: _bold(18, ink),
                       ),
                     ),
-                    if (leader.player.hasRating && leader.player.score > 0) ...[
+                    if ((leader.player.shownRating ?? 0) > 0) ...[
                       const SizedBox(width: 8),
                       Text(
-                        '${leader.player.score}',
+                        '${leader.player.shownRating}',
                         style: _medium(15, quietInk),
                       ),
                     ],
@@ -419,7 +432,7 @@ class StandingsPicture extends StatelessWidget {
           child: PerformanceName(
             title: row.player.title,
             name: row.name,
-            rating: row.player.hasRating ? row.player.score : null,
+            rating: row.player.shownRating,
             ratingGivesWay: true,
             minScale: .66,
             style: _text(size, FontWeight.w600, Colors.white),

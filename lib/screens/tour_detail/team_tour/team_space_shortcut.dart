@@ -81,12 +81,9 @@ List<LibraryMenuAction> teamMenuActions({
         icon: Icons.ios_share_rounded,
         label: nameInLabels ? 'Share $label' : 'Share link',
         onSelected: () {
-          final box =
-              context.mounted ? context.findRenderObject() as RenderBox? : null;
-          final origin =
-              box != null && box.hasSize
-                  ? box.localToGlobal(Offset.zero) & box.size
-                  : const Rect.fromLTWH(0, 0, 1, 1);
+          final origin = context.mounted
+              ? shareOriginOf(context)
+              : shareScreenBottomOrigin();
           Share.share(url, sharePositionOrigin: origin).then(
             (shared) => logContentShared(
               object: 'team',

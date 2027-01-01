@@ -102,6 +102,7 @@ class _GamebaseSearchGameCardState
       eco: game.eco, // Only ECO code, never round info
       date: shown.lastMoveTime,
       showRound: widget.showRound,
+      viewSource: widget.viewSource,
       onTap:
           widget.onTap ??
           () => _handleGamebaseTap(

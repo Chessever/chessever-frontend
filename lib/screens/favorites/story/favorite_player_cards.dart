@@ -328,18 +328,34 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
     if (live == null) {
       return _card(context, story.games, story.line.text);
     }
+    final drawn = [for (final g in story.games) hideStoryResult(ref, g)];
     return LiveStory(
       game: live,
       batch: widget.batch,
       paused: widget.paused,
-      builder: (context, game, text) => _card(context, [
-        for (final g in story.games)
-          g.game.gameId == game.game.gameId ? game : g,
-      ], text),
+      builder: (context, live, shown, text) => _card(
+        context,
+        [
+          for (final g in story.games)
+            g.game.gameId == live.game.gameId ? live : g,
+        ],
+        text,
+        shown: [
+          for (final g in drawn)
+            g.game.gameId == live.game.gameId ? shown : g,
+        ],
+      ),
     );
   }
 
-  Widget _card(BuildContext context, List<StoryGame> games, String text) {
+  /// [games] is what a tap opens, [shown] the same games as they are drawn.
+  Widget _card(
+    BuildContext context,
+    List<StoryGame> games,
+    String text, {
+    List<StoryGame>? shown,
+  }) {
+    shown ??= games;
     final colors = context.colors;
     final story = widget.story;
     final player = story.player;
@@ -353,7 +369,7 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
     );
     final at = games.indexWhere((g) => g.game.gameId == _shown);
     final selected = at < 0 ? games.length - 1 : at;
-    final game = games[selected];
+    final game = shown[selected];
     final playing =
         game.result == null && game.game.gameId == story.live?.game.gameId;
     final grow = context.textGrowth;
@@ -493,7 +509,9 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
                     lastMove: storyMove(game.game.lastMove),
                     boardSize: board.floorToDouble(),
                     orientation: game.isWhite ? Side.white : Side.black,
-                    gameStatus: game.game.effectiveGameStatus,
+                    gameStatus: game.hidden
+                        ? null
+                        : game.game.effectiveGameStatus,
                     grounded: false,
                   ),
                 ),
@@ -519,7 +537,7 @@ class _PlayerCardState extends ConsumerState<_PlayerCard> {
           Padding(
             padding: EdgeInsets.fromLTRB(14.sp, 0, 14.sp, 4.sp),
             child: ScoreStrip(
-              games: games,
+              games: shown,
               selected: selected,
               onSelect: (index) {
                 final id = games[index].game.gameId;

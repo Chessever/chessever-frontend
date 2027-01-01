@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf, shareScreenBottomOrigin;
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
@@ -170,10 +172,9 @@ class SpaceAutoTile extends ConsumerWidget {
           label: 'Share',
           onSelected: () async {
             // iPad anchors the share sheet to the tile it came from.
-            final box = context.mounted ? context.findRenderObject() : null;
-            final origin = box is RenderBox && box.hasSize
-                ? box.localToGlobal(Offset.zero) & box.size
-                : const Rect.fromLTWH(0, 0, 1, 1);
+            final origin = context.mounted
+                ? shareOriginOf(context)
+                : shareScreenBottomOrigin();
             try {
               final shareResult = await Share.share(
                 url,

@@ -325,7 +325,7 @@ class _WatchGamePageState extends State<WatchGamePage>
         !watchGameIsLive(game) &&
         watchResult(game.status) != 'Scheduled') {
       WatchHaptics.play(WatchHapticType.notification);
-      if (game.status?.trim() == '1/2-1/2' && _reading) {
+      if (watchIsDraw(game.status) && _reading) {
         WatchSounds.shared.play(WatchSound.draw);
       }
     }

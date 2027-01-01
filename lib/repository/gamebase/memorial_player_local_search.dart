@@ -106,6 +106,9 @@ List<MemorialPlayerSearchMatch> _rankIndex(
   if (limit <= 0) return const [];
 
   final normalizedQuery = _normalize(query);
+  // Nothing typed lists everybody. A name in another alphabet leaves nothing
+  // either, and "Карлсен" was answered with Bobby Fischer and 19 others.
+  if (normalizedQuery.isEmpty && query.trim().isNotEmpty) return const [];
   final queryTokens =
       normalizedQuery.split(' ').where((token) => token.isNotEmpty).toList();
   final matches = <MemorialPlayerSearchMatch>[];

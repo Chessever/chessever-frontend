@@ -8,6 +8,7 @@ import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/foundation.dart';
+import 'package:chessever2/widgets/page_turns.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:motor/motor.dart';
@@ -43,6 +44,7 @@ class PuzzleStream extends ConsumerStatefulWidget {
 
 class _PuzzleStreamState extends ConsumerState<PuzzleStream> {
   late final PageController _pages;
+  final _turns = PageTurns();
   int _index = 0;
 
   static final Curve _pageCurve = const CupertinoMotion.smooth().toCurve;
@@ -102,7 +104,8 @@ class _PuzzleStreamState extends ConsumerState<PuzzleStream> {
       return;
     }
     unawaited(
-      _pages.animateToPage(
+      _turns.to(
+        _pages,
         _index + 1,
         duration: const Duration(milliseconds: 420),
         curve: _pageCurve,
@@ -157,31 +160,33 @@ class _PuzzleStreamState extends ConsumerState<PuzzleStream> {
     return FeedPullRefresh(
       key: const ValueKey('puzzle_refresh'),
       onRefresh: _refresh,
-      child: PageView.builder(
-        key: const ValueKey('puzzle_pages'),
-        controller: _pages,
-        scrollDirection: Axis.vertical,
-        physics: feedPagePhysics,
-        allowImplicitScrolling: true,
-        onPageChanged: (i) => _onPageChanged(i, puzzles),
-        itemCount: puzzles.length,
-        findChildIndexCallback: (key) {
-          if (key is! ValueKey<String>) return null;
-          final index = puzzles.indexWhere(
-            (p) => 'puzzle:${p.id}' == key.value,
-          );
-          return index < 0 ? null : index;
-        },
-        itemBuilder: (context, i) {
-          final puzzle = puzzles[i];
-          return FeedPuzzlePage(
-            key: ValueKey('puzzle:${puzzle.id}'),
-            puzzle: puzzle,
-            isCurrent: i == _index,
-            isVisible: widget.isVisible,
-            onRequestNext: _goNext,
-          );
-        },
+      child: _turns.shield(
+        child: PageView.builder(
+          key: const ValueKey('puzzle_pages'),
+          controller: _pages,
+          scrollDirection: Axis.vertical,
+          physics: feedPagePhysics,
+          allowImplicitScrolling: true,
+          onPageChanged: (i) => _onPageChanged(i, puzzles),
+          itemCount: puzzles.length,
+          findChildIndexCallback: (key) {
+            if (key is! ValueKey<String>) return null;
+            final index = puzzles.indexWhere(
+              (p) => 'puzzle:${p.id}' == key.value,
+            );
+            return index < 0 ? null : index;
+          },
+          itemBuilder: (context, i) {
+            final puzzle = puzzles[i];
+            return FeedPuzzlePage(
+              key: ValueKey('puzzle:${puzzle.id}'),
+              puzzle: puzzle,
+              isCurrent: i == _index,
+              isVisible: widget.isVisible,
+              onRequestNext: _goNext,
+            );
+          },
+        ),
       ),
     );
   }

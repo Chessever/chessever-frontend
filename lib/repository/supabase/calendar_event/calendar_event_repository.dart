@@ -2,6 +2,7 @@ import 'package:chessever2/repository/supabase/base_repository.dart';
 import 'package:chessever2/repository/supabase/calendar_event/calendar_event.dart';
 import 'package:chessever2/repository/supabase/fetch_all_pages.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/utils/postgrest_or.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -68,26 +69,24 @@ class CalendarEventRepository extends BaseRepository {
 
   /// Search calendar events by query string
   Future<List<CalendarEvent>> searchCalendarEvents(String query) async {
-    final safe = query.trim().toLowerCase().replaceAll(RegExp(r'[,()]'), '');
-    if (safe.isEmpty) return [];
+    final text = query.trim().toLowerCase();
+    if (text.isEmpty) return [];
 
     return handleApiCall(() async {
       final clauses = <String>{
-        'name.ilike.%$safe%',
-        'location.ilike.%$safe%',
-        'country.ilike.%$safe%',
-        'city.ilike.%$safe%',
-        'time_control.ilike.%$safe%',
+        orContains(const [
+          'name',
+          'location',
+          'country',
+          'city',
+          'time_control',
+        ], text),
       };
       for (final variation
           in eventLocationCountryTerms(query.trim()) ?? const <String>[]) {
-        final v = variation.trim().toLowerCase().replaceAll(
-          RegExp(r'[,()]'),
-          '',
-        );
-        if (v.length >= 4 && v != safe) {
-          clauses.add('country.ilike.%$v%');
-          clauses.add('location.ilike.%$v%');
+        final v = variation.trim().toLowerCase();
+        if (v.length >= 4 && v != text) {
+          clauses.add(orContains(const ['country', 'location'], v));
         }
       }
 

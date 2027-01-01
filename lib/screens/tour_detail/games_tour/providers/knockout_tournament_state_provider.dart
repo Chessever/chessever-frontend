@@ -524,13 +524,17 @@ bool _formatSuggestsKnockout(String? format) {
       lower.contains('elimination');
 }
 
+final _gamesOfOneMatch = RegExp(r'^\s*\d+ game match\s*$');
+
 bool formatRulesOutKnockout(String? format) {
   if (format == null || format.isEmpty) return false;
   final lower = format.toLowerCase().replaceAll('_', ' ').replaceAll('-', ' ');
   return lower.contains('swiss') ||
       lower.contains('round robin') ||
       lower.contains('all play all') ||
-      lower.contains('league');
+      lower.contains('league') ||
+      // "12-game Match": two players, whatever its rounds are called.
+      _gamesOfOneMatch.hasMatch(lower);
 }
 
 String? _resolveStageName({

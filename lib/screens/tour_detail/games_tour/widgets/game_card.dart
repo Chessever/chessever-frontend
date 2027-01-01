@@ -3,10 +3,13 @@ import 'dart:math' as math;
 
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show ChessboardView;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/event_player_marks.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/player_form_marks.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -49,8 +52,13 @@ class GameCard extends ConsumerWidget {
     this.menuActions,
     this.showPieceColorMarks = false,
     this.liveRoundRow,
+    this.viewSource,
     super.key,
   });
+
+  /// The list the card is in, as the board it opens knows it: says which
+  /// rating a chess.com game shows ([watchShownRating]).
+  final ChessboardView? viewSource;
 
   /// Draws a small White/Black square before each player's name. Only
   /// match-play knockout rows turn it on: their players keep one side in
@@ -126,6 +134,7 @@ class GameCard extends ConsumerWidget {
         finishedFooter: finishedFooter,
         showPieceColorMarks: showPieceColorMarks,
         isPinned: isPinned,
+        viewSource: viewSource,
       ),
     );
 
@@ -363,7 +372,10 @@ class _GameCardContent extends ConsumerWidget {
     this.finishedFooter,
     this.showPieceColorMarks = false,
     this.isPinned = false,
+    this.viewSource,
   });
+
+  final ChessboardView? viewSource;
 
   final bool isPinned;
   final MatchWithComparison matchComparison;
@@ -381,6 +393,7 @@ class _GameCardContent extends ConsumerWidget {
           matchComparison: matchComparison,
           allowStockfishFallback: allowStockfishFallback,
           showPieceColorMarks: showPieceColorMarks,
+          viewSource: viewSource,
         ),
         _BottomSection(
           matchComparison: matchComparison,
@@ -463,11 +476,13 @@ class _TopSection extends ConsumerWidget {
   const _TopSection({
     required this.matchComparison,
     required this.allowStockfishFallback,
+    required this.viewSource,
     this.showPieceColorMarks = false,
   });
 
   final MatchWithComparison matchComparison;
   final bool allowStockfishFallback;
+  final ChessboardView? viewSource;
   final bool showPieceColorMarks;
 
   @override
@@ -502,6 +517,13 @@ class _TopSection extends ConsumerWidget {
             flex: 3,
             child: _GamesRound(
               player: player1,
+              rating: watchShownRating(
+                context,
+                ref,
+                matchComparison.game,
+                player1,
+                view: viewSource,
+              ),
               won: whiteWon == null ? null : whiteWon == player1IsWhite,
               form: formOf(player1, isWhite: player1IsWhite),
               tourId: matchComparison.game.tourId,
@@ -521,6 +543,13 @@ class _TopSection extends ConsumerWidget {
             flex: 3,
             child: _GamesRound(
               player: player2,
+              rating: watchShownRating(
+                context,
+                ref,
+                matchComparison.game,
+                player2,
+                view: viewSource,
+              ),
               won: whiteWon == null ? null : whiteWon != player1IsWhite,
               atEnd: true,
               form: formOf(player2, isWhite: !player1IsWhite),
@@ -1055,6 +1084,7 @@ class FinishedGameFooter extends StatelessWidget {
 class _GamesRound extends ConsumerWidget {
   const _GamesRound({
     required this.player,
+    required this.rating,
     this.tourId,
     this.pieceColor,
     this.won,
@@ -1072,6 +1102,9 @@ class _GamesRound extends ConsumerWidget {
   final bool? won;
 
   final PlayerCard player;
+
+  /// Shown beside the title; 0 shows none.
+  final int rating;
 
   /// The game's tour, where a pair side's members are named.
   final String? tourId;
@@ -1092,7 +1125,7 @@ class _GamesRound extends ConsumerWidget {
     if (pair != null) {
       return _PairRound(
         pair: pair,
-        rating: player.rating,
+        rating: rating,
         nameColor: nameColor,
         metaColor: ratingColor,
         pieceColor: pieceColor,
@@ -1118,10 +1151,10 @@ class _GamesRound extends ConsumerWidget {
         fontWeight: won == true ? FontWeight.w700 : null,
       ),
     );
-    final rating = Text(
+    final meta = Text(
       [
         if (player.title.trim().isNotEmpty) player.title.trim(),
-        if (player.rating > 0) '${player.rating}',
+        if (rating > 0) '$rating',
       ].join(' '),
       style: AppTypography.textXsMedium.copyWith(color: ratingColor),
       maxLines: 1,
@@ -1160,14 +1193,14 @@ class _GamesRound extends ConsumerWidget {
             SizedBox(width: 4.w),
             Flexible(
               child: switch (form) {
-                null => rating,
+                null => meta,
                 // The rating takes the tap too: the marks alone are small.
                 final form => PlayerFormMarks(
                   form: form,
                   size: 13.ic,
                   // This strip is light in both themes.
                   onLight: true,
-                  leading: rating,
+                  leading: meta,
                 ),
               },
             ),

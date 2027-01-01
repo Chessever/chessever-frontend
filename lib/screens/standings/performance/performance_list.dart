@@ -4,6 +4,7 @@ import 'package:chessever2/screens/standings/providers/player_ratings_provider.d
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/png_asset.dart';
+import 'package:chessever2/utils/online_ratings.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/time_control_glyph.dart';
@@ -24,6 +25,7 @@ class PerformanceRatings extends ConsumerWidget {
     required this.onSelect,
     this.onTap,
     this.expectFilter = false,
+    this.online,
   });
 
   static const names = [
@@ -49,8 +51,13 @@ class PerformanceRatings extends ConsumerWidget {
   /// time-control catalogs finish loading so the row does not jump.
   final bool expectFilter;
 
+  /// The player's chess.com rating through a chess.com event: the only one
+  /// that says anything there.
+  final OnlineRatingRun? online;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (online case final run?) return _OnlineRating(run: run, onTap: onTap);
     final ratings = ref.watch(allRatingsProvider(request));
     final colors = context.colors;
     final filter = pools.isNotEmpty;
@@ -164,6 +171,62 @@ class PerformanceRatings extends ConsumerWidget {
                   ),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Chess.com 3199 → 3209", in the place of the three FIDE ratings.
+class _OnlineRating extends StatelessWidget {
+  const _OnlineRating({required this.run, required this.onTap});
+
+  final OnlineRatingRun run;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final moved = run.now != run.start;
+    return CappedTextScale(
+      maxScale: 1.15,
+      child: Builder(
+        builder: (context) => Semantics(
+          button: onTap != null,
+          label:
+              'Chess.com rating ${run.start}'
+              '${moved ? ', now ${run.now}' : ''}',
+          excludeSemantics: true,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: performanceGutter),
+              child: SizedBox(
+                height: context.textExtent(48.sp),
+                child: Row(
+                  children: [
+                    TimeControlGlyph(PngAsset.blitzIcon, size: 18.sp),
+                    SizedBox(width: 7.sp),
+                    Text(
+                      'Chess.com ',
+                      style: AppTypography.textMdMedium.copyWith(
+                        fontSize: 16.f,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    Text(
+                      moved ? '${run.start} → ${run.now}' : '${run.start}',
+                      style: AppTypography.textMdBold.copyWith(
+                        fontSize: 16.f,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       ),

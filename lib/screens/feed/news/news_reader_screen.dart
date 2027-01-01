@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/screens/feed/news/feed_news.dart';
 import 'package:chessever2/screens/feed/news/news_content.dart';
@@ -33,10 +35,7 @@ import 'package:chessever2/services/analytics/telemetry_events.dart';
 /// Shares the article's chessever.com link.
 Future<void> shareNews(BuildContext context, FeedNews news) async {
   unawaited(HapticFeedbackService.buttonPress());
-  final box = context.findRenderObject() as RenderBox?;
-  final origin = box != null && box.hasSize
-      ? box.localToGlobal(Offset.zero) & box.size
-      : const Rect.fromLTWH(0, 0, 1, 1);
+  final origin = shareOriginOf(context);
   final messenger = ScaffoldMessenger.maybeOf(context);
   final url = newsShareUrl(news);
   try {

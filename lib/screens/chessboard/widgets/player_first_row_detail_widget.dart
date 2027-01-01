@@ -19,6 +19,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spo
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/event_player_marks.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/player_form_marks.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
@@ -266,6 +267,16 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
             fideId: playerCard.fideId,
             name: playerCard.name,
             lost: lost,
+          );
+    // Shown only. Everything opened or saved from here keeps the card's own.
+    final eventRating = pair != null || isArchiveSource
+        ? playerCard.rating
+        : watchShownRating(
+            context,
+            ref,
+            effectiveGameModel,
+            playerCard,
+            view: scoreCardViewSource,
           );
     final enrichedPlayerFuture = useMemoized(
       () async {
@@ -1019,9 +1030,10 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
                     : ''; // Part after comma
 
                 // Build static parts
-                final fullRating = effectivePlayerCard.rating > 0
-                    ? ' ${effectivePlayerCard.rating}'
-                    : '';
+                final shownRating = eventRating == playerCard.rating
+                    ? effectivePlayerCard.rating
+                    : eventRating;
+                final fullRating = shownRating > 0 ? ' $shownRating' : '';
 
                 // Compact previews reserve a fixed name height. The board
                 // and rows with a font override have room for scaled text.

@@ -189,7 +189,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   Future<void> _handleCreateFolder() async {
     if (!await canCreateMoreDatabases(context) || !mounted) return;
-    final data = await showCreateFolderDialog(context);
+    final data = await showCreateFolderDialog(context, defaultToDatabase: true);
     if (data == null || data.name.isEmpty) return;
 
     try {

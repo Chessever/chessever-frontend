@@ -19,6 +19,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_list_vie
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_player_marks.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_no_matches.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
@@ -197,39 +198,46 @@ class _CombinedGamesScreenState extends ConsumerState<CombinedGamesScreen>
       backgroundColor: context.colors.surfaceRecessed,
       displacement: 60.h,
       strokeWidth: 3.w,
-      child: GamesListView(
-        // The hits and every category are two lists: the hits start at their
-        // top, every category comes back where the reader left it.
-        key: ValueKey('combined_games_${viewMode.name}_search_$isSearchMode'),
-        startAt: startAt,
-        gamesByRound: presentation.gamesByRound,
-        gamesData: GamesScreenModel(
-          gamesTourModels: presentation.layout.orderedGames,
-          pinnedGamedIs: presentation.pinnedGameIds,
+      // No flames over several sections, but an event all the same: its cards
+      // show the ratings of an event.
+      child: EventPlayerMarks(
+        onFire: const {},
+        unbeaten: const {},
+        pool: 'standard',
+        child: GamesListView(
+          // The hits and every category are two lists: the hits start at their
+          // top, every category comes back where the reader left it.
+          key: ValueKey('combined_games_${viewMode.name}_search_$isSearchMode'),
+          startAt: startAt,
+          gamesByRound: presentation.gamesByRound,
+          gamesData: GamesScreenModel(
+            gamesTourModels: presentation.layout.orderedGames,
+            pinnedGamedIs: presentation.pinnedGameIds,
+            isSearchMode: isSearchMode,
+            searchQuery: isSearchMode ? presentation.searchQuery : null,
+          ),
+          gamesListViewMode: viewMode,
+          itemScrollController: _scrollController,
+          itemPositionsListener: _positionsListener,
           isSearchMode: isSearchMode,
-          searchQuery: isSearchMode ? presentation.searchQuery : null,
+          layout: presentation.layout,
+          onPinToggle: _togglePin,
+          // The board screen pages through the combined list, in this order,
+          // instead of reloading one category's games.
+          navigationListPolicy: BoardNavigationListPolicy.preserve,
+          roundHeaderBuilder: (context, entry, isExpanded, onToggle) {
+            // One heading per round; each category's label sits under it.
+            return GamesSectionHeader(
+              title: presentation.cardTitles[entry.round.id] ?? entry.round.name,
+              detail: TimeUtils.roundStart(entry.round.startsAt),
+              trailing: [
+                if (entry.round.roundStatus == RoundStatus.live) const LiveTag(),
+              ],
+              isExpanded: isExpanded,
+              onToggle: onToggle,
+            );
+          },
         ),
-        gamesListViewMode: viewMode,
-        itemScrollController: _scrollController,
-        itemPositionsListener: _positionsListener,
-        isSearchMode: isSearchMode,
-        layout: presentation.layout,
-        onPinToggle: _togglePin,
-        // The board screen pages through the combined list, in this order,
-        // instead of reloading one category's games.
-        navigationListPolicy: BoardNavigationListPolicy.preserve,
-        roundHeaderBuilder: (context, entry, isExpanded, onToggle) {
-          // One heading per round; each category's label sits under it.
-          return GamesSectionHeader(
-            title: presentation.cardTitles[entry.round.id] ?? entry.round.name,
-            detail: TimeUtils.roundStart(entry.round.startsAt),
-            trailing: [
-              if (entry.round.roundStatus == RoundStatus.live) const LiveTag(),
-            ],
-            isExpanded: isExpanded,
-            onToggle: onToggle,
-          );
-        },
       ),
     );
   }

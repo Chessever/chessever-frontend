@@ -103,6 +103,32 @@ String? _shieldsPoolOf(Tour tour, {required DateTime now}) {
   return pool == poolWith(eventLabel: 'blitz') ? pool : null;
 }
 
+/// The highest FIDE rating of each of [fideIds], over classical, rapid and
+/// blitz. Throws when it cannot be read.
+Future<Map<int, int>> readBestFideRatings(Iterable<int> fideIds) async => {
+  // The ids go into the address, so not all of a big event at once.
+  for (final some in fideIds.slices(200))
+    for (final row in await Supabase.instance.client
+        .from('chess_players')
+        .select('fideid,rating,rapid_rating,blitz_rating')
+        .inFilter('fideid', some)
+        .timeout(const Duration(seconds: 10)))
+      if (row['fideid'] case final num id)
+        id.toInt(): [
+          for (final list in const ['rating', 'rapid_rating', 'blitz_rating'])
+            if (row[list] case final num rating) rating.toInt() else 0,
+        ].max,
+};
+
+/// The FIDE ids of everybody in a chess.com event; nobody of another event,
+/// whose flames need no other ratings.
+Set<int> chessComPlayers(Iterable<WatchGame> games) => {
+  if (isChessComEvent(games))
+    for (final game in games)
+      for (final side in [game.white, game.black])
+        if (side.fideId > 0) side.fideId,
+};
+
 /// The reader's own side of the filters: who they follow, and their country.
 final watchReaderProvider = Provider.autoDispose<WatchReader>((ref) {
   final favorites = ref.watch(favoritePlayersProviderNew).valueOrNull;
@@ -126,6 +152,7 @@ class WhatToWatchState {
     this.matches = const {},
     this.onFire = const {},
     this.unbeaten = const {},
+    this.online = false,
     this.complete = true,
   });
 
@@ -142,6 +169,9 @@ class WhatToWatchState {
   /// As [unbeatenPlayers] gives it.
   final Map<int, int> unbeaten;
 
+  /// Whether [onFire] is measured by the event's chess.com ratings.
+  final bool online;
+
   /// False while only some rounds of the event were read: a filter without a
   /// game may still get one.
   final bool complete;
@@ -153,6 +183,7 @@ class WhatToWatchState {
       other is WhatToWatchState &&
       other.pool == pool &&
       other.selected == selected &&
+      other.online == online &&
       other.complete == complete &&
       identical(other.onFire, onFire) &&
       identical(other.unbeaten, unbeaten) &&
@@ -165,6 +196,7 @@ class WhatToWatchState {
   int get hashCode => Object.hash(
     pool,
     selected,
+    online,
     complete,
     identityHashCode(onFire),
     identityHashCode(unbeaten),
@@ -179,6 +211,21 @@ final whatToWatchProvider = StateNotifierProvider.autoDispose
       final notifier = WhatToWatchNotifier();
       ProviderSubscription<AsyncValue<Map<int, int>>>? shields;
       String? shieldsOf;
+      // Everybody's best rating is read once; who joins later is asked for then.
+      final asked = <int>{};
+      Future<void> readBestRatings() async {
+        final players = notifier.chessComEventPlayers.difference(asked);
+        if (players.isEmpty) return;
+        asked.addAll(players);
+        try {
+          notifier.addBestRatings(await readBestFideRatings(players));
+        } catch (error) {
+          // No flames until the games are read again.
+          asked.removeAll(players);
+          debugPrint('What to watch: ratings not read: $error');
+        }
+      }
+
       void readGames() {
         final games =
             ref.read(gamesTourProvider(tourId)).valueOrNull ?? const <Games>[];
@@ -190,6 +237,7 @@ final whatToWatchProvider = StateNotifierProvider.autoDispose
               .read(gamesTourProvider(tourId).notifier)
               .isCatalogComplete,
         );
+        unawaited(readBestRatings());
         final pool = notifier.pool;
         if (games.isEmpty || !notifier.isCurrent || pool == shieldsOf) return;
         shieldsOf = pool;
@@ -232,6 +280,10 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   bool _complete = false;
   WatchReader _reader = const WatchReader();
   Map<int, int> _shields = const {};
+  Map<int, int>? _bestRatings;
+
+  /// Whether the games came with chess.com ratings.
+  bool _online = false;
   Map<int, int> _unbeaten = const {};
   Map<String, Map<String, int>> _onFire = const {};
 
@@ -273,14 +325,15 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
       }
     }
     _complete = complete;
+    _online =
+        isChessComEvent(read) &&
+        read.any(
+          (game) =>
+              game.white.onlineRating != null ||
+              game.black.onlineRating != null,
+        );
     if (games.isNotEmpty) pool = _poolOf(games.first);
-    if (complete) {
-      final onFire = playersOnFire(_games);
-      // The cards below follow this map, so it changes only with its content.
-      if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
-        _onFire = onFire;
-      }
-    }
+    if (complete) _readOnFire();
     _readUnbeaten();
     _readMatches(WatchFilter.values);
   }
@@ -289,6 +342,27 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     if (!mounted) return;
     _reader = reader;
     _readMatches(const [WatchFilter.favorites, WatchFilter.countrymen]);
+  }
+
+  /// As [chessComPlayers] gives it, of the whole event. Nobody where the games
+  /// bring their own chess.com ratings.
+  Set<int> get chessComEventPlayers =>
+      _complete && !_online ? chessComPlayers(_games) : const {};
+
+  void addBestRatings(Map<int, int> ratings) {
+    if (!mounted) return;
+    _bestRatings = {...?_bestRatings, ...ratings};
+    if (!_complete) return;
+    _readOnFire();
+    _readMatches(const [WatchFilter.onFire]);
+  }
+
+  void _readOnFire() {
+    final onFire = playersOnFire(_games, bestRatings: _bestRatings);
+    // The cards below follow this map, so it changes only with its content.
+    if (!const DeepCollectionEquality().equals(onFire, _onFire)) {
+      _onFire = onFire;
+    }
   }
 
   void setShields(Map<int, int> shields) {
@@ -364,6 +438,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
       matches: matches ?? state.matches,
       onFire: _onFire,
       unbeaten: _unbeaten,
+      online: _online,
       complete: _complete,
     );
     if (next != state) state = next;
@@ -386,6 +461,7 @@ WatchGame? watchGameOf(Games game, {DateTime? roundStart}) {
     fideId: player.fideId,
     rating: player.rating,
     federation: player.fed,
+    onlineRating: player.onlineRating,
   );
   return WatchGame(
     id: game.id,
@@ -492,16 +568,6 @@ final whatToWatchRoundsProvider = Provider.autoDispose<WatchedRounds?>((ref) {
 bool offersWhatToWatch(Iterable<int> boards) =>
     boards.any((count) => count >= whatToWatchMinimumBoards);
 
-/// Whether this event hides its results (No Spoilers): counting its upsets
-/// would tell them.
-final _hidesResultsProvider = Provider.autoDispose.family<bool, String>(
-  (ref, tourId) => ref.watch(
-    eventNoSpoilersProvider(
-      tourId,
-    ).select((state) => state.isLoading || state.enabled),
-  ),
-);
-
 /// The filter in force: the picked one, with its games in all rounds.
 @immutable
 class WatchedFilter {
@@ -542,8 +608,8 @@ final whatToWatchFilterProvider = Provider.autoDispose<WatchedFilter?>((ref) {
     ),
   );
   if (filter == null ||
-      (filter == WatchFilter.upsets &&
-          ref.watch(_hidesResultsProvider(tourId)))) {
+      (filter.tellsResults &&
+          ref.watch(eventHidesResultsProvider(tourId)))) {
     return null;
   }
   return WatchedFilter(filter: filter, tourId: tourId, gameIds: gameIds);
@@ -634,7 +700,7 @@ final whatToWatchChipsProvider = Provider.autoDispose<List<WatchChip>>((ref) {
       selected: ref.watch(
         whatToWatchProvider(tourId).select((watch) => watch.selected),
       ),
-      hidesResults: ref.watch(_hidesResultsProvider(tourId)),
+      hidesResults: ref.watch(eventHidesResultsProvider(tourId)),
     ),
   );
 });
@@ -689,7 +755,7 @@ List<WatchChip> watchChipsOf(
       !(filter == WatchFilter.countrymen && count * 2 > counts.total);
   return [
     for (final filter in WatchFilter.values)
-      if (!(hidesResults && filter == WatchFilter.upsets))
+      if (!(hidesResults && filter.tellsResults))
         if ((filter: filter, count: counts.byFilter[filter] ?? 0)
             case final chip
             when filter == selected || isOffered(filter, chip.count))
@@ -709,12 +775,15 @@ PlayerForm? watchOpenBoardForm(
   required bool lost,
 }) {
   final event = whatToWatchProvider(tourId);
-  if (!ref.exists(event)) return null;
+  if (!ref.exists(event) || ref.watch(eventHidesResultsProvider(tourId))) {
+    return null;
+  }
   return ref.watch(
     event.select(
       (watch) => PlayerForm.of(
         onFire: watch.onFire,
         unbeaten: lost ? const {} : watch.unbeaten,
+        online: watch.online,
         pool: watch.pool,
         gameId: gameId,
         fideId: fideId,

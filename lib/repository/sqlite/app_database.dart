@@ -683,6 +683,18 @@ class AppDatabase {
     await db.delete(_listTable, where: 'user_id = ?', whereArgs: [userId]);
   }
 
+  /// The keys starting with [prefix] that hold true, read in one go.
+  Future<List<String>> trueKeys(String prefix) async {
+    final db = await database;
+    final result = await db.query(
+      _kvTable,
+      columns: ['key'],
+      where: "substr(key, 1, ?) = ? AND value = '1'",
+      whereArgs: [prefix.length, prefix],
+    );
+    return [for (final row in result) row['key'] as String];
+  }
+
   /// Get all keys (for debugging)
   Future<List<String>> getAllKeys() async {
     final db = await database;

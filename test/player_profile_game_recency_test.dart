@@ -1,3 +1,5 @@
+import 'package:chessever2/screens/chessboard/utils/gamebase_preview_game.dart';
+import 'package:chessever2/screens/player_profile/utils/gamebase_player_game_preview.dart';
 import 'package:chessever2/screens/player_profile/utils/player_game_recency.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,19 +66,30 @@ void main() {
       ]);
     });
 
-    test('preserves the Gamebase round field used for ordering', () {
-      expect(
-        playerProfileRoundLabel(<String, dynamic>{
-          'round': '6',
-        }, fallback: 'C42'),
-        '6',
-      );
-      expect(
-        playerProfileRoundLabel(<String, dynamic>{
-          'round': '  ',
-        }, fallback: 'C42'),
-        'C42',
-      );
+    test('the archive\'s round puts a day in order and leaves the card its '
+        'final position', () {
+      GamesTourModel row(String id, String? round) => gamebasePlayerGamePreview({
+        'id': id,
+        'date': '2026-12-30T00:00:00.000Z',
+        'white': 'Gurel, Ediz',
+        'black': 'Carlsen, Magnus',
+        'result': 'B',
+        'roundTag': ?round,
+      });
+      final games = [
+        row('semifinal', '24.1'),
+        row('round-9', '9.1'),
+        row('final', '26.1'),
+        row('unknown', null),
+      ]..sort(comparePlayerProfileGamesNewestFirst);
+
+      expect(games.map((game) => game.gameId), [
+        'final',
+        'semifinal',
+        'round-9',
+        'unknown',
+      ]);
+      expect(games.every(isGamebasePreviewGame), isTrue);
     });
   });
 }

@@ -1,5 +1,6 @@
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/standings/player_standing_section_select.dart';
+import 'package:chessever2/screens/tour_detail/about/results_cover.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_list_end.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
@@ -72,7 +73,7 @@ class _TeamStandingsScreenState extends ConsumerState<TeamStandingsScreen>
       tablet: 24.sp,
     );
 
-    return Center(
+    final standings = Center(
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: ResponsiveHelper.contentMaxWidth),
         child: Padding(
@@ -89,6 +90,7 @@ class _TeamStandingsScreenState extends ConsumerState<TeamStandingsScreen>
         ),
       ),
     );
+    return CoveredResults(child: standings);
   }
 }
 

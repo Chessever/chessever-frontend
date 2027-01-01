@@ -59,8 +59,12 @@ class OfflineRevenueCat implements RevenueCatService {
   @override
   Future<CustomerInfo?> syncPurchases() async => null;
 
+  /// Whether the store answers a restore, or fails it.
+  bool storeFails = false;
+
   @override
-  Future<bool> restorePurchases() async => false;
+  Future<bool> restorePurchases() async =>
+      storeFails ? throw StateError('store problem') : false;
 
   @override
   Future<BackendEntitlementSnapshot?> getBackendEntitlement() => _backend();

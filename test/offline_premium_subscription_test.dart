@@ -161,6 +161,34 @@ void main() {
     },
   );
 
+  test('a restore the store failed never says that nothing was bought', () async {
+    // It told people who had paid "No purchases found to restore".
+    BackendEntitlementSnapshot? answer = const BackendEntitlementSnapshot(
+      isActive: false,
+    );
+    final app = launch(
+      cache: MemoryPremiumCache({}),
+      backend: () async => answer,
+    );
+    final notifier = app.container.read(subscriptionProvider.notifier);
+    await pumpEventQueue();
+    expect(await notifier.restorePurchases(), isFalse);
+    expect(app.container.read(subscriptionProvider).error, isNull);
+
+    app.revenueCat.storeFails = true;
+    expect(await notifier.restorePurchases(), isFalse);
+    expect(app.container.read(subscriptionProvider).error, isNotNull);
+    expect(app.container.read(subscriptionProvider).isLoading, isFalse);
+
+    // Premium bought on the web is not the store's to know.
+    answer = const BackendEntitlementSnapshot(
+      isActive: true,
+      provider: 'stripe',
+    );
+    expect(await notifier.restorePurchases(), isTrue);
+    expect(app.container.read(subscriptionProvider).error, isNull);
+  });
+
   test('payment recovery clears the old grace warning and timestamp', () async {
     BackendEntitlementSnapshot answer = BackendEntitlementSnapshot(
       isActive: true,
@@ -292,6 +320,27 @@ void main() {
       final state = app.container.read(subscriptionProvider);
       expect(state.isLoading, isFalse);
       expect(state.unverified, isFalse);
+    });
+  });
+
+  test('Premium whose end the phone\'s fast clock has passed is asked about '
+      'once, not without end', () {
+    fakeAsync((async) {
+      var asked = 0;
+      final app = launch(
+        cache: MemoryPremiumCache({}),
+        backend: () async {
+          asked++;
+          return BackendEntitlementSnapshot(
+            isActive: true,
+            expiresAt: now.subtract(const Duration(hours: 2)),
+          );
+        },
+      );
+      app.container.read(subscriptionProvider);
+      async.elapse(const Duration(minutes: 5));
+      expect(app.container.read(subscriptionProvider).isSubscribed, isTrue);
+      expect(asked, lessThan(6));
     });
   });
 

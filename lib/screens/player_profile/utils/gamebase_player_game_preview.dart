@@ -126,13 +126,11 @@ GamesTourModel gamebasePlayerGamePreview(
     whiteClockCentiseconds: 0,
     blackClockCentiseconds: 0,
     gameStatus: GameStatus.fromString(result),
-    roundId: playerProfileRoundLabel(row, fallback: 'twic_profile'),
-    roundSlug: playerProfileRoundLabel(
-      row,
-      fallback: (eco != null && eco.trim().isNotEmpty)
-          ? eco.trim()
-          : (timeControl ?? ''),
-    ),
+    roundId: 'twic_profile',
+    roundSlug: (eco != null && eco.trim().isNotEmpty)
+        ? eco.trim()
+        : (timeControl ?? ''),
+    dayPlace: playerProfileDayPlace(row),
     tourId: canonicalTourId.isNotEmpty ? canonicalTourId : canonicalEvent,
     tourSlug: canonicalEvent,
     lastMove: rowLastMove,

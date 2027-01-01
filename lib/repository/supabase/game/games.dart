@@ -1,6 +1,32 @@
 import 'dart:convert';
 
+import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/online_play.dart';
+
+/// Which event a game belongs to, how strong that is as a whole, and when its
+/// round began. A section's own average splits an event: the World Blitz final
+/// (2725) stood below the rounds before it (2730).
+class DayPlace {
+  const DayPlace({this.event, this.eventElo, this.roundStart, this.roundTag});
+
+  static DayPlace? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final tour = json['tours'];
+    final event = tour is Map ? tour['group_broadcasts'] : null;
+    return DayPlace(
+      event: event is Map ? event['id'] as String? : null,
+      eventElo: event is Map ? (event['max_avg_elo'] as num?)?.toInt() : null,
+      roundStart: DateTime.tryParse('${json['starts_at']}'),
+    );
+  }
+
+  final String? event;
+  final int? eventElo;
+  final DateTime? roundStart;
+
+  /// An archive game's Round ("26.1"): the archive knows its day, not its time.
+  final String? roundTag;
+}
 
 class Games {
   final String id;
@@ -27,7 +53,7 @@ class Games {
   final String? eco;
   final String? openingName;
   final String?
-  timeControl; // From group_broadcasts: 'standard', 'rapid', 'blitz'
+  timeControl; // 'standard', 'rapid', 'blitz': the section's ([playedSpeed])
   /// Raw tournament time control text from `tours.info->>'tc'`, e.g.
   /// `90 min / 40 moves + 30 min + 30 sec / move`. Needed to spot the FIDE
   /// 40-move bonus that broadcast relays credit late.
@@ -51,6 +77,9 @@ class Games {
   final String? eventName;
   final String? groupBroadcastId;
   final int? eventMaxAvgElo;
+
+  /// What orders it among a day's games; read for the Favorites list alone.
+  final DayPlace? dayPlace;
   final DateTime? eventDateStart;
   final DateTime? eventDateEnd;
 
@@ -88,6 +117,7 @@ class Games {
     this.eventName,
     this.groupBroadcastId,
     this.eventMaxAvgElo,
+    this.dayPlace,
     this.eventDateStart,
     this.eventDateEnd,
   });
@@ -163,6 +193,7 @@ class Games {
       eventName: eventName ?? this.eventName,
       groupBroadcastId: groupBroadcastId ?? this.groupBroadcastId,
       eventMaxAvgElo: eventMaxAvgElo ?? this.eventMaxAvgElo,
+      dayPlace: dayPlace,
       eventDateStart: eventDateStart ?? this.eventDateStart,
       eventDateEnd: eventDateEnd ?? this.eventDateEnd,
     );
@@ -228,6 +259,7 @@ class Games {
       timeControl ??= json['time_control'] as String?;
       timeControlText ??= json['time_control_text'] as String?;
       fideTimeControl ??= _text(json['fide_tc']);
+      timeControl = playedSpeed(section: fideTimeControl, event: timeControl);
       sectionName ??= _text(json['section_name']);
       tourName ??= json['tour_name'] as String?;
       eventName ??= json['event_name'] as String?;
@@ -299,6 +331,7 @@ class Games {
         eventName: eventName,
         groupBroadcastId: groupBroadcastId,
         eventMaxAvgElo: eventMaxAvgElo,
+        dayPlace: DayPlace.fromJson(json['day_place']),
         eventDateStart: eventDateStart,
         eventDateEnd: eventDateEnd,
       );
@@ -395,6 +428,10 @@ class Player {
   final String name;
   final String title;
   final int rating;
+
+  /// Their rating on the site the game was played on (chess.com), as the game
+  /// came with it. Only for showing inside the event: [rating] is FIDE's.
+  final int? onlineRating;
   final int fideId;
   final String fed;
   final int clock;
@@ -410,6 +447,7 @@ class Player {
     required this.clock,
     required this.team,
     this.customPoints,
+    this.onlineRating,
   });
 
   factory Player.fromJsonString(String jsonString) {
@@ -433,6 +471,7 @@ class Player {
       clock: (json['clock'] as num?)?.toInt() ?? 0,
       team: json['team'] as String? ?? '',
       customPoints: (json['customPoints'] as num?)?.toDouble(),
+      onlineRating: (json['onlineRating'] as num?)?.toInt(),
     );
   }
 
@@ -446,6 +485,7 @@ class Player {
       'clock': clock,
       'team': team,
       if (customPoints != null) 'customPoints': customPoints,
+      if (onlineRating != null) 'onlineRating': onlineRating,
     };
   }
 }

@@ -281,7 +281,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
   final cards = <String, PlayerCard>{
     for (final player in listed)
       if (player.name.trim().isNotEmpty)
-        if (_cardOf(player) case final card) eventPlayerKey(card): card,
+        if (eventCardOf(player) case final card) eventPlayerKey(card): card,
     ...event.players,
   };
   final players = cards.values.toList()
@@ -440,7 +440,7 @@ final eventPageProvider = Provider.autoDispose<EventPageData?>((ref) {
   );
 });
 
-PlayerCard _cardOf(TournamentPlayer player) => PlayerCard(
+PlayerCard eventCardOf(TournamentPlayer player) => PlayerCard(
   name: player.name.trim(),
   federation: player.federation ?? '',
   title: player.title ?? '',

@@ -1,3 +1,5 @@
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf;
 import 'package:chessever2/services/restart_safety.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
@@ -570,10 +572,7 @@ class _FolderContentsScreenState extends ConsumerState<FolderContentsScreen>
       }
 
       if (!mounted) return;
-      final box = context.findRenderObject() as RenderBox?;
-      final origin = box != null
-          ? box.localToGlobal(Offset.zero) & box.size
-          : const Rect.fromLTWH(0, 0, 1, 1);
+      final origin = shareOriginOf(context);
 
       final subject = xFiles.length > 1
           ? '${widget.folder.name} - Chessever PGN (${xFiles.length} files)'

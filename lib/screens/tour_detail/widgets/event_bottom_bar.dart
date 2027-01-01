@@ -18,7 +18,8 @@ class EventBarAction {
     required this.id,
     required this.label,
     required this.glyph,
-    required this.onTap,
+    this.onTap,
+    this.onTapFrom,
     this.on,
     this.badgeCount = 0,
     this.haptic = HapticFeedbackService.buttonPress,
@@ -37,6 +38,9 @@ class EventBarAction {
   /// Null while there is nothing for it to do yet: drawn faint, no taps.
   final VoidCallback? onTap;
 
+  /// The same, handed the mark's own context: something rises from it.
+  final ValueChanged<BuildContext>? onTapFrom;
+
   /// Null for a plain action; true/false for a toggle.
   final bool? on;
 
@@ -51,9 +55,9 @@ class EventBarAction {
 /// the home dock's material and its place on the screen, narrower and lower,
 /// so nobody takes it for the way between the app's sections.
 ///
-/// The search is always the last mark, and always in the same place: every
-/// bar, long or short, ends on the page's own right edge, where the cards end
-/// and the other tabs' corner buttons stand.
+/// It stands in the middle of the page, however many marks it holds, and the
+/// search is always the last of them. A tab with more or fewer marks makes it
+/// longer or shorter from the middle, on both sides alike.
 ///
 /// Inside [SlidingFabs] it leaves and comes back with the page's scroll
 /// chrome, as the dock does. Under a [SearchModeHost] the whole bar is the
@@ -287,51 +291,61 @@ class _EventBottomBarState extends State<EventBottomBar> {
                           HomeNavDock.scrimReach,
                       child: IgnorePointer(child: DockScrim(shown: fade)),
                     ),
-                    AnimatedPositioned(
-                      duration: still
-                          ? Duration.zero
-                          : const Duration(milliseconds: 240),
-                      curve: Curves.easeOutCubic,
-                      onEnd: _onResized,
-                      right: HomeNavMetrics.sideMargin,
+                    Positioned(
+                      left: 0,
+                      right: 0,
                       bottom: widget.gap,
-                      width: width,
                       height: EventBottomBar.height,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          // Laid out (the glass flies back to it) but not drawn
-                          // while the search has it.
-                          KeyedSubtree(
-                            key: _glass,
-                            child: Opacity(
-                              opacity: carried ? 0 : 1,
-                              child: GlassSurface(
+                      // The middle holds while the width glides, and follows a
+                      // page that turns or resizes at once.
+                      child: Center(
+                        child: AnimatedContainer(
+                          duration: still
+                              ? Duration.zero
+                              : const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          onEnd: _onResized,
+                          width: width,
+                          height: EventBottomBar.height,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              // Laid out (the glass flies back to it) but not drawn
+                              // while the search has it.
+                              KeyedSubtree(
+                                key: _glass,
+                                child: Opacity(
+                                  opacity: carried ? 0 : 1,
+                                  child: GlassSurface(
+                                    borderRadius: BorderRadius.circular(
+                                      EventBottomBar.height / 2,
+                                    ),
+                                    child: const SizedBox.expand(),
+                                  ),
+                                ),
+                              ),
+                              ClipRRect(
+                                clipBehavior: clips
+                                    ? Clip.antiAlias
+                                    : Clip.none,
                                 borderRadius: BorderRadius.circular(
                                   EventBottomBar.height / 2,
                                 ),
-                                child: const SizedBox.expand(),
-                              ),
-                            ),
-                          ),
-                          ClipRRect(
-                            clipBehavior: clips ? Clip.antiAlias : Clip.none,
-                            borderRadius: BorderRadius.circular(
-                              EventBottomBar.height / 2,
-                            ),
-                            child: OverflowBox(
-                              alignment: Alignment.centerRight,
-                              minWidth: 0,
-                              maxWidth: double.infinity,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: EventBottomBar.padding,
+                                child: OverflowBox(
+                                  alignment: Alignment.centerRight,
+                                  minWidth: 0,
+                                  maxWidth: double.infinity,
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: EventBottomBar.padding,
+                                    ),
+                                    child: row,
+                                  ),
                                 ),
-                                child: row,
                               ),
-                            ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ],
@@ -351,9 +365,10 @@ class _BarMark extends StatelessWidget {
 
   final EventBarAction action;
 
-  void _activate() {
+  void _activate(BuildContext context) {
     action.haptic();
     action.onTap?.call();
+    action.onTapFrom?.call(context);
   }
 
   @override
@@ -361,7 +376,7 @@ class _BarMark extends StatelessWidget {
     final style = GlassStyle.of(context);
     final accent = context.colors.accentText;
     final on = action.on ?? false;
-    final enabled = action.onTap != null;
+    final enabled = action.onTap != null || action.onTapFrom != null;
     final ink = !enabled
         ? style.ink.withValues(alpha: style.ink.a * 0.4)
         : on
@@ -378,11 +393,11 @@ class _BarMark extends StatelessWidget {
         toggled: action.on,
         enabled: enabled,
         label: count > 0 ? '${action.label}, $count unread' : action.label,
-        onTap: enabled ? _activate : null,
+        onTap: enabled ? () => _activate(context) : null,
         excludeSemantics: true,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: enabled ? _activate : null,
+          onTap: enabled ? () => _activate(context) : null,
           child: SizedBox(
             width: EventBottomBar.slot,
             height: EventBottomBar.height,

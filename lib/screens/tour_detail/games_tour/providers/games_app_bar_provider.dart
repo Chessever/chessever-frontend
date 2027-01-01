@@ -298,7 +298,9 @@ class _GamesAppBarNotifier
       userSelected: true,
     );
 
-    pickRoundUnderWatch(ref.read, targetModel.id);
+    // The container's read: the filter depends on this provider, and in debug
+    // builds Riverpod refuses a provider that reads what depends on it.
+    pickRoundUnderWatch(ref.container.read, targetModel.id);
     print('🔵 select() - calling _scrollToRound');
     _scrollToRound(targetModel.id);
 

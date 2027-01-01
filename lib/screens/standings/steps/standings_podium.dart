@@ -89,7 +89,10 @@ class StandingsPodium extends StatelessWidget {
   Widget _place(int index) => Builder(
     builder: (context) {
       final row = rows[index];
-      final (fill, ink) = performancePlaceColors(context, index + 1)!;
+      // Two who share first place are both gold.
+      final (fill, ink) =
+          performancePlaceColors(context, row.place) ??
+          performancePlaceColors(context, index + 1)!;
       final first = index == 0;
       final favorite = isFavorite?.call(row) ?? false;
       const corner = Radius.circular(14);
@@ -100,7 +103,7 @@ class StandingsPodium extends StatelessWidget {
         fontFeatures: const [FontFeature.tabularFigures()],
       );
       final score = row.points == null ? '–' : performancePoints(row.points!);
-      final settled = showTiebreaks ? row.settledBy : null;
+      final settled = showTiebreaks ? row.tiebreak : null;
       final column = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_scroll_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_list_view.dart';
@@ -99,14 +100,21 @@ class GamesTourContentBody extends ConsumerWidget {
     );
     final marksOf = ref.watch(whatToWatchTourIdProvider);
     const none = WhatToWatchState();
-    final marks = marksOf == null
-        ? (onFire: none.onFire, unbeaten: none.unbeaten, pool: none.pool)
+    final marks =
+        marksOf == null || ref.watch(eventHidesResultsProvider(marksOf))
+        ? (
+            onFire: none.onFire,
+            unbeaten: none.unbeaten,
+            pool: none.pool,
+            online: none.online,
+          )
         : ref.watch(
             whatToWatchProvider(marksOf).select(
               (watch) => (
                 onFire: watch.onFire,
                 unbeaten: watch.unbeaten,
                 pool: watch.pool,
+                online: watch.online,
               ),
             ),
           );
@@ -114,6 +122,7 @@ class GamesTourContentBody extends ConsumerWidget {
       onFire: marks.onFire,
       unbeaten: marks.unbeaten,
       pool: marks.pool,
+      online: marks.online,
       child: list,
     );
   }

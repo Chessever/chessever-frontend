@@ -23,6 +23,51 @@ TimeControlBucket? timeControlBucketFor(String? raw) {
   }
 }
 
+/// How fast the games of a section are: what the section says of itself
+/// ([section], `tours.info.fideTC`) before the one word its whole event has
+/// ([event], `group_broadcasts.time_control`). The World Rapid & Blitz is
+/// "rapid" as an event, its blitz too.
+///
+/// Lichess fills the section's word in with `standard`, so that is no
+/// statement (`fide_time_control_pool.dart`). Queries ask the same of the
+/// database: [wherePlayedAt], and `played_speed` in its functions.
+String? playedSpeed({required String? section, required String? event}) =>
+    switch (section?.trim().toLowerCase()) {
+      final speed? when _statedSpeeds.contains(speed) => speed,
+      _ => event,
+    };
+
+const _statedSpeeds = {'rapid', 'blitz'};
+
+/// What a query on `games` selects for [wherePlayedAt], beside its columns.
+const playedAtColumns =
+    'of_section:tours!games_tour_id_fkey(id),'
+    'of_event:tours!games_tour_id_fkey(id,'
+    'group_broadcasts!tours_group_broadcast_id_fkey!inner(id))';
+
+/// Keeps the games of [query] whose [playedSpeed] is [speed].
+dynamic wherePlayedAt(dynamic query, String speed) {
+  const own = 'info->>fideTC';
+  const older = 'info->>fideTc';
+  final stated = '(${_statedSpeeds.join(',')})';
+  return query
+      .or(
+        '$own.eq.$speed,and($own.is.null,$older.eq.$speed)',
+        referencedTable: 'of_section',
+      )
+      .or(
+        '$own.not.in.$stated,'
+        'and($own.is.null,or($older.is.null,$older.not.in.$stated))',
+        referencedTable: 'of_event',
+      )
+      .eq('of_event.group_broadcasts.time_control', speed)
+      .or(
+        _statedSpeeds.contains(speed)
+            ? 'of_section.not.is.null,of_event.not.is.null'
+            : 'of_event.not.is.null',
+      );
+}
+
 Set<TimeControlBucket> timeControlBucketsFor(Iterable<String> tokens) {
   return {
     for (final token in tokens)

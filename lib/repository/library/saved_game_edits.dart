@@ -4,8 +4,11 @@ import 'dart:convert';
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
+import 'package:chessever2/repository/library/saved_game_merge.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show SavedAnalysisData;
 import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -19,6 +22,18 @@ Map<String, Object?> savedGameColumns(SavedAnalysis row) => {
   'last_viewed_position': row.lastViewedPosition,
 };
 
+/// [savedGameColumns] of the game a board was opened with.
+Map<String, Object?> openedGameColumns(SavedAnalysisData opened) => {
+  'chess_game': plainJson(opened.chessGame.toJson()),
+  'variation_comments': plainJson(opened.variationComments),
+  'move_nags': plainJson(opened.moveNags),
+  'analysis_state': plainJson({
+    'move_pointer': ?opened.movePointer,
+    'is_board_flipped': opened.isBoardFlipped,
+  }),
+  'last_viewed_position': opened.lastViewedPosition,
+};
+
 /// [value] as it comes back from the server or the disk, so the two compare.
 Object? plainJson(Object? value) => jsonDecode(jsonEncode(value));
 
@@ -27,8 +42,8 @@ Object? plainJson(Object? value) => jsonDecode(jsonEncode(value));
 ///
 /// They stay on the phone's disk until they are sent, and an opened game shows
 /// them meanwhile. The board tries again while it is open; after that they go
-/// when the app comes back to the front, and at the next start. The rules for
-/// a game that was changed elsewhere too are [UnsavedColumns]'.
+/// when the app comes back to the front, and at the next start. A game that was
+/// changed on another device too keeps what both did ([mergeSavedGame]).
 class SavedGameEdits {
   SavedGameEdits(this._database);
 
@@ -38,7 +53,12 @@ class SavedGameEdits {
 
   UnsavedColumns _game(String id) => _games.putIfAbsent(
     id,
-    () => UnsavedColumns('game:$id', _database, keepOnlyUnsaved: true),
+    () => UnsavedColumns(
+      'game:$id',
+      _database,
+      keepOnlyUnsaved: true,
+      join: mergeSavedGame,
+    ),
   );
 
   /// [row] with what is still unsaved of it on this phone.
@@ -51,19 +71,54 @@ class SavedGameEdits {
     if (columns.keys.every((key) => identical(shown[key], columns[key]))) {
       return row;
     }
-    return row.copyWith(
-      chessGame: ChessGame.fromJson(
-        shown['chess_game'] as Map<String, dynamic>,
-      ),
-      variationComments: (shown['variation_comments'] as Map)
-          .cast<String, String>(),
-      moveNags: {
-        for (final MapEntry(:key, :value) in (shown['move_nags'] as Map).entries)
-          key as String: (value as List).cast<int>(),
-      },
-      analysisState: shown['analysis_state'] as Map<String, dynamic>,
-      lastViewedPosition: shown['last_viewed_position'] as int,
+    return _with(row, shown);
+  }
+
+  static SavedAnalysis _with(SavedAnalysis row, Map<String, Object?> columns) =>
+      row.copyWith(
+        chessGame: ChessGame.fromJson(
+          columns['chess_game'] as Map<String, dynamic>,
+        ),
+        variationComments: (columns['variation_comments'] as Map)
+            .cast<String, String>(),
+        moveNags: {
+          for (final MapEntry(:key, :value)
+              in (columns['move_nags'] as Map).entries)
+            key as String: (value as List).cast<int>(),
+        },
+        analysisState: (columns['analysis_state'] as Map)
+            .cast<String, dynamic>(),
+        lastViewedPosition: columns['last_viewed_position'] as int,
+      );
+
+  /// [row] is about to be written whole. The same with what another device
+  /// added to it since this phone opened it. [opened] as for [save].
+  Future<SavedAnalysis> joined(
+    LibraryRepository repository,
+    SavedAnalysis row, {
+    SavedAnalysisData? opened,
+  }) async {
+    final columns = savedGameColumns(row);
+    final joined = await _game(row.id).joined(
+      row.userId,
+      columns,
+      shown: opened == null ? null : openedGameColumns(opened),
+      read: () => _read(repository, row.id),
     );
+    return identical(joined, columns) ? row : _with(row, joined);
+  }
+
+  static Future<Map<String, dynamic>?> _read(
+    LibraryRepository repository,
+    String id,
+  ) async {
+    final row = await repository.getSavedAnalysis(id);
+    return row == null
+        ? null
+        : {
+            ...savedGameColumns(row),
+            'updated_at': row.updatedAt.toIso8601String(),
+          };
   }
 
   /// [rows] with what is still unsaved of them on this phone, [opened] being
@@ -90,28 +145,25 @@ class SavedGameEdits {
 
   /// Saves [columns] of game [id], with what is unsaved of it from before.
   /// Throws when they could not be sent; they are kept then.
+  ///
+  /// [opened] is the game as its board was opened, given with the board's first
+  /// save: a game swiped to did not come through [over].
   Future<void> save(
     LibraryRepository repository, {
     required String userId,
     required String id,
     Map<String, Object?> columns = const {},
+    SavedAnalysisData? opened,
   }) async {
     if (columns.isNotEmpty) await _list(userId, (ids) => ids.add(id));
-    await _game(id).save(
+    await _game(id).saveJoined(
       userId,
       columns,
+      shown: opened == null ? null : openedGameColumns(opened),
       isCurrent: () => repository.supabase.auth.currentUser?.id == userId,
-      read: () async {
-        final row = await repository.getSavedAnalysis(id);
-        return row == null
-            ? null
-            : {
-                ...savedGameColumns(row),
-                'updated_at': row.updatedAt.toIso8601String(),
-              };
-      },
-      write: (columns) => repository.updateSavedAnalysisColumns(id, columns),
-      onReplaced: () {},
+      read: () => _read(repository, id),
+      write: (columns, version) =>
+          repository.updateSavedAnalysisColumns(id, columns, version: version),
     );
     await _list(userId, (ids) {
       // A later change may have failed to follow.
@@ -123,7 +175,8 @@ class SavedGameEdits {
   /// save that failed for good: trying again would not help.
   bool waits(String userId, String id) => !_game(id).allSaved(userId);
 
-  /// [row] was saved whole, so nothing older is left to send.
+  /// [row] was saved whole, as this phone shows it ([joined] or not), so
+  /// nothing older is left to send.
   Future<void> saved(SavedAnalysis row) =>
       _game(row.id).saved(row.userId, savedGameColumns(row));
 

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/utils/share_card.dart'
+    show shareOriginOf, shareScreenBottomOrigin;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_space/actions/space_share.dart';
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
@@ -959,10 +961,9 @@ class _SpaceTileState extends State<SpaceTile>
 
   Future<void> _share(String url) async {
     // iPad anchors the share sheet to the tile it came from.
-    final box = mounted ? context.findRenderObject() : null;
-    final origin = box is RenderBox && box.hasSize
-        ? box.localToGlobal(Offset.zero) & box.size
-        : const Rect.fromLTWH(0, 0, 1, 1);
+    final origin = mounted
+        ? shareOriginOf(context)
+        : shareScreenBottomOrigin();
     try {
       final shareResult = await Share.share(url, sharePositionOrigin: origin);
       Telemetry.log(TelemetryEvents.contentShared, {

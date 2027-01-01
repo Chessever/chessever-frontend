@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/providers/group_event_screen_provider.dart'
@@ -7,12 +8,15 @@ import 'package:chessever2/screens/group_event/smart_event/smart_aggregate_event
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart'
     show smartEventTabLabels, smartGameMatchesTierForTest;
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_state.dart';
+import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart'
     show GameEcoFilter, GameFilter, GameLiveFilter, GameTimeControlFilter;
 import 'package:chessever2/widgets/search/opening_search_suggestion.dart';
 import 'package:flutter/material.dart' show RangeValues;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 PlayerCard _player(String name, int rating, {int? fideId}) {
   return PlayerCard(
@@ -130,7 +134,48 @@ Map<String, dynamic> _favoriteEventMetadataRow(GroupEventCardModel event) {
   };
 }
 
+/// Plays one game, of players rated 1549 on average.
+class _WeakGameLive implements GameRepository {
+  @override
+  Future<DateTime?> getCurrentSmartEventDay({
+    bool liveOnly = false,
+    bool completedOnly = false,
+    int? minGameAverageElo,
+    int? maxGameAverageElo,
+    List<String>? eventTimeControls,
+    DateTime? before,
+    String? searchQuery,
+    GameFilter? extraFilter,
+    RepertoireMatch? repertoire,
+  }) async => liveOnly && (minGameAverageElo ?? 0) <= 1549
+      ? DateTime(2026, 12, 30)
+      : null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  test('a level is live when a game of that level is', () async {
+    final container = ProviderContainer(
+      overrides: [
+        gameRepositoryProvider.overrideWithValue(_WeakGameLive()),
+        liveRoundsIdProvider.overrideWith((ref) => Stream.value(['cat-e-7'])),
+      ],
+    );
+    addTearDown(container.dispose);
+    Future<bool> live(int minElo) {
+      final provider = smartEventLiveProvider(
+        SmartEventCriteria(minElo: minElo, maxElo: 3200, formatsAndStates: {}),
+      );
+      container.listen(provider, (_, _) {});
+      return container.read(provider.future);
+    }
+
+    expect(await live(2200), isFalse);
+    expect(await live(1500), isTrue);
+  });
+
   test('smart event tabs expose Events instead of Standings', () {
     expect(smartEventTabLabels, ['About', 'Games', 'Events']);
   });

@@ -9,6 +9,20 @@ class PlayerStandingModel {
   final int scoreChange;
   final bool hasRatingDiff;
 
+  /// The player's chess.com rating at the start of a chess.com event and what
+  /// the event changed, shown there instead of [score] and [scoreChange].
+  /// Those stay FIDE's: a profile or a favorite made from the row reads them.
+  final int? onlineRating;
+  final int? onlineRatingChange;
+
+  /// The rating the event's own pages show; null when there is none.
+  int? get shownRating => onlineRating ?? (hasRating ? score : null);
+  int? get shownRatingChange => onlineRating != null
+      ? onlineRatingChange
+      : hasRatingDiff
+      ? scoreChange
+      : null;
+
   /// False when the source had no rating at all. [score] then holds 0 only so
   /// sorting keeps treating the player as lowest; the row leaves the rating
   /// blank, like Chess-Results, instead of printing a rating of 0.
@@ -51,6 +65,8 @@ class PlayerStandingModel {
     this.tiebreaks = const [],
     this.startNumber,
     this.club,
+    this.onlineRating,
+    this.onlineRatingChange,
   });
 
   factory PlayerStandingModel.fromPlayer(TournamentPlayer player) {
@@ -108,6 +124,8 @@ class PlayerStandingModel {
     List<PublishedTiebreak>? tiebreaks,
     int? startNumber,
     String? club,
+    int? onlineRating,
+    int? onlineRatingChange,
   }) {
     return PlayerStandingModel(
       countryCode: countryCode ?? this.countryCode,
@@ -128,6 +146,8 @@ class PlayerStandingModel {
       tiebreaks: tiebreaks ?? this.tiebreaks,
       startNumber: startNumber ?? this.startNumber,
       club: club ?? this.club,
+      onlineRating: onlineRating ?? this.onlineRating,
+      onlineRatingChange: onlineRatingChange ?? this.onlineRatingChange,
     );
   }
 
@@ -198,6 +218,8 @@ class PlayerStandingModel {
         other.overallRank == overallRank &&
         other.startNumber == startNumber &&
         other.club == club &&
+        other.onlineRating == onlineRating &&
+        other.onlineRatingChange == onlineRatingChange &&
         PublishedTiebreak.same(other.tiebreaks, tiebreaks);
   }
 
@@ -220,6 +242,8 @@ class PlayerStandingModel {
       overallRank,
       startNumber,
       club,
+      onlineRating,
+      onlineRatingChange,
       Object.hashAll(tiebreaks),
     );
   }

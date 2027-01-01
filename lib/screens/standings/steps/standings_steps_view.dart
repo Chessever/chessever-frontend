@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart'
     show storedFavoriteFor;
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
@@ -8,6 +9,8 @@ import 'package:chessever2/screens/favorites/story/favorite_story.dart'
     show StoryPlayer, storyPlace;
 import 'package:chessever2/screens/favorites/story/story_face.dart'
     show largePlayerPhotoUrl;
+import 'package:chessever2/screens/favorites/story/story_text.dart'
+    show SnugText;
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
 import 'package:chessever2/screens/group_event/widget/empty_widget.dart';
@@ -67,9 +70,8 @@ Set<StandingsStepRow> countrymenStandingsRows(
 };
 
 /// The Standings tab of an individual event: the first three with their
-/// photos, then one step for every score. A big field starts with its first
-/// steps open; the lower ones are a wall of flags that a tap turns into
-/// names.
+/// photos, then one step for every score. A big field names its first twenty;
+/// the others on a step are flags that a tap turns into names.
 class StandingsStepsView extends ConsumerStatefulWidget {
   const StandingsStepsView({
     super.key,
@@ -107,6 +109,8 @@ class StandingsStepsView extends ConsumerStatefulWidget {
 
 class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
     with SingleTickerProviderStateMixin {
+  static const _alwaysNamed = 20;
+
   /// The steps the reader opened or folded, by score.
   final Map<double?, bool> _open = {};
 
@@ -130,6 +134,10 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
   String? _readCountry;
   Set<StandingsStepRow> _mine = const {};
   Set<StandingsStepRow> _countrymen = const {};
+
+  /// The favorites or the country came after the table: the chips' row has
+  /// its height from the start, so that nothing moves down for them.
+  bool _holdsChips = false;
 
   @override
   void didUpdateWidget(StandingsStepsView oldWidget) {
@@ -167,13 +175,16 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
   @override
   Widget build(BuildContext context) {
     final table = widget.table;
-    final country =
-        ref
-            .watch(countryDropdownProvider)
-            .valueOrNull
-            ?.countryCode
-            .toUpperCase() ??
-        '';
+    final land = ref.watch(countryDropdownProvider);
+    final country = land.valueOrNull?.countryCode.toUpperCase() ?? '';
+    _holdsChips =
+        _holdsChips ||
+        !land.hasValue && land.isLoading ||
+        ref.watch(
+          favoritePlayersProviderNew.select(
+            (players) => !players.hasValue && players.isLoading,
+          ),
+        );
     if (!identical(_readTable, table) ||
         !identical(_readFavorites, widget.favorites)) {
       _mine = favoriteStandingsRows(table, widget.favorites);
@@ -195,18 +206,27 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
         ? null
         : ref.watch(performanceEventProvider(widget.tourId)).valueOrNull;
 
+    Widget? list;
+    double? listWidth;
     // The steps are a dense table: they take a little of the reader's larger
     // type and keep their columns.
     return CappedTextScale(
       maxScale: 1.2,
       child: LayoutBuilder(
-        builder: (context, box) => _list(
-          context,
-          width: math.min(box.maxWidth, performanceColumn),
-          country: country,
-          filter: filter,
-          event: event,
-        ),
+        builder: (context, box) {
+          // The page's bar folds away while the list scrolls, and gives it
+          // another height on every frame. Only a new width is a new table:
+          // the same widget again rebuilds nothing.
+          final width = math.min(box.maxWidth, performanceColumn);
+          if (list == null || width != listWidth) {
+            listWidth = width;
+            list = Builder(
+              builder: (context) =>
+                  _list(context, width: width, filter: filter, event: event),
+            );
+          }
+          return list!;
+        },
       ),
     );
   }
@@ -214,7 +234,6 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
   Widget _list(
     BuildContext context, {
     required double width,
-    required String country,
     required WatchFilter? filter,
     required PerformanceEvent? event,
   }) {
@@ -249,43 +268,28 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
         : standingsMoves(table, event);
 
     final steps = <Widget>[];
-    // How many names the open steps show before the rest folds.
-    final room = podium ? 9 : 12;
-    var shown = 0;
-    var folded = false;
+    // The first twenty are always named; the flags begin after them.
+    final first = table.rows.take(_alwaysNamed).toSet();
     for (final step in table.steps) {
       final rows = [
         for (final row in step.rows)
           if (isIn(row) && !onPodium.contains(row)) row,
       ];
       if (rows.isEmpty) continue;
-      final folds = table.folds && whole;
-      // One flag is as tall as its player's name.
-      final alone = rows.length == 1;
-      final opens = !folds || alone || !folded && shown + rows.length <= room;
-      // Half of a big field may share the first score: its best tiebreaks
-      // stand there by name.
-      final leads = !opens && shown == 0 ? 10 : 0;
-      if (alone) {
-        if (!folded) shown++;
-      } else if (opens) {
-        shown += rows.length;
-      } else {
-        folded = true;
-        shown += leads;
-      }
-      final open = _open[step.points] ?? opens;
-      final named = open
-          ? rows
-          : [
-              for (final (index, row) in rows.indexed)
-                if (index < leads || _mine.contains(row)) row,
-            ];
+      bool stays(StandingsStepRow row) =>
+          first.contains(row) || _mine.contains(row);
+      // A flag or two stand for nobody: so few are named as well.
+      final folds =
+          table.folds && whole && rows.where((row) => !stays(row)).length > 2;
+      // Folded by hand, a step is still open under a filter or a search: it
+      // has nothing to tap there.
+      final open = !folds || (_open[step.points] ?? false);
+      final named = open ? rows : rows.where(stays).toList();
       final flags = open
           ? const <StandingsStepRow>[]
           : [
-              for (final (index, row) in rows.indexed)
-                if (index >= leads && !_mine.contains(row)) row,
+              for (final row in rows)
+                if (!stays(row)) row,
             ];
       steps.add(
         _StepSliver(
@@ -293,15 +297,14 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
           units: u,
           width: width,
           step: step,
-          count: folds && !alone ? rows.length : null,
+          count: folds ? rows.length : null,
           open: open,
           named: named,
           flags: flags,
-          country: country,
           comingIn: _justOpened == step.points && _justOpened != null
               ? _comingIn
               : null,
-          onToggle: folds && !alone ? () => _toggle(step, open: !open) : null,
+          onToggle: folds ? () => _toggle(step, open: !open) : null,
           onLaidOut: (top) => _tops[step.points] = top,
           row: (row) => _StepRow(
             key: ValueKey(
@@ -334,7 +337,8 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
                 favorites: _mine.length,
                 countrymen: _countrymen.length,
                 selected: filter,
-                showTiebreak: whole && table.hasTiebreaks,
+                tiebreak: whole ? table.tiebreak : null,
+                holds: _holdsChips,
                 onPick: () {
                   if (widget.controller.hasClients) widget.controller.jumpTo(0);
                 },
@@ -349,7 +353,7 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
                     size: u.podium,
                     photo: (row, height) => _PodiumPhoto(row, height: height),
                     isFavorite: _mine.contains,
-                    showTiebreaks: table.hasTiebreaks,
+                    showTiebreaks: table.tiebreak != null,
                     onTap: _card,
                     onLongPress: _menu,
                   ),
@@ -444,7 +448,8 @@ class _Chips extends ConsumerWidget {
     required this.favorites,
     required this.countrymen,
     required this.selected,
-    required this.showTiebreak,
+    required this.tiebreak,
+    required this.holds,
     required this.onPick,
   });
 
@@ -452,7 +457,12 @@ class _Chips extends ConsumerWidget {
   final int favorites;
   final int countrymen;
   final WatchFilter? selected;
-  final bool showTiebreak;
+
+  /// What the number at the end of the rows is.
+  final String? tiebreak;
+
+  /// Keeps the height of a row with chips, whether it has any or not.
+  final bool holds;
   final VoidCallback onPick;
 
   @override
@@ -461,8 +471,12 @@ class _Chips extends ConsumerWidget {
       if (favorites > 0) (WatchFilter.favorites, favorites),
       if (countrymen > 0) (WatchFilter.countrymen, countrymen),
     ];
-    if (chips.isEmpty && !showTiebreak) return SizedBox(height: 8.sp);
-    return Padding(
+    final tiebreak = this.tiebreak;
+    if (chips.isEmpty && tiebreak == null && !holds) {
+      return SizedBox(height: 8.sp);
+    }
+    return Container(
+      constraints: holds ? const BoxConstraints(minHeight: 44) : null,
       padding: EdgeInsets.fromLTRB(16.sp, 0, 14.sp, 0),
       child: Row(
         children: [
@@ -483,14 +497,20 @@ class _Chips extends ConsumerWidget {
             ),
             SizedBox(width: 6.w),
           ],
-          const Spacer(),
-          if (showTiebreak)
-            Padding(
-              padding: EdgeInsets.symmetric(vertical: chips.isEmpty ? 8.sp : 0),
-              child: Text(
-                'Tiebreak',
-                style: AppTypography.textXsMedium.copyWith(
-                  color: context.colors.textSecondary,
+          if (tiebreak != null)
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  vertical: chips.isEmpty ? 8.sp : 0,
+                ),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: SnugText(
+                    tiebreak,
+                    style: AppTypography.textXsMedium.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -512,7 +532,6 @@ class _StepSliver extends StatelessWidget {
     required this.open,
     required this.named,
     required this.flags,
-    required this.country,
     required this.comingIn,
     required this.onToggle,
     required this.onLaidOut,
@@ -528,7 +547,6 @@ class _StepSliver extends StatelessWidget {
   final bool open;
   final List<StandingsStepRow> named;
   final List<StandingsStepRow> flags;
-  final String country;
   final Animation<double>? comingIn;
   final VoidCallback? onToggle;
   final ValueChanged<double> onLaidOut;
@@ -584,7 +602,6 @@ class _StepSliver extends StatelessWidget {
                   index * perLine,
                   math.min(flags.length, (index + 1) * perLine),
                 ),
-                country: country,
                 label: index == 0
                     ? 'Show the ${flags.length} players '
                           '${step.points == null ? 'without a score' : 'on ${performancePoints(step.points!)} points'}'
@@ -729,14 +746,12 @@ class _FlagLine extends StatelessWidget {
   const _FlagLine({
     required this.units,
     required this.players,
-    required this.country,
     required this.label,
     required this.onTap,
   });
 
   final _Units units;
   final List<StandingsStepRow> players;
-  final String country;
   final String? label;
   final VoidCallback? onTap;
 
@@ -749,39 +764,25 @@ class _FlagLine extends StatelessWidget {
         children: [
           for (final (index, player) in players.indexed) ...[
             if (index > 0) SizedBox(width: units.flagGap),
-            DecoratedBox(
-              // The reader's own country is framed.
-              position: DecorationPosition.foreground,
-              decoration: country.isNotEmpty && player.country == country
-                  ? BoxDecoration(
+            SizedBox(
+              width: units.flagWidth,
+              height: units.flagHeight,
+              child: FederationFlag.hasVisibleFlag(player.player.countryCode)
+                  ? FederationFlag(
+                      federation: player.player.countryCode,
+                      width: units.flagWidth,
+                      height: units.flagHeight,
                       borderRadius: BorderRadius.circular(2.5),
-                      border: Border.all(
-                        color: context.colors.textPrimary,
-                        width: 2,
-                        strokeAlign: BorderSide.strokeAlignOutside,
-                      ),
                     )
-                  : const BoxDecoration(),
-              child: SizedBox(
-                width: units.flagWidth,
-                height: units.flagHeight,
-                child: FederationFlag.hasVisibleFlag(player.player.countryCode)
-                    ? FederationFlag(
-                        federation: player.player.countryCode,
-                        width: units.flagWidth,
-                        height: units.flagHeight,
-                        borderRadius: BorderRadius.circular(2.5),
-                      )
-                    // Nobody is left out for a missing country.
-                    : DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: context.colors.textPrimary.withValues(
-                            alpha: .18,
-                          ),
-                          borderRadius: BorderRadius.circular(2.5),
+                  // Nobody is left out for a missing country.
+                  : DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: context.colors.textPrimary.withValues(
+                          alpha: .18,
                         ),
+                        borderRadius: BorderRadius.circular(2.5),
                       ),
-              ),
+                    ),
             ),
           ],
         ],
@@ -878,8 +879,9 @@ class _StepRow extends StatelessWidget {
                         title: player.title,
                         name: full,
                         candidates: [full, row.name],
-                        rating: player.hasRating ? player.score : null,
+                        rating: player.shownRating,
                         ratingGivesWay: true,
+                        ratingChange: player.shownRatingChange,
                         minScale: .74,
                         style: AppTypography.textSmSemiBold.copyWith(
                           fontSize: 15.5.f,
@@ -929,16 +931,6 @@ class _StepRow extends StatelessWidget {
                 if (row.tiebreak case final tiebreak?) ...[
                   SizedBox(width: 6.sp),
                   Text(tiebreak, style: quiet),
-                  if (row.decider case final decider?) ...[
-                    SizedBox(width: 5.sp),
-                    Text(
-                      decider,
-                      style: quiet.copyWith(
-                        fontWeight: FontWeight.w600,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                  ],
                 ],
             ],
           ),

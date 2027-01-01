@@ -3,6 +3,8 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
     show BoardNavigationListPolicy;
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/tour_detail/combined/combined_category.dart'
+    show combinedCategorySelectedProvider;
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_scroll_provider.dart';
@@ -108,28 +110,20 @@ class GamesListView extends ConsumerWidget {
       _liveBatchKeysProvider(_LiveGamesByRound(gamesByRound)),
     );
 
-    // No Spoilers is stored per event under the tour the menu writes —
-    // `aboutTourModel.id` (tournament_menu_button.dart). Keying off a game's
-    // own `tourId` instead would miss every multi-stage knockout, because
-    // those rounds are filled from sibling tours, so the setting would hide
-    // nothing on exactly the events that have match headers. Read once here
-    // rather than per row: it is one value for the whole list, and this keeps
-    // the provider's first touch (which does sqlite I/O) out of the lazy
-    // sliver layout pass.
-    final eventTourId = ref.watch(
-      tourDetailScreenProvider.select(
-        (state) => state.valueOrNull?.aboutTourModel.id,
-      ),
-    );
-    // Hide while the stored value is still loading too, so a score can never
-    // flash before the setting resolves.
-    final hideMatchScores = eventTourId == null || eventTourId.isEmpty
-        ? false
+    // A match hides its score with its own tour: Combined lists several, each
+    // with its own No Spoilers. A knockout's other stages follow the selected
+    // one as well, whose switch was once stored alone.
+    final selectedTourId = ref.watch(combinedCategorySelectedProvider)
+        ? null
         : ref.watch(
-            eventNoSpoilersProvider(
-              eventTourId,
-            ).select((state) => state.isLoading || state.enabled),
+            tourDetailScreenProvider.select(
+              (state) => state.valueOrNull?.aboutTourModel.id,
+            ),
           );
+    bool hidesScores(MatchHeaderModel match) => {
+      if (selectedTourId != null && selectedTourId.isNotEmpty) selectedTourId,
+      ?match.games.firstOrNull?.tourId,
+    }.any((tourId) => ref.watch(eventHidesResultsProvider(tourId)));
 
     final itemCount = layout.itemCount;
 
@@ -169,7 +163,7 @@ class GamesListView extends ConsumerWidget {
           padding: EdgeInsets.only(bottom: 16.sp),
           child: MatchHeader(
             match: lookup.matchHeader,
-            hideScores: hideMatchScores,
+            hideScores: hidesScores(lookup.matchHeader),
             isExpanded: true,
             onToggle: null,
           ),
@@ -284,7 +278,7 @@ class GamesListView extends ConsumerWidget {
           padding: EdgeInsets.only(bottom: 12.sp),
           child: MatchHeader(
             match: lookup.matchHeader,
-            hideScores: hideMatchScores,
+            hideScores: hidesScores(lookup.matchHeader),
             isExpanded: isExpanded,
             onToggle: isSearchMode
                 ? null // Disable toggle in search mode
@@ -338,7 +332,7 @@ class GamesListView extends ConsumerWidget {
                 match: matchPlayMatch,
                 gameId: lookup.game1.gameId,
                 gameIds: matchPlayGameIds,
-                hideScore: hideMatchScores,
+                hideScore: hidesScores(matchPlayMatch),
               ),
               rowContent,
             ],

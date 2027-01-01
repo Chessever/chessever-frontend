@@ -11,6 +11,10 @@ import 'package:chessever2/screens/standings/performance/performance_stages.dart
 import 'package:chessever2/screens/standings/performance/performance_story.dart';
 import 'package:chessever2/screens/standings/performance/performance_top.dart';
 import 'package:chessever2/screens/standings/performance/performance_tower_view.dart';
+import 'package:chessever2/screens/tour_detail/about/results_cover.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart'
+    show PlayerCard;
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/consultation_pairs.dart';
@@ -218,6 +222,47 @@ class PerformanceCard extends HookConsumerWidget {
     final tone = waiting ? PerformanceTone.none : whole.tone;
     final ground = tone.tint(context, context.colors.background, .09);
     final now = DateTime.now();
+
+    // No Spoilers, as on the event's own pages.
+    final covered = ref.watch(eventResultsCoveredProvider(eventKey));
+    if (covered != false && (waiting || canShare)) {
+      return Scaffold(
+        key: e2eKey(E2eIds.scorecardRoot),
+        backgroundColor: context.colors.background,
+        body: CustomScrollView(
+          controller: controller,
+          slivers: [
+            bar(
+              context,
+              ground: context.colors.background,
+              solid: solid,
+              eventTitle: title,
+              reserveEventLine: waiting,
+              reserveShareSlot: false,
+              onShare: null,
+            ),
+            if (covered == true)
+              SliverFillRemaining(
+                child: PlayerResultsCover(
+                  tourIds: eventKey.split(','),
+                  title: title ?? '',
+                  players: [
+                    PlayerCard(
+                      name: whole.player,
+                      federation: whole.federation,
+                      title: whole.playerTitle ?? '',
+                      rating: whole.rating,
+                      countryCode: whole.federation,
+                      team: whole.team,
+                      fideId: whole.fideId,
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
+    }
 
     final card = Scaffold(
       key: e2eKey(E2eIds.scorecardRoot),

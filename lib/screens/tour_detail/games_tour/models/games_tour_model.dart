@@ -120,6 +120,9 @@ class GamesTourModel {
   /// above by `ratingPoolForGame`.
   final String? sectionName;
   final int? avgElo; // New: average ELO of the tournament
+
+  /// What orders it among a day's games, on the Favorites list.
+  final DayPlace? dayPlace;
   final bool isOnline;
 
   /// Canonical source-game id for like/save identity. Set for saved-analysis
@@ -170,6 +173,7 @@ class GamesTourModel {
     this.fideTimeControl,
     this.sectionName,
     this.avgElo,
+    this.dayPlace,
     this.isOnline = false,
     this.sourceGameId,
     this.collectionVideoStreams = const [],
@@ -273,6 +277,7 @@ class GamesTourModel {
       fideTimeControl: fideTimeControl ?? this.fideTimeControl,
       sectionName: sectionName ?? this.sectionName,
       avgElo: avgElo ?? this.avgElo,
+      dayPlace: dayPlace,
       isOnline: isOnline ?? this.isOnline,
       sourceGameId: sourceGameId ?? this.sourceGameId,
       collectionVideoStreams:
@@ -459,6 +464,7 @@ class GamesTourModel {
         fideTimeControl: game.fideTimeControl,
         sectionName: game.sectionName,
         avgElo: game.avgElo,
+        dayPlace: game.dayPlace,
         // Without the event's own word this only says "relayed by Lichess".
         isOnline: game.playedOnline ?? game.lichessId?.isNotEmpty == true,
       );
@@ -753,6 +759,9 @@ class PlayerCard {
   final String? gamebasePlayerId;
   final double? customPoints;
 
+  /// `Player.onlineRating`: for showing inside a chess.com event only.
+  final int? onlineRating;
+
   /// The members when this side is a pair playing one board together
   /// (`tours.info.consultationPairs`), else null. Display only: [name] stays
   /// the side's identity, and [fideId] stays the side's own (null for a
@@ -770,6 +779,7 @@ class PlayerCard {
     this.gamebasePlayerId,
     this.customPoints,
     this.pair,
+    this.onlineRating,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -787,6 +797,7 @@ class PlayerCard {
       fideId: player.fideId > 0 ? player.fideId : null,
       team: player.team.trim().isEmpty ? null : player.team.trim(),
       customPoints: player.customPoints,
+      onlineRating: player.onlineRating,
     );
   }
 
@@ -813,6 +824,7 @@ class PlayerCard {
       gamebasePlayerId: gamebasePlayerId ?? this.gamebasePlayerId,
       customPoints: customPoints ?? this.customPoints,
       pair: pair ?? this.pair,
+      onlineRating: onlineRating,
     );
   }
 
@@ -833,6 +845,7 @@ class PlayerCard {
         other.team == team &&
         other.gamebasePlayerId == gamebasePlayerId &&
         other.customPoints == customPoints &&
+        other.onlineRating == onlineRating &&
         other.pair == pair;
   }
 

@@ -6,6 +6,7 @@ import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/second_tap_guard.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:flutter/material.dart';
@@ -171,6 +172,9 @@ void main() {
     await answers(tester);
   }
 
+  /// Taps that reached the page behind the paywall's cross.
+  var behind = 0;
+
   Future<void> open(WidgetTester tester) async {
     tester.view.physicalSize = const Size(402, 874);
     tester.view.devicePixelRatio = 1;
@@ -193,12 +197,23 @@ void main() {
           rewardedAccessProvider.overrideWith((ref) => reward),
         ],
         child: MaterialApp(
+          navigatorObservers: [SecondTapGuard.observer],
           builder: (context, child) {
             ResponsiveHelper.init(context);
-            return child!;
+            return SecondTapGuard(child: child!);
           },
           home: Builder(
             builder: (context) => Scaffold(
+              floatingActionButtonLocation:
+                  FloatingActionButtonLocation.miniEndTop,
+              floatingActionButton: SizedBox(
+                width: 200,
+                height: 200,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => behind++,
+                ),
+              ),
               body: TextButton(
                 onPressed: () async => answer = await showPremiumPaywallSheet(
                   context: context,
@@ -228,6 +243,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(answer, isFalse);
     expect(reward.attempts, 0);
+  });
+
+  testWidgets('a double tap neither closes the paywall it opened nor reaches '
+      'the page behind the one it closed', (tester) async {
+    Future<void> twice(Offset at) async {
+      await tester.tapAt(at);
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+    }
+
+    await open(tester);
+    final close = tester.getCenter(find.byIcon(Icons.close));
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pump(const Duration(seconds: 1));
+
+    await twice(tester.getCenter(find.text('Open')));
+    expect(find.byType(PremiumPaywallView), findsOneWidget);
+
+    behind = 0;
+    await twice(close);
+    expect(find.byType(PremiumPaywallView), findsNothing);
+    expect(behind, 0);
+    // The page is not asleep.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.tapAt(close);
+    expect(behind, 1);
   });
 
   testWidgets('a finished ad closes the paywall and lets the reader in', (
