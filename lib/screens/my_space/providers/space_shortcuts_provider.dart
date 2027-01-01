@@ -126,6 +126,7 @@ class SpacePendingSortWrites {
 class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
   static const _table = 'user_space_shortcuts';
   static const _cacheKey = 'my_space_shortcuts_v1';
+  static const _unsentCacheKey = 'my_space_unsent_v1';
 
   SupabaseClient get _db => Supabase.instance.client;
 
@@ -146,6 +147,14 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
   final _deletes = SpacePendingDeletes();
   final _sortWrites = SpacePendingSortWrites();
   int _sortEpoch = 0;
+
+  /// Pins taken out here that the server may still hold, by key, and when
+  /// they were taken out. Kept on the phone until the server has deleted
+  /// them: one taken out without internet would be back with the next list.
+  Map<String, DateTime> _removed = {};
+
+  /// Sort values the server has not taken yet, by key, kept the same way.
+  Map<String, double> _moved = {};
   int _confirmedEditEpoch = 0;
   int _confirmedEdits = 0;
   String? _confirmedEditUserId;
@@ -185,8 +194,11 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     ref.onDispose(_teardown);
 
     final uid = _userId;
+    _removed = {};
+    _moved = {};
     final cached = await _readCache();
     if (uid != null) {
+      await _readUnsent(uid);
       unawaited(_refresh());
       _subscribe();
     } else {
@@ -216,16 +228,11 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
           .eq('user_id', uid)
           .order('sort_index', ascending: false)
           .order('created_at', ascending: false);
-      final shown = {
-        for (final s in state.valueOrNull ?? const <SpaceShortcut>[]) s.key,
-      };
       final list = <SpaceShortcut>[];
       for (final row in rows as List) {
         final s = SpaceShortcut.fromJson(Map<String, dynamic>.from(row as Map));
         // A pin taken out here whose delete has not landed yet stays out.
-        if (s == null || (_deletes.contains(s.key) && !shown.contains(s.key))) {
-          continue;
-        }
+        if (s == null || _isOut(s)) continue;
         list.add(s);
       }
       if (_userId != uid ||
@@ -236,6 +243,8 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
       final merged = _mergePendingLocals(_reconcile(list));
       state = AsyncData(merged);
       unawaited(_writeCache(merged));
+      unawaited(_deleteRemoved(uid));
+      unawaited(_sendMoved());
       // Any `local:` row left after the merge is one the server lacks.
       unawaited(_syncUnsyncedLocals(uid));
       unawaited(
@@ -600,7 +609,8 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     final list = _mergePendingLocals(
       _reconcile([
         for (final row in rows)
-          if (SpaceShortcut.fromJson(row) case final pin?) pin,
+          if (SpaceShortcut.fromJson(row) case final pin? when !_isOut(pin))
+            pin,
       ]),
     );
     state = AsyncData(list);
@@ -721,6 +731,7 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     final next = _sorted([item, ...current]);
     state = AsyncData(next);
     unawaited(_writeCache(next));
+    unawaited(_wantedAgain(item.key));
 
     final uid = _userId;
     if (uid == null || _remoteUnavailable) return true;
@@ -728,6 +739,8 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     // refresh, channel rejoin or successful write pushes it again.
     _syncing.add(item.key);
     try {
+      // Taken out a moment ago: that delete must not land on the new row.
+      await _deletes.settled(item.key);
       final row = await _db
           .from(_table)
           .upsert({
@@ -766,10 +779,12 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
 
     final uid = _userId;
     if (uid != null && !_remoteUnavailable) {
+      _noteRemoved(removed);
+      unawaited(_writeUnsent(uid));
       final sorted = _sortWrites.settled;
       await _deletes.run(removed.key, () async {
         await sorted;
-        await _deleteRemote(uid, removed);
+        await _deleteRemote(uid, removed.key);
       });
     }
     return removed;
@@ -803,6 +818,7 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     final next = _sorted([back, ...current]);
     state = AsyncData(next);
     unawaited(_writeCache(next));
+    unawaited(_wantedAgain(back.key));
     final uid = _userId;
     if (uid == null || _remoteUnavailable) return;
     _syncing.add(back.key);
@@ -1057,10 +1073,10 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
 
   double? _pendingSortFor(String key) {
     final entry = _pendingSort[key];
-    if (entry == null) return null;
+    if (entry == null) return _moved[key];
     if (DateTime.now().difference(entry.at) > _pendingSortTtl) {
       _pendingSort.remove(key);
-      return null;
+      return _moved[key];
     }
     return entry.value;
   }
@@ -1076,6 +1092,10 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     }
     final uid = _userId;
     if (uid == null || _remoteUnavailable) return;
+    for (final s in rows) {
+      _moved[s.key] = s.sortIndex;
+    }
+    unawaited(_writeUnsent(uid));
     final epoch = _sortEpoch;
     try {
       await _sortWrites.run(
@@ -1105,6 +1125,11 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
                 {...s.toInsert(), 'user_id': uid, 'updated_at': stamp},
             ], onConflict: 'user_id,kind,target_id');
           }
+          if (_userId != uid) return;
+          for (final pin in latest) {
+            if (_moved[pin.key] == pin.sortIndex) _moved.remove(pin.key);
+          }
+          unawaited(_writeUnsent(uid));
         },
       );
     } on PostgrestException catch (e) {
@@ -1116,6 +1141,17 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     } catch (e) {
       debugPrint('[MySpace] reorder failed: $e');
     }
+  }
+
+  /// Writes the moves the server did not take, straight after a refresh.
+  Future<void> _sendMoved() async {
+    if (_moved.isEmpty) return;
+    final pins = [
+      for (final pin in state.valueOrNull ?? const <SpaceShortcut>[])
+        if (_moved.containsKey(pin.key)) pin,
+    ];
+    _moved.removeWhere((key, _) => !pins.any((pin) => pin.key == key));
+    await _writeSort(pins);
   }
 
   void _replaceByKey(SpaceShortcut saved) {
@@ -1142,21 +1178,66 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     if (current.any((s) => s.key == saved.key)) {
       _replaceByKey(saved);
     } else {
-      unawaited(_deleteRemote(uid, saved));
+      _noteRemoved(saved);
+      unawaited(_deleteRemote(uid, saved.key));
     }
   }
 
-  Future<void> _deleteRemote(String uid, SpaceShortcut s) async {
+  /// Deletes the row of the pin [key]. One the server did not answer for is
+  /// kept in [_removed] and deleted after the next refresh.
+  Future<void> _deleteRemote(String uid, String key) async {
+    final split = key.indexOf(':');
+    final at = _removed[key];
     try {
       await _db
           .from(_table)
           .delete()
           .eq('user_id', uid)
-          .eq('kind', s.kind.name)
-          .eq('target_id', s.targetId);
+          .eq('kind', key.substring(0, split))
+          .eq('target_id', key.substring(split + 1));
+      // Not when it was put back and taken out once more meanwhile.
+      if (_userId == uid && _removed[key] == at) _removed.remove(key);
     } catch (e) {
       debugPrint('[MySpace] remove failed: $e');
     }
+    if (_userId == uid) await _writeUnsent(uid);
+  }
+
+  /// The phone's clock can be behind the server's, which dated the row.
+  void _noteRemoved(SpaceShortcut s) {
+    final now = DateTime.now();
+    final made = s.createdAt;
+    _removed[s.key] = made != null && made.isAfter(now) ? made : now;
+  }
+
+  /// Whether the server's row [s] is one this phone has taken out. A row made
+  /// after that was added again elsewhere and stays.
+  bool _isOut(SpaceShortcut s) {
+    if (contains(s.kind, s.targetId)) return false;
+    if (_deletes.contains(s.key)) return true;
+    final at = _removed[s.key];
+    if (at == null) return false;
+    final made = s.createdAt;
+    if (made == null || !made.isAfter(at)) return true;
+    _removed.remove(s.key);
+    return false;
+  }
+
+  /// Deletes what was taken out while the server could not be reached. Called
+  /// straight after a refresh: the server answers again.
+  Future<void> _deleteRemoved(String uid) async {
+    for (final key in [..._removed.keys]) {
+      if (_userId != uid || _remoteUnavailable) return;
+      if (!_removed.containsKey(key) || _deletes.contains(key)) continue;
+      await _deletes.run(key, () => _deleteRemote(uid, key));
+    }
+  }
+
+  /// The pin [key] is back in My Space: its row must not be deleted later.
+  Future<void> _wantedAgain(String key) async {
+    final uid = _userId;
+    if (_removed.remove(key) == null || uid == null) return;
+    await _writeUnsent(uid);
   }
 
   // ---------------------------------------------------------------- retry
@@ -1176,7 +1257,7 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
   /// so a pin already stored (its reply was lost) is adopted, not rewritten.
   void _retryUnsyncedSoon() {
     if (_userId == null || _remoteUnavailable) return;
-    if (_unsyncedLocals().isEmpty) return;
+    if (_unsyncedLocals().isEmpty && _removed.isEmpty && _moved.isEmpty) return;
     _scheduleRefetch();
   }
 
@@ -1256,6 +1337,48 @@ class SpaceShortcutsNotifier extends AsyncNotifier<List<SpaceShortcut>> {
     } catch (e) {
       debugPrint('[MySpace] cache read failed: $e');
       return const [];
+    }
+  }
+
+  /// What this phone did that the server has not taken yet.
+  Future<void> _readUnsent(String uid) async {
+    try {
+      final entry = await AppDatabase.instance.getCache(
+        key: _unsentCacheKey,
+        userId: uid,
+      );
+      if (entry == null || _userId != uid) return;
+      final kept = jsonDecode(entry.value) as Map;
+      _removed = {
+        for (final MapEntry(:key, :value) in (kept['removed'] as Map).entries)
+          '$key': DateTime.parse('$value'),
+        ..._removed,
+      };
+      _moved = {
+        for (final MapEntry(:key, :value) in (kept['moved'] as Map).entries)
+          '$key': (value as num).toDouble(),
+        ..._moved,
+      };
+    } catch (e) {
+      debugPrint('[MySpace] unsent changes unreadable: $e');
+    }
+  }
+
+  Future<void> _writeUnsent(String uid) async {
+    try {
+      await AppDatabase.instance.setCache(
+        key: _unsentCacheKey,
+        value: jsonEncode({
+          'removed': {
+            for (final MapEntry(:key, :value) in _removed.entries)
+              key: value.toUtc().toIso8601String(),
+          },
+          'moved': _moved,
+        }),
+        userId: uid,
+      );
+    } catch (e) {
+      debugPrint('[MySpace] unsent changes not kept: $e');
     }
   }
 
