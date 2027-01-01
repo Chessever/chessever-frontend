@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:chessever2/repository/api_utils/api_exceptions.dart';
 import 'package:chessever2/repository/library/library_game_event.dart';
+import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
@@ -910,11 +911,11 @@ void main() {
   group('the board\'s Save sheet', () {
     // Analysis cleared, so the save does not look for a stored report.
     final open = ChessBoardStateNew(game: board.first);
-    ChessBoardStateNew stateOf({String? date}) => open.copyWith(
+    ChessBoardStateNew stateOf({String? date, String? round}) => open.copyWith(
       analysisState: open.analysisState.copyWith(
         game: _games.first.copyWith(
           analysisCleared: true,
-          metadata: {..._games.first.metadata, 'Date': ?date},
+          metadata: {..._games.first.metadata, 'Date': ?date, 'Round': ?round},
         ),
       ),
     );
@@ -924,8 +925,9 @@ void main() {
       _FlakyLibrary repository, {
       required bool paid,
       String? date,
+      String? round,
     }) async {
-      final state = stateOf(date: date);
+      final state = stateOf(date: date, round: round);
       await _openPageThatSaves(
         tester,
         repository: repository,
@@ -986,6 +988,21 @@ void main() {
       expect(pgnDateParts('2027.??.??'), (year: '2027', month: '', day: ''));
       expect(parsePgnDate('2027.02.31'), isNull);
       expect(parsePgnDate('????.??.??'), isNull);
+    });
+
+    testWidgets('does not store the app\'s own name for no round', (
+      tester,
+    ) async {
+      final repository = _FlakyLibrary();
+      await openSheet(tester, repository, paid: false, round: 'board_editor');
+      await tester.tap(find.text(_database.name));
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      expect(repository.saved.single.chessGame.metadata['Round'], '?');
+      expect(isInternalGameLabel('opening_explorer'), isTrue);
+      expect(isInternalGameLabel('round-1'), isFalse);
+      expect(isInternalGameLabel('aOIR4BIM'), isFalse);
     });
 
     testWidgets('Cancel closes it also when the page under it is gone', (

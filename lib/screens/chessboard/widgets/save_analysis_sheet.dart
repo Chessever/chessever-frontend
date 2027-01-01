@@ -535,8 +535,9 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
     _blackEloController = TextEditingController(
       text: metadata['BlackElo']?.toString() ?? '',
     );
+    final round = metadata['Round']?.toString() ?? '';
     _roundController = TextEditingController(
-      text: metadata['Round']?.toString() ?? '',
+      text: isInternalGameLabel(round) ? '' : round,
     );
     _subroundController = TextEditingController(
       text: metadata['Subround']?.toString() ?? '',

@@ -131,7 +131,10 @@ class BookSavedGameCard extends ConsumerWidget {
     final openingName = md['Opening']?.toString() ?? '';
     final event =
         md['Event']?.toString() ?? md['Site']?.toString() ?? 'library';
-    final round = md['Round']?.toString() ?? 'saved_analysis';
+    final savedRound = md['Round']?.toString();
+    final round = savedRound == null || isInternalGameLabel(savedRound)
+        ? 'saved_analysis'
+        : savedRound;
     // Speed word first: `TimeControl` is the PGN machine field
     // (`40/5400+30:1800+30`) and this row wants "Standard".
     final tcCategory = md['TcCategory']?.toString();

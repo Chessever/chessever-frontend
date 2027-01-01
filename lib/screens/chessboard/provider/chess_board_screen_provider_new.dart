@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/screens/chessboard/utils/move_hold_repeater.dart';
 import 'package:chessever2/screens/chessboard/provider/initial_fen_mainline.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
@@ -46,6 +47,7 @@ import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/pgn_time_control.dart';
 import 'package:chessever2/utils/time_control_bonus.dart';
+import 'package:chessever2/utils/tour_names.dart';
 import 'package:chessground/chessground.dart';
 import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart';
@@ -4465,12 +4467,17 @@ class ChessBoardScreenNotifierNew
     if (metadata['Event'] == null ||
         metadata['Event'] == '?' ||
         metadata['Event'] == 'Gamebase') {
-      final eventName = (game.tourSlug != null && game.tourSlug!.isNotEmpty)
-          ? game.tourSlug!
-          : game.tourId;
+      final eventName =
+          TourNames.titleOf(
+            game.tourId,
+            sectionName: game.sectionName,
+            slug: game.tourSlug,
+          ) ??
+          game.tourId;
       if (eventName.isNotEmpty &&
-          eventName != 'library' &&
-          eventName != 'Gamebase') {
+          eventName != 'Gamebase' &&
+          !isInternalGameLabel(game.tourId) &&
+          !isInternalGameLabel(eventName)) {
         metadata['Event'] = eventName;
       }
     }
@@ -4479,9 +4486,7 @@ class ChessBoardScreenNotifierNew
       final roundName = (game.roundSlug != null && game.roundSlug!.isNotEmpty)
           ? game.roundSlug!
           : game.roundId;
-      if (roundName.isNotEmpty &&
-          roundName != 'saved_analysis' &&
-          roundName != 'gamebase') {
+      if (roundName.isNotEmpty && !isInternalGameLabel(roundName)) {
         metadata['Round'] = roundName;
       }
     }

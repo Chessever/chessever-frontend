@@ -237,7 +237,10 @@ GamesTourModel convertSavedAnalysisToGame(SavedAnalysis analysis) {
         blackName: blackName,
       ) ??
       'library';
-  final round = md['Round']?.toString() ?? 'saved_analysis';
+  final savedRound = md['Round']?.toString();
+  final round = savedRound == null || isInternalGameLabel(savedRound)
+      ? 'saved_analysis'
+      : savedRound;
   // Prefer the broadcast time-control category captured at like-time
   // ('standard'/'rapid'/'blitz') — the raw PGN TimeControl increment string
   // can't be interpreted by the time-control filter. Falls back to it anyway.
@@ -339,7 +342,10 @@ GamesTourModel savedAnalysisToCardGame(SavedAnalysis analysis) {
         blackName: blackName,
       ) ??
       'library';
-  final round = md['Round']?.toString() ?? 'saved_analysis';
+  final savedRound = md['Round']?.toString();
+  final round = savedRound == null || isInternalGameLabel(savedRound)
+      ? 'saved_analysis'
+      : savedRound;
 
   final tcCategory = md['TcCategory']?.toString();
   final timeControl =
