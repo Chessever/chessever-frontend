@@ -534,7 +534,6 @@ class _EventPageState extends ConsumerState<EventPage>
           : EventStarReminder(
               broadcast: broadcast,
               kinds: starAlertKinds(lanes, broadcast.timeControl),
-              heart: true,
             ),
     );
   }

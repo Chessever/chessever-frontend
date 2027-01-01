@@ -383,7 +383,7 @@ class _CalendarEventFavoriteStar extends ConsumerWidget {
     final favoritesCount = favoritesAsync.valueOrNull?.length ?? 0;
 
     return IconButton(
-      tooltip: isStarred ? 'Remove from favorites' : 'Add to favorites',
+      tooltip: isStarred ? 'Remove star' : 'Star event',
       onPressed: () async {
         final allowed = await requireFullAuthGuard(context);
         if (!allowed || !context.mounted) return;

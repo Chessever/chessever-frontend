@@ -1261,7 +1261,7 @@ class _QuickFilterButtons extends ConsumerWidget {
         SizedBox(width: 12.w),
         Expanded(
           child: _FilterButton(
-            label: 'Favorites',
+            label: 'Starred',
             icon: Icons.star_rounded,
             count: favoritesCount,
             isSelected: filterMode == CalendarFilterMode.favorites,
