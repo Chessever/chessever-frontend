@@ -1,5 +1,3 @@
--- NOT APPLIED YET. Waits for the owner's yes.
---
 -- streaks_apply_recent(p_days, p_max_rows) looks for unrecorded games in its
 -- whole window on every call, to record 60 rows. With the window at 6 days and
 -- the World Rapid & Blitz in it that takes 4-7 s, and most calls pass
@@ -19,12 +17,13 @@
 -- player_streak_maintenance.apply_from is the oldest day that may still lack
 -- games. It moves on only when a day is complete, so a pause or an outage of any
 -- length is caught up by itself. Days are worked oldest first, because a later
--- loss would make the wins before it look irrelevant.
+-- loss would make the wins before it look irrelevant. For the same reason never
+-- call it by hand for a day later than apply_from.
 --
 -- Additive: streaks_apply_recent stays for the Worker that is live now
 -- (chessever_cloudflare, apps/streaks). Apply this before the new Worker.
 -- Not at :07, :22 or :37.
--- Undo: supabase/rollbacks/20261231120000_streaks_apply_day_rollback.sql
+-- Undo: supabase/rollbacks/20270101200000_streaks_apply_day_rollback.sql
 -- Test: supabase/tests/streaks_apply_day.sql
 
 BEGIN;

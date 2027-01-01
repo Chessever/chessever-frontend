@@ -1,4 +1,4 @@
--- Rollback for 20261231120000_streaks_apply_day.sql. First put the previous
+-- Rollback for 20270101200000_streaks_apply_day.sql. First put the previous
 -- Worker back (it calls streaks_apply_recent, which was never changed).
 -- Recorded games stay: they are right, and the old function would add the same.
 BEGIN;

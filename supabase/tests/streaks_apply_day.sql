@@ -59,7 +59,7 @@ create view expected as select p.fide_id, g.id game_id, case when (p.n = 1) = (g
   from games g cross join lateral unnest(g.player_fide_ids) with ordinality p(fide_id, n)
   where g.tour_id = 'otb' and g.id ~ '^g' and p.fide_id <= 20;
 
-\ir ../migrations/20261231120000_streaks_apply_day.sql
+\ir ../migrations/20270101200000_streaks_apply_day.sql
 update player_streak_maintenance set apply_from = current_date - 7;
 
 do $$
@@ -96,5 +96,5 @@ begin
     or not has_function_privilege('service_role', 'streaks_apply_day(date,integer,integer)', 'execute') then raise exception 'only the service role may call it'; end if;
 end $$;
 
-\ir ../rollbacks/20261231120000_streaks_apply_day_rollback.sql
+\ir ../rollbacks/20270101200000_streaks_apply_day_rollback.sql
 select 'streaks_apply_day: ok' as result;
