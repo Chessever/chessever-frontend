@@ -1,4 +1,4 @@
--- Rollback for 20261231120000_one_dispatch_heartbeat.sql: the four jobs as before.
+-- Rollback for 20270101201000_one_dispatch_heartbeat.sql: the four jobs as before.
 -- Run it in the last ten seconds of a minute: the old jobs start at the next full
 -- minute, so there is one gap without a heartbeat until then (54 s in the rehearsal).
 set local lock_timeout = '1s';

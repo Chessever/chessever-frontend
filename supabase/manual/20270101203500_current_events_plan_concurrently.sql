@@ -1,6 +1,6 @@
--- NOT APPLIED. Run by hand with psql over a session connection (NOT inside a
+-- Run by hand with psql over a session connection (NOT inside a
 -- transaction, NOT via `supabase db push`):
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/manual/20261231123500_current_events_plan_concurrently.sql
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/manual/20270101203500_current_events_plan_concurrently.sql
 --
 -- group_broadcasts_current reads all of group_broadcasts (975 pages) twice each
 -- time, to find one event with a match schedule and about 30 without an end
@@ -14,7 +14,7 @@
 -- On a scratch copy of the event list the view went from 6.9 to 2.9 ms with the
 -- same rows. Production takes about 15 ms today.
 --
--- Rollback: supabase/rollbacks/20261231123500_current_events_plan_rollback.sql
+-- Rollback: supabase/rollbacks/20270101203500_current_events_plan_rollback.sql
 \set ON_ERROR_STOP on
 set statement_timeout = 0;
 -- The build only waits for older transactions; nobody waits for it.

@@ -1,6 +1,6 @@
--- NOT APPLIED. Run by hand with psql over a session connection (NOT inside a
+-- Run by hand with psql over a session connection (NOT inside a
 -- transaction, NOT via `supabase db push`):
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/manual/20261231123000_positions_fen_prefix_index_concurrently.sql
+--   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f supabase/manual/20270101203000_positions_fen_prefix_index_concurrently.sql
 --
 -- The website's server evaluation and the watch app look a position up with
 -- fen LIKE '<board side castling> %'. positions_fen_key is sorted by language
@@ -13,7 +13,7 @@
 --
 -- An interrupted build leaves an INVALID index that IF NOT EXISTS then skips.
 -- The check fails in that case: run the rollback, then this file again.
--- Rollback: supabase/rollbacks/20261231123000_positions_fen_prefix_index_rollback.sql
+-- Rollback: supabase/rollbacks/20270101203000_positions_fen_prefix_index_rollback.sql
 \set ON_ERROR_STOP on
 set statement_timeout = 0;
 -- The build only waits for older transactions; nobody waits for it.

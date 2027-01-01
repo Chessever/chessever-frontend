@@ -1,4 +1,4 @@
--- NOT APPLIED. One heartbeat every 15 seconds instead of four a minute that sleep.
+-- One heartbeat every 15 seconds instead of four a minute that sleep.
 --
 -- Today jobs dispatch-pending-heartbeat (:00), -15s, -30s and -45s start every
 -- minute and three of them wait in pg_sleep. They keep up to three connections
@@ -19,7 +19,7 @@
 -- No table is locked: only rows of cron.job change. The function
 -- dispatch_pending_heartbeat_delayed stays, unused, for the rollback.
 --
--- Rollback: supabase/rollbacks/20261231120000_one_dispatch_heartbeat_rollback.sql
+-- Rollback: supabase/rollbacks/20270101201000_one_dispatch_heartbeat_rollback.sql
 set local lock_timeout = '1s';
 
 do $$
