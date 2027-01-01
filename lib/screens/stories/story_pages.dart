@@ -2893,13 +2893,12 @@ class _StoryAction extends StatelessWidget {
               children: [
                 SizedBox.square(dimension: 18, child: Center(child: glyph)),
                 const SizedBox(width: 8),
+                // Where half a small phone is too narrow for the words, or
+                // larger text makes it so, they are a little smaller, whole.
                 Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    softWrap: false,
-                    overflow: TextOverflow.fade,
-                    style: style,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label, maxLines: 1, style: style),
                   ),
                 ),
               ],
