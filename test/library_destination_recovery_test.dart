@@ -7,7 +7,9 @@ import 'package:chessever2/repository/library/library_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/repository/liked_games/liked_games_provider.dart';
+import 'package:chessever2/repository/library/saved_game_edits.dart';
 import 'package:chessever2/repository/library/saved_game_order.dart';
+import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
@@ -264,6 +266,14 @@ class _Board extends StateNotifier<AsyncValue<ChessBoardStateNew>>
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+/// A phone's disk with nothing on it.
+class _EmptyDisk extends Fake implements AppDatabase {
+  @override
+  Future<String?> getString(String key) async => null;
+  @override
+  Future<void> remove(String key) async {}
 }
 
 class _NoLikes extends LikedGamesNotifier {
@@ -934,6 +944,9 @@ void main() {
             params,
           ).overrideWith((ref) => _Board(state)),
           likedGamesProvider.overrideWith(_NoLikes.new),
+          savedGameEditsProvider.overrideWithValue(
+            SavedGameEdits(_EmptyDisk.new),
+          ),
           likedGamePendingTagsProvider(
             board.first.likeId,
           ).overrideWith((ref) => const <String>[]),
