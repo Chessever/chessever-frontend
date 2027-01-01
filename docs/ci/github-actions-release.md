@@ -73,6 +73,7 @@ stay separate: every submitted version must wait for a person to release it.
 | `source_sha` | empty | Full reviewed source commit SHA; required with `source_run` |
 | `upload_symbols` | off | Keep R8 `mapping.txt` and dSYMs as run artifacts for 7 days |
 | `plain_flutter_build` | off | Emergency only (Shorebird down): build with plain Flutter; that binary can never take a patch |
+| `android_without_shorebird` | off | Android only: build with plain Flutter of the same version, to tell a fault of Shorebird's engine from our own. Signing, defines and Play upload stay the same and iOS still goes through Shorebird. That binary can never take a patch and gets no `shorebird/*` tag, so give it a version and build number of its own |
 
 Codemagic built both platforms one after the other on a single Mac. Here they
 run in parallel, each on its own free runner. Independent setup steps also use
@@ -132,7 +133,7 @@ never be patched, so:
   `shorebird flutter versions list` for the pinned CLI, and bump the CLI with
   it when needed. Older releases keep being patched with their own Flutter.
 - **Every release is tagged.** After a successful Shorebird release (not with
-  `source_run` or `plain_flutter_build`) the `Tag Shorebird release` job pushes
+  `source_run`, `plain_flutter_build`, or for Android `android_without_shorebird`) the `Tag Shorebird release` job pushes
   `shorebird/<version+build>` (e.g. `shorebird/40.6.11+4176`) on the commit it
   built, annotated with its platforms and whether the IPA carried the watch.
   Patches for that release are built from this tag.
