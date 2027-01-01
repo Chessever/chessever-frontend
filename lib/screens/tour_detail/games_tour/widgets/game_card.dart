@@ -1017,7 +1017,7 @@ class FinishedGameFooter extends StatelessWidget {
         : (event.isNotEmpty ? event : opening);
     final code = style.showEco ? eco : '';
     final date = style.showDate
-        ? _formatDate(game.lastMoveTime ?? game.gameDay)
+        ? _formatDate(game.readerDay)
         : '';
     if (title.isEmpty && code.isEmpty && date.isEmpty) return null;
     return FinishedGameFooter(

@@ -3399,7 +3399,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   }
 
   DateTime _gameDay(GamesTourModel game) {
-    final raw = game.gameDay ?? game.bucketDate ?? DateTime.now();
+    final raw = game.readerDay ?? DateTime.now();
     return DateTime(raw.year, raw.month, raw.day);
   }
 

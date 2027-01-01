@@ -73,19 +73,19 @@ String _formatFavoriteDayKey(DateTime date) =>
 /// date last. Inside a day the given order is kept. With [liveFirst]
 /// (Trello #1420) the games in play ([liveIds], the server's set; by their
 /// own rows while it is unknown) lead the list, gathered at the head of
-/// today ([gatherLiveGamesFirst]). [now] pins today and "live" for tests.
+/// today ([gatherLiveGamesFirst]). [now] pins today and "live" for tests,
+/// [local] the reader's clock.
 @visibleForTesting
 Map<String, List<GamesTourModel>> groupFavoriteGamesByDay(
   List<GamesTourModel> games, {
   bool liveFirst = false,
   Set<String>? liveIds,
   DateTime? now,
+  DateTime Function(DateTime time)? local,
 }) {
   final grouped = <String, List<GamesTourModel>>{};
   for (final game in games) {
-    // Bucket by the stable scheduled day when available: last_move_time can be
-    // clobbered by sync refreshes and misreport old games as "today".
-    final date = game.bucketDate;
+    final date = local == null ? game.readerDay : game.readerDayIn(local);
     final dateKey = date != null
         ? _formatFavoriteDayKey(date)
         : _unknownFavoriteDayKey;
