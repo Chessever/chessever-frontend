@@ -2,6 +2,7 @@ import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.d
 import 'package:chessever2/screens/chessboard/widgets/like_flight.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 
@@ -68,6 +69,7 @@ class BoardSaveActionIcon extends StatelessWidget {
     }
 
     final animatedInner = AnimatedSwitcher(
+      layoutBuilder: switcherStack,
       duration: const Duration(milliseconds: 260),
       switchInCurve: Curves.easeOutBack,
       switchOutCurve: Curves.easeInCubic,

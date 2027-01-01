@@ -18,6 +18,13 @@ import 'support/signed_in_auth.dart';
 class _LoadedAggregateNotifier extends SmartAggregateEventNotifier {
   _LoadedAggregateNotifier(super.ref, super.query) {
     state = const AsyncValue.data(SmartAggregateEvent.empty);
+    all.add(this);
+  }
+
+  static final all = <_LoadedAggregateNotifier>[];
+
+  void show(AsyncValue<SmartAggregateEvent> next) {
+    if (mounted) state = next;
   }
 }
 
@@ -192,6 +199,25 @@ void main() {
     expect(screen.request.favoriteEventId, _najdorf.favoriteEventId);
     expectGamesTabShowing(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Retry tapped again and again without internet', (tester) async {
+    _LoadedAggregateNotifier.all.clear();
+    await tap(tester, _push(_najdorf));
+    for (var i = 0; i < 3; i++) {
+      for (final answer in <AsyncValue<SmartAggregateEvent>>[
+        const AsyncValue.loading(),
+        AsyncValue.error('offline', StackTrace.empty),
+      ]) {
+        for (final games in _LoadedAggregateNotifier.all) {
+          games.show(answer);
+        }
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+    }
+    expect(tester.takeException(), isNull);
+    expect(find.text('Retry'), findsWidgets);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('each push opens its own smart event, not another starred one', (

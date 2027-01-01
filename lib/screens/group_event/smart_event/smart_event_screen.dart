@@ -1,5 +1,6 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
@@ -1501,6 +1502,7 @@ class _AppBarTitle extends StatelessWidget {
 
     if (scope.tabIndex == 0) {
       return AnimatedSwitcher(
+        layoutBuilder: switcherStack,
         duration: const Duration(milliseconds: 220),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
@@ -1515,6 +1517,7 @@ class _AppBarTitle extends StatelessWidget {
     }
 
     return AnimatedSwitcher(
+      layoutBuilder: switcherStack,
       duration: const Duration(milliseconds: 220),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
@@ -3165,6 +3168,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       enabled:
           _routeIsCurrent && _appIsResumed && tabScope.tabIndex == 1 && seen,
       child: AnimatedSwitcher(
+        layoutBuilder: switcherStack,
         duration: const Duration(milliseconds: 250),
         switchInCurve: Curves.easeOut,
         switchOutCurve: Curves.easeIn,
@@ -4149,6 +4153,7 @@ class _EventsTabState extends ConsumerState<_EventsTab>
     return TickerMode(
       enabled: streamEnabled,
       child: AnimatedSwitcher(
+        layoutBuilder: switcherStack,
         duration: const Duration(milliseconds: 250),
         switchInCurve: Curves.easeOut,
         switchOutCurve: Curves.easeIn,

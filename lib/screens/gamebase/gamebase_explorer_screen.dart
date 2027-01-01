@@ -46,6 +46,7 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/screens/chessboard/utils/board_workspace_layout.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
@@ -3659,6 +3660,7 @@ class _ExplorerNotationViewState extends ConsumerState<_ExplorerNotationView> {
                 ),
                 child: Center(
                   child: AnimatedSwitcher(
+                    layoutBuilder: switcherStack,
                     duration: const Duration(milliseconds: 150),
                     child: Icon(
                       isCollapsed ? Icons.add_rounded : Icons.remove_rounded,

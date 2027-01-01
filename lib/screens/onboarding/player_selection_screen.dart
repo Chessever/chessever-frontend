@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/email_choice_provider.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
@@ -392,6 +393,7 @@ class PlayerSelectionContent extends HookConsumerWidget {
                 Expanded(
                   flex: 2,
                   child: AnimatedSwitcher(
+                    layoutBuilder: switcherStack,
                     duration: const Duration(milliseconds: 250),
                     child: isLoading
                         ? Center(

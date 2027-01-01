@@ -7,6 +7,7 @@ import 'package:chessever2/screens/onboarding/widgets/picture_step.dart';
 import 'package:chessever2/screens/players/providers/player_providers.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/country_dropdown.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/flag_cloth.dart';
@@ -91,6 +92,7 @@ class OnboardingCountryStep extends HookConsumerWidget {
         ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 38),
           child: AnimatedSwitcher(
+            layoutBuilder: switcherStack,
             duration: const Duration(milliseconds: 220),
             child: best.isEmpty
                 ? const SizedBox(width: double.infinity)

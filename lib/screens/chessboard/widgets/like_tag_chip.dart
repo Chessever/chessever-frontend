@@ -9,6 +9,7 @@ import 'package:chessever2/screens/chessboard/widgets/like_tag_offer.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/glass_anchored_route.dart'
     show
         GlassAnchoredMotion,
@@ -417,6 +418,7 @@ class _LikeTagChipState extends ConsumerState<LikeTagChip>
                 SizedBox(width: 7.w),
                 Flexible(
                   child: AnimatedSwitcher(
+                    layoutBuilder: switcherStack,
                     duration: const Duration(milliseconds: 220),
                     transitionBuilder: (child, anim) {
                       return FadeTransition(

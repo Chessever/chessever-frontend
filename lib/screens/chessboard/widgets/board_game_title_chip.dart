@@ -5,6 +5,7 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/utils/tour_names.dart';
 import 'package:flutter/material.dart';
 
@@ -178,6 +179,7 @@ class BoardGameTitleChipButton extends StatelessWidget {
             // an event's name ends in an ellipsis.
             Flexible(
               child: AnimatedSwitcher(
+                layoutBuilder: switcherStack,
                 duration: MediaQuery.disableAnimationsOf(context)
                     ? Duration.zero
                     : const Duration(milliseconds: 140),

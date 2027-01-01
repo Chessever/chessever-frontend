@@ -14,6 +14,7 @@ import 'package:chessever2/screens/group_event/widget/tour_loading_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/generic_error_widget.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
@@ -415,6 +416,7 @@ class _GamesAppBarWidgetState extends ConsumerState<CountrymanGamesAppBar> {
         if (isSearching) _closeSearch();
       },
       child: AnimatedSwitcher(
+        layoutBuilder: switcherStack,
         duration: const Duration(milliseconds: 300),
         transitionBuilder: (child, animation) {
           return FadeTransition(

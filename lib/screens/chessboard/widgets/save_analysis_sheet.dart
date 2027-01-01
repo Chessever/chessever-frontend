@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'dart:async';
 
@@ -2139,6 +2140,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
 
           // Content based on mode
           AnimatedSwitcher(
+            layoutBuilder: switcherStack,
             duration: const Duration(milliseconds: 300),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
