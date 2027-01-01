@@ -1970,6 +1970,11 @@ final forYouEventsProvider =
 /// Watched by `ForYouGamesWidget` while Today is drawn.
 final forYouLiveBoardCheckProvider = Provider.autoDispose<void>((ref) {
   if (!ref.watch(forYouSurfaceVisibleProvider)) return;
+  // Read before it is watched: back from a page that had paused the live cards
+  // it is about to change. In a release build alone, first watching it then
+  // starts this provider over in the middle of its build (CHESSEVER-2PF), and
+  // the timers below ran on with nobody to stop them. No test can see it.
+  ref.read(shouldStreamProvider);
   if (!ref.watch(shouldStreamProvider)) return;
   void check() {
     // Read each time: applying a filter on the Events page replaces it.
