@@ -17,6 +17,7 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/theme/theme_provider.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/widgets/app_snack.dart';
@@ -378,7 +379,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
           if (didPop) return;
           final canPop = await _onWillPop();
           if (canPop && context.mounted) {
-            Navigator.of(context).pop();
+            popOwnRoute(context);
           }
         },
         child: child!,

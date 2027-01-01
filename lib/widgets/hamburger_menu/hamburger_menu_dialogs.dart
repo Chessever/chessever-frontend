@@ -3,6 +3,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
@@ -43,7 +44,7 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
     try {
       await ref.read(authStateProvider.notifier).deleteAccount();
       if (mounted) {
-        Navigator.of(context).pop();
+        popOwnRoute(context);
         // The auth state change will handle navigation to login screen
       }
     } catch (e, st) {

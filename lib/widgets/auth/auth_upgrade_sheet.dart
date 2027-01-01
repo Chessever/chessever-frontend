@@ -7,6 +7,7 @@ import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -138,7 +139,7 @@ class _AuthUpgradePage extends HookConsumerWidget {
       isSigningIn.value = true;
       try {
         await signInMethod();
-        if (context.mounted) Navigator.of(context).pop();
+        if (context.mounted) popOwnRoute(context);
         // No new Home is built after a sign-in in the sheet, so a link or push
         // tapped while Google or Apple was asking is opened from here.
         DeepLinkService.instance.drainPendingDestination();

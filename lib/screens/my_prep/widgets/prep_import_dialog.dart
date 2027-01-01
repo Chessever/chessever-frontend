@@ -4,6 +4,7 @@ import 'package:chessever2/screens/my_prep/widgets/prep_common.dart';
 import 'package:chessever2/screens/my_prep/widgets/prep_dialogs.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
@@ -79,7 +80,7 @@ class _PrepImportDialogState extends State<PrepImportDialog> {
       final reading = await widget.onImport(inputs, player: player);
       if (!mounted) return;
       if (reading.resolved) {
-        Navigator.of(context).pop();
+        popOwnRoute(context);
       } else {
         setState(() {
           _pending = inputs;

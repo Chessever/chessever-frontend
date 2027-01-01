@@ -5,6 +5,7 @@ import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/config/app_environment.dart';
 import 'package:chessever2/services/webview_link.dart';
 import 'package:chessever2/services/webview_session.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -143,7 +144,7 @@ class _AppWebViewScreenState extends ConsumerState<AppWebViewScreen> {
         if (await _controller.canGoBack()) {
           await _goBack();
         } else if (mounted) {
-          Navigator.of(context).pop();
+          popOwnRoute(context);
         }
         return;
       }

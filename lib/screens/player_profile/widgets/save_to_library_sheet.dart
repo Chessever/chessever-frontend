@@ -9,6 +9,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/save_to_library_guard.dart';
 import 'package:chessever2/utils/text_scale.dart';
@@ -100,7 +101,7 @@ class _SaveToLibrarySheetState extends ConsumerState<_SaveToLibrarySheet> {
       final allGames = refreshed.filteredGames;
 
       if (!mounted) return;
-      Navigator.of(context).pop();
+      popOwnRoute(context);
 
       if (allGames.isNotEmpty) {
         showBulkAddToFolderSheet(

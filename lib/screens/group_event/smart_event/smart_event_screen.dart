@@ -1,5 +1,6 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
@@ -318,7 +319,6 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
     if (_saving || _confirmingLeave) return;
     _confirmingLeave = true;
     try {
-      final navigator = Navigator.of(context);
       final confirmed = await showSmoothConfirmDialog(
         context: context,
         title: 'Apply changes?',
@@ -333,7 +333,7 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
       if (!confirmed && _editor?.recoveryRequired == true) return;
       if (confirmed && !await _applyConfigChanges()) return;
       if (!mounted) return;
-      navigator.pop();
+      popOwnRoute(context);
     } finally {
       _confirmingLeave = false;
     }

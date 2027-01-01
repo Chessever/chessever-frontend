@@ -21,6 +21,7 @@ import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.da
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/utils/eco_openings.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
@@ -563,7 +564,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     final stillSaved =
         ref.read(_provider).openings.any((o) => o.id == entry.id) ||
         ref.read(_positionsProvider).any((p) => p.id == entry.id);
-    if (!stillSaved) Navigator.of(pageContext).pop();
+    if (!stillSaved) popOwnRoute(pageContext);
   }
 
   Future<void> _setFilters() async {

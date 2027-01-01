@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/own_route.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -258,7 +259,7 @@ class _GameVideoSubmissionSheetState
       await ref
           .read(localGameVideosProvider.notifier)
           .add(widget.gameKey, added);
-      if (mounted) Navigator.of(context).pop(added.toStream()['id'] as String);
+      if (mounted) popOwnRoute(context, added.toStream()['id'] as String);
     } finally {
       if (mounted) setState(() => _adding = false);
     }

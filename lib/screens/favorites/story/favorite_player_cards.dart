@@ -22,6 +22,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
@@ -234,10 +235,9 @@ class _FavoritePlayerCardsState extends ConsumerState<FavoritePlayerCards>
                           onOpenGame: widget.onOpenGame,
                           onProfile: () => widget.onProfile(context, story),
                           onRemove: () async {
-                            final navigator = Navigator.of(context);
                             if (await widget.onRemove(context, story) &&
-                                mounted) {
-                              navigator.pop();
+                                context.mounted) {
+                              popOwnRoute(context);
                             }
                           },
                         ),

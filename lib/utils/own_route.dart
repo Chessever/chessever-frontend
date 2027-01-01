@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 /// whatever is on top by then: when the reader pressed back a moment before
 /// (a route keeps its state while it slides away, so `mounted` still holds),
 /// that was the page below, or the whole app.
-void popOwnRoute(BuildContext context) {
+void popOwnRoute<T extends Object?>(BuildContext context, [T? result]) {
   if (!context.mounted) return;
   var route = ModalRoute.of(context);
   // The first page of a sheet's own navigator: the sheet is what closes.
@@ -16,9 +16,12 @@ void popOwnRoute(BuildContext context) {
     if (around == null) break;
     route = around;
   }
-  if (route == null || !route.isActive) return;
+  // The last page of all is never closed: nothing but black is under it.
+  if (route == null || !route.isActive || route.isFirst) return;
   final navigator = route.navigator!;
-  route.isCurrent ? navigator.pop() : navigator.removeRoute(route);
+  route.isCurrent
+      ? navigator.pop(result)
+      : navigator.removeRoute(route, result);
 }
 
 /// Whether the reader still looks at the page [context] is on.
