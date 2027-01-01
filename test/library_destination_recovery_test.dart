@@ -19,6 +19,7 @@ import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/bulk_add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/import_pgn_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/move_game_to_database_sheet.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
 import 'package:flutter/material.dart';
@@ -909,9 +910,12 @@ void main() {
   group('the board\'s Save sheet', () {
     // Analysis cleared, so the save does not look for a stored report.
     final open = ChessBoardStateNew(game: board.first);
-    final state = open.copyWith(
+    ChessBoardStateNew stateOf({String? date}) => open.copyWith(
       analysisState: open.analysisState.copyWith(
-        game: _games.first.copyWith(analysisCleared: true),
+        game: _games.first.copyWith(
+          analysisCleared: true,
+          metadata: {..._games.first.metadata, 'Date': ?date},
+        ),
       ),
     );
     final params = ChessBoardProviderParams(game: board.first, index: 0);
@@ -919,7 +923,9 @@ void main() {
       WidgetTester tester,
       _FlakyLibrary repository, {
       required bool paid,
+      String? date,
     }) async {
+      final state = stateOf(date: date);
       await _openPageThatSaves(
         tester,
         repository: repository,
@@ -955,6 +961,31 @@ void main() {
 
       expect(repository.saved, hasLength(1));
       expect(find.text('Save'), findsOneWidget, reason: 'the page stays open');
+    });
+
+    testWidgets('keeps the day of a game', (tester) async {
+      for (final date in const [
+        // The explorer, the board editor and an empty board wrote it so.
+        '2027-01-31',
+        // What the sheet then stored.
+        '2027-01-31.??.??',
+        '2027.01.31',
+      ]) {
+        final repository = _FlakyLibrary();
+        await openSheet(tester, repository, paid: false, date: date);
+        await tester.tap(find.text(_database.name));
+        await tester.pumpAndSettle();
+        await tester.tap(saveButton);
+        await tester.pumpAndSettle();
+        expect(
+          repository.saved.single.chessGame.metadata['Date'],
+          '2027.01.31',
+          reason: date,
+        );
+      }
+      expect(pgnDateParts('2027.??.??'), (year: '2027', month: '', day: ''));
+      expect(parsePgnDate('2027.02.31'), isNull);
+      expect(parsePgnDate('????.??.??'), isNull);
     });
 
     testWidgets('makes one new database when the first try is cut off', (

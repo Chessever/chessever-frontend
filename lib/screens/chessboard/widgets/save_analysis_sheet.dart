@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'dart:async';
@@ -543,19 +544,10 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
 
     _selectedResult = metadata['Result']?.toString() ?? '*';
 
-    // Parse date YYYY.MM.DD
-    final dateStr = metadata['Date']?.toString() ?? '';
-    final dateParts = dateStr.split('.');
-    _yearController = TextEditingController(
-      text:
-          (dateParts.isNotEmpty && dateParts[0] != '????') ? dateParts[0] : '',
-    );
-    _monthController = TextEditingController(
-      text: (dateParts.length > 1 && dateParts[1] != '??') ? dateParts[1] : '',
-    );
-    _dayController = TextEditingController(
-      text: (dateParts.length > 2 && dateParts[2] != '??') ? dateParts[2] : '',
-    );
+    final date = pgnDateParts(metadata['Date']?.toString());
+    _yearController = TextEditingController(text: date.year);
+    _monthController = TextEditingController(text: date.month);
+    _dayController = TextEditingController(text: date.day);
   }
 
   void _resetControllers() {

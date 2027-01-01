@@ -5,6 +5,7 @@ import 'package:chessever2/screens/library/widgets/library_game_card.dart';
 import 'package:chessever2/screens/library/widgets/saved_game_actions.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -138,26 +139,7 @@ class BookSavedGameCard extends ConsumerWidget {
         (tcCategory != null && tcCategory.isNotEmpty)
             ? tcCategory
             : md['TimeControl']?.toString();
-    final dateStr = md['Date']?.toString();
-
-    DateTime? parsedDate;
-    if (dateStr != null && dateStr.isNotEmpty) {
-      try {
-        if (dateStr.contains('.')) {
-          final parts = dateStr.split('.');
-          if (parts.length == 3) {
-            final year = int.tryParse(parts[0]);
-            final month = int.tryParse(parts[1]);
-            final day = int.tryParse(parts[2]);
-            if (year != null && month != null && day != null) {
-              parsedDate = DateTime(year, month, day);
-            }
-          }
-        } else {
-          parsedDate = DateTime.tryParse(dateStr);
-        }
-      } catch (_) {}
-    }
+    final parsedDate = parsePgnDate(md['Date']?.toString());
 
     return GamesTourModel(
       gameId: analysis.id,

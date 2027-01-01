@@ -140,6 +140,7 @@ import 'package:chessever2/providers/pip_mode_provider.dart';
 // import 'package:chessever2/providers/keyboard_total_height_provider.dart'; // UNUSED: Removed with old dialog
 import 'package:chessever2/utils/figurine_notation.dart';
 import 'package:chessever2/utils/own_route.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart';
 import 'package:chessever2/screens/chessboard/utils/moves_only_export.dart';
 import 'package:chessever2/repository/gamebase/collections/collections_models.dart'
@@ -16912,7 +16913,10 @@ class _EventInfoSheet extends ConsumerWidget {
           _EventInfoRow(
             icon: Icons.calendar_today_rounded,
             label: 'Date',
-            value: headers['Date']!,
+            value: switch (parsePgnDate(headers['Date'])) {
+              final day? => pgnDate(day),
+              null => headers['Date']!,
+            },
           ),
           SizedBox(height: 12.h),
         ],

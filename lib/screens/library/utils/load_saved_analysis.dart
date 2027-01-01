@@ -13,6 +13,7 @@ import 'package:chessever2/screens/chessboard/analysis/chess_game.dart'
     show ChessColor, ChessMove;
 import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -237,7 +238,6 @@ GamesTourModel convertSavedAnalysisToGame(SavedAnalysis analysis) {
       ) ??
       'library';
   final round = md['Round']?.toString() ?? 'saved_analysis';
-  final date = md['Date']?.toString();
   // Prefer the broadcast time-control category captured at like-time
   // ('standard'/'rapid'/'blitz') — the raw PGN TimeControl increment string
   // can't be interpreted by the time-control filter. Falls back to it anyway.
@@ -248,25 +248,7 @@ GamesTourModel convertSavedAnalysisToGame(SavedAnalysis analysis) {
           : md['TimeControl']?.toString();
   final isOnline = md['IsOnline']?.toString().toLowerCase() == 'true';
 
-  DateTime? parsedDate;
-  if (date != null && date.isNotEmpty) {
-    // Attempt to parse PGN date format (YYYY.MM.DD) or standard ISO format
-    try {
-      if (date.contains('.')) {
-        final parts = date.split('.');
-        if (parts.length == 3) {
-          final year = int.tryParse(parts[0]);
-          final month = int.tryParse(parts[1]);
-          final day = int.tryParse(parts[2]);
-          if (year != null && month != null && day != null) {
-            parsedDate = DateTime(year, month, day);
-          }
-        }
-      } else {
-        parsedDate = DateTime.tryParse(date);
-      }
-    } catch (_) {}
-  }
+  final parsedDate = parsePgnDate(md['Date']?.toString());
 
   final whiteTimeDisplay = md['WhiteTimeDisplay']?.toString() ?? '--:--';
   final blackTimeDisplay = md['BlackTimeDisplay']?.toString() ?? '--:--';
@@ -366,25 +348,7 @@ GamesTourModel savedAnalysisToCardGame(SavedAnalysis analysis) {
           : md['TimeControl']?.toString();
   final isOnline = md['IsOnline']?.toString().toLowerCase() == 'true';
 
-  final date = md['Date']?.toString();
-  DateTime? parsedDate;
-  if (date != null && date.isNotEmpty) {
-    try {
-      if (date.contains('.')) {
-        final parts = date.split('.');
-        if (parts.length == 3) {
-          final year = int.tryParse(parts[0]);
-          final month = int.tryParse(parts[1]);
-          final day = int.tryParse(parts[2]);
-          if (year != null && month != null && day != null) {
-            parsedDate = DateTime(year, month, day);
-          }
-        }
-      } else {
-        parsedDate = DateTime.tryParse(date);
-      }
-    } catch (_) {}
-  }
+  final parsedDate = parsePgnDate(md['Date']?.toString());
 
   final tourId =
       (analysis.sourceTournamentId?.isNotEmpty == true)

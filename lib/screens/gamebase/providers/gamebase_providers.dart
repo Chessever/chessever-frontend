@@ -9,6 +9,7 @@ import 'package:chessever2/screens/gamebase/services/player_opening_tree.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_access_depth.dart';
 import 'package:chessever2/utils/audio_player_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:dio/dio.dart';
@@ -67,7 +68,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
             metadata: {
               'Event': 'Opening Explorer',
               'Site': 'ChessEver',
-              'Date': DateTime.now().toIso8601String().split('T')[0],
+              'Date': pgnDate(DateTime.now()),
               'White': 'White',
               'Black': 'Black',
               'Result': '*',
@@ -785,7 +786,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
         metadata: {
           'Event': 'Opening Explorer',
           'Site': 'ChessEver',
-          'Date': DateTime.now().toIso8601String().split('T')[0],
+          'Date': pgnDate(DateTime.now()),
           'White': 'White',
           'Black': 'Black',
           'Result': '*',
@@ -817,7 +818,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
         metadata: {
           'Event': 'Opening Explorer',
           'Site': 'ChessEver',
-          'Date': DateTime.now().toIso8601String().split('T')[0],
+          'Date': pgnDate(DateTime.now()),
           'White': 'White',
           'Black': 'Black',
           'Result': '*',
@@ -853,7 +854,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
         metadata: {
           'Event': 'Opening Explorer',
           'Site': 'ChessEver',
-          'Date': DateTime.now().toIso8601String().split('T')[0],
+          'Date': pgnDate(DateTime.now()),
           'White': 'White',
           'Black': 'Black',
           'Result': '*',
@@ -1049,7 +1050,7 @@ class GamebaseExplorerNotifier extends StateNotifier<GamebaseExplorerState> {
           metadata: {
             'Event': 'Opening Explorer',
             'Site': 'ChessEver',
-            'Date': DateTime.now().toIso8601String().split('T')[0],
+            'Date': pgnDate(DateTime.now()),
           },
           mainline: pathMatchesTarget ? mainline : const [],
         ),

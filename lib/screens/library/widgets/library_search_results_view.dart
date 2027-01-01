@@ -20,6 +20,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/number_format_utils.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart';
 import 'package:flutter/material.dart';
@@ -132,19 +133,11 @@ class _LibrarySearchResultsViewState
                           'Gamebase')))
             .trim();
 
-    DateTime? parseMdDate(String? raw) {
-      if (raw == null) return null;
-      final value = raw.trim();
-      if (value.isEmpty || value.startsWith('????')) return null;
-      final normalized = value.replaceAll('.', '-');
-      return DateTime.tryParse(normalized);
-    }
-
     final date = row['date'] != null
         ? DateTime.tryParse(row['date'].toString())
         : null;
 
-    final dateFromMd = parseMdDate(md['Date'] as String?);
+    final dateFromMd = parsePgnDate(md['Date'] as String?);
 
     // `TimeControl` is the PGN machine field; the speed word lives on
     // `TcCategory`, and this feeds a format label.
