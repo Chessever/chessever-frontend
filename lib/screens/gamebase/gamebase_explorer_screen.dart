@@ -3195,51 +3195,67 @@ class _ExplorerBottomPanelsState extends ConsumerState<_ExplorerBottomPanels>
       fit: StackFit.expand,
       children: [
         pageView,
-        Material(
-          color: explorerSheetSurface(context).withValues(alpha: 0.94),
-          child: Semantics(
-            button: true,
-            label: 'Exit engine line preview',
-            child: InkWell(
-              key: const ValueKey<String>(
-                'opening_explorer_pv_preview_dismiss',
-              ),
-              onTap: () =>
-                  ref.read(explorerEvalProvider.notifier).clearPvPreview(),
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.all(20.sp),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.close_rounded,
-                        color: context.colors.textPrimary,
-                        size: 24.sp,
-                      ),
-                      SizedBox(height: 8.sp),
-                      Text(
-                        'Previewing engine line',
-                        style: AppTypography.textSmMedium.copyWith(
-                          color: context.colors.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 4.sp),
-                      Text(
-                        'Tap to return to the explorer',
-                        style: AppTypography.textXsRegular.copyWith(
-                          color: context.colors.textSecondary,
-                        ),
-                      ),
-                    ],
+        ExplorerPreviewVeil(
+          onTap: () => ref.read(explorerEvalProvider.notifier).clearPvPreview(),
+        ),
+      ],
+    );
+  }
+}
+
+/// What lies over the explorer's moves while an engine line is previewed on
+/// its board.
+@visibleForTesting
+class ExplorerPreviewVeil extends StatelessWidget {
+  const ExplorerPreviewVeil({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: explorerSheetSurface(context).withValues(alpha: 0.94),
+      child: Semantics(
+        button: true,
+        label: 'Exit engine line preview',
+        child: InkWell(
+          key: const ValueKey<String>('opening_explorer_pv_preview_dismiss'),
+          onTap: onTap,
+          child: Center(
+            // Scrolls only when larger text outgrows a short panel, as the
+            // same note on a game's board does.
+            child: SingleChildScrollView(
+              primary: false,
+              padding: EdgeInsets.all(20.sp),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.close_rounded,
+                    color: context.colors.textPrimary,
+                    size: 24.sp,
                   ),
-                ),
+                  SizedBox(height: 8.sp),
+                  Text(
+                    'Previewing engine line',
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: context.colors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 4.sp),
+                  Text(
+                    'Tap to return to the explorer',
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }

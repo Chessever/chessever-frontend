@@ -1,6 +1,9 @@
 import 'package:chessever2/screens/chessboard/utils/engine_pv_palette.dart';
+import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
 import 'package:chessever2/screens/gamebase/providers/explorer_eval_provider.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -202,5 +205,35 @@ void main() {
       enginePvVariantColor(0, isSelected: false).a,
       lessThan(enginePvVariantColor(0, isSelected: true).a),
     );
+  });
+
+  testWidgets('the preview note fits the small panel of a short phone', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Align(
+              child: SizedBox(
+                // What an Android phone of this size leaves under the board
+                // and three engine lines.
+                height: 108,
+                child: MediaQuery.withClampedTextScaling(
+                  minScaleFactor: 1.15,
+                  maxScaleFactor: 1.15,
+                  child: ExplorerPreviewVeil(onTap: () {}),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
   });
 }
