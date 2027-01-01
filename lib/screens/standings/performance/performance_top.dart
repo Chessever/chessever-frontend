@@ -7,6 +7,7 @@ import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/consultation_pair_label.dart';
 import 'package:flutter/foundation.dart';
@@ -170,7 +171,7 @@ class PerformanceHero extends StatelessWidget {
                   : const Duration(milliseconds: 220),
               layoutBuilder: (current, previous) => Stack(
                 alignment: Alignment.centerLeft,
-                children: [...previous, ?current],
+                children: switcherLayers(current, previous),
               ),
               child: loading || headline == null
                   ? SizedBox(
