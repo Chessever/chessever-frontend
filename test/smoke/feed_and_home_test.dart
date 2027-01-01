@@ -1,3 +1,4 @@
+import 'dart:async';
 // Duo audit: Feed (game, news and puzzle posts, the news reader with its
 // related-article group, Discovery news) and the For You shell, in every
 // iPhone Duo window state at 1.0x and 1.3x text, plus folded <-> unfolded
@@ -20,6 +21,8 @@ import 'package:chessever2/screens/feed/models/feed_models.dart';
 import 'package:chessever2/screens/feed/news/feed_news.dart';
 import 'package:chessever2/screens/feed/news/news_group_repository.dart';
 import 'package:chessever2/screens/feed/news/news_models.dart';
+import 'package:chessever2/screens/feed/news/news_pull_next.dart';
+import 'package:chessever2/screens/feed/news/news_reader_pager.dart';
 import 'package:chessever2/screens/feed/news/news_reader_screen.dart';
 import 'package:chessever2/screens/feed/news/news_repository.dart';
 import 'package:chessever2/screens/feed/providers/feed_entries_provider.dart';
@@ -353,6 +356,42 @@ void main() {
         });
       }
     }
+  });
+
+  testWidgets('the next article arrives when it is touched on its way', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          newsGroupRepositoryProvider.overrideWithValue(_Groups()),
+          premiumAccessProvider.overrideWithValue(true),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          builder: (context, child) => _root(context, child, 1),
+          home: NewsReaderPager(
+            articles: [_article(1), _article(2)],
+            initialIndex: 0,
+            heroScope: 'test',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pages = tester.widget<PageView>(find.byType(PageView)).controller!;
+    unawaited(
+      tester.widget<NewsPullNext>(find.byType(NewsPullNext)).onNext!(),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(pages.page, inExclusiveRange(0, 1));
+    final finger = await tester.startGesture(const Offset(200, 400));
+    await tester.pump(const Duration(milliseconds: 60));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(pages.page, 1);
   });
 
   // ------------------------------------------------------- Discovery news
