@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:chessever2/providers/country_dropdown_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/guest_session_provider.dart';
@@ -6,6 +8,7 @@ import 'package:chessever2/repository/authentication/model/app_user.dart';
 import 'package:chessever2/repository/authentication/model/auth_state.dart';
 import 'package:chessever2/repository/authentication/model/exceptions.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
+import 'package:chessever2/repository/migration/settings_migration_service.dart';
 import 'package:chessever2/screens/home/widget/email_consent_sheet.dart';
 import 'package:chessever2/screens/onboarding/onboarding_flow_screen.dart';
 import 'package:chessever2/screens/onboarding/player_selection_screen.dart';
@@ -15,8 +18,10 @@ import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/onboarding_telemetry.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
+import 'package:chessever2/utils/logger/logger.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:country_picker/country_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -120,6 +125,11 @@ class _GuestClock extends GuestSessionNotifier {
   Future<void> startGuestSession({DateTime? now}) async {}
 }
 
+class _NoMigration extends Fake implements SettingsMigrationService {
+  @override
+  Future<void> migrateSettingsToSupabase() async {}
+}
+
 void main() {
   final events = <TelemetryEvent>[];
   setUp(() {
@@ -160,9 +170,62 @@ void main() {
     expect(guests, 2, reason: 'A failed try can be repeated.');
   });
 
+  // CHESSEVER-2N2: Android can close the app inside Google's cleanup.
+  test('a sign-out ends our own session before Google is asked', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final auth = Supabase.instance.client.auth;
+    final ends = DateTime.now().add(const Duration(days: 1));
+    await auth.recoverSession(
+      jsonEncode({
+        'access_token': 'token',
+        'refresh_token': 'refresh',
+        'token_type': 'bearer',
+        'expires_in': 86400,
+        'expires_at': ends.millisecondsSinceEpoch ~/ 1000,
+        'user': {
+          'id': 'reader',
+          'aud': 'authenticated',
+          'app_metadata': <String, dynamic>{},
+          'user_metadata': <String, dynamic>{},
+          'created_at': '2026-01-01T00:00:00Z',
+        },
+      }),
+    );
+    expect(auth.currentSession, isNotNull);
+
+    // Google has no client id here, so its cleanup fails and is logged.
+    final signedInAtCleanup = <bool>[];
+    final log = talker.stream.listen((line) {
+      if (line.generateTextMessage().contains('Google sign out failed')) {
+        signedInAtCleanup.add(auth.currentSession != null);
+      }
+    });
+    addTearDown(log.cancel);
+    final container = ProviderContainer(
+      overrides: [
+        settingsMigrationServiceProvider.overrideWithValue(_NoMigration()),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(authStateProvider, (_, _) {});
+    await container.read(authStateProvider.future);
+    await container.read(authStateProvider.notifier).signOut();
+
+    await pumpEventQueue();
+    expect(signedInAtCleanup, [false]);
+  });
+
   test('oddly spelled names in the player picker have initials', () {
     expect(getPlayerInitials('Carlsen, Magnus'), 'MC');
-    for (final name in ['Doig, , Alexander', 'LI  ZHI', ', John', ',', 'X', '']) {
+    for (final name in [
+      'Doig, , Alexander',
+      'LI  ZHI',
+      ', John',
+      ',',
+      'X',
+      '',
+    ]) {
       expect(getPlayerInitials(name), isNotEmpty, reason: name);
     }
   });
@@ -198,7 +261,10 @@ void main() {
       ),
     );
     await tester.pump(const Duration(seconds: 1));
-    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(OnboardingStep.account.index);
+    tester
+        .widget<PageView>(find.byType(PageView))
+        .controller!
+        .jumpToPage(OnboardingStep.account.index);
     await tester.pump(const Duration(seconds: 1));
     await tester.ensureVisible(find.text('Not now'));
     await tester.pump(const Duration(milliseconds: 500));
@@ -319,57 +385,59 @@ void main() {
     });
   }
 
-  testWidgets("the list keeps its loaded order: the reader's country first, then later pages", (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          countryDropdownProvider.overrideWith((ref) => _Country()),
-          onboardingPlayerProvider.overrideWith(
-            (ref) => _Players(
-              rows: [
-                {
-                  'fideId': '2016192',
-                  'name': 'Nakamura, Hikaru',
-                  'fed': 'USA',
-                  'rating': 2792,
-                },
-                {
-                  'fideId': '1503014',
-                  'name': 'Carlsen, Magnus',
-                  'fed': 'NOR',
-                  'rating': 2804,
-                },
-                {
-                  'fideId': '2020009',
-                  'name': 'Caruana, Fabiano',
-                  'fed': 'USA',
-                  'rating': 2795,
-                },
-              ],
+  testWidgets(
+    "the list keeps its loaded order: the reader's country first, then later pages",
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            countryDropdownProvider.overrideWith((ref) => _Country()),
+            onboardingPlayerProvider.overrideWith(
+              (ref) => _Players(
+                rows: [
+                  {
+                    'fideId': '2016192',
+                    'name': 'Nakamura, Hikaru',
+                    'fed': 'USA',
+                    'rating': 2792,
+                  },
+                  {
+                    'fideId': '1503014',
+                    'name': 'Carlsen, Magnus',
+                    'fed': 'NOR',
+                    'rating': 2804,
+                  },
+                  {
+                    'fideId': '2020009',
+                    'name': 'Caruana, Fabiano',
+                    'fed': 'USA',
+                    'rating': 2795,
+                  },
+                ],
+              ),
             ),
+            favoritePlayersProviderNew.overrideWith(_Favorites.new),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            builder: (_, child) => AdaptiveWindowScope(child: child!),
+            home: const PlayerSelectionScreen(),
           ),
-          favoritePlayersProviderNew.overrideWith(_Favorites.new),
-        ],
-        child: MaterialApp(
-          theme: AppTheme.darkTheme,
-          builder: (_, child) => AdaptiveWindowScope(child: child!),
-          home: const PlayerSelectionScreen(),
         ),
-      ),
-    );
-    await tester.pump(const Duration(seconds: 1));
-    double top(String name) => tester.getTopLeft(find.textContaining(name)).dy;
-    expect(top('Nakamura'), lessThan(top('Carlsen')));
-    // From a later page: it must not push in above rows already on screen.
-    expect(top('Carlsen'), lessThan(top('Caruana')));
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(seconds: 1));
-  });
+      );
+      await tester.pump(const Duration(seconds: 1));
+      double top(String name) =>
+          tester.getTopLeft(find.textContaining(name)).dy;
+      expect(top('Nakamura'), lessThan(top('Carlsen')));
+      // From a later page: it must not push in above rows already on screen.
+      expect(top('Carlsen'), lessThan(top('Caruana')));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
 
   testWidgets('one initial load, safe retry and clear keep player progress', (
     tester,

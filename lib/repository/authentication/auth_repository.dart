@@ -61,6 +61,12 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
   /// answer yet.
   bool _signingInGuest = false;
 
+  /// The cleanup after a sign-out on Android, while it runs.
+  Future<void>? _googleCleanup;
+  bool _signingInWithGoogle = false;
+
+  static bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
+
   @override
   bool updateShouldNotify(
     AsyncValue<AppAuthState> previous,
@@ -251,9 +257,21 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
   }
 
   Future<AppUser> signInWithGoogle({bool allowAnonymousUpgrade = true}) =>
-      RestartSafety.instance.during(
-        () => _signInWithGoogle(allowAnonymousUpgrade: allowAnonymousUpgrade),
-      );
+      RestartSafety.instance.during(() async {
+        _signingInWithGoogle = true;
+        try {
+          // It would forget the account that is being picked now.
+          await _googleCleanup?.timeout(
+            const Duration(seconds: 3),
+            onTimeout: () {},
+          );
+          return await _signInWithGoogle(
+            allowAnonymousUpgrade: allowAnonymousUpgrade,
+          );
+        } finally {
+          _signingInWithGoogle = false;
+        }
+      });
 
   Future<AppUser> _signInWithGoogle({
     required bool allowAnonymousUpgrade,
@@ -267,7 +285,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     );
 
     // Pre-flight cleanup to close any stale Google auth UI/sessions
-    await _signOutGoogle();
+    await _resetGoogleForSignIn();
 
     final currentUser = _supabase.auth.currentUser;
     final isAnonymous = currentUser?.isAnonymous == true;
@@ -417,7 +435,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       return appUser;
     } on GoogleSignInException catch (e, st) {
       await ref.read(errorLoggerProvider).logError(e, st);
-      await _signOutGoogle(); // Ensure any Google auth UI is closed
+      await _resetGoogleForSignIn(); // Ensure any Google auth UI is closed
       unawaited(
         AnalyticsService.instance.trackAuthEvent(
           action: 'google_sign_in',
@@ -444,7 +462,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       throw mapped;
     } catch (e, st) {
       await ref.read(errorLoggerProvider).logError(e, st);
-      await _signOutGoogle(); // Ensure any Google auth UI is closed
+      await _resetGoogleForSignIn(); // Ensure any Google auth UI is closed
       unawaited(
         AnalyticsService.instance.trackAuthEvent(
           action: 'google_sign_in',
@@ -683,7 +701,9 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     String? signOutErrorReason;
 
     try {
-      await _signOutGoogle();
+      // On Android last: where the system answers it twice the app is closed
+      // (CHESSEVER-2N2), and the reader would still be signed in.
+      if (!_isAndroid) await _signOutGoogle();
 
       await _supabase.auth.signOut();
       supabaseSignOutSucceeded = true;
@@ -726,6 +746,20 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
         ),
       );
     }
+    // The server may have answered late: somebody can be signing in by now.
+    if (_isAndroid &&
+        !_signingInWithGoogle &&
+        _supabase.auth.currentSession == null) {
+      await (_googleCleanup = _signOutGoogle());
+      _googleCleanup = null;
+    }
+  }
+
+  /// The cleanup around a sign-in, before it and after a failed one. Not on
+  /// Android: some phones answer it twice, which closes the app
+  /// (CHESSEVER-2N2), and Google's own account chooser opens there anyway.
+  Future<void> _resetGoogleForSignIn() async {
+    if (!_isAndroid) await _signOutGoogle();
   }
 
   /// Best-effort Google sign out to clear cached accounts and refresh tokens.
@@ -831,7 +865,7 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       } catch (e, st) {
         await ref.read(errorLoggerProvider).logError(e, st);
         // Ensure Google is signed out on error
-        await _signOutGoogle();
+        await _resetGoogleForSignIn();
         rethrow;
       }
     }
