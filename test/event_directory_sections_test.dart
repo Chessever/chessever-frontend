@@ -4,12 +4,15 @@ import 'dart:convert';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/screens/group_event/directory/event_directory_card.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -71,6 +74,46 @@ class _SlowEvents extends Fake implements GroupBroadcastRepository {
 }
 
 void main() {
+  testWidgets('larger text never cuts the average rating of an event', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return Align(
+                alignment: Alignment.topCenter,
+                child: EventDirectoryCard(
+                  card: EventCardData({
+                    'slug': 'rilton',
+                    'title': 'Rilton Cup',
+                    'editionId': 'open',
+                    'state': 'current',
+                    'start': '2026-12-27',
+                    'end': '2027-01-05',
+                    'maxAvgElo': 2507,
+                  }),
+                  now: DateTime(2026, 12, 31),
+                  onOpen: () {},
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    final line = tester.renderObject<RenderParagraph>(
+      find.textContaining('2507'),
+    );
+    expect(line.text.toPlainText(), contains('Dec 27'));
+    expect(line.didExceedMaxLines, isFalse);
+  });
+
   testWidgets('a tapped event opens without waiting for a slow server', (
     tester,
   ) async {

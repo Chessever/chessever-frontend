@@ -128,7 +128,7 @@ class _DirectoryCardBody extends ConsumerWidget {
     final meta = [
       if (dates.isNotEmpty) dates,
       if (card.maxAvgElo > 0) 'Avg ${card.maxAvgElo}',
-    ].join(' · ');
+    ];
     final place = eventLocationLabel(card.location ?? card.venue) ?? '';
     final enlarged = MediaQuery.textScalerOf(context).scale(14) > 18;
     final coverWidth = _coverWidth(context, enlarged);
@@ -187,10 +187,8 @@ class _DirectoryCardBody extends ConsumerWidget {
                 ),
                 if (meta.isNotEmpty) ...[
                   SizedBox(height: 4.h),
-                  Text(
-                    meta,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  _DatesAndRating(
+                    parts: meta,
                     style: AppTypography.textXsMedium.copyWith(
                       color: colors.textPrimaryMuted,
                     ),
@@ -255,6 +253,39 @@ class _DirectoryCardBody extends ConsumerWidget {
     if (ResponsiveHelper.isTablet) width = enlarged ? 80.w : 96.w;
     return width;
   }
+}
+
+/// The dates and the average rating on one line, or each on its own when
+/// larger text leaves no room for both: a rating cut to "Avg 25…" says
+/// nothing.
+class _DatesAndRating extends StatelessWidget {
+  const _DatesAndRating({required this.parts, required this.style});
+
+  final List<String> parts;
+  final TextStyle style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, room) {
+      final line = parts.join(' · ');
+      final painter = TextPainter(
+        text: TextSpan(
+          text: line,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final fits = painter.width <= room.maxWidth;
+      painter.dispose();
+      return Text(
+        fits ? line : parts.join('\n'),
+        maxLines: fits ? 1 : parts.length,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
+    },
+  );
 }
 
 /// The event's picture, else the flag of where it is played. When the card
