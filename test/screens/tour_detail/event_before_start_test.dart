@@ -1,4 +1,8 @@
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/repository/supabase/tour/tour.dart';
+import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
+import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_star_reminder.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
@@ -8,6 +12,9 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_v
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_flattened_layout.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
 import 'package:flutter/services.dart';
@@ -57,6 +64,16 @@ const _storageChannels = [
   MethodChannel('com.tekartik.sqflite'),
   MethodChannel('plugins.flutter.io/path_provider'),
 ];
+
+/// The event's games as they come in: its latest round, then all of them.
+class _Rounds extends GamesTourNotifier {
+  _Rounds(Ref ref, String tourId) : super(ref: ref, tourId: tourId);
+
+  void show(List<Games> games, {required bool whole}) {
+    isCatalogComplete = whole;
+    state = AsyncValue.data(games);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -196,6 +213,102 @@ void main() {
     expect(after(waiting, EventPlay.begun, true), isTrue);
     expect(after(waiting, EventPlay.begun, false), isFalse);
     expect(after(waiting, EventPlay.begun, true), isFalse);
+  });
+
+  test('a finished event is called Standings from its first round on', () {
+    Games game(int round, String white, String black) => Games(
+      id: '$round $white',
+      roundId: 'round-$round',
+      roundSlug: 'round-$round',
+      tourId: 'titled',
+      tourSlug: 'titled',
+      status: '1-0',
+      lastMove: 'e2e4',
+      players: [
+        for (final name in [white, black])
+          Player(
+            name: name,
+            title: 'GM',
+            rating: 2600,
+            fideId: name.hashCode,
+            fed: 'NOR',
+            clock: 0,
+            team: '',
+          ),
+      ],
+    );
+    final last = [game(3, 'A', 'B'), game(3, 'C', 'D')];
+    final all = [
+      game(1, 'A', 'C'),
+      game(1, 'B', 'D'),
+      game(2, 'A', 'D'),
+      game(2, 'B', 'C'),
+      ...last,
+    ];
+
+    String? name(ProviderContainer page) =>
+        page.read(standingsTabSaysPlayersProvider('titled'))
+        ? 'Players'
+        : 'Standings';
+
+    for (final (whole, rounds) in [
+      // Every game is there in the end, or only its later rounds.
+      (all, ['Standings', 'Standings']),
+      ([game(2, 'E', 'F'), ...last], ['Standings', 'Players']),
+    ]) {
+      final page = ProviderContainer(
+        overrides: [
+          tourDetailScreenProviderOverride(
+            TourDetailViewModel(
+              aboutTourModel: const AboutTourModel(
+                id: 'titled',
+                slug: 'titled',
+                name: '3+0 Thursday',
+                description: '',
+                imageUrl: '',
+                players: [],
+                timeControl: '3',
+                date: '',
+                location: '',
+                websiteUrl: '',
+                standingsUrl: '',
+                tourUrl: '',
+                groupBroadcastId: 'group',
+              ),
+              liveTourIds: const [],
+              tours: [
+                TourModel(
+                  tour: Tour.virtual(
+                    id: 'titled',
+                    name: '3+0 Thursday',
+                    slug: 'titled',
+                    dates: [DateTime.utc(2026), DateTime.utc(2026, 1, 2)],
+                    players: const [],
+                  ),
+                  roundStatus: RoundStatus.completed,
+                ),
+              ],
+            ),
+          ),
+          eventBeforeStartProvider.overrideWithValue(null),
+          combinedCategorySelectedProvider.overrideWithValue(false),
+          knockoutTournamentStateProvider.overrideWith(
+            (ref, _) => const KnockoutTournamentState.empty(),
+          ),
+          gamesTourProvider.overrideWith((ref, id) => _Rounds(ref, id)),
+        ],
+      );
+      addTearDown(page.dispose);
+      page.listen(standingsTabSaysPlayersProvider('titled'), (_, _) {});
+      final rows = page.read(gamesTourProvider('titled').notifier) as _Rounds;
+      page.read(eventRoundStartsProvider('titled').notifier).state = {
+        for (var i = 1; i <= 3; i++) 'round-$i': DateTime.utc(2026, 1, 1, i),
+      };
+      rows.show(last, whole: false);
+      expect(name(page), rounds.first);
+      rows.show(whole, whole: true);
+      expect(name(page), rounds.last);
+    }
   });
 
   test('unknown phone permission is not a refusal', () {
