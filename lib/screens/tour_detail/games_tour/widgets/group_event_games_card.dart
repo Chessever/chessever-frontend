@@ -1,3 +1,5 @@
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show ChessboardView;
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/chessboard/utils/game_list_snapshot.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -116,6 +118,7 @@ class GroupEventGameCardTile extends ConsumerWidget {
         // Use actual comparison to maintain team positions.
         matchComparison: liveMatch,
         liveRoundRow: liveRoundRow,
+        viewSource: ChessboardView.tour,
         onPinToggle: (game) async {
           await ref
               .read(gamesTourScreenProvider.notifier)

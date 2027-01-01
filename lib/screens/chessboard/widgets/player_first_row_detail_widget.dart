@@ -271,9 +271,13 @@ class PlayerFirstRowDetailWidget extends HookConsumerWidget {
     // Shown only. Everything opened or saved from here keeps the card's own.
     final eventRating = pair != null || isArchiveSource
         ? playerCard.rating
-        : playerView == PlayerView.boardView
-        ? watchOpenBoardRating(ref, effectiveGameModel, playerCard)
-        : watchCardRating(context, ref, effectiveGameModel, playerCard);
+        : watchShownRating(
+            context,
+            ref,
+            effectiveGameModel,
+            playerCard,
+            view: scoreCardViewSource,
+          );
     final enrichedPlayerFuture = useMemoized(
       () async {
         // A pair string names no one player: nothing to look up for it.

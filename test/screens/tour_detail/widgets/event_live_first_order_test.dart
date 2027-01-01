@@ -2,7 +2,10 @@ import 'dart:math';
 
 import 'package:chessever2/providers/live_game_ids_provider.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
+import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
+import 'package:chessever2/repository/supabase/round/round.dart';
+import 'package:chessever2/repository/supabase/round/round_repository.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
@@ -31,6 +34,7 @@ import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart'
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_games.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_place.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_provider.dart';
+import 'package:chessever2/utils/online_ratings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -46,6 +50,61 @@ import '../../../support/fake_live_game_ids.dart';
 
 /// A board after 1. e4.
 const _afterE4 = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKB1R b KQkq - 0 1';
+
+/// Nakamura's game of a chess.com round: 2800 is his FIDE rating.
+Games _onlineGame(int round, {int? mine, int? theirs, String? result}) =>
+    Games.fromJson({
+      'id': 'chess.com:$round',
+      'round_id': 'round-$round',
+      'round_slug': 'round-$round',
+      'tour_id': 'tour-1',
+      'tour_slug': 'tour-1',
+      'status': result ?? '*',
+      'last_move': 'e2e4',
+      'players': [
+        {
+          'name': 'Nakamura, Hikaru',
+          'fideId': 2016192,
+          'rating': 2800,
+          'onlineRating': ?mine,
+        },
+        {
+          'name': 'P$round',
+          'fideId': round,
+          'rating': 2300,
+          'onlineRating': ?theirs,
+        },
+      ],
+    });
+
+/// What the server answers for the games and rounds of one event.
+class _EventResults extends Fake implements GameRepository, RoundRepository {
+  _EventResults(this.games);
+
+  final List<Games> games;
+  int reads = 0;
+
+  @override
+  Future<List<Games>> getEventResults(String tourId) async {
+    reads++;
+    return [...games];
+  }
+
+  @override
+  Future<List<Round>> getRoundsByTourId(String tourId) async => [
+    for (var n = 1; n <= games.length; n++)
+      Round(
+        id: 'round-$n',
+        slug: 'round-$n',
+        tourId: tourId,
+        tourSlug: tourId,
+        name: 'Round $n',
+        createdAt: DateTime.utc(2026, 12, 31),
+        startsAt: DateTime.utc(2026, 12, 31, 20, n * 7),
+        url: '',
+      ),
+  ];
+}
 
 /// One player per name, with an id of their own.
 Player _player(String name) => Player(
@@ -547,6 +606,38 @@ void main() {
       );
       expect(GamesTourModel.fromGame(kept).whitePlayer.rating, 2327);
       expect(kept.players!.last.onlineRating, 2604);
+    });
+
+    test('a chess.com game on Home has the ratings of its event', () async {
+      const me = 'fide:2016192';
+      final results = _EventResults([
+        _onlineGame(1, mine: 3422, theirs: 2900, result: '1-0'),
+      ]);
+      final container = ProviderContainer(
+        overrides: [
+          gameRepositoryProvider.overrideWithValue(results),
+          roundRepositoryProvider.overrideWithValue(results),
+        ],
+      );
+      addTearDown(container.dispose);
+      Future<EventOnlineRatings?> round(int round) => container.read(
+        eventRoundRatingsProvider((
+          tourId: 'tour-1',
+          roundId: 'round-$round',
+        )).future,
+      );
+
+      expect((await round(1))!.ratingIn('chess.com:1', me), 3422);
+      // The next round came after the event was read.
+      results.games.add(_onlineGame(2, theirs: 3000));
+      final second = await round(2);
+      expect(
+        second!.ratingIn('chess.com:2', me),
+        second.runOf(me)!.now,
+      );
+      expect(second.runOf(me)!.change, greaterThan(0));
+      await round(2);
+      expect(results.reads, 2, reason: 'once for each round');
     });
 
     test('on fire is what adding up every performance gives', () {

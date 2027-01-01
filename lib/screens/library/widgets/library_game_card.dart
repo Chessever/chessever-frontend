@@ -2,9 +2,12 @@ import 'dart:math' as math;
 
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/chessboard/models/like_tag.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show ChessboardView;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
@@ -38,7 +41,12 @@ class LibraryGameCard extends HookConsumerWidget {
     this.tagCounts,
     this.trailing,
     this.footerNote,
+    this.viewSource,
   });
+
+  /// The list the card is in, for a game of an event being followed: see
+  /// [watchShownRating]. Null for a saved or an archive game.
+  final ChessboardView? viewSource;
 
   final GamesTourModel game;
   final VoidCallback onTap;
@@ -95,6 +103,17 @@ class LibraryGameCard extends HookConsumerWidget {
           cleanedName.toLowerCase() == 'library';
       return isGeneric ? 'Library' : StringUtils.titleFromSlugOrName(rawName);
     }, [rawName]);
+
+    String shownRating(PlayerCard player) {
+      final rating = watchShownRating(
+        context,
+        ref,
+        game,
+        player,
+        view: viewSource,
+      );
+      return rating > 0 ? '$rating' : '';
+    }
 
     final timeControlIcon = _getTimeControlIcon(game, displayEventName);
     final displayEco = eco ?? game.eco ?? ''; // Only ECO code, never round info
@@ -174,10 +193,7 @@ class LibraryGameCard extends HookConsumerWidget {
                         title: ChessTitleUtils.normalize(
                           game.whitePlayer.title,
                         ),
-                        rating:
-                            game.whitePlayer.rating > 0
-                                ? game.whitePlayer.displayRating
-                                : '',
+                        rating: shownRating(game.whitePlayer),
                         federation: game.whitePlayer.countryCode,
                         fideId: game.whitePlayer.fideId,
                         alignment: CrossAxisAlignment.start,
@@ -193,10 +209,7 @@ class LibraryGameCard extends HookConsumerWidget {
                         title: ChessTitleUtils.normalize(
                           game.blackPlayer.title,
                         ),
-                        rating:
-                            game.blackPlayer.rating > 0
-                                ? game.blackPlayer.displayRating
-                                : '',
+                        rating: shownRating(game.blackPlayer),
                         federation: game.blackPlayer.countryCode,
                         fideId: game.blackPlayer.fideId,
                         alignment: CrossAxisAlignment.end,

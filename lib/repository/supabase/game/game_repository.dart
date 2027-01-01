@@ -1174,6 +1174,14 @@ class GameRepository extends BaseRepository {
     });
   }
 
+  /// Every game of an event, with who played whom and how it ended only. The
+  /// rows carry nothing else and must not replace a loaded game.
+  Future<List<Games>> getEventResults(String tourId) => _getTourGames(
+    tourId,
+    columns:
+        'id,round_id,round_slug,tour_id,tour_slug,status,last_move,players',
+  );
+
   // Full records remain available to callers that need an export/snapshot.
   Future<List<Games>> getGamesByTourId(
     String tourId, {

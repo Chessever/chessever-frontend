@@ -206,6 +206,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
                   comparison: comparison,
                 ),
                 liveRoundRow: liveRoundRow,
+                viewSource: viewSource,
                 pinnedIds: gamesData.pinnedGamedIs,
                 onPinToggle: handlePinToggle,
                 showPieceColorMarks: showPieceColorMarks,

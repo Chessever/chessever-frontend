@@ -3,6 +3,8 @@ import 'dart:math' as math;
 
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_links.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show ChessboardView;
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/chess_progress_bar.dart';
@@ -50,8 +52,13 @@ class GameCard extends ConsumerWidget {
     this.menuActions,
     this.showPieceColorMarks = false,
     this.liveRoundRow,
+    this.viewSource,
     super.key,
   });
+
+  /// The list the card is in, as the board it opens knows it: says which
+  /// rating a chess.com game shows ([watchShownRating]).
+  final ChessboardView? viewSource;
 
   /// Draws a small White/Black square before each player's name. Only
   /// match-play knockout rows turn it on: their players keep one side in
@@ -127,6 +134,7 @@ class GameCard extends ConsumerWidget {
         finishedFooter: finishedFooter,
         showPieceColorMarks: showPieceColorMarks,
         isPinned: isPinned,
+        viewSource: viewSource,
       ),
     );
 
@@ -364,7 +372,10 @@ class _GameCardContent extends ConsumerWidget {
     this.finishedFooter,
     this.showPieceColorMarks = false,
     this.isPinned = false,
+    this.viewSource,
   });
+
+  final ChessboardView? viewSource;
 
   final bool isPinned;
   final MatchWithComparison matchComparison;
@@ -382,6 +393,7 @@ class _GameCardContent extends ConsumerWidget {
           matchComparison: matchComparison,
           allowStockfishFallback: allowStockfishFallback,
           showPieceColorMarks: showPieceColorMarks,
+          viewSource: viewSource,
         ),
         _BottomSection(
           matchComparison: matchComparison,
@@ -464,11 +476,13 @@ class _TopSection extends ConsumerWidget {
   const _TopSection({
     required this.matchComparison,
     required this.allowStockfishFallback,
+    required this.viewSource,
     this.showPieceColorMarks = false,
   });
 
   final MatchWithComparison matchComparison;
   final bool allowStockfishFallback;
+  final ChessboardView? viewSource;
   final bool showPieceColorMarks;
 
   @override
@@ -503,11 +517,12 @@ class _TopSection extends ConsumerWidget {
             flex: 3,
             child: _GamesRound(
               player: player1,
-              rating: watchCardRating(
+              rating: watchShownRating(
                 context,
                 ref,
                 matchComparison.game,
                 player1,
+                view: viewSource,
               ),
               won: whiteWon == null ? null : whiteWon == player1IsWhite,
               form: formOf(player1, isWhite: player1IsWhite),
@@ -528,11 +543,12 @@ class _TopSection extends ConsumerWidget {
             flex: 3,
             child: _GamesRound(
               player: player2,
-              rating: watchCardRating(
+              rating: watchShownRating(
                 context,
                 ref,
                 matchComparison.game,
                 player2,
+                view: viewSource,
               ),
               won: whiteWon == null ? null : whiteWon != player1IsWhite,
               atEnd: true,
