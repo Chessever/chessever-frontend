@@ -100,13 +100,51 @@ const List<Color> _folderColorPresets = [
 ];
 
 /// Outer shell widget that sets up the smooth_sheets structure
-class _SaveAnalysisSheet extends ConsumerWidget {
+class _SaveAnalysisSheet extends ConsumerStatefulWidget {
   final SaveAnalysisSheetConfig config;
 
   const _SaveAnalysisSheet({required this.config});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SaveAnalysisSheet> createState() => _SaveAnalysisSheetState();
+}
+
+class _SaveAnalysisSheetState extends ConsumerState<_SaveAnalysisSheet> {
+  static const _tallest = 0.92;
+
+  final _sheet = SheetController();
+  bool _typing = false;
+
+  /// The sheet takes all its height for the keyboard, which leaves too little
+  /// of it on a small phone.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (typing && !_typing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_sheet.hasClient) return;
+        unawaited(
+          _sheet.animateTo(
+            const SheetOffset.proportionalToViewport(_tallest),
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      });
+    }
+    _typing = typing;
+  }
+
+  @override
+  void dispose() {
+    _sheet.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final config = widget.config;
     final navigator = Navigator(
       onGenerateInitialRoutes:
           (_, __) => [
@@ -118,7 +156,7 @@ class _SaveAnalysisSheet extends ConsumerWidget {
                 snaps: const [
                   SheetOffset.proportionalToViewport(0.55),
                   SheetOffset.proportionalToViewport(0.75),
-                  SheetOffset.proportionalToViewport(0.92),
+                  SheetOffset.proportionalToViewport(_tallest),
                 ],
                 minFlingSpeed: 600.0,
               ),
@@ -132,6 +170,7 @@ class _SaveAnalysisSheet extends ConsumerWidget {
         isContentScrollAware: true,
       ),
       child: PagedSheet(
+        controller: _sheet,
         // Solid glass: its bar floats over a list that scrolls under it, so
         // the bar has to be opaque, and on solid glass it is the very same
         // surface (no band across the sheet).
@@ -142,10 +181,31 @@ class _SaveAnalysisSheet extends ConsumerWidget {
           solid: true,
         ),
         shrinkChildToAvoidDynamicOverlap: true,
-        navigator: navigator,
+        // The page is as tall as the room over the keyboard and starts as low
+        // as the sheet does: that much of it lies behind the keyboard.
+        navigator: _BehindKeyboard(
+          height: _typing
+              ? MediaQuery.sizeOf(context).height * (1 - _tallest)
+              : 0,
+          child: navigator,
+        ),
       ),
     );
   }
+}
+
+/// How much of the sheet's page the keyboard covers.
+class _BehindKeyboard extends InheritedWidget {
+  const _BehindKeyboard({required this.height, required super.child});
+
+  final double height;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_BehindKeyboard>()?.height ??
+      0;
+
+  @override
+  bool updateShouldNotify(_BehindKeyboard old) => old.height != height;
 }
 
 /// Inner page widget with actual content
@@ -1256,6 +1316,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         ),
         body: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.only(bottom: _BehindKeyboard.of(context)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1294,6 +1355,11 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       ),
     );
   }
+
+  /// Keeps the field being typed in clear of what the keyboard covers.
+  EdgeInsets get _fieldScrollPadding =>
+      const EdgeInsets.all(20) +
+      EdgeInsets.only(bottom: _BehindKeyboard.of(context));
 
   Widget _buildDragHandle() {
     return Center(
@@ -1659,6 +1725,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       child: TextField(
         controller: controller,
         enabled: !_isSaving,
+        scrollPadding: _fieldScrollPadding,
         inputFormatters: shortTextOnly,
         style: AppTypography.textSmRegular.copyWith(
           color: context.colors.textPrimary,
@@ -1706,6 +1773,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                   : TextField(
                     controller: controller,
                     enabled: !_isSaving,
+                    scrollPadding: _fieldScrollPadding,
                     keyboardType:
                         isNumeric ? TextInputType.number : TextInputType.text,
                     inputFormatters:
@@ -2187,6 +2255,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
             controller: _newFolderNameController,
             focusNode: _newFolderNameFocusNode,
             enabled: !_isSaving,
+            scrollPadding: _fieldScrollPadding,
             maxLength: 50,
             style: AppTypography.textMdRegular.copyWith(
               color: context.colors.textPrimary,
