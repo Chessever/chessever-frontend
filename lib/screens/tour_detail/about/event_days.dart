@@ -49,34 +49,7 @@ class EventPicture extends StatelessWidget {
         ),
         Padding(
           padding: const EdgeInsets.all(18),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.end,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                // A long name breaks before its section.
-                name.replaceAll(' | ', '\n'),
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: AppTypography.textXlBold.copyWith(
-                  fontSize: 24.f,
-                  height: 1.2,
-                  color: Colors.white,
-                ),
-              ),
-              if (place.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  place,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: AppTypography.textSmMedium.copyWith(
-                    color: Colors.white.withValues(alpha: .85),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: LayoutBuilder(builder: _words),
         ),
       ],
     );
@@ -91,6 +64,71 @@ class EventPicture extends StatelessWidget {
       imageBuilder: WholeNarrowPicture.builder(width),
       placeholder: (context) => ColoredBox(color: context.colors.surface),
       errorWidget: (_) => written,
+    );
+  }
+
+  /// The name over the place. Where the days leave it little room the name is
+  /// set smaller, then the place goes: neither is cut through its letters.
+  Widget _words(BuildContext context, BoxConstraints box) {
+    // A long name breaks before its section.
+    final title = name.replaceAll(' | ', '\n');
+    TextStyle nameStyle(int size) => AppTypography.textXlBold.copyWith(
+      fontSize: size.f,
+      height: 1.2,
+      color: Colors.white,
+    );
+    final placeStyle = AppTypography.textSmMedium.copyWith(
+      color: Colors.white.withValues(alpha: .85),
+    );
+    double heightOf(String text, TextStyle style, int lines) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: text,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: lines,
+        ellipsis: '…',
+      )..layout(maxWidth: box.maxWidth);
+      final height = painter.height;
+      painter.dispose();
+      return height;
+    }
+
+    final placeHeight = place.isEmpty ? 0 : 6 + heightOf(place, placeStyle, 1);
+    final (size, lines, withPlace) =
+        [
+          for (final withPlace in [if (place.isNotEmpty) true, false])
+            for (final size in const [24, 21, 18, 16, 14]) (size, 3, withPlace),
+          (14, 2, false),
+        ].firstWhere(
+          (set) =>
+              heightOf(title, nameStyle(set.$1), set.$2) +
+                  (set.$3 ? placeHeight : 0) <=
+              box.maxHeight,
+          orElse: () => (14, 1, false),
+        );
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.end,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          maxLines: lines,
+          overflow: TextOverflow.ellipsis,
+          style: nameStyle(size),
+        ),
+        if (withPlace) ...[
+          const SizedBox(height: 6),
+          Text(
+            place,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: placeStyle,
+          ),
+        ],
+      ],
     );
   }
 }
@@ -139,12 +177,26 @@ class EventDays extends StatelessWidget {
           _ => 7,
         };
 
-  static double get _least => sized(62);
+  /// What a day's three lines take with the reader's text size, its number
+  /// set at [number] and [edge] kept free above and below.
+  static double _tall(TextScaler scaler, (int number, double edge) set) =>
+      scaler.scale(12.f) * 15 / 12 * 2 +
+      scaler.scale(set.$1.f) * 1.2 +
+      set.$2 * 2;
+
+  static const (int, double) _smallest = (17, 3);
+
+  static double _least(TextScaler scaler) =>
+      math.max(sized(62), _tall(scaler, _smallest).ceilToDouble());
 
   /// The height every day needs to be readable, on a page [width] wide.
-  static double heightFor(List<EventScheduleDay> days, double width) {
+  static double heightFor(
+    List<EventScheduleDay> days,
+    double width,
+    TextScaler scaler,
+  ) {
     final count = cellsOf(days).length;
-    return (count / _columns(count, width > 600)).ceil() * _least;
+    return (count / _columns(count, width > 600)).ceil() * _least(scaler);
   }
 
   @override
@@ -156,8 +208,20 @@ class EventDays extends StatelessWidget {
         final wide = box.maxWidth > 600;
         final columns = _columns(count, wide);
         final rows = (count / columns).ceil();
-        final least = _least;
+        final scaler = MediaQuery.textScalerOf(context);
+        final least = _least(scaler);
         final height = math.max(least, box.maxHeight / rows);
+        final set =
+            [
+              if (count <= 4 || height > sized(92)) ...const [
+                (26, 6.0),
+                (26, 3.0),
+              ],
+              const (20, 6.0),
+            ].firstWhere(
+              (set) => _tall(scaler, set) <= height,
+              orElse: () => _smallest,
+            );
         final grid = Wrap(
           children: [
             for (final (i, (date, rounds)) in cells.indexed)
@@ -172,8 +236,7 @@ class EventDays extends StatelessWidget {
                       cells[i - 1].$1.month != date.month ||
                       count <= 4,
                   large: count <= 4,
-                  small: height < sized(64),
-                  roomy: height > sized(92),
+                  set: set,
                   picked: rounds.contains(picked),
                   onTap: rounds.isEmpty ? null : () => onPick(rounds.first),
                 ),
@@ -194,8 +257,7 @@ class _Day extends StatelessWidget {
     required this.days,
     required this.month,
     required this.large,
-    required this.small,
-    required this.roomy,
+    required this.set,
     required this.picked,
     required this.onTap,
   });
@@ -204,8 +266,9 @@ class _Day extends StatelessWidget {
   final List<EventScheduleDay> days;
   final bool month;
   final bool large;
-  final bool small;
-  final bool roomy;
+
+  /// The size of its number, and the room above and below its lines.
+  final (int, double) set;
   final bool picked;
   final VoidCallback? onTap;
 
@@ -235,7 +298,7 @@ class _Day extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.symmetric(
               horizontal: large ? 14 : 8,
-              vertical: small ? 3 : 6,
+              vertical: set.$2,
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -251,13 +314,7 @@ class _Day extends StatelessWidget {
                 Text(
                   '${date.day}',
                   style: AppTypography.textLgBold.copyWith(
-                    fontSize:
-                        (large || roomy
-                                ? 26
-                                : small
-                                ? 17
-                                : 20)
-                            .f,
+                    fontSize: set.$1.f,
                     height: 1.2,
                     color: ink,
                   ),

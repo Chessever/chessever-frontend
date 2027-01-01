@@ -499,7 +499,12 @@ class _EventPageState extends ConsumerState<EventPage>
               SizedBox(
                 // The days come first where there is little room.
                 height:
-                    (box.maxHeight - EventDays.heightFor(days, box.maxWidth))
+                    (box.maxHeight -
+                            EventDays.heightFor(
+                              days,
+                              box.maxWidth,
+                              MediaQuery.textScalerOf(context),
+                            ))
                         .clamp(
                           box.maxHeight * .24,
                           math.max(
