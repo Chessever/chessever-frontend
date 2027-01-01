@@ -837,8 +837,17 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
             updatedAt: DateTime.now(),
           );
           final edits = container.read(savedGameEditsProvider);
+          final board = chessBoardScreenProviderNew(widget.config.params);
           final updated = await repository.updateSavedAnalysis(
-            await edits.joined(repository, savedAnalysis),
+            await edits.joined(
+              repository,
+              savedAnalysis,
+              opened:
+                  existing.id == _existingAnalysisId &&
+                      container.exists(board)
+                  ? container.read(board.notifier).openedSavedGame
+                  : null,
+            ),
           );
           unawaited(edits.saved(savedAnalysis));
           _savedAnalysesByFolderId[targetFolderId] = updated;
@@ -865,6 +874,8 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
           updatedAt: DateTime.now(),
         );
         final created = await repository.createSavedAnalysis(savedAnalysis);
+        // What the board goes on from: a comment deleted next was in it.
+        unawaited(container.read(savedGameEditsProvider).saved(created));
         _savedAnalysesByFolderId[targetFolderId] = created;
         if (_isDuplicateMode) _copiesByFolderId[targetFolderId] = created;
         savedResults.add(created);

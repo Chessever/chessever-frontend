@@ -360,6 +360,79 @@ void main() {
       });
     });
 
+    group('what is removed on a board stays removed', () {
+      const withLine = '[White "A"]\n[Black "B"]\n\n'
+          '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4) 3... a6 *';
+      late LibraryRepository repository;
+      late SavedGameEdits phone;
+      setUp(() {
+        repository = LibraryRepository();
+        final disk = _Disk();
+        phone = SavedGameEdits(() => disk);
+        server.row
+          ..['chess_game'] = plainJson(
+            ChessGame.fromPgn('game', withLine).toJson(),
+          )
+          ..['variation_comments'] = {'0': 'Old', '2': 'Kept'};
+      });
+
+      Future<void> remove({SavedAnalysisData? opened}) => phone.save(
+        repository,
+        userId: 'reader',
+        id: 'saved',
+        columns: {
+          'chess_game': plainJson(ChessGame.fromPgn('game', _pgn).toJson()),
+          'variation_comments': {'2': 'Kept'},
+        },
+        opened: opened,
+      );
+
+      void expectRemoved({Map<String, String> comments = const {}}) {
+        final row = server.saved;
+        expect(
+          row.chessGame.mainline.map((move) => move.variations ?? const []),
+          everyElement(isEmpty),
+        );
+        expect(row.variationComments, {'2': 'Kept', ...comments});
+      }
+
+      test('on a game swiped to', () async {
+        await remove(opened: createSavedAnalysisData(server.saved));
+        expectRemoved();
+      });
+
+      test('on a game just saved from the board', () async {
+        await phone.saved(server.saved);
+        await remove();
+        expectRemoved();
+      });
+
+      test('offline, and sent at the next start', () async {
+        final disk = _Disk();
+        phone = SavedGameEdits(() => disk);
+        final opened = createSavedAnalysisData(server.saved);
+        server.offline = true;
+        await expectLater(remove(opened: opened), throwsA(anything));
+        server.offline = false;
+        await SavedGameEdits(() => disk).sendWaiting(repository);
+        expectRemoved();
+      });
+
+      test('but an old copy removes nothing another phone added', () async {
+        // The list still has the game as it was before the other phone.
+        final old = createSavedAnalysisData(server.saved);
+        server.row['variation_comments'] = {
+          '0': 'Old',
+          '2': 'Kept',
+          '4': 'Theirs',
+        };
+        // This phone has seen the newer one, and shows the older again.
+        await phone.over(server.saved);
+        await remove(opened: old);
+        expectRemoved(comments: {'4': 'Theirs'});
+      });
+    });
+
     test('an edit of a game that is gone is not sent for ever', () async {
       final disk = _Disk();
       final edits = SavedGameEdits(() => disk);
@@ -383,6 +456,7 @@ void main() {
     });
 
     testWidgets('writes back only what changed on this board', (tester) async {
+      server.row['variation_comments'] = {'0': 'Old'};
       final tablet = _Device(server.saved);
       await tester.pump(const Duration(seconds: 1));
 
@@ -391,8 +465,9 @@ void main() {
         'folder_id': 'endgames',
         'title': 'My best game',
         'tags': ['Brilliancy'],
-        'variation_comments': {'1': 'From the phone'},
+        'variation_comments': {'0': 'Old', '1': 'From the phone'},
       });
+      tablet.board.updateVariationComment(variationId: '0', comment: '');
       tablet.board.toggleMoveNag(pointerId: '0', nag: 1);
       await _untilSaved(tester);
 

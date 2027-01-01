@@ -209,7 +209,8 @@ class ChessBoardScreenNotifierNew
     this.initialFen,
     this.initialFenCandidates = const [],
     this.initialMoveIndex,
-  }) : super(const AsyncValue.loading()) {
+  }) : openedSavedGame = savedAnalysisData,
+       super(const AsyncValue.loading()) {
     _stockfishOwnerId = StockfishSingleton.generateOwnerId(game.gameId, index);
     _persistenceEnabled = ref.read(chessBoardPersistenceEnabledProvider);
     _initializeState();
@@ -370,6 +371,10 @@ class ChessBoardScreenNotifierNew
   ChessBoardStateNew? _pvPreviewSnapshot;
   int _pvPreviewEvaluationGeneration = 0;
   Timer? _autoSaveTimer;
+
+  /// The saved game this board was opened with, until its first save tells
+  /// [SavedGameEdits] what the changes were made on.
+  SavedAnalysisData? openedSavedGame;
 
   /// Snapshot of the game tree at last auto-save for diff detection
   String? _lastAutoSavedGameJson;
@@ -4107,6 +4112,7 @@ class ChessBoardScreenNotifierNew
     bool movesOnly = false,
   }) {
     _savedRowMovesOnly = movesOnly;
+    openedSavedGame = null;
     final currentState = state.valueOrNull;
     savedAnalysisData = SavedAnalysisData(
       analysisId: analysisId,
@@ -4287,11 +4293,14 @@ class ChessBoardScreenNotifierNew
       };
       sending = columns.keys.toSet();
       _unsentColumns.addAll(sending);
+      final opened = openedSavedGame;
+      openedSavedGame = null;
       await edits.save(
         repository,
         userId: userId,
         id: analysisId,
         columns: columns,
+        opened: opened,
       );
       // The board may belong to another copy by now, or to none.
       if (savedAnalysisData?.analysisId != analysisId) return;

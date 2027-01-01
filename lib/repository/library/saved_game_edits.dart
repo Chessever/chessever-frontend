@@ -7,6 +7,8 @@ import 'package:chessever2/repository/library/models/saved_analysis.dart';
 import 'package:chessever2/repository/library/saved_game_merge.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart'
+    show SavedAnalysisData;
 import 'package:chessever2/utils/unsaved_columns.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -18,6 +20,18 @@ Map<String, Object?> savedGameColumns(SavedAnalysis row) => {
   'move_nags': plainJson(row.moveNags),
   'analysis_state': plainJson(row.analysisState),
   'last_viewed_position': row.lastViewedPosition,
+};
+
+/// [savedGameColumns] of the game a board was opened with.
+Map<String, Object?> openedGameColumns(SavedAnalysisData opened) => {
+  'chess_game': plainJson(opened.chessGame.toJson()),
+  'variation_comments': plainJson(opened.variationComments),
+  'move_nags': plainJson(opened.moveNags),
+  'analysis_state': plainJson({
+    'move_pointer': ?opened.movePointer,
+    'is_board_flipped': opened.isBoardFlipped,
+  }),
+  'last_viewed_position': opened.lastViewedPosition,
 };
 
 /// [value] as it comes back from the server or the disk, so the two compare.
@@ -78,15 +92,17 @@ class SavedGameEdits {
       );
 
   /// [row] is about to be written whole. The same with what another device
-  /// added to it since this phone opened it.
+  /// added to it since this phone opened it. [opened] as for [save].
   Future<SavedAnalysis> joined(
     LibraryRepository repository,
-    SavedAnalysis row,
-  ) async {
+    SavedAnalysis row, {
+    SavedAnalysisData? opened,
+  }) async {
     final columns = savedGameColumns(row);
     final joined = await _game(row.id).joined(
       row.userId,
       columns,
+      shown: opened == null ? null : openedGameColumns(opened),
       read: () => _read(repository, row.id),
     );
     return identical(joined, columns) ? row : _with(row, joined);
@@ -129,16 +145,21 @@ class SavedGameEdits {
 
   /// Saves [columns] of game [id], with what is unsaved of it from before.
   /// Throws when they could not be sent; they are kept then.
+  ///
+  /// [opened] is the game as its board was opened, given with the board's first
+  /// save: a game swiped to did not come through [over].
   Future<void> save(
     LibraryRepository repository, {
     required String userId,
     required String id,
     Map<String, Object?> columns = const {},
+    SavedAnalysisData? opened,
   }) async {
     if (columns.isNotEmpty) await _list(userId, (ids) => ids.add(id));
     await _game(id).saveJoined(
       userId,
       columns,
+      shown: opened == null ? null : openedGameColumns(opened),
       isCurrent: () => repository.supabase.auth.currentUser?.id == userId,
       read: () => _read(repository, id),
       write: (columns, version) =>
