@@ -218,14 +218,7 @@ void main() {
 
   test('oddly spelled names in the player picker have initials', () {
     expect(getPlayerInitials('Carlsen, Magnus'), 'MC');
-    for (final name in [
-      'Doig, , Alexander',
-      'LI  ZHI',
-      ', John',
-      ',',
-      'X',
-      '',
-    ]) {
+    for (final name in ['Doig, , Alexander', 'LI  ZHI', ', John', ',', 'X', '']) {
       expect(getPlayerInitials(name), isNotEmpty, reason: name);
     }
   });
@@ -261,10 +254,7 @@ void main() {
       ),
     );
     await tester.pump(const Duration(seconds: 1));
-    tester
-        .widget<PageView>(find.byType(PageView))
-        .controller!
-        .jumpToPage(OnboardingStep.account.index);
+    tester.widget<PageView>(find.byType(PageView)).controller!.jumpToPage(OnboardingStep.account.index);
     await tester.pump(const Duration(seconds: 1));
     await tester.ensureVisible(find.text('Not now'));
     await tester.pump(const Duration(milliseconds: 500));
@@ -385,59 +375,57 @@ void main() {
     });
   }
 
-  testWidgets(
-    "the list keeps its loaded order: the reader's country first, then later pages",
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(390, 844);
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            countryDropdownProvider.overrideWith((ref) => _Country()),
-            onboardingPlayerProvider.overrideWith(
-              (ref) => _Players(
-                rows: [
-                  {
-                    'fideId': '2016192',
-                    'name': 'Nakamura, Hikaru',
-                    'fed': 'USA',
-                    'rating': 2792,
-                  },
-                  {
-                    'fideId': '1503014',
-                    'name': 'Carlsen, Magnus',
-                    'fed': 'NOR',
-                    'rating': 2804,
-                  },
-                  {
-                    'fideId': '2020009',
-                    'name': 'Caruana, Fabiano',
-                    'fed': 'USA',
-                    'rating': 2795,
-                  },
-                ],
-              ),
+  testWidgets("the list keeps its loaded order: the reader's country first, then later pages", (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          countryDropdownProvider.overrideWith((ref) => _Country()),
+          onboardingPlayerProvider.overrideWith(
+            (ref) => _Players(
+              rows: [
+                {
+                  'fideId': '2016192',
+                  'name': 'Nakamura, Hikaru',
+                  'fed': 'USA',
+                  'rating': 2792,
+                },
+                {
+                  'fideId': '1503014',
+                  'name': 'Carlsen, Magnus',
+                  'fed': 'NOR',
+                  'rating': 2804,
+                },
+                {
+                  'fideId': '2020009',
+                  'name': 'Caruana, Fabiano',
+                  'fed': 'USA',
+                  'rating': 2795,
+                },
+              ],
             ),
-            favoritePlayersProviderNew.overrideWith(_Favorites.new),
-          ],
-          child: MaterialApp(
-            theme: AppTheme.darkTheme,
-            builder: (_, child) => AdaptiveWindowScope(child: child!),
-            home: const PlayerSelectionScreen(),
           ),
+          favoritePlayersProviderNew.overrideWith(_Favorites.new),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          builder: (_, child) => AdaptiveWindowScope(child: child!),
+          home: const PlayerSelectionScreen(),
         ),
-      );
-      await tester.pump(const Duration(seconds: 1));
-      double top(String name) =>
-          tester.getTopLeft(find.textContaining(name)).dy;
-      expect(top('Nakamura'), lessThan(top('Carlsen')));
-      // From a later page: it must not push in above rows already on screen.
-      expect(top('Carlsen'), lessThan(top('Caruana')));
-      await tester.pumpWidget(const SizedBox());
-      await tester.pump(const Duration(seconds: 1));
-    },
-  );
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    double top(String name) => tester.getTopLeft(find.textContaining(name)).dy;
+    expect(top('Nakamura'), lessThan(top('Carlsen')));
+    // From a later page: it must not push in above rows already on screen.
+    expect(top('Carlsen'), lessThan(top('Caruana')));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
 
   testWidgets('one initial load, safe retry and clear keep player progress', (
     tester,
