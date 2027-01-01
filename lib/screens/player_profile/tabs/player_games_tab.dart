@@ -1097,9 +1097,7 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
                 playerProfileDataSource: widget.dataSource,
               );
         },
-        pinnedIds: const [],
-        showPin: false,
-        onPinToggle: (_) {},
+        pinInOwnEvent: true,
       );
 
       if (isSelectionMode) {
@@ -1196,9 +1194,7 @@ class _PlayerGamesTabState extends ConsumerState<PlayerGamesTab>
               playerProfileDataSource: widget.dataSource,
             );
       },
-      pinnedIds: const [],
-      showPin: false,
-      onPinToggle: (_) {},
+      pinInOwnEvent: true,
     );
 
     if (!isSelectionMode) return gridCard;

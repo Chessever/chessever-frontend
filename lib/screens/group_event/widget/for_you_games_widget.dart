@@ -1263,6 +1263,7 @@ class _TabletGameCard extends ConsumerWidget {
       onChangedWithLiveGames: (updatedGames) =>
           _openForYouGame(context, ref, updatedGames, index),
       pinnedIds: pinnedIds,
+      pinInOwnEvent: true,
       onPinToggle: (_) => ref
           .read(forYouPinActionProvider)
           .togglePin(
@@ -1391,6 +1392,7 @@ class _ForYouEventGames extends ConsumerWidget {
                   onChangedWithLiveGames: (updatedGames) =>
                       _openForYouGame(context, ref, updatedGames, i),
                   pinnedIds: pinnedIds,
+                  pinInOwnEvent: true,
                   onPinToggle: (_) => ref
                       .read(forYouPinActionProvider)
                       .togglePin(
@@ -1415,6 +1417,7 @@ class _ForYouEventGames extends ConsumerWidget {
                         onChangedWithLiveGames: (updatedGames) =>
                             _openForYouGame(context, ref, updatedGames, i + 1),
                         pinnedIds: pinnedIds,
+                        pinInOwnEvent: true,
                         onPinToggle: (_) => ref
                             .read(forYouPinActionProvider)
                             .togglePin(
@@ -1523,6 +1526,7 @@ class _ForYouGameCard extends ConsumerWidget {
         allowStockfishFallback: true,
         streamEnabled: true,
         onBeforeOpen: () => ensurePastGameAccess(context, game: game),
+        pinInOwnEvent: true,
         onPinToggle: (_) => ref
             .read(forYouPinActionProvider)
             .togglePin(

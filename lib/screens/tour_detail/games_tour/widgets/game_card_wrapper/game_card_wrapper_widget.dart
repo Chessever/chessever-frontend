@@ -7,6 +7,7 @@ import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/own_event_pin.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
@@ -59,6 +60,10 @@ class GameCardWrapperWidget extends ConsumerWidget {
   /// [onPinToggle] out).
   final bool showPin;
 
+  /// In a list of games from many events: the card wears the pin of its own
+  /// event, and Pin pins it there ([OwnEventPin]).
+  final bool pinInOwnEvent;
+
   /// Replaces the card's long-press rows (see [GameCard.menuActions]).
   final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
 
@@ -86,6 +91,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
     this.footerDetail,
     this.finishedFooter,
     this.showPin = true,
+    this.pinInOwnEvent = false,
     this.menuActions,
   });
 
@@ -141,9 +147,14 @@ class GameCardWrapperWidget extends ConsumerWidget {
       );
     }
 
+    final ownPin = pinInOwnEvent ? watchOwnEventPin(ref, liveGame) : null;
+    final pinnedIds = ownPin?.ids ?? gamesData.pinnedGamedIs;
+    final offersPin = showPin && (ownPin?.offered ?? true);
+
     Future<void> handlePinToggle(GamesTourModel game) async {
-      if (onPinToggle != null) {
-        await onPinToggle!(game);
+      final toggle = onPinToggle ?? ownPin?.toggle;
+      if (toggle != null) {
+        await toggle(game);
         return;
       }
 
@@ -185,7 +196,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
                 gamesTourModel: liveGame,
                 liveRoundRow: liveRoundRow,
                 onChanged: navigateToGame,
-                pinnedIds: gamesData.pinnedGamedIs,
+                pinnedIds: pinnedIds,
                 onPinToggle: handlePinToggle,
                 fixedBottomSide: fixedBottomSide,
                 allowStockfishFallback: effectiveAllowStockfishFallback,
@@ -196,7 +207,7 @@ class GameCardWrapperWidget extends ConsumerWidget {
                 // Same Pin policy as the list card below: hosts with no pin
                 // target (Discovery wide boards, archive lists) drop the row
                 // instead of offering one that pins into the wrong scope.
-                showPin: showPin,
+                showPin: offersPin,
                 menuActions: menuActions,
               )
               : GameCard(
@@ -207,14 +218,14 @@ class GameCardWrapperWidget extends ConsumerWidget {
                 ),
                 liveRoundRow: liveRoundRow,
                 viewSource: viewSource,
-                pinnedIds: gamesData.pinnedGamedIs,
+                pinnedIds: pinnedIds,
                 onPinToggle: handlePinToggle,
                 showPieceColorMarks: showPieceColorMarks,
                 onShare: (game) => showGameShareOverlay(context, ref, game),
                 allowStockfishFallback: effectiveAllowStockfishFallback,
                 footerDetail: footerDetail,
                 finishedFooter: finishedFooter,
-                showPin: showPin,
+                showPin: offersPin,
                 menuActions: menuActions,
                 onTap: navigateToGame,
               ),

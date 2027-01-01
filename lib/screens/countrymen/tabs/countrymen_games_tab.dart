@@ -18,6 +18,7 @@ import 'package:chessever2/screens/library/widgets/live_gamebase_search_game_car
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/own_event_pin.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/grid_game_card_wrapper_widget.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
@@ -1215,9 +1216,7 @@ class _CountrymenGamesTabState extends ConsumerState<CountrymenGamesTab>
               viewSource: ChessboardView.countryman,
             );
       },
-      pinnedIds: const [],
-      showPin: false,
-      onPinToggle: (_) {},
+      pinInOwnEvent: true,
     );
   }
 
@@ -1515,6 +1514,7 @@ class _CountrymenLiveBoardGameCardState
       batchKey: liveBatchKey,
       streamEnabled: widget.streamEnabled,
     );
+    final ownPin = watchOwnEventPin(ref, liveGame);
     final gameId = liveGame.gameId;
     final updatedGames = List<GamesTourModel>.from(widget.allGames);
     if (widget.gameIndex >= 0 && widget.gameIndex < updatedGames.length) {
@@ -1529,13 +1529,13 @@ class _CountrymenLiveBoardGameCardState
         gamesTourModel: liveGame,
         liveRoundRow: liveRoundRow,
         onChanged: () => _handleNavigate(updatedGames),
-        pinnedIds: widget.gamesData.pinnedGamedIs,
+        pinnedIds: ownPin.ids,
         allowStockfishFallback:
             widget.streamEnabled &&
             !ref.watch(liveGameCardsPausedProvider) &&
             ref.watch(shouldStreamProvider),
-        showPin: false,
-        onPinToggle: (_) {},
+        showPin: ownPin.offered,
+        onPinToggle: ownPin.toggle,
         scoreCardViewSource: ChessboardView.countryman,
         scoreCardGamesContext: updatedGames,
       ),

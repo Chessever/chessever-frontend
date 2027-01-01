@@ -28,15 +28,12 @@ import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_pin_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:chessever2/utils/startup_trace.dart';
 import 'package:chessever2/utils/transient_request_retry.dart';
-import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
-import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
 import 'package:flutter/foundation.dart';
@@ -2057,8 +2054,10 @@ final forYouPinStorageProvider = Provider<ForYouPinStorage>((ref) {
 });
 
 abstract class ForYouPinAction {
+  /// Pins [gameId] in its own event, or takes the pin off. [eventId] on Home,
+  /// whose cards know their event.
   Future<void> togglePin({
-    required String eventId,
+    String? eventId,
     required String gameId,
     required String tourId,
   });
@@ -2075,20 +2074,22 @@ class _ForYouPinActionController implements ForYouPinAction {
 
   @override
   Future<void> togglePin({
-    required String eventId,
+    String? eventId,
     required String gameId,
     required String tourId,
   }) async {
     final storage = _ref.read(forYouPinStorageProvider);
-    final snapshot =
-        _ref.read(forYouEventSnapshotProvider(eventId)).valueOrNull;
+    final snapshot = eventId == null
+        ? null
+        : _ref.read(forYouEventSnapshotProvider(eventId)).valueOrNull;
+    // The phone's own list has the last word: Home's boards come without pins.
     final mode = resolvePinToggleMode(
       isManualPinned:
-          snapshot?.manualPinnedIds.contains(gameId) ??
+          (snapshot?.manualPinnedIds.contains(gameId) ?? false) ||
           (await storage.getPinnedGameIds(tourId)).contains(gameId),
       isAutoPinned: snapshot?.autoPinnedIds.contains(gameId) ?? false,
       isOverridden:
-          snapshot?.unpinnedOverrideIds.contains(gameId) ??
+          (snapshot?.unpinnedOverrideIds.contains(gameId) ?? false) ||
           (await storage.getUnpinnedGameIds(tourId)).contains(gameId),
     );
 
@@ -2110,18 +2111,8 @@ class _ForYouPinActionController implements ForYouPinAction {
         break;
     }
 
-    final selectedBroadcast = _ref.read(selectedBroadcastModelProvider);
-    final selectedTourId =
-        _ref.read(tourDetailScreenProvider).valueOrNull?.aboutTourModel.id;
-
-    if (selectedBroadcast?.id == eventId &&
-        selectedTourId != null &&
-        selectedTourId.isNotEmpty) {
-      _ref.invalidate(gamesPinprovider(selectedTourId));
-      _ref.invalidate(gamesTourScreenProvider);
-    }
-
-    bumpEventPinRefreshSignal(_ref, eventId);
+    // An open event and the cards follow [pinsChangedProvider].
+    if (eventId != null) bumpEventPinRefreshSignal(_ref, eventId);
   }
 }
 

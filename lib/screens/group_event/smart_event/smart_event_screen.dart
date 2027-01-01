@@ -2960,7 +2960,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             gameIndex: gameIndex < 0 ? 0 : gameIndex,
             isChessBoardVisible: viewMode == GamesListViewMode.chessBoard,
             viewSource: _viewSource,
-            showPin: false,
+            pinInOwnEvent: true,
             onReturnFromChessboard: (_) {},
             liveBatchKey: liveBatchKeyByGameId[game.gameId],
             allowStockfishFallback: allowStockfishFallback,
@@ -3297,16 +3297,13 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       game: game,
       orderedGames: games,
       gameIndex: safeIndex,
-      pinnedIds: gamesData.pinnedGamedIs,
       liveBatchKey: liveBatchKey,
       allowStockfishFallback: allowStockfishFallback,
       streamEnabled: streamEnabled,
       // Carried for the player-name tap, which opens the score card straight
       // from the card without going through [navigateToChessBoard].
       viewSource: _viewSource,
-      // Its games come from many events: none to pin them in.
-      showPin: false,
-      onPinToggle: (_) {},
+      pinInOwnEvent: true,
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -3930,13 +3927,11 @@ class _EventsTabState extends ConsumerState<_EventsTab>
       game: game,
       orderedGames: games,
       gameIndex: safeIndex,
-      pinnedIds: gamesData.pinnedGamedIs,
       liveBatchKey: liveBatchKey,
       allowStockfishFallback: true,
       streamEnabled: streamEnabled,
       viewSource: ChessboardView.smartEvent,
-      showPin: false,
-      onPinToggle: (_) {},
+      pinInOwnEvent: true,
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -4144,7 +4139,7 @@ class _EventsTabState extends ConsumerState<_EventsTab>
                       isChessBoardVisible:
                           viewMode == GamesListViewMode.chessBoard,
                       viewSource: ChessboardView.smartEvent,
-                      showPin: false,
+                      pinInOwnEvent: true,
                       onReturnFromChessboard: (_) {},
                       liveBatchKey: liveBatchKeyByGameId[game.gameId],
                       allowStockfishFallback: true,

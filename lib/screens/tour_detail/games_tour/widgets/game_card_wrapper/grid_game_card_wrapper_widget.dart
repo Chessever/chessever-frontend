@@ -9,6 +9,7 @@ import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.
 import 'package:chessever2/screens/player_profile/player_profile_data_source.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/own_event_pin.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/live_game_card_provider.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
@@ -25,7 +26,7 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
   final List<GamesTourModel> orderedGames;
   final int gameIndex;
   final List<String> pinnedIds;
-  final FutureOr<void> Function(GamesTourModel game) onPinToggle;
+  final FutureOr<void> Function(GamesTourModel game)? onPinToggle;
   final Side? fixedBottomSide;
   final bool allowStockfishFallback;
   final bool streamEnabled;
@@ -37,6 +38,10 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
   /// to pin into (Favorites, Countrymen).
   final bool showPin;
 
+  /// In a list of games from many events: the card wears the pin of its own
+  /// event, and Pin pins it there ([OwnEventPin]).
+  final bool pinInOwnEvent;
+
   /// Replaces the card's long-press rows (see [GameCard.menuActions]).
   final List<LibraryMenuAction> Function(BuildContext context)? menuActions;
 
@@ -46,8 +51,8 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
     required this.onChangedWithLiveGames,
     required this.orderedGames,
     required this.gameIndex,
-    required this.pinnedIds,
-    required this.onPinToggle,
+    this.pinnedIds = const [],
+    this.onPinToggle,
     this.fixedBottomSide,
     this.allowStockfishFallback = true,
     this.streamEnabled = true,
@@ -55,6 +60,7 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
     this.viewSource = ChessboardView.tour,
     this.playerProfileDataSource = PlayerProfileDataSource.supabase,
     this.showPin = true,
+    this.pinInOwnEvent = false,
     this.menuActions,
   });
 
@@ -90,6 +96,9 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
         !ref.watch(liveGameCardsPausedProvider) &&
         (!streamEnabled || ref.watch(shouldStreamProvider));
 
+    final ownPin = pinInOwnEvent ? watchOwnEventPin(ref, liveGame) : null;
+    final togglePin = onPinToggle ?? ownPin?.toggle;
+
     // Build updated games list with the live game data
     List<GamesTourModel> getUpdatedGamesList() {
       return GameListSnapshot(
@@ -107,15 +116,15 @@ class GridGameCardWrapperWidget extends ConsumerWidget {
         gamesTourModel: liveGame,
         liveRoundRow: liveRoundRow,
         onChanged: () => onChangedWithLiveGames(getUpdatedGamesList()),
-        pinnedIds: pinnedIds,
-        onPinToggle: onPinToggle,
+        pinnedIds: ownPin?.ids ?? pinnedIds,
+        onPinToggle: (game) => togglePin?.call(game),
         fixedBottomSide: fixedBottomSide,
         allowStockfishFallback: effectiveAllowStockfishFallback,
         liveBatchKey: effectiveLiveBatchKey,
         scoreCardViewSource: viewSource,
         scoreCardGamesContext: getUpdatedGamesList(),
         playerProfileDataSource: playerProfileDataSource,
-        showPin: showPin,
+        showPin: showPin && togglePin != null && (ownPin?.offered ?? true),
         menuActions: menuActions,
       ),
     );
