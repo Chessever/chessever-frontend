@@ -746,13 +746,19 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
         ),
       );
     }
+    await _cleanUpGoogleLast();
+  }
+
+  /// Android's cleanup once our own session has ended.
+  Future<void> _cleanUpGoogleLast() async {
     // The server may have answered late: somebody can be signing in by now.
-    if (_isAndroid &&
-        !_signingInWithGoogle &&
-        _supabase.auth.currentSession == null) {
-      await (_googleCleanup = _signOutGoogle());
-      _googleCleanup = null;
+    if (!_isAndroid ||
+        _signingInWithGoogle ||
+        _supabase.auth.currentSession != null) {
+      return;
     }
+    await (_googleCleanup = _signOutGoogle());
+    _googleCleanup = null;
   }
 
   /// The cleanup around a sign-in, before it and after a failed one. Not on
@@ -998,8 +1004,9 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
 
     final deleted = _supabase.auth.currentUser;
     try {
-      // Sign out from Google first (best effort)
-      await _signOutGoogle();
+      // Sign out from Google first (best effort). On Android last, as in
+      // [signOut]: the app closing here left the account undeleted.
+      if (!_isAndroid) await _signOutGoogle();
 
       // Call RPC to delete user account from Supabase
       // This deletes from auth.users which CASCADE deletes:
@@ -1032,6 +1039,9 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       }
 
       state = const AsyncValue.data(AppAuthState.unauthenticated());
+      // Not waited for: the dialog closes itself when this returns, and the
+      // sign-in page would be on top by then.
+      unawaited(_cleanUpGoogleLast());
     } catch (e, st) {
       await ref.read(errorLoggerProvider).logError(e, st);
       unawaited(
