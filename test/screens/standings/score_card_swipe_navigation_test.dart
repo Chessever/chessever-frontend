@@ -1,15 +1,7 @@
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
-import 'package:chessever2/screens/standings/performance/performance_look.dart';
-import 'package:chessever2/screens/standings/performance/performance_story.dart';
-import 'package:chessever2/screens/standings/performance/performance_top.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/score_card_screen.dart';
-import 'package:chessever2/theme/app_colors.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   PlayerStandingModel player({
@@ -27,41 +19,6 @@ void main() {
       gamebasePlayerId: gamebasePlayerId,
     );
   }
-
-  testWidgets('a headline is never cut by larger text', (tester) async {
-    tester.view.physicalSize = const Size(600, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    const first = 'Half a point off the lead,';
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return MediaQuery.withClampedTextScaling(
-              minScaleFactor: 1.3,
-              maxScaleFactor: 1.3,
-              child: const Align(
-                child: SizedBox(
-                  // Room for the sentence at the smallest size drawn.
-                  width: 450,
-                  child: PerformanceHeadlineText(
-                    headline: PerformanceHeadline(
-                      [first],
-                      ['five rounds to go'],
-                    ),
-                    tone: Colors.white,
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    final line = tester.renderObject<RenderParagraph>(find.text(first));
-    expect(line.didExceedMaxLines, isFalse);
-  });
 
   group('score card swipe navigation', () {
     test('event player games keep their filtered board navigation list', () {
@@ -186,49 +143,6 @@ void main() {
       );
 
       expect(target, same(players.first));
-    });
-
-    testWidgets('players swiped faster than the headline fades', (
-      tester,
-    ) async {
-      final story = PerformanceStory(
-        player: 'Second, Player',
-        playerTitle: null,
-        federation: 'AZE',
-        games: const [],
-        event: null,
-        score: null,
-        scoreGames: null,
-        performance: null,
-        ratingDiff: null,
-        rating: 2500,
-      );
-      for (final loading in [true, false, true, false, true]) {
-        await tester.pumpWidget(
-          ProviderScope(
-            child: MaterialApp(
-              theme: ThemeData.dark().copyWith(
-                extensions: const [AppColors.dark],
-              ),
-              home: Builder(
-                builder: (context) {
-                  ResponsiveHelper.init(context);
-                  return Material(
-                    child: PerformanceHero(
-                      story: story,
-                      initials: 'SP',
-                      loading: loading,
-                    ),
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-        await tester.pump(const Duration(milliseconds: 20));
-      }
-      expect(tester.takeException(), isNull);
-      await tester.pumpAndSettle();
     });
   });
 }

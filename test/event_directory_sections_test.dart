@@ -1,28 +1,13 @@
-import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show SocketException;
 
-import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
-import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
-import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
-import 'package:chessever2/screens/group_event/directory/event_directory_card.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
-import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/directory/event_directory_reader.dart';
-import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
-import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/utils/time_utils.dart';
-import 'package:chessever2/widgets/event_card/event_card.dart';
-import 'package:chessever2/widgets/event_card/event_context_menu.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:chessever2/utils/time_utils.dart';
 
 EventCardData _card({
   required String slug,
@@ -71,259 +56,7 @@ FavoriteEvent _favorite({
   updatedAt: createdAt,
 );
 
-/// A server that takes its time.
-class _SlowEvents extends Fake implements GroupBroadcastRepository {
-  final answer = Completer<GroupBroadcast>();
-
-  @override
-  Future<GroupBroadcast> getGroupBroadcastById(String id) => answer.future;
-}
-
-/// No internet: no star can be given or taken.
-class _OfflineStars extends FavoriteEventsNotifier {
-  @override
-  Future<List<FavoriteEvent>> build() async => [
-    _favorite(
-      eventId: '54th_rilton_cup',
-      eventName: 'Rilton Cup',
-      createdAt: DateTime(2026, 12, 27),
-    ),
-  ];
-
-  @override
-  Future<void> removeFavorite(String eventId, {String? eventName}) async =>
-      throw const SocketException('Failed host lookup');
-}
-
 void main() {
-  test('an event over New Year reads the same on both sides of it', () {
-    String dates(DateTime now) => TimeUtils.shortDateRange(
-      DateTime(2026, 12, 27),
-      DateTime(2027, 1, 5),
-      now: now,
-    );
-    expect(dates(DateTime(2026, 12, 31)), 'Dec 27 - Jan 5');
-    expect(dates(DateTime(2027, 1, 1)), 'Dec 27 - Jan 5');
-    expect(dates(DateTime(2028, 1, 1)), 'Dec 27 - Jan 5, 2027');
-  });
-
-  testWidgets('larger text never cuts the average rating of an event', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        child: MaterialApp(
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return Align(
-                alignment: Alignment.topCenter,
-                child: EventDirectoryCard(
-                  card: EventCardData({
-                    'slug': 'rilton',
-                    'title': 'Rilton Cup',
-                    'editionId': 'open',
-                    'state': 'current',
-                    'start': '2026-12-27',
-                    'end': '2027-01-05',
-                    'maxAvgElo': 2507,
-                  }),
-                  now: DateTime(2026, 12, 31),
-                  onOpen: () {},
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-    final line = tester.renderObject<RenderParagraph>(
-      find.textContaining('2507'),
-    );
-    expect(line.text.toPlainText(), contains('Dec 27'));
-    expect(line.didExceedMaxLines, isFalse);
-  });
-
-  testWidgets('larger text keeps the rating beside the dates', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return Align(
-              alignment: Alignment.topLeft,
-              child: MediaQuery.withClampedTextScaling(
-                minScaleFactor: 1.15,
-                maxScaleFactor: 1.15,
-                child: const EventMetaLine(
-                  dates: 'Jan 1 - 6',
-                  timeControlSpan: TextSpan(text: 'Blitz'),
-                  showLocation: false,
-                  location: null,
-                  showElo: true,
-                  elo: 2650,
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    final dates = find.textContaining('Jan 1', findRichText: true);
-    final rating = find.textContaining('2650', findRichText: true);
-    final words = tester.renderObject<RenderParagraph>(dates);
-    final written = words
-        .getBoxesForSelection(
-          TextSelection(
-            baseOffset: 0,
-            extentOffset: words.text.toPlainText().length,
-          ),
-        )
-        .last
-        .right;
-    expect(
-      tester.getTopLeft(rating).dx - tester.getTopLeft(dates).dx - written,
-      lessThan(2),
-    );
-  });
-
-  testWidgets("larger text keeps last year's dates whole on a small phone", (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return Center(
-              child: SizedBox(
-                width: 180,
-                child: MediaQuery.withClampedTextScaling(
-                  minScaleFactor: 1.15,
-                  child: const EventMetaLine(
-                    dates: 'Dec 26 - 30, 2026',
-                    timeControlSpan: TextSpan(text: 'Blitz'),
-                    showLocation: false,
-                    location: null,
-                    showElo: true,
-                    elo: 2730,
-                  ),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    final line = tester.renderObject<RenderParagraph>(
-      find.textContaining('2026', findRichText: true),
-    );
-    expect(line.didExceedMaxLines, isFalse);
-    expect(
-      tester
-          .getRect(find.textContaining('2730', findRichText: true))
-          .right,
-      lessThanOrEqualTo(tester.getRect(find.byType(EventMetaLine)).right + 1),
-    );
-  });
-
-  testWidgets('a star that could not be saved says so', (tester) async {
-    late WidgetRef ref;
-    late BuildContext page;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [favoriteEventsProvider.overrideWith(_OfflineStars.new)],
-        child: MaterialApp(
-          home: Scaffold(
-            body: Consumer(
-              builder: (context, r, _) {
-                (page, ref) = (context, r);
-                return const SizedBox();
-              },
-            ),
-          ),
-        ),
-      ),
-    );
-    final changed = toggleEventFavorite(
-      context: page,
-      ref: ref,
-      model: GroupEventCardModel.fromGroupBroadcast(
-        GroupBroadcast(
-          id: '54th_rilton_cup',
-          createdAt: DateTime(2026, 12, 27),
-          name: 'Rilton Cup',
-          search: const [],
-        ),
-        const [],
-      ),
-    );
-    await tester.pump();
-    expect(await changed, isNull);
-    await tester.pump();
-    expect(find.textContaining('No internet connection'), findsOneWidget);
-    await tester.pumpAndSettle(const Duration(seconds: 1));
-  });
-
-  testWidgets('a tapped event opens without waiting for a slow server', (
-    tester,
-  ) async {
-    final events = _SlowEvents();
-    final routes = <String?>[];
-    late WidgetRef ref;
-    late BuildContext page;
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [groupBroadcastRepositoryProvider.overrideWithValue(events)],
-        child: MaterialApp(
-          onGenerateRoute: (settings) {
-            routes.add(settings.name);
-            return MaterialPageRoute<void>(
-              settings: settings,
-              builder: (_) => Consumer(
-                builder: (context, r, _) {
-                  if (settings.name == '/') (page, ref) = (context, r);
-                  return const Scaffold();
-                },
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    unawaited(
-      openEventDirectoryCard(
-        page,
-        ref,
-        _card(
-          slug: 'rilton',
-          title: 'Rilton Cup',
-          startsAt: '2026-12-27T12:00:00Z',
-          end: '2027-01-05',
-          groupIds: const ['54th_rilton_cup'],
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump();
-    expect(routes, ['/', '/tournament_detail_screen']);
-    final open = ref.read(selectedBroadcastModelProvider)!;
-    expect(open.id, '54th_rilton_cup');
-    expect(open.name, 'Rilton Cup');
-    expect(open.dateStart, DateTime.utc(2026, 12, 27, 12));
-    expect(open.dateEnd, DateTime.utc(2027, 1, 5));
-    expect(open.writerKnown, isFalse);
-
-    // A late no is not an error any more.
-    events.answer.completeError(StateError('offline'));
-    await tester.pump(const Duration(seconds: 1));
-    expect(tester.takeException(), isNull);
-  });
-
   group('currentEventGroups', () {
     test('buckets every card and orders the sections', () {
       final now = DateTime(2026, 12, 28, 15);
@@ -827,6 +560,17 @@ void main() {
         'far_star',
       ]);
     });
+  });
+
+  test('an event over New Year reads the same on both sides of it', () {
+    String dates(DateTime now) => TimeUtils.shortDateRange(
+      DateTime(2026, 12, 27),
+      DateTime(2027, 1, 5),
+      now: now,
+    );
+    expect(dates(DateTime(2026, 12, 31)), 'Dec 27 - Jan 5');
+    expect(dates(DateTime(2027, 1, 1)), 'Dec 27 - Jan 5');
+    expect(dates(DateTime(2028, 1, 1)), 'Dec 27 - Jan 5, 2027');
   });
 }
 

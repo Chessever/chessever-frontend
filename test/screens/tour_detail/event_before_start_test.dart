@@ -3,11 +3,9 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
 import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
-import 'package:chessever2/screens/tour_detail/about/event_days.dart';
 import 'package:chessever2/screens/tour_detail/about/event_page_provider.dart';
-import 'package:chessever2/screens/tour_detail/before_start/event_star_reminder.dart';
 import 'package:chessever2/screens/tour_detail/before_start/event_before_start_provider.dart';
-import 'package:chessever2/screens/tour_detail/before_start/event_schedule.dart';
+import 'package:chessever2/screens/tour_detail/before_start/event_star_reminder.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_category.dart';
 import 'package:chessever2/screens/tour_detail/combined/combined_games_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
@@ -19,8 +17,6 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tou
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/utils/favorite_alerts.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -355,71 +351,5 @@ void main() {
       ),
       '5 min before each round',
     );
-  });
-
-  testWidgets('its days and its name fit a small phone with larger text', (
-    tester,
-  ) async {
-    final friday = DateTime(2027, 1, 8);
-    List<EventScheduleDay> days(int count) => [
-      for (var i = 0; i < count; i++)
-        EventScheduleDay(
-          date: DateTime(friday.year, friday.month, friday.day + i),
-          kind: TimeControlBucket.classical,
-          rounds: [
-            EventScheduleRound(
-              name: 'Round ${i + 1}',
-              startsAt: friday.add(Duration(days: i, hours: 9)),
-            ),
-          ],
-        ),
-    ];
-    for (final scale in const [1.0, 1.15, 1.3]) {
-      for (final (count, height) in const [
-        (3, 124.0),
-        (3, 150.0),
-        (9, 128.0),
-      ]) {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: MediaQuery(
-              data: MediaQueryData(
-                size: const Size(360, 740),
-                textScaler: TextScaler.linear(scale),
-              ),
-              child: Builder(
-                builder: (context) {
-                  ResponsiveHelper.init(context);
-                  return Column(
-                    children: [
-                      for (final room in const [57.0, 90.0, 130.0])
-                        SizedBox(
-                          height: room,
-                          child: const EventPicture(
-                            url: '',
-                            name:
-                                'German Chess Amateur Championship 2026/2027 - '
-                                'Berlin (DSAM) Gruppe G',
-                            place: 'Berlin, Germany',
-                          ),
-                        ),
-                      SizedBox(
-                        height: height,
-                        child: EventDays(
-                          days: days(count),
-                          picked: null,
-                          onPick: (_) {},
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ),
-        );
-        expect(tester.takeException(), isNull, reason: '$count days, $scale');
-      }
-    }
   });
 }

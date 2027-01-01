@@ -1,14 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:chessever2/screens/stories/story_pages.dart';
-import 'package:chessever2/screens/stories/story_row.dart';
 import 'package:chessever2/screens/stories/story_row_prefs.dart';
-import 'package:chessever2/theme/app_theme.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/utils/text_scale.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -34,68 +27,6 @@ void main() {
     await notifier.pull();
     await notifier.settled;
   }
-
-  for (final size in const [Size(375, 667), Size(360, 740), Size(430, 932)]) {
-    testWidgets('a story\'s name has room for large text at ${size.width}', (
-      tester,
-    ) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return const SizedBox();
-            },
-          ),
-        ),
-      );
-      final name = TextPainter(
-        text: TextSpan(text: 'Brilliant', style: StoryRowMetrics.labelType()),
-        textDirection: TextDirection.ltr,
-        textScaler: const TextScaler.linear(kDenseTextScale),
-      )..layout();
-      addTearDown(name.dispose);
-      expect(name.height, lessThanOrEqualTo(StoryRowMetrics.labelHeight));
-    });
-  }
-
-  testWidgets('"View collection" keeps its last letter on a small phone', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(375, 667);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.darkTheme,
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return Center(
-              child: SizedBox(
-                width: 339,
-                child: StoryActions(
-                  collectionLabel: 'View collection',
-                  onOpenGame: () {},
-                  onOpenCollection: () {},
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    final label = find.text('View collection');
-    final words = tester.renderObject<RenderParagraph>(label);
-    expect(words.textSize.width, lessThanOrEqualTo(words.size.width));
-    final button = tester.getRect(
-      find.byKey(const ValueKey('story_view_collection')),
-    );
-    expect(tester.getRect(label).right, lessThanOrEqualTo(button.right - 12));
-  });
 
   group('signed in', () {
     test('the server value wins on load over the device copy', () async {

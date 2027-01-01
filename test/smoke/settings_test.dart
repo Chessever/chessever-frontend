@@ -1,18 +1,23 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:chessever2/chat/botvinnik_provider.dart';
+import 'package:chessever2/chat/chat_api.dart';
+import 'package:chessever2/chat/chat_screen.dart';
+import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/providers/auto_pin_preferences_provider.dart';
+import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
+import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/email_choice_provider.dart';
+import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
-import 'package:chessever2/repository/favorites/models/favorite_event.dart';
-import 'package:chessever2/repository/favorites/models/favorite_player.dart';
-import 'package:chessever2/chat/botvinnik_provider.dart';
-import 'package:chessever2/providers/auto_pin_preferences_provider.dart';
-import 'package:chessever2/providers/board_settings_provider_new.dart';
-import 'package:chessever2/providers/engine_settings_provider.dart';
-import 'package:chessever2/providers/board_engine_lines_visibility_provider.dart';
 import 'package:chessever2/providers/notification_permission_provider.dart';
 import 'package:chessever2/providers/notification_preferences_provider.dart';
+import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/local_storage/auto_pin_preferences/auto_pin_preferences_repository.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
@@ -20,12 +25,18 @@ import 'package:chessever2/screens/settings/settings_page.dart';
 import 'package:chessever2/screens/settings/widgets/board_settings_body.dart';
 import 'package:chessever2/screens/settings/widgets/botvinnik_settings_body.dart';
 import 'package:chessever2/screens/stories/story_row_prefs.dart';
+import 'package:chessever2/services/review_prompt_service.dart';
+import 'package:chessever2/services/telegram_notification_service.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../fixtures/screen_sizes.dart';
@@ -211,6 +222,34 @@ Finder _switchIn(Type body, int index) => find
     .descendant(of: find.byType(body), matching: find.byType(Switch))
     .at(index);
 
+class _Quota extends BotvinnikQuotaNotifier {
+  @override
+  Future<ChatQuotaStatus?> build() async => null;
+
+  @override
+  Future<void> refresh() async {}
+}
+
+/// Sends nothing until [online].
+class _Relay extends Fake implements TelegramNotificationService {
+  bool online = false;
+  final sent = <String>[];
+
+  @override
+  Future<bool> sendDirectFeedbackNotification({
+    required String feedback,
+    required String source,
+    required Object? sender,
+    String? appVersion,
+    String? platform,
+    List<int>? pictureBytes,
+    String? pictureFileName,
+  }) async {
+    if (online) sent.add(feedback);
+    return online;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
@@ -348,5 +387,156 @@ void main() {
       const StoryRowPrefs(mode: StoryRowMode.on).toAccountJson()['m'],
       'on',
     );
+  });
+
+  testWidgets('feedback that could not be sent is still there', (tester) async {
+    PackageInfo.setMockInitialValues(
+      appName: 'ChessEver',
+      packageName: 'com.chessever',
+      version: '1.0.0',
+      buildNumber: '1',
+      buildSignature: '',
+    );
+    final relay = _Relay();
+    final service = ReviewPromptService(notifications: relay);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Scaffold(
+              body: TextButton(
+                onPressed: () => service.showDirectFeedback(context: context),
+                child: const Text('Feedback'),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    Future<void> open() async {
+      await tester.tap(find.text('Feedback'));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> send() async {
+      await tester.tap(find.text('Send'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    }
+
+    await open();
+    await tester.enterText(find.byType(TextField), 'The board is stuck');
+    await tester.pump();
+    await send();
+    expect(relay.sent, isEmpty);
+
+    await open();
+    expect(find.text('The board is stuck'), findsOneWidget);
+    relay.online = true;
+    await send();
+    expect(relay.sent, ['The board is stuck']);
+
+    await open();
+    expect(find.text('The board is stuck'), findsNothing);
+  });
+
+  // Last: it signs somebody in.
+  testWidgets('a chat opened without internet says so, and works once it is '
+      'back', (tester) async {
+    const reader = User(
+      id: 'reader',
+      appMetadata: {},
+      userMetadata: {},
+      aud: 'authenticated',
+      createdAt: '2026-01-01T00:00:00Z',
+    );
+    await Supabase.instance.client.auth.recoverSession(
+      jsonEncode(
+        Session(
+          accessToken: 'token',
+          tokenType: 'bearer',
+          expiresIn: 3600,
+          user: reader,
+        ).toJson(),
+      ),
+    );
+
+    var online = false;
+    final asked = <String>[];
+    Future<http.Response> server(http.Request request) async {
+      if (!online) throw http.ClientException('Failed host lookup');
+      final path = request.url.path;
+      if (request.method == 'POST' && path.endsWith('/messages')) {
+        asked.add(
+          (jsonDecode(request.body) as Map<String, dynamic>)['content']
+              as String,
+        );
+        return http.Response('{"type":"done"}', 200);
+      }
+      const chat = {
+        'id': 'chat',
+        'title': 'Chat',
+        'locale': 'en',
+        'createdAt': '2026-01-01T00:00:00Z',
+        'updatedAt': '2026-01-01T00:00:00Z',
+      };
+      return http.Response(
+        jsonEncode(
+          path.endsWith('/messages')
+              ? {'messages': <Object>[]}
+              : request.method == 'POST'
+              ? {'conversation': chat}
+              : {'conversations': <Object>[]},
+        ),
+        200,
+      );
+    }
+
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              AppUser(id: 'reader', createdAt: DateTime.utc(2026)),
+            ),
+            botvinnikQuotaProvider.overrideWith(_Quota.new),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.darkTheme,
+            home: Builder(
+              builder: (context) {
+                ResponsiveHelper.init(context);
+                return const ChatScreen();
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('No internet connection'), findsOneWidget);
+
+      Future<void> send() async {
+        await tester.tap(find.byTooltip('Send'));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
+
+      await tester.enterText(find.byType(TextField), 'Who won today?');
+      await tester.pump();
+      await send();
+      // Nothing is lost while it cannot be sent.
+      expect(find.text('Who won today?'), findsOneWidget);
+      expect(find.textContaining('No internet connection'), findsOneWidget);
+
+      online = true;
+      await send();
+      expect(asked, ['Who won today?']);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 1));
+    }, () => MockClient(server));
   });
 }

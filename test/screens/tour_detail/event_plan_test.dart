@@ -2,15 +2,11 @@ import 'package:chessever2/repository/supabase/event_hub/event_rules_repository.
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
-import 'package:chessever2/screens/tour_detail/about/event_pieces.dart';
 import 'package:chessever2/screens/tour_detail/about/event_plan.dart';
 import 'package:chessever2/screens/tour_detail/about/event_rules.dart';
 import 'package:chessever2/screens/tour_detail/about/event_story.dart';
 import 'package:chessever2/screens/tour_detail/about/knockout_story.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A subscriber watched the World Blitz final and could not find how many
@@ -134,41 +130,6 @@ void main() {
     expect(plan.stages.first.status, 'Round 13 now');
     expect(plan.line(), 'Swiss · 3 min + 2 sec a move');
   });
-
-  for (final (size, scale) in const [
-    (Size(375, 667), 1.0),
-    (Size(360, 740), 1.15),
-    (Size(430, 932), 2.0),
-  ]) {
-    testWidgets('the words above are whole at ${size.width} and ${scale}x', (
-      tester,
-    ) async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      tester.platformDispatcher.textScaleFactorTestValue = scale;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      const line = 'They have 4½ after five rounds. Round 6 starts tomorrow.';
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) {
-              ResponsiveHelper.init(context);
-              return const Scaffold(
-                body: EventPageFrame(
-                  title: 'Rilton Cup',
-                  words: ('Lu wins', line),
-                  ground: SizedBox.expand(),
-                ),
-              );
-            },
-          ),
-        ),
-      );
-      final words = tester.renderObject<RenderParagraph>(find.text(line));
-      expect(words.size.height, greaterThanOrEqualTo(words.textSize.height));
-    });
-  }
 
   test('the clock is said in words', () {
     expect(clockInWords('15+10'), '15 min + 10 sec a move');

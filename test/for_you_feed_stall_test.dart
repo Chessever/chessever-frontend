@@ -12,12 +12,18 @@ import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/screens/for_you/providers/for_you_tab_provider.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever2/screens/group_event/widget/filter_popup/filter_popup_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_tour_id_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:chessever2/main.dart' show pageRouteObserver;
+import 'package:chessever2/screens/group_event/widget/for_you_games_widget.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/widgets/generic_error_widget.dart';
+import 'package:flutter/material.dart';
 
 /// Answers each feed call with the next queued future; an exhausted queue
 /// answers with one event.
@@ -182,6 +188,15 @@ Future<void> _flush(WidgetTester tester) async {
   await tester.pump(Duration.zero);
 }
 
+/// Today with one line in place of its games.
+class _Today extends StateNotifier<ForYouState> implements ForYouNotifier {
+  _Today() : super(const ForYouState(error: 'No games'));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      invocation.isGetter ? false : Future<void>.value();
+}
+
 void main() {
   testWidgets('a feed request that never answers ends in a retryable error', (
     tester,
@@ -329,4 +344,49 @@ void main() {
       expect(container.read(forYouEventsProvider).error, isNull);
     },
   );
+
+  testWidgets('Today stays until the page over it has covered it, and is '
+      'back as soon as a swipe uncovers it', (tester) async {
+    final list = ScrollController();
+    addTearDown(list.dispose);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          forYouTodayTabActiveProvider.overrideWithValue(true),
+          forYouLiveBoardCheckProvider.overrideWith((ref) {}),
+          forYouEventsProvider.overrideWith((ref) => _Today()),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          navigatorKey: navigator,
+          navigatorObservers: [pageRouteObserver],
+          home: Scaffold(body: ForYouGamesWidget(scrollController: list)),
+        ),
+      ),
+    );
+    await tester.pump();
+    final today = find.byType(GenericErrorWidget, skipOffstage: false);
+    expect(today, findsOneWidget);
+
+    navigator.currentState!.push<void>(
+      MaterialPageRoute(builder: (_) => const Scaffold()),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(today, findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(today, findsNothing);
+
+    final swipe = await tester.startGesture(const Offset(5, 300));
+    await swipe.moveBy(const Offset(200, 0));
+    await tester.pump();
+    await swipe.moveBy(const Offset(100, 0));
+    await tester.pump();
+    expect(today, findsOneWidget);
+    await swipe.moveBy(const Offset(-295, 0));
+    await swipe.up();
+    await tester.pumpAndSettle();
+    expect(today, findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

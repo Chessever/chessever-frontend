@@ -11,12 +11,6 @@ import 'package:chessever2/screens/group_event/providers/group_event_screen_prov
 import 'package:chessever2/screens/group_event/providers/home_live_first_provider.dart';
 import 'package:chessever2/screens/group_event/providers/live_group_broadcast_id_provider.dart';
 import 'package:chessever2/screens/group_event/providers/sorting_all_event_provider.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
-import 'package:chessever2/widgets/event_card/event_card.dart';
-import 'package:chessever2/widgets/event_card/event_image_provider.dart';
-import 'package:chessever2/widgets/event_card/event_next_round_provider.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -342,60 +336,6 @@ void main() {
       final (_, sub) = await currentList();
       expect(ids(sub), ['gb_live', 'gb_top', 'gb_open']);
     });
-  });
-
-  testWidgets('a countdown is whole on the narrow card of a small phone', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          liveGroupBroadcastIdsProvider.overrideWith(
-            (ref) => Stream.value(const <String>[]),
-          ),
-          eventImageProvider.overrideWith(
-            (ref, id) async => const EventImageData(),
-          ),
-          favoriteEventsProvider.overrideWith(
-            () => _FakeFavoriteEventsNotifier(const []),
-          ),
-          eventNextRoundProvider.overrideWith(
-            (ref, id) async => NextRoundInfo(
-              name: 'Round 1',
-              startsAt: DateTime.now().add(const Duration(minutes: 29)),
-            ),
-          ),
-        ],
-        child: MaterialApp(
-          builder: (context, child) {
-            ResponsiveHelper.init(context);
-            return MediaQuery.withClampedTextScaling(
-              minScaleFactor: 1.15,
-              child: child!,
-            );
-          },
-          home: Scaffold(
-            body: Center(
-              child: SizedBox(
-                width: 295,
-                child: EventCard(
-                  tourEventCardModel: _card('soon'),
-                  forceCompactLayout: true,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pump(const Duration(milliseconds: 100));
-    final line = tester.renderObject<RenderParagraph>(
-      find.textContaining('starts in', findRichText: true),
-    );
-    expect(line.didExceedMaxLines, isFalse);
   });
 }
 

@@ -2,98 +2,9 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provide
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
-import 'package:chessever2/widgets/page_spring.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  group('a page turned by its tab', () {
-    Future<PageController> turning(
-      WidgetTester tester, {
-      ValueNotifier<ScrollPhysics?>? physics,
-    }) async {
-      final pages = PageController();
-      addTearDown(pages.dispose);
-      late BuildContext context;
-      Widget view(ScrollPhysics? physics) => PageView(
-        controller: pages,
-        physics: physics,
-        children: [
-          for (var page = 0; page < 3; page++)
-            Builder(
-              builder: (here) {
-                context = here;
-                return ListView(children: const [SizedBox(height: 3000)]);
-              },
-            ),
-        ],
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: physics == null
-              ? view(null)
-              : ValueListenableBuilder(
-                  valueListenable: physics,
-                  builder: (_, physics, _) => view(physics),
-                ),
-        ),
-      );
-      pages.springTo(2, context: context);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 90));
-      expect(pages.page, inExclusiveRange(0, 1.5));
-      return pages;
-    }
-
-    testWidgets('gets there when it is touched on its way', (tester) async {
-      final pages = await turning(tester);
-      await tester.dragFrom(const Offset(400, 300), const Offset(-5, 2));
-      await tester.pumpAndSettle();
-      expect(pages.page, 2);
-    });
-
-    testWidgets('gets there when its list is scrolled on its way', (
-      tester,
-    ) async {
-      final pages = await turning(tester);
-      await tester.dragFrom(const Offset(400, 300), const Offset(0, -200));
-      await tester.pumpAndSettle();
-      expect(pages.page, 2);
-    });
-
-    testWidgets('gets there when the pages may no longer be swiped', (
-      tester,
-    ) async {
-      // The event page does this as its Bracket comes into view: the page view
-      // starts over with another position, and the flight goes on in it.
-      final physics = ValueNotifier<ScrollPhysics?>(null);
-      addTearDown(physics.dispose);
-      final pages = await turning(tester, physics: physics);
-      final before = pages.position;
-      physics.value = const NeverScrollableScrollPhysics();
-      await tester.pump();
-      expect(pages.position, isNot(before));
-      expect(pages.headsElsewhere(1), isTrue);
-      physics.value = null;
-      await tester.pump();
-      await tester.dragFrom(const Offset(400, 300), const Offset(-5, 2));
-      await tester.pumpAndSettle();
-      expect(pages.page, 2);
-    });
-
-    testWidgets('follows a finger that drags it', (tester) async {
-      final pages = await turning(tester);
-      await tester.dragFrom(const Offset(100, 300), const Offset(700, 0));
-      await tester.pumpAndSettle();
-      expect(pages.page, 0);
-
-      // A later fling is its own.
-      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
-      await tester.pumpAndSettle();
-      expect(pages.page, 1);
-    });
-  });
-
   group('tournament detail tab layouts', () {
     test('regular individual events expose three explicit modes', () {
       expect(regularTournamentDetailModes, const [

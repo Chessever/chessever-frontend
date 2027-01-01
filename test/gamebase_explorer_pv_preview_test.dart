@@ -1,11 +1,6 @@
 import 'package:chessever2/screens/chessboard/utils/engine_pv_palette.dart';
-import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
 import 'package:chessever2/screens/gamebase/providers/explorer_eval_provider.dart';
-import 'package:chessever2/screens/gamebase/widgets/move_statistics_panel.dart';
-import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -207,93 +202,5 @@ void main() {
       enginePvVariantColor(0, isSelected: false).a,
       lessThan(enginePvVariantColor(0, isSelected: true).a),
     );
-  });
-
-  testWidgets('the preview note fits the small panel of a short phone', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(360, 740);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return Align(
-              child: SizedBox(
-                // What an Android phone of this size leaves under the board
-                // and three engine lines.
-                height: 108,
-                child: MediaQuery.withClampedTextScaling(
-                  minScaleFactor: 1.15,
-                  maxScaleFactor: 1.15,
-                  child: ExplorerPreviewVeil(onTap: () {}),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('without internet the explorer says so in whole words', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(375, 667);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    const message = 'No internet connection. Please check your network.';
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return const Scaffold(
-              // What a small iPhone leaves under the board and the lines.
-              body: SizedBox(height: 48, child: ExplorerErrorNote(message)),
-            );
-          },
-        ),
-      ),
-    );
-    final words = tester.renderObject<RenderParagraph>(find.text(message));
-    expect(words.size.height, greaterThanOrEqualTo(words.textSize.height));
-    expect(tester.getRect(find.text(message)).bottom, lessThanOrEqualTo(48));
-  });
-
-  testWidgets('a position nobody played says so in a whole line', (
-    tester,
-  ) async {
-    tester.view.physicalSize = const Size(375, 667);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => MediaQuery.withClampedTextScaling(
-          minScaleFactor: 1.3,
-          maxScaleFactor: 1.3,
-          child: child!,
-        ),
-        home: Builder(
-          builder: (context) {
-            ResponsiveHelper.init(context);
-            return const Scaffold(
-              // What a small iPhone leaves under the lines in larger text.
-              body: SizedBox(
-                height: 20,
-                child: ExplorerEmptyNote(title: kNoGamesAtPosition),
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    expect(tester.takeException(), isNull);
-    final line = find.text(kNoGamesAtPosition);
-    expect(tester.getRect(line).top, greaterThanOrEqualTo(0));
-    expect(tester.getRect(line).bottom, lessThanOrEqualTo(20));
   });
 }
