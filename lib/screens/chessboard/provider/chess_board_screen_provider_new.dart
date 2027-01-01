@@ -4101,14 +4101,19 @@ class ChessBoardScreenNotifierNew
   /// Sets the analysis ID so that auto-save starts working.
   /// [movesOnly]: the row holds a moves-only copy (copy level `moves`), and
   /// every later write to it stays moves-only ([savedAnalysisWrite]).
+  /// [details]: the names, event, result and so on the reader filled in while
+  /// saving. The board goes on with them: with its own old ones, the next
+  /// auto-save put those back.
   void attachSavedAnalysisId({
     required String analysisId,
     required String title,
     String? folderId,
     List<String> tags = const <String>[],
     bool movesOnly = false,
+    Map<String, dynamic> details = const {},
   }) {
     _savedRowMovesOnly = movesOnly;
+    _takeDetails(details);
     final currentState = state.valueOrNull;
     savedAnalysisData = SavedAnalysisData(
       analysisId: analysisId,
@@ -4149,6 +4154,33 @@ class ChessBoardScreenNotifierNew
       });
     }
     debugPrint('🎯 ChessBoard[$index]: Attached saved analysis ID=$analysisId');
+  }
+
+  void _takeDetails(Map<String, dynamic> details) {
+    final navigator = _analysisNavigator;
+    if (details.isEmpty || navigator == null) return;
+    navigator.setDetails(details);
+    _syncAnalysisFromNavigator(navigator.state);
+
+    // A board of the saved game itself shows them too. One of the event keeps
+    // the event's own names, whatever the reader calls their copy.
+    final board = state.valueOrNull;
+    if (board == null || board.game.source != GameSource.savedAnalysis) return;
+    PlayerCard player(PlayerCard player, String side) => player.copyWith(
+      name: details[side]?.toString(),
+      rating: details.containsKey('${side}Elo')
+          ? int.tryParse('${details['${side}Elo']}') ?? 0
+          : null,
+    );
+    game = game.copyWith(
+      whitePlayer: player(game.whitePlayer, 'White'),
+      blackPlayer: player(game.blackPlayer, 'Black'),
+      gameStatus: details.containsKey('Result')
+          ? GameStatus.fromString(details['Result']?.toString())
+          : null,
+      eco: details['ECO']?.toString(),
+    );
+    state = AsyncValue.data(board.copyWith(game: game));
   }
 
   /// Forget the library analysis this board was editing. Used when the game is

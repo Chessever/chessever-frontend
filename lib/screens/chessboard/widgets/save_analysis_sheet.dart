@@ -820,6 +820,16 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
           canonicalEvent?.sourceTournamentId ??
           normalizeSourceTournamentId(state.game.tourId);
 
+      // What the reader filled in. A field left empty is no answer: a game
+      // still going on gets its result later.
+      final before = analysisGame.metadata;
+      const empty = {'', '?', '*', '????.??.??'};
+      final details = {
+        for (final MapEntry(:key, :value) in updatedMetadata.entries)
+          if (value != before[key] &&
+              !(before[key] == null && empty.contains(value)))
+            key: value,
+      };
       analysisGame = analysisGame.copyWith(metadata: updatedMetadata);
 
       // Copy level `moves`: the saved copy is the moves-only PGN, with no
@@ -964,6 +974,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                 // A moves-only copy stays moves-only: auto-save and Update
                 // never write the board's analysis over it.
                 movesOnly: movesOnly,
+                details: details,
               );
         }
       }

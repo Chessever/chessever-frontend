@@ -19,6 +19,7 @@ import 'package:chessever2/screens/library/providers/library_auth_provider.dart'
 import 'package:chessever2/screens/library/providers/library_cloud_changes_provider.dart';
 import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
 import 'package:chessever2/utils/unsaved_columns.dart';
+import 'package:dartchess/dartchess.dart' show NormalMove;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -406,6 +407,39 @@ void main() {
       expect(server.row['notes'], 'A note');
       expect(server.row['is_favorite'], isTrue);
       tablet.close();
+      await tester.pump(const Duration(minutes: 1));
+    });
+
+    testWidgets('a move played after the players were renamed keeps the names', (
+      tester,
+    ) async {
+      final phone = _Device(server.saved);
+      await tester.pump(const Duration(seconds: 1));
+
+      // What the save sheet does with the reader's Game Details.
+      const details = {'White': 'Ivanova, Maria', 'Event': 'Club Championship'};
+      final game = server.saved.chessGame;
+      final renamed = server.saved.copyWith(
+        chessGame: game.copyWith(metadata: {...game.metadata, ...details}),
+      );
+      await LibraryRepository().updateSavedAnalysis(renamed);
+      await phone.edits.saved(renamed);
+      phone.board.attachSavedAnalysisId(
+        analysisId: 'saved',
+        title: 'A vs B',
+        details: details,
+      );
+      expect(phone.state.game.whitePlayer.name, 'Ivanova, Maria');
+
+      phone.board.onAnalysisMove(NormalMove.fromUci('c7c5'));
+      await _untilSaved(tester);
+
+      final saved = server.saved.chessGame;
+      expect(jsonEncode(saved.toJson()), contains('c7c5'));
+      expect(saved.metadata['White'], 'Ivanova, Maria');
+      expect(saved.metadata['Event'], 'Club Championship');
+      expect(saved.metadata['Black'], 'B');
+      phone.close();
       await tester.pump(const Duration(minutes: 1));
     });
 

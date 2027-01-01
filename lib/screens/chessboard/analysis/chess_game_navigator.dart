@@ -1286,6 +1286,23 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
     return true;
   }
 
+  /// What the reader filled in about the game: names, event, result.
+  Map<String, dynamic> _details = const {};
+
+  /// Puts [details] in the game's metadata. The broadcast's next update keeps
+  /// them.
+  void setDetails(Map<String, dynamic> details) {
+    _details = {..._details, ...details};
+    replaceState(
+      ChessGameNavigatorState(
+        game: state.game.copyWith(
+          metadata: {...state.game.metadata, ...details},
+        ),
+        movePointer: state.movePointer,
+      ),
+    );
+  }
+
   /// Merges the broadcast's [latestGame] into the tree. The broadcast owns the
   /// mainline; the reader's branches and position survive it.
   void updateWithLatestGame(ChessGame latestGame, {bool goToTail = false}) {
@@ -1323,6 +1340,7 @@ class ChessGameNavigator extends StateNotifier<ChessGameNavigatorState> {
         : List.of(state.movePointer);
 
     final nextGame = latestGame.copyWith(
+      metadata: {...latestGame.metadata, ..._details},
       mainline: newMainline,
       analysisCleared: state.game.analysisCleared,
       analysisBackup: state.game.analysisBackup,
