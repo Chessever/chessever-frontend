@@ -98,11 +98,11 @@ class _EventResults extends Fake implements GameRepository, RoundRepository {
   @override
   Future<List<Games>> getEventResults(
     String tourId, {
-    Set<String> except = const {},
+    Set<String>? rounds,
   }) async {
     final rows = [
       for (final game in games)
-        if (!except.contains(game.roundId)) game,
+        if (rounds?.contains(game.roundId) ?? true) game,
     ];
     read.add([for (final game in rows) game.id]);
     return rows;
