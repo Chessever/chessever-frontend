@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show kTouchSlop;
 import 'package:flutter/physics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:motor/motor.dart';
@@ -15,9 +16,12 @@ import 'package:motor/motor.dart';
 ///
 /// - **A real spring.** The page is driven by the spring's own simulation,
 ///   in real time, from where it is to the page asked for.
-/// - **Interruptible.** A finger on the page takes over at once, as with any
-///   page animation. Another tab tapped mid-flight retargets the same motion
-///   from where it is, carrying its speed: no stop, no restart from rest.
+/// - **Interruptible.** A finger that drags the page takes over at once, as
+///   with any page animation. One that only touches it (the second half of a
+///   double tap, a scroll down the list) lets it go on: it used to fall back
+///   to the page it was leaving, under the other tab's name. Another tab
+///   tapped mid-flight retargets the same motion from where it is, carrying
+///   its speed: no stop, no restart from rest.
 /// - **Reduced motion** jumps straight to the page.
 /// - **Lands exactly** on the page (a spring that would creep the last
 ///   fraction of a pixel is parked there), and the page view settles there
@@ -118,9 +122,47 @@ abstract final class PageSpring {
         return true;
       },
     );
+    activity.onTakenOver = () {
+      final target = pixelsFor(position, viewportFraction, page);
+      if ((position.pixels - target).abs() < restDistance) return;
+      _goOnAfterTouch(
+        position,
+        activity,
+        () => unawaited(_spring(position, viewportFraction, page, motion)),
+      );
+    };
     _running[position] = activity;
     position.beginActivity(activity);
     return activity.done;
+  }
+
+  /// Calls [goOn] when what took [spring] over was a touch that let the page
+  /// go again without dragging it.
+  ///
+  /// A moving page keeps touches from what stands on it, so even a tap starts
+  /// a drag here: one that goes nowhere, and the page then settles on the
+  /// nearest page on its own.
+  static void _goOnAfterTouch(
+    ScrollPosition position,
+    _PageSpringActivity spring,
+    VoidCallback goOn,
+  ) {
+    final held = position.pixels;
+    void moved() {
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      final now = position.activity;
+      final touched = (position.pixels - held).abs() <= kTouchSlop;
+      if (now is DragScrollActivity && touched) return;
+      position.removeListener(moved);
+      if (now is! BallisticScrollActivity || now is _PageSpringActivity) return;
+      // Not from inside the move this is told of.
+      scheduleMicrotask(() {
+        // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        if (position.activity == now && _running[position] == spring) goOn();
+      });
+    }
+
+    position.addListener(moved);
   }
 
   /// The spring last started on each position, while it may still run.
@@ -228,6 +270,9 @@ class _PageSpringActivity extends BallisticScrollActivity {
   /// already there.
   final bool Function() onNewDimensions;
 
+  /// It ends here: the page has landed, or something else drives it now.
+  VoidCallback? onTakenOver;
+
   final Completer<void> _done = Completer<void>();
 
   Future<void> get done => _done.future;
@@ -243,7 +288,10 @@ class _PageSpringActivity extends BallisticScrollActivity {
 
   @override
   void dispose() {
-    if (!_done.isCompleted) _done.complete();
+    if (moving) {
+      _done.complete();
+      onTakenOver?.call();
+    }
     super.dispose();
   }
 }

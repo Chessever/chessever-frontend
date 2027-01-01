@@ -2,9 +2,70 @@ import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provide
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tournament_state_provider.dart';
 import 'package:chessever2/repository/supabase/round/round.dart';
+import 'package:chessever2/widgets/page_spring.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('a page turned by its tab', () {
+    Future<PageController> turning(WidgetTester tester) async {
+      final pages = PageController();
+      addTearDown(pages.dispose);
+      late BuildContext context;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: PageView(
+            controller: pages,
+            children: [
+              for (var page = 0; page < 3; page++)
+                Builder(
+                  builder: (here) {
+                    context = here;
+                    return ListView(
+                      children: const [SizedBox(height: 3000)],
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+      );
+      pages.springTo(2, context: context);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 90));
+      expect(pages.page, inExclusiveRange(0, 1.5));
+      return pages;
+    }
+
+    testWidgets('gets there when it is touched on its way', (tester) async {
+      final pages = await turning(tester);
+      await tester.dragFrom(const Offset(400, 300), const Offset(-5, 2));
+      await tester.pumpAndSettle();
+      expect(pages.page, 2);
+    });
+
+    testWidgets('gets there when its list is scrolled on its way', (
+      tester,
+    ) async {
+      final pages = await turning(tester);
+      await tester.dragFrom(const Offset(400, 300), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(pages.page, 2);
+    });
+
+    testWidgets('follows a finger that drags it', (tester) async {
+      final pages = await turning(tester);
+      await tester.dragFrom(const Offset(100, 300), const Offset(700, 0));
+      await tester.pumpAndSettle();
+      expect(pages.page, 0);
+
+      // A later fling is its own.
+      await tester.fling(find.byType(PageView), const Offset(-300, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(pages.page, 1);
+    });
+  });
+
   group('tournament detail tab layouts', () {
     test('regular individual events expose three explicit modes', () {
       expect(regularTournamentDetailModes, const [
