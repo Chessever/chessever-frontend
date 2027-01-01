@@ -263,4 +263,37 @@ void main() {
     expect(words.size.height, greaterThanOrEqualTo(words.textSize.height));
     expect(tester.getRect(find.text(message)).bottom, lessThanOrEqualTo(48));
   });
+
+  testWidgets('a position nobody played says so in a whole line', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 667);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery.withClampedTextScaling(
+          minScaleFactor: 1.3,
+          maxScaleFactor: 1.3,
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return const Scaffold(
+              // What a small iPhone leaves under the lines in larger text.
+              body: SizedBox(
+                height: 20,
+                child: ExplorerEmptyNote(title: kNoGamesAtPosition),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
+    final line = find.text(kNoGamesAtPosition);
+    expect(tester.getRect(line).top, greaterThanOrEqualTo(0));
+    expect(tester.getRect(line).bottom, lessThanOrEqualTo(20));
+  });
 }
