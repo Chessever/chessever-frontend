@@ -1,4 +1,5 @@
 import 'package:chessever2/services/rewarded_premium/rewarded_session.dart';
+import 'package:chessever2/utils/user_error_message.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -330,8 +331,63 @@ String resolveChatApiBaseUrl({
       : _productionChatApiBaseUrl;
 }
 
+/// Says a lost connection as a [ChatApiException]: the one error every caller
+/// shows. Any other ended the chat without a word.
+class _SpokenErrors extends http.BaseClient {
+  _SpokenErrors(this._client);
+
+  final http.Client _client;
+
+  static Never _say(Object error, StackTrace stack) => Error.throwWithStackTrace(
+    error is ChatApiException
+        ? error
+        : ChatApiException(
+            userFacingError(
+              error,
+              fallback: 'Unable to answer right now. Please try again.',
+            ),
+          ),
+    stack,
+  );
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    try {
+      final response = await _client.send(request);
+      return http.StreamedResponse(
+        response.stream.handleError((Object e, StackTrace s) => _say(e, s)),
+        response.statusCode,
+        contentLength: response.contentLength,
+        request: response.request,
+        headers: response.headers,
+        isRedirect: response.isRedirect,
+        persistentConnection: response.persistentConnection,
+        reasonPhrase: response.reasonPhrase,
+      );
+    } catch (error, stack) {
+      _say(error, stack);
+    }
+  }
+
+  @override
+  void close() => _client.close();
+}
+
+/// What the server sent. A gateway's own error page is no JSON.
+Map<String, dynamic> _decoded(String body) {
+  if (body.isEmpty) return <String, dynamic>{};
+  try {
+    return jsonDecode(body) as Map<String, dynamic>;
+  } catch (_) {
+    throw const ChatApiException(
+      'Unable to answer right now. Please try again.',
+    );
+  }
+}
+
 class ChatApi {
-  ChatApi({http.Client? client}) : _client = client ?? http.Client();
+  ChatApi({http.Client? client})
+    : _client = _SpokenErrors(client ?? http.Client());
 
   static final baseUrl = resolveChatApiBaseUrl(
     configuredUrl: const String.fromEnvironment('CHAT_API_BASE_URL'),
@@ -367,10 +423,7 @@ class ChatApi {
   };
 
   Future<Map<String, dynamic>> _json(http.Response response) async {
-    final decoded =
-        response.body.isEmpty
-            ? <String, dynamic>{}
-            : jsonDecode(response.body) as Map<String, dynamic>;
+    final decoded = _decoded(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ChatApiException(
         decoded['error'] == 'daily_limit'
@@ -485,10 +538,7 @@ class ChatApi {
     final response = await _client.send(request);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final body = await response.stream.bytesToString();
-      final decoded =
-          body.isEmpty
-              ? <String, dynamic>{}
-              : jsonDecode(body) as Map<String, dynamic>;
+      final decoded = _decoded(body);
       throw ChatApiException(
         decoded['error'] == 'daily_limit'
             ? chatDailyLimitMessage
@@ -508,7 +558,7 @@ class ChatApi {
         .transform(utf8.decoder)
         .transform(const LineSplitter())) {
       if (line.trim().isEmpty) continue;
-      final data = jsonDecode(line) as Map<String, dynamic>;
+      final data = _decoded(line);
       yield ChatStreamEvent(data['type'] as String? ?? 'error', data);
     }
   }
