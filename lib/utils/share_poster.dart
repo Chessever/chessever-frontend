@@ -31,6 +31,7 @@ class SharePoster extends StatelessWidget {
     required this.width,
     required this.children,
     this.kicker,
+    this.kickerInset = 0,
     this.footnote,
     this.emphasizeFootnote = false,
     this.backdrop,
@@ -41,6 +42,10 @@ class SharePoster extends StatelessWidget {
 
   /// The event or section the picture belongs to, along the top.
   final String? kicker;
+
+  /// Kept free at the end of [kicker]'s lines, for what a preview lays over
+  /// that corner.
+  final double kickerInset;
 
   /// Said beside the signature: what the picture left out, or its scale.
   final String? footnote;
@@ -102,15 +107,18 @@ class SharePoster extends StatelessWidget {
                               if (kickerText.isEmpty)
                                 const SizedBox.shrink()
                               else
-                                Text(
-                                  kickerText,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: sharePosterText(
-                                    p.textMid,
-                                    size: 12.5,
-                                    weight: FontWeight.w500,
-                                    height: 1.25,
+                                Padding(
+                                  padding: EdgeInsets.only(right: kickerInset),
+                                  child: Text(
+                                    kickerText,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: sharePosterText(
+                                      p.textMid,
+                                      size: 12.5,
+                                      weight: FontWeight.w500,
+                                      height: 1.25,
+                                    ),
                                   ),
                                 ),
                               Padding(

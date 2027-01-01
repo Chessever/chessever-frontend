@@ -1,4 +1,5 @@
 import 'package:chessever2/screens/standings/utils/player_event_share_utils.dart';
+import 'package:chessever2/utils/string_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -28,6 +29,25 @@ void main() {
         ),
         'https://chessever.com/broadcast/kazchess-masters/tour-456/player/13730039',
       );
+    });
+
+    test('an event from before June 2026 keeps its own link and its name', () {
+      const slug = 'gct-super-rapid--blitz-poland-2026--blitz';
+      expect(
+        buildPlayerEventShareUrl(
+          hasEventContext: true,
+          eventName: 'GCT Super Rapid & Blitz Poland 2026 | Blitz',
+          contextTourId: 'DqmmnYSq',
+          contextTourSlug: slug,
+          playerFideId: 5202213,
+        ),
+        'https://chessever.com/broadcast/$slug/DqmmnYSq/player/5202213',
+      );
+      expect(
+        StringUtils.titleFromSlugOrName(slug),
+        'Gct Super Rapid Blitz Poland 2026 Blitz',
+      );
+      expect(StringUtils.titleFromSlugOrName('TCh-RUS 2026'), 'TCh-RUS 2026');
     });
 
     test('keeps a group-broadcast UUID when no tour slug pair is present', () {

@@ -9,8 +9,9 @@ class StringUtils {
   static String slugToTitle(String slug) {
     if (slug.isEmpty) return '';
 
-    // Replace hyphens and underscores with spaces
-    String result = slug.replaceAll(RegExp(r'[-_]'), ' ');
+    // Replace hyphens and underscores with spaces. A slug made before June 2026
+    // sets its section apart with two: "wijk-aan-zee-2026--masters".
+    String result = slug.replaceAll(RegExp(r'[-_]+'), ' ').trim();
 
     // Split into words
     List<String> words = result.split(' ');
@@ -48,8 +49,12 @@ class StringUtils {
 
   /// A real URL slug: lowercase alphanumerics joined by `-`/`_` and nothing
   /// else. Capitals, spaces or other punctuation mean the value is already a
-  /// written name.
-  static final RegExp _slugPattern = RegExp(r'^[a-z0-9]+(?:[-_][a-z0-9]+)*$');
+  /// written name. Half of the slugs from before June 2026 join their section
+  /// with more than one ("gct-poland-2026--blitz"), and a name that closed on
+  /// a bracket or in another alphabet left one at its end.
+  static final RegExp _slugPattern = RegExp(
+    r'^[-_]*[a-z0-9]+(?:[-_]+[a-z0-9]+)*[-_]*$',
+  );
 
   /// True when [value] is a genuine URL slug (not a written event name).
   ///
@@ -71,6 +76,7 @@ class StringUtils {
   ///
   /// Examples:
   /// - "tata-steel-masters-2024" -> "Tata Steel Masters 2024"
+  /// - "gct-poland-2026--blitz" -> "Gct Poland 2026 Blitz"
   /// - "TCh-RUS 2026" -> "TCh-RUS 2026"
   static String titleFromSlugOrName(String value) {
     final trimmed = value.trim();
