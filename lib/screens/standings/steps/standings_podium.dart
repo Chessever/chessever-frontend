@@ -46,6 +46,15 @@ class StandingsPodiumSize {
   double get height => photos.first + blocks.first;
 }
 
+/// Opens the menu of [row], which rises from [context] under the copy of it
+/// that [lifted] makes.
+typedef StandingsRowMenu =
+    void Function(
+      BuildContext context,
+      StandingsStepRow row,
+      WidgetBuilder lifted,
+    );
+
 /// The first three with their photos, second to the left of first. It fills
 /// its width, and its foot is the first step of what stands under it.
 class StandingsPodium extends StatelessWidget {
@@ -67,7 +76,7 @@ class StandingsPodium extends StatelessWidget {
   final bool Function(StandingsStepRow row)? isFavorite;
   final bool showTiebreaks;
   final void Function(BuildContext context, StandingsStepRow row)? onTap;
-  final void Function(BuildContext context, StandingsStepRow row)? onLongPress;
+  final StandingsRowMenu? onLongPress;
 
   static const _gap = 3.0;
 
@@ -89,116 +98,11 @@ class StandingsPodium extends StatelessWidget {
   Widget _place(int index) => Builder(
     builder: (context) {
       final row = rows[index];
-      // Two who share first place are both gold.
-      final (fill, ink) =
-          performancePlaceColors(context, row.place) ??
-          performancePlaceColors(context, index + 1)!;
-      final first = index == 0;
-      final favorite = isFavorite?.call(row) ?? false;
-      const corner = Radius.circular(14);
-      final bold = AppTypography.textXlBold.copyWith(
-        color: ink,
-        height: 1.1,
-        letterSpacing: 0,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
-      final score = row.points == null ? '–' : performancePoints(row.points!);
-      final settled = showTiebreaks ? row.tiebreak : null;
-      final column = Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.only(
-              topLeft: index == 1 ? Radius.zero : corner,
-              topRight: index == 2 ? Radius.zero : corner,
-            ),
-            child: SizedBox(
-              height: size.photos[index],
-              child: photo(row, size.photos[index]),
-            ),
-          ),
-          Container(
-            height: size.blocks[index],
-            color: fill,
-            padding: EdgeInsets.fromLTRB(
-              index == 1 ? size.edge : size.edge * .75,
-              size.top,
-              size.edge * .6,
-              0,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        score,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: bold.copyWith(
-                          fontSize: first ? size.score : size.scores,
-                          letterSpacing: -.7,
-                        ),
-                      ),
-                    ),
-                    if (settled != null)
-                      Text(
-                        settled,
-                        maxLines: 1,
-                        softWrap: false,
-                        style: bold.copyWith(
-                          fontSize: size.names * .92,
-                          fontWeight: FontWeight.w600,
-                          color: ink.withValues(alpha: .72),
-                        ),
-                      ),
-                  ],
-                ),
-                SizedBox(height: first ? 1.5 : 0),
-                Row(
-                  children: [
-                    if (FederationFlag.hasVisibleFlag(
-                      row.player.countryCode,
-                    )) ...[
-                      PerformanceFlag(
-                        row.player.countryCode,
-                        height: (first ? size.name : size.names) * .88,
-                      ),
-                      const SizedBox(width: 6),
-                    ],
-                    Flexible(
-                      child: SnugText(
-                        row.name,
-                        minScale: .66,
-                        style: bold.copyWith(
-                          fontSize: first ? size.name : size.names,
-                          height: 1.3,
-                        ),
-                      ),
-                    ),
-                    if (favorite) ...[
-                      const SizedBox(width: 5),
-                      Icon(
-                        Icons.favorite_rounded,
-                        size: (first ? size.name : size.names) * .92,
-                        color: standingsHeartOnColor,
-                      ),
-                    ],
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      );
-      if (onTap == null) return column;
+      final block = _block(context, index);
+      if (onTap == null) return block;
       return Semantics(
         button: true,
-        label: standingsRowLabel(row, favorite: favorite),
+        label: standingsRowLabel(row, favorite: isFavorite?.call(row) ?? false),
         excludeSemantics: true,
         onTap: () => onTap!(context, row),
         child: GestureDetector(
@@ -206,12 +110,129 @@ class StandingsPodium extends StatelessWidget {
           onTap: () => onTap!(context, row),
           onLongPress: onLongPress == null
               ? null
-              : () => onLongPress!(context, row),
-          child: column,
+              : () => onLongPress!(
+                  context,
+                  row,
+                  (context) => ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: _block(context, index),
+                  ),
+                ),
+          child: block,
         ),
       );
     },
   );
+
+  Widget _block(BuildContext context, int index) {
+    final row = rows[index];
+    // Two who share first place are both gold.
+    final (fill, ink) =
+        performancePlaceColors(context, row.place) ??
+        performancePlaceColors(context, index + 1)!;
+    final first = index == 0;
+    final favorite = isFavorite?.call(row) ?? false;
+    const corner = Radius.circular(14);
+    final bold = AppTypography.textXlBold.copyWith(
+      color: ink,
+      height: 1.1,
+      letterSpacing: 0,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final score = row.points == null ? '–' : performancePoints(row.points!);
+    final settled = showTiebreaks ? row.tiebreak : null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.only(
+            topLeft: index == 1 ? Radius.zero : corner,
+            topRight: index == 2 ? Radius.zero : corner,
+          ),
+          child: SizedBox(
+            height: size.photos[index],
+            child: photo(row, size.photos[index]),
+          ),
+        ),
+        Container(
+          height: size.blocks[index],
+          color: fill,
+          padding: EdgeInsets.fromLTRB(
+            index == 1 ? size.edge : size.edge * .75,
+            size.top,
+            size.edge * .6,
+            0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  Expanded(
+                    child: Text(
+                      score,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: bold.copyWith(
+                        fontSize: first ? size.score : size.scores,
+                        letterSpacing: -.7,
+                      ),
+                    ),
+                  ),
+                  if (settled != null)
+                    Text(
+                      settled,
+                      maxLines: 1,
+                      softWrap: false,
+                      style: bold.copyWith(
+                        fontSize: size.names * .92,
+                        fontWeight: FontWeight.w600,
+                        color: ink.withValues(alpha: .72),
+                      ),
+                    ),
+                ],
+              ),
+              SizedBox(height: first ? 1.5 : 0),
+              Row(
+                children: [
+                  if (FederationFlag.hasVisibleFlag(
+                    row.player.countryCode,
+                  )) ...[
+                    PerformanceFlag(
+                      row.player.countryCode,
+                      height: (first ? size.name : size.names) * .88,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Flexible(
+                    child: SnugText(
+                      row.name,
+                      minScale: .66,
+                      style: bold.copyWith(
+                        fontSize: first ? size.name : size.names,
+                        height: 1.3,
+                      ),
+                    ),
+                  ),
+                  if (favorite) ...[
+                    const SizedBox(width: 5),
+                    Icon(
+                      Icons.favorite_rounded,
+                      size: (first ? size.name : size.names) * .92,
+                      color: standingsHeartOnColor,
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 /// What a screen reader says of one player of the table.

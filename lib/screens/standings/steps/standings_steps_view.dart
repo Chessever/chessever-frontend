@@ -14,6 +14,8 @@ import 'package:chessever2/screens/favorites/story/story_text.dart'
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
     show playerPhotoProvider;
 import 'package:chessever2/screens/group_event/widget/empty_widget.dart';
+import 'package:chessever2/screens/player_profile/widgets/lifted_row_menu.dart'
+    show LiftedRowSurface;
 import 'package:chessever2/screens/standings/performance/performance_event.dart';
 import 'package:chessever2/screens/standings/performance/performance_event_provider.dart';
 import 'package:chessever2/screens/standings/performance/performance_look.dart';
@@ -94,12 +96,14 @@ class StandingsStepsView extends ConsumerStatefulWidget {
   final String query;
   final List<FavoritePlayer> favorites;
 
-  /// Both are handed the row's own context: a menu rises from it.
+  /// Both are handed the row's own context: a menu rises from it, over the
+  /// copy of the row that [lifted] makes.
   final void Function(BuildContext context, PlayerStandingModel player) onOpen;
   final void Function(
     BuildContext context,
     PlayerStandingModel player, {
     required bool isFavorite,
+    required WidgetBuilder lifted,
   })
   onMenu;
 
@@ -383,8 +387,16 @@ class _StandingsStepsViewState extends ConsumerState<StandingsStepsView>
   void _card(BuildContext context, StandingsStepRow row) =>
       widget.onOpen(context, row.player);
 
-  void _menu(BuildContext context, StandingsStepRow row) =>
-      widget.onMenu(context, row.player, isFavorite: _mine.contains(row));
+  void _menu(
+    BuildContext context,
+    StandingsStepRow row,
+    WidgetBuilder lifted,
+  ) => widget.onMenu(
+    context,
+    row.player,
+    isFavorite: _mine.contains(row),
+    lifted: lifted,
+  );
 }
 
 /// The places won and lost in the round being played, or in the last one.
@@ -823,10 +835,52 @@ class _StepRow extends StatelessWidget {
   final int? moved;
   final bool showTiebreaks;
   final void Function(BuildContext context, StandingsStepRow row) onTap;
-  final void Function(BuildContext context, StandingsStepRow row) onLongPress;
+  final StandingsRowMenu onLongPress;
 
   @override
   Widget build(BuildContext context) {
+    final moved = this.moved;
+    return Semantics(
+      button: true,
+      label: [
+        standingsRowLabel(row, favorite: favorite),
+        if (moved != null)
+          '${moved > 0 ? 'up' : 'down'} ${moved.abs()} '
+              '${moved.abs() == 1 ? 'place' : 'places'}',
+      ].join(', '),
+      excludeSemantics: true,
+      onTap: () => onTap(context, row),
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => onTap(context, row),
+          onLongPress: () {
+            final size = context.size;
+            onLongPress(
+              context,
+              row,
+              (context) => SizedBox.fromSize(
+                size: size,
+                child: LiftedRowSurface(
+                  color: Color.alphaBlend(
+                    context.colors.textPrimary.withValues(alpha: .14),
+                    context.colors.background,
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.only(left: 8.sp),
+                    child: _line(context),
+                  ),
+                ),
+              ),
+            );
+          },
+          child: _line(context),
+        ),
+      ),
+    );
+  }
+
+  Widget _line(BuildContext context) {
     final colors = context.colors;
     final player = row.player;
     final quiet = AppTypography.textXsMedium.copyWith(
@@ -844,98 +898,76 @@ class _StepRow extends StatelessWidget {
             name: player.name,
             federation: player.countryCode,
           ).fullName;
-    return Semantics(
-      button: true,
-      label: [
-        standingsRowLabel(row, favorite: favorite),
-        if (moved != null)
-          '${up ? 'up' : 'down'} ${moved.abs()} '
-              '${moved.abs() == 1 ? 'place' : 'places'}',
-      ].join(', '),
-      excludeSemantics: true,
-      onTap: () => onTap(context, row),
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          onTap: () => onTap(context, row),
-          onLongPress: () => onLongPress(context, row),
+    return Row(
+      children: [
+        StandingsPlaceMark(
+          row.place,
+          width: 31.sp * MediaQuery.textScalerOf(context).scale(1),
+          size: 13.f,
+        ),
+        SizedBox(width: 8.sp),
+        if (FederationFlag.hasVisibleFlag(player.countryCode)) ...[
+          PerformanceFlag(player.countryCode, height: 14.sp),
+          SizedBox(width: 8.sp),
+        ],
+        Expanded(
           child: Row(
             children: [
-              StandingsPlaceMark(
-                row.place,
-                width: 31.sp * MediaQuery.textScalerOf(context).scale(1),
-                size: 13.f,
-              ),
-              SizedBox(width: 8.sp),
-              if (FederationFlag.hasVisibleFlag(player.countryCode)) ...[
-                PerformanceFlag(player.countryCode, height: 14.sp),
-                SizedBox(width: 8.sp),
-              ],
-              Expanded(
-                child: Row(
-                  children: [
-                    Flexible(
-                      child: PerformanceName(
-                        title: player.title,
-                        name: full,
-                        candidates: [full, row.name],
-                        rating: player.shownRating,
-                        ratingGivesWay: true,
-                        ratingChange: player.shownRatingChange,
-                        minScale: .74,
-                        style: AppTypography.textSmSemiBold.copyWith(
-                          fontSize: 15.5.f,
-                          height: 1.25,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                    ),
-                    if (favorite) ...[
-                      SizedBox(width: 7.sp),
-                      Icon(
-                        Icons.favorite_rounded,
-                        size: 14.ic,
-                        color: colors.danger,
-                      ),
-                    ],
-                    if (moved != null) ...[
-                      SizedBox(width: 5.sp),
-                      // The glyph is small in its box.
-                      SizedBox(
-                        width: 13.ic,
-                        child: OverflowBox(
-                          maxWidth: 24.ic,
-                          maxHeight: 24.ic,
-                          child: Icon(
-                            up
-                                ? Icons.arrow_drop_up_rounded
-                                : Icons.arrow_drop_down_rounded,
-                            size: 24.ic,
-                            color: up ? colors.success : colors.danger,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        '${moved.abs()}',
-                        style: quiet.copyWith(
-                          fontSize: 12.f,
-                          fontWeight: FontWeight.w600,
-                          color: up ? colors.success : colors.danger,
-                        ),
-                      ),
-                    ],
-                  ],
+              Flexible(
+                child: PerformanceName(
+                  title: player.title,
+                  name: full,
+                  candidates: [full, row.name],
+                  rating: player.shownRating,
+                  ratingGivesWay: true,
+                  ratingChange: player.shownRatingChange,
+                  minScale: .74,
+                  style: AppTypography.textSmSemiBold.copyWith(
+                    fontSize: 15.5.f,
+                    height: 1.25,
+                    color: colors.textPrimary,
+                  ),
                 ),
               ),
-              if (showTiebreaks)
-                if (row.tiebreak case final tiebreak?) ...[
-                  SizedBox(width: 6.sp),
-                  Text(tiebreak, style: quiet),
-                ],
+              if (favorite) ...[
+                SizedBox(width: 7.sp),
+                Icon(Icons.favorite_rounded, size: 14.ic, color: colors.danger),
+              ],
+              if (moved != null) ...[
+                SizedBox(width: 5.sp),
+                // The glyph is small in its box.
+                SizedBox(
+                  width: 13.ic,
+                  child: OverflowBox(
+                    maxWidth: 24.ic,
+                    maxHeight: 24.ic,
+                    child: Icon(
+                      up
+                          ? Icons.arrow_drop_up_rounded
+                          : Icons.arrow_drop_down_rounded,
+                      size: 24.ic,
+                      color: up ? colors.success : colors.danger,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${moved.abs()}',
+                  style: quiet.copyWith(
+                    fontSize: 12.f,
+                    fontWeight: FontWeight.w600,
+                    color: up ? colors.success : colors.danger,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
-      ),
+        if (showTiebreaks)
+          if (row.tiebreak case final tiebreak?) ...[
+            SizedBox(width: 6.sp),
+            Text(tiebreak, style: quiet),
+          ],
+      ],
     );
   }
 }

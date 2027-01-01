@@ -5,15 +5,25 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/favorites/story/favorite_story.dart'
     show shortEventName;
+import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
+import 'package:chessever2/screens/group_event/model/tour_detail_view_model.dart';
 import 'package:chessever2/screens/head_to_head/head_to_head_event.dart';
 import 'package:chessever2/screens/standings/performance/performance_event.dart';
 import 'package:chessever2/screens/standings/performance/performance_story.dart';
 import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/standings_builder.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps.dart';
+import 'package:chessever2/screens/standings/steps/standings_steps_provider.dart';
 import 'package:chessever2/screens/standings/team_standings_builder.dart';
 import 'package:chessever2/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever2/screens/tour_detail/about/event_story.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
+import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -871,5 +881,84 @@ void main() {
       expect(table(meet: false), isEmpty);
       expect(table(meet: true), hasLength(4));
     });
+  });
+
+  testWidgets('a held player lifts as the row or block that was held', (
+    tester,
+  ) async {
+    final table = StandingsSteps.of([
+      for (final (i, name) in const [
+        'Niemann, Hans Moke',
+        'Caruana, Fabiano',
+        'So, Wesley',
+        'Vachier-Lagrave, Maxime',
+        'Duda, Jan-Krzysztof',
+      ].indexed)
+        PlayerStandingModel(
+          countryCode: 'USA',
+          title: 'GM',
+          name: name,
+          score: 2700,
+          scoreChange: 0,
+          matchScore: '${9 - i}/18',
+          overallRank: i + 1,
+        ),
+    ], over: true)!;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          standingsStepsProvider.overrideWith(
+            (ref) => (tourId: '', table: table, section: 'Open', over: true),
+          ),
+          eventResultsCoveredProvider.overrideWith((ref, _) => false),
+          eventSpoilerTourIdsProvider.overrideWith((ref) => const []),
+          tourDetailScreenProviderOverride(
+            TourDetailViewModel(
+              aboutTourModel: const AboutTourModel(
+                id: '',
+                slug: '',
+                name: '',
+                description: '',
+                imageUrl: '',
+                players: [],
+                timeControl: '',
+                date: '',
+                location: '',
+                websiteUrl: '',
+                standingsUrl: '',
+                tourUrl: '',
+              ),
+              liveTourIds: const [],
+              tours: const [],
+            ),
+          ),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const Scaffold(body: PlayerTourScreen());
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 1));
+    for (final name in const ['Niemann', 'Vachier-Lagrave']) {
+      final held = find.textContaining(name);
+      await tester.longPress(held.first);
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull, reason: name);
+      expect(find.text('Open scorecard'), findsOneWidget);
+      expect(held, findsNWidgets(2));
+      Navigator.of(
+        tester.element(find.text('Open scorecard')),
+        rootNavigator: true,
+      ).pop();
+      await tester.pump(const Duration(seconds: 1));
+    }
+    // The reader's country is still being asked for.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 1));
   });
 }
