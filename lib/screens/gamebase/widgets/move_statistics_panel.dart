@@ -158,6 +158,29 @@ bool _isPastIndexedAggregateWindow({
 /// What every explorer list says where nobody has played to the board.
 const String kNoGamesAtPosition = 'No games reached this position yet';
 
+/// Why the move table could not be read.
+@visibleForTesting
+class ExplorerErrorNote extends StatelessWidget {
+  const ExplorerErrorNote(this.message, {super.key});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Center(
+    // A small phone has room for the words but not for the space around
+    // them: that scrolls out of sight, and the words stay whole.
+    child: SingleChildScrollView(
+      primary: false,
+      padding: EdgeInsets.all(16.sp),
+      child: Text(
+        message,
+        style: TextStyle(color: context.colors.danger, fontSize: 14.f),
+        textAlign: TextAlign.center,
+      ),
+    ),
+  );
+}
+
 /// Mirrors the desktop explorer's `_ExplorerEmpty`: an icon, a title that
 /// states the outcome, and a line explaining what it means, so a deep or rare
 /// position does not read as a broken lookup. Collapses to just the text when
@@ -1122,16 +1145,7 @@ class _MoveStatisticsTable extends HookConsumerWidget {
 
     if (state.error != null && !showInlineGames) {
       return withMovesHeader(
-        Center(
-          child: Padding(
-            padding: EdgeInsets.all(16.sp),
-            child: Text(
-              state.error!,
-              style: TextStyle(color: context.colors.danger, fontSize: 14.f),
-              textAlign: TextAlign.center,
-            ),
-          ),
-        ),
+        ExplorerErrorNote(state.error!),
       );
     }
 

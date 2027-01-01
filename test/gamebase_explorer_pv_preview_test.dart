@@ -1,9 +1,11 @@
 import 'package:chessever2/screens/chessboard/utils/engine_pv_palette.dart';
 import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
 import 'package:chessever2/screens/gamebase/providers/explorer_eval_provider.dart';
+import 'package:chessever2/screens/gamebase/widgets/move_statistics_panel.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -235,5 +237,30 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('without internet the explorer says so in whole words', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 667);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const message = 'No internet connection. Please check your network.';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return const Scaffold(
+              // What a small iPhone leaves under the board and the lines.
+              body: SizedBox(height: 48, child: ExplorerErrorNote(message)),
+            );
+          },
+        ),
+      ),
+    );
+    final words = tester.renderObject<RenderParagraph>(find.text(message));
+    expect(words.size.height, greaterThanOrEqualTo(words.textSize.height));
+    expect(tester.getRect(find.text(message)).bottom, lessThanOrEqualTo(48));
   });
 }
