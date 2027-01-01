@@ -97,7 +97,7 @@ class _EngineDefaults extends EngineSettingsNotifierNew {
 List<Override> learnDockOverrides({
   BottomNavBarItem selected = BottomNavBarItem.forYou,
 }) => [
-  engineSettingsProviderNew.overrideWith(_EngineDefaults.new),
+  ...demoEngineSettings(_EngineDefaults.new),
   visibleBottomNavItemsProvider.overrideWithValue(learnDockItems),
   selectedBottomNavBarItemProvider.overrideWith((ref) => selected),
   inboxHasUnreadProvider.overrideWithValue(false),

@@ -378,7 +378,7 @@ class LearnNoDiscoveryDots extends DiscoveryDotsNotifier {
 /// The providers the board's bottom bar reads, fixed for a demo: default
 /// engine settings, no search depth, no discovery dots.
 List<Override> learnBoardBarOverrides() => [
-  engineSettingsProviderNew.overrideWith(LearnDefaultEngineSettings.new),
+  ...demoEngineSettings(LearnDefaultEngineSettings.new),
   engineDepthStatusProvider.overrideWithValue(null),
   discoveryDotsProvider.overrideWith(LearnNoDiscoveryDots.new),
 ];

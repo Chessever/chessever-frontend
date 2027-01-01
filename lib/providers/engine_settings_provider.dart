@@ -1323,3 +1323,14 @@ class EngineSettingsNotifierNew extends AsyncNotifier<EngineSettings> {
     }
   }
 }
+
+/// What a demo board (Learn) overrides so that it shows [create]'s settings,
+/// never the reader's own. The board and its settings sheet read them through
+/// [boardEngineSettingsProvider], so that one goes along.
+List<Override> demoEngineSettings(EngineSettingsNotifierNew Function() create) =>
+    [
+      engineSettingsProviderNew.overrideWith(create),
+      boardEngineSettingsProvider.overrideWith(
+        (ref) => ref.watch(engineSettingsProviderNew),
+      ),
+    ];

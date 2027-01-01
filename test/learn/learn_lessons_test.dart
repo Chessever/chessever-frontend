@@ -2,8 +2,13 @@ import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/learn/learn_classic_games.dart';
 import 'package:chessever2/screens/learn/learn_lessons.dart';
 import 'package:chessever2/screens/learn/learn_models.dart';
+import 'package:chessever2/screens/learn/scenes/board_controls/board_controls_kit.dart';
+import 'package:chessever2/screens/learn/scenes/board_surface/board_stage_parts.dart';
+import 'package:chessever2/screens/learn/scenes/everywhere/everywhere_kit.dart';
 import 'package:chessever2/screens/learn/scenes/learn_scenes.dart';
+import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 void main() {
   group('Learn catalogue', () {
@@ -53,6 +58,23 @@ void main() {
         expect(text.contains('—'), isFalse, reason: text);
       }
     });
+  });
+
+  test('a demo shows the default engine settings, never the reader\'s own', () {
+    final app = ProviderContainer();
+    addTearDown(app.dispose);
+    for (final overrides in [
+      learnBoardSurfaceOverrides(),
+      learnBoardBarOverrides(),
+      learnDockOverrides(),
+    ]) {
+      final demo = ProviderContainer(parent: app, overrides: overrides);
+      addTearDown(demo.dispose);
+      expect(
+        demo.read(boardEngineSettingsProvider).valueOrNull,
+        demo.read(engineSettingsProviderNew).requireValue,
+      );
+    }
   });
 
   group('Learn classics', () {
