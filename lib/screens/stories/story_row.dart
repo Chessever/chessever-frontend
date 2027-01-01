@@ -818,6 +818,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       actionLabel: 'Undo',
       onAction: () => notifier.setMode(StoryRowMode.on),
     );
+    if (snack == null) return;
     _hiddenSnack = (snack: snack, messenger: messenger);
     unawaited(
       snack.closed.then((_) {

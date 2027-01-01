@@ -812,6 +812,45 @@ void main() {
     expect(label.didExceedMaxLines, isFalse);
   });
 
+  testWidgets('a message for a page that is gone is said on the next one', (
+    tester,
+  ) async {
+    late ScaffoldMessengerState messenger;
+    await tester.pumpWidget(
+      MaterialApp(
+        scaffoldMessengerKey: appMessengerKey,
+        builder: (context, child) {
+          ResponsiveHelper.init(context);
+          return child!;
+        },
+        home: const Scaffold(body: Text('Today')),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => ScaffoldMessenger(
+            child: Builder(
+              builder: (context) {
+                messenger = ScaffoldMessenger.of(context);
+                return const Scaffold(body: Text('Events'));
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
+
+    showAppSnackOn(messenger, '12 PGNs copied');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('12 PGNs copied'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
   testWidgets('without a connection both save buttons say so', (tester) async {
     final repository = _FlakyLibrary()..offline = true;
     await _openPageThatSaves(
