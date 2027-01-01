@@ -107,6 +107,7 @@ class TournamentDetailScreen extends ConsumerStatefulWidget {
 class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     with RouteAware, WidgetsBindingObserver, SingleTickerProviderStateMixin {
   late PageController pageController;
+  late final ProviderContainer _container;
   final _detailImpression = TournamentDetailImpression();
 
   /// The header (title row and tabs) and the floating buttons scroll away
@@ -487,6 +488,7 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
   @override
   void initState() {
     super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
     EventPageState.opened(this);
     _openOnRightSection();
     WidgetsBinding.instance.addObserver(this);
@@ -503,15 +505,16 @@ class _TournamentDetailViewState extends ConsumerState<TournamentDetailScreen>
     markGamesTourScrollScopeActive(_scrollScopeId);
   }
 
-  @override
-  void deactivate() {
-    ref.read(eventSectionVisitsProvider).left(this);
-    if (EventPageState.ownedBy(this)) resetEventPageState(ref);
-    super.deactivate();
-  }
-
+  /// Clears the page's state here and not in [deactivate]: on Android a
+  /// dragged sheet moves every page under it to another place in the tree
+  /// (`GestureSyncedPredictiveBackBuilder`), which deactivates a page that
+  /// stays open. Its tab, round and search were thrown away under it.
   @override
   void dispose() {
+    _container.read(eventSectionVisitsProvider).left(this);
+    if (EventPageState.ownedBy(this)) {
+      resetEventPageState(_container.invalidate);
+    }
     EventPageState.closed(this);
     routeObserver.unsubscribe(this);
     WidgetsBinding.instance.removeObserver(this);

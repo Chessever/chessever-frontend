@@ -11,20 +11,21 @@ import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// Clears what an event page leaves in the app-wide event providers: its
-/// tab, its round, its category, its search.
-void resetEventPageState(WidgetRef ref) {
+/// tab, its round, its category, its search. [invalidate] is a widget's or
+/// the container's.
+void resetEventPageState(void Function(ProviderOrFamily provider) invalidate) {
   try {
-    ref.invalidate(selectedTourModeProvider);
-    ref.invalidate(gamesTourProvider);
-    ref.invalidate(userSelectedRoundProvider);
-    ref.invalidate(pendingRoundNavigationProvider);
-    ref.invalidate(tourDetailScreenProvider);
-    ref.invalidate(gamesAppBarProvider);
-    ref.invalidate(gamesTourScreenProvider);
-    ref.invalidate(gameDisplayModeProvider);
-    ref.invalidate(playerTourScreenProvider);
-    ref.invalidate(searchQueryProvider);
-    ref.invalidate(eventResultsShownProvider);
+    invalidate(selectedTourModeProvider);
+    invalidate(gamesTourProvider);
+    invalidate(userSelectedRoundProvider);
+    invalidate(pendingRoundNavigationProvider);
+    invalidate(tourDetailScreenProvider);
+    invalidate(gamesAppBarProvider);
+    invalidate(gamesTourScreenProvider);
+    invalidate(gameDisplayModeProvider);
+    invalidate(playerTourScreenProvider);
+    invalidate(searchQueryProvider);
+    invalidate(eventResultsShownProvider);
     // Scroll provider is scoped per screen; it disposes with its ProviderScope.
   } catch (e) {
     // Ignore errors during cleanup
@@ -63,7 +64,7 @@ abstract final class EventPageState {
   /// when there was no page to take over from.
   static bool handOverToLink(WidgetRef ref) {
     if (_pages.isEmpty) return false;
-    resetEventPageState(ref);
+    resetEventPageState(ref.invalidate);
     _linkSelections++;
     return true;
   }
