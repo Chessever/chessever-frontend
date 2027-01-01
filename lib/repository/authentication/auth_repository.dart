@@ -959,14 +959,12 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
     }
   }
 
+  /// Deletes the account on the server, and only then signs this phone out and
+  /// wipes it. Throws when the server did not delete it: the account is still
+  /// there, so the reader stays signed in, is told, and can try again.
   Future<void> deleteAccount() async {
-    state = const AsyncValue.data(AppAuthState.loading());
-
     final deleted = _supabase.auth.currentUser;
     try {
-      // Sign out from Google first (best effort)
-      await _signOutGoogle();
-
       // Call RPC to delete user account from Supabase
       // This deletes from auth.users which CASCADE deletes:
       // - user_favorite_events
@@ -975,53 +973,52 @@ class AuthController extends AutoDisposeAsyncNotifier<AppAuthState> {
       // - user_folders
       // - user_saved_analyses
       await _supabase.rpc('delete_user_account');
-
-      unawaited(
-        AnalyticsService.instance.trackAuthEvent(
-          action: 'delete_account',
-          success: true,
-        ),
-      );
-
-      if (deleted != null) {
-        await ref.read(guestCarrierProvider).forget(guestReaderOf(deleted));
-      }
-
-      // Clear ALL local data (SharedPreferences) for complete wipe
-      await _sessionManager.clearAllUserData();
-
-      // Clear local Supabase session
-      try {
-        await _supabase.auth.signOut(scope: SignOutScope.local);
-      } catch (_) {
-        // Best-effort: ignore local sign-out failures (user already deleted)
-      }
-
-      state = const AsyncValue.data(AppAuthState.unauthenticated());
     } catch (e, st) {
       await ref.read(errorLoggerProvider).logError(e, st);
-      unawaited(
-        AnalyticsService.instance.trackAuthEvent(
-          action: 'delete_account',
-          success: false,
-          reason: e.toString(),
-        ),
-      );
-
-      // If RPC fails, still clear local data to prevent stuck state
-      try {
-        await _sessionManager.clearAllUserData();
-        await _supabase.auth.signOut(scope: SignOutScope.local);
-      } catch (_) {}
-
-      state = const AsyncValue.data(AppAuthState.unauthenticated());
-
-      final rawMessage = _exceptionMessage(e);
-      final message = rawMessage.isEmpty
-          ? 'Failed to delete account. Please contact support.'
-          : rawMessage;
-      throw Exception(message);
+      // The server's words when an earlier try went through and only its
+      // answer was lost.
+      final alreadyGone =
+          e is PostgrestException && e.message == 'Account no longer exists';
+      if (!alreadyGone) {
+        unawaited(
+          AnalyticsService.instance.trackAuthEvent(
+            action: 'delete_account',
+            success: false,
+            reason: e.toString(),
+          ),
+        );
+        rethrow;
+      }
     }
+
+    unawaited(
+      AnalyticsService.instance.trackAuthEvent(
+        action: 'delete_account',
+        success: true,
+      ),
+    );
+
+    // The account is gone. Nothing below may say otherwise.
+    await _signOutGoogle();
+    if (deleted != null) {
+      await ref.read(guestCarrierProvider).forget(guestReaderOf(deleted));
+    }
+
+    // Clear ALL local data (SharedPreferences) for complete wipe
+    try {
+      await _sessionManager.clearAllUserData();
+    } catch (e, st) {
+      await ref.read(errorLoggerProvider).logError(e, st);
+    }
+
+    // Clear local Supabase session
+    try {
+      await _supabase.auth.signOut(scope: SignOutScope.local);
+    } catch (_) {
+      // Best-effort: ignore local sign-out failures (user already deleted)
+    }
+
+    state = const AsyncValue.data(AppAuthState.unauthenticated());
   }
 
   Future<void> _ensureGoogleInitialized() {
