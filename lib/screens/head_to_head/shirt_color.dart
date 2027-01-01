@@ -60,8 +60,9 @@ class _ShirtReading {
 
   Future<Color?> _read(String url) async {
     try {
-      final image = await _small(CachedNetworkImageProvider(url));
-      if (image == null) return null;
+      final photo = await _small(CachedNetworkImageProvider(url));
+      if (photo == null) return null;
+      final image = await _drawn(photo);
       try {
         final bytes = await image.toByteData();
         if (bytes == null) return null;
@@ -86,6 +87,21 @@ class _ShirtReading {
 
   void _forget() {
     if (identical(_inFlight[_key], this)) _inFlight.remove(_key);
+  }
+
+  /// [photo] drawn once by the app itself. Its bytes are then read on the
+  /// thread that draws. Those of a downloaded picture are read beside it, and
+  /// the two can lock the graphics chip on Android (flutter/flutter#197793).
+  Future<ui.Image> _drawn(ui.Image photo) async {
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawImage(photo, ui.Offset.zero, ui.Paint());
+    final picture = recorder.endRecording();
+    try {
+      return await picture.toImage(photo.width, photo.height);
+    } finally {
+      picture.dispose();
+      photo.dispose();
+    }
   }
 
   Future<ui.Image?> _small(ImageProvider provider) {
