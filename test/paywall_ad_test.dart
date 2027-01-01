@@ -417,4 +417,20 @@ void main() {
     expect(subscription.purchases, 0);
     await forgetTap(tester);
   });
+
+  testWidgets('a page opened after an ad can ask for Premium again', (
+    tester,
+  ) async {
+    onEntitled = () => Completer<void>().future;
+    await open(tester);
+    await tester.tap(find.text(_watch));
+    await tester.pump();
+    reward.ad!.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumPaywallView), findsNothing);
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PremiumPaywallView), findsOneWidget);
+  });
 }

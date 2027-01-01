@@ -172,57 +172,54 @@ Future<bool> showPremiumPaywallSheet({
       'feature_id': ?paywallFeatureIdForAnalytics(featureId),
       'is_expired': false,
     });
-    _paywallOpen = true;
-    try {
-      return await _openPaywall(
-        context,
-        trigger: trigger,
-        featureId: featureId,
-        returnTo: returnTo,
-        onEntitled: onEntitled,
-        offerAd: true,
-      );
-    } finally {
-      _paywallOpen = false;
-    }
-  }
-  if (_paywallOpen) return false;
-  _paywallOpen = true;
-  try {
-    final check = _checkBuyer(context, trigger: trigger, featureId: featureId);
-    // The check takes the store and the server a second or more. A reader the
-    // app knows to be free sees the paywall at once, and it ends there.
-    final knownFree = _knownFree(context);
-    if (!knownFree) {
-      final buyer = await check;
-      if (!context.mounted) return buyer == _Buyer.premium;
-      switch (buyer) {
-        case _Buyer.premium:
-          return await resumePremiumAction(context, onEntitled: onEntitled);
-        case _Buyer.stopped:
-          return false;
-        case _Buyer.unknown:
-          showAppSnack(context, kPremiumUnverifiedMessage);
-          return false;
-        case _Buyer.ready:
-          break;
-      }
-    }
-    _logCheckoutIntent(featureId, returnTo);
-    return await _openPaywall(
+    return _openPaywall(
       context,
       trigger: trigger,
       featureId: featureId,
       returnTo: returnTo,
       onEntitled: onEntitled,
-      check: knownFree ? check : null,
+      offerAd: true,
     );
-  } finally {
-    _paywallOpen = false;
   }
+  if (_paywallOpen) return false;
+  final check = _checkBuyer(context, trigger: trigger, featureId: featureId);
+  // The check takes the store and the server a second or more. A reader the
+  // app knows to be free sees the paywall at once, and it ends there.
+  final knownFree = _knownFree(context);
+  if (!knownFree) {
+    _paywallOpen = true;
+    final _Buyer buyer;
+    try {
+      buyer = await check;
+    } finally {
+      _paywallOpen = false;
+    }
+    if (!context.mounted) return buyer == _Buyer.premium;
+    switch (buyer) {
+      case _Buyer.premium:
+        return resumePremiumAction(context, onEntitled: onEntitled);
+      case _Buyer.stopped:
+        return false;
+      case _Buyer.unknown:
+        showAppSnack(context, kPremiumUnverifiedMessage);
+        return false;
+      case _Buyer.ready:
+        break;
+    }
+  }
+  _logCheckoutIntent(featureId, returnTo);
+  return _openPaywall(
+    context,
+    trigger: trigger,
+    featureId: featureId,
+    returnTo: returnTo,
+    onEntitled: onEntitled,
+    check: knownFree ? check : null,
+  );
 }
 
-/// A paywall is up, or on its way.
+/// A paywall is up, or on its way. Over before the page or the action behind
+/// it starts: that can stay for long, and ask for Premium again.
 bool _paywallOpen = false;
 
 /// Forgets a paywall a failed test left open, so the next test can show one.
@@ -354,27 +351,33 @@ Future<bool> _openPaywall(
   // The paywall slides on the sheet spring every sheet rides
   // (showGlassModalBottomSheet), over the glass scrim; its own surface is
   // the paywall's.
-  final result = await showGlassModalBottomSheet<bool>(
-    context: context,
-    // Save flow / chess board sheets host their own nested Navigator
-    // (smooth_sheets PagedSheet). Without rootNavigator:true the paywall
-    // is pushed inside that nested scope and gets clipped to the host
-    // sheet's bounds. Route via the root navigator so it spans the screen.
-    useRootNavigator: true,
-    isScrollControlled: true,
-    // The art runs under the status bar; the view keeps its controls clear.
-    constraints: ResponsiveHelper.bottomSheetConstraints,
-    // A swipe would take the paywall from under an ad that is loading.
-    enableDrag: !offerAd,
-    builder: (_) => _PremiumPaywallSheet(
-      hostContext: context,
-      handoff: handoff,
-      trigger: trigger,
-      offerAd: offerAd,
-      featureId: featureId,
-      returnTo: returnTo,
-    ),
-  );
+  _paywallOpen = true;
+  final bool? result;
+  try {
+    result = await showGlassModalBottomSheet<bool>(
+      context: context,
+      // Save flow / chess board sheets host their own nested Navigator
+      // (smooth_sheets PagedSheet). Without rootNavigator:true the paywall
+      // is pushed inside that nested scope and gets clipped to the host
+      // sheet's bounds. Route via the root navigator so it spans the screen.
+      useRootNavigator: true,
+      isScrollControlled: true,
+      // The art runs under the status bar; the view keeps its controls clear.
+      constraints: ResponsiveHelper.bottomSheetConstraints,
+      // A swipe would take the paywall from under an ad that is loading.
+      enableDrag: !offerAd,
+      builder: (_) => _PremiumPaywallSheet(
+        hostContext: context,
+        handoff: handoff,
+        trigger: trigger,
+        offerAd: offerAd,
+        featureId: featureId,
+        returnTo: returnTo,
+      ),
+    );
+  } finally {
+    _paywallOpen = false;
+  }
   if (result != true) {
     AnalyticsService.instance.trackEventDetached(
       "paywall_dismissed",
