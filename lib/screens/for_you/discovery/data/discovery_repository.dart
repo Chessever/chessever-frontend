@@ -663,6 +663,12 @@ GamesTourModel _withConsultationPairs(GamesTourModel game) {
   );
 }
 
+/// A miniature is decided between move 3 and move 25, as the Miniatures
+/// database says. The stored type has no lower end: a game that was over
+/// after a move or two (a late arrival, a wrong pairing) carries it too.
+bool _isTooShortForMiniature(Object? pgn) =>
+    pgn is String && PgnGame.parsePgn(pgn).moves.mainline().take(5).length < 5;
+
 /// Rows of the plain table read, for one type or for every report.
 _ReadPage _mapAnalyzedRows(_ReportRows input) {
   final (:rows, :pageSize, selectedTypes: _, :gameType) = input;
@@ -697,6 +703,10 @@ _ReadPage _mapAnalyzedRows(_ReportRows input) {
             )
           : null;
       if (miss != null && !miss.include) continue;
+      if (gameType == ReportGameType.miniature &&
+          _isTooShortForMiniature(raw['pgn'])) {
+        continue;
+      }
       finished.add(game);
       final ply = gameType == ReportGameType.missedChance
           ? miss!.ply
@@ -747,7 +757,11 @@ _ReadPage _mapReportRows(_ReportRows input) {
         final tags = _classificationTags(classification);
         final carried = [
           for (final type in kReportsTypePriority)
-            if (selectedTypes.contains(type) && tags.contains(type.key)) type,
+            if (selectedTypes.contains(type) &&
+                tags.contains(type.key) &&
+                (type != ReportGameType.miniature ||
+                    !_isTooShortForMiniature(rawPgn)))
+              type,
         ];
         if (carried.isEmpty) continue;
         ({bool include, int? ply})? miss;
