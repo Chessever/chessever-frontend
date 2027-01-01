@@ -280,6 +280,27 @@ void main() {
       expect(container.read(inboxHasUnreadProvider), false);
     },
   );
+  test('an empty Inbox keeps its place in the menu while the phone is offline', () async {
+    source.rows[inboxOwnerA] = [];
+    final container = ProviderContainer(
+      overrides: [inboxProvider.overrideWith((ref) => controller)],
+    );
+    addTearDown(container.dispose);
+    final offered = <bool>[];
+    container.listen(
+      inboxAvailableProvider,
+      (_, now) => offered.add(now),
+      fireImmediately: true,
+    );
+    await controller.start();
+    await container.pump();
+    source.failFetch = true;
+    await controller.refresh();
+    await container.pump();
+    await controller.refresh();
+    await container.pump();
+    expect(offered, [false, true]);
+  });
   test('late mark after switch cannot write new account cache', () async {
     await controller.start();
     final gate = Completer<DateTime>();
