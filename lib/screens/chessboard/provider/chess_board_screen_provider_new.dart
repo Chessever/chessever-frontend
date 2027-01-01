@@ -45,6 +45,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_positi
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/utils/pgn_time_control.dart';
 import 'package:chessever2/utils/time_control_bonus.dart';
 import 'package:chessever2/utils/tour_names.dart';
@@ -1490,10 +1491,14 @@ class ChessBoardScreenNotifierNew
 
       // Update game model with metadata from PGN headers if available
       if (gameData.headers.isNotEmpty) {
-        final whiteName = (gameData.headers['White'] ?? game.whitePlayer.name)
-            .trim();
-        final blackName = (gameData.headers['Black'] ?? game.blackPlayer.name)
-            .trim();
+        final whiteName = _headerIdentityText(
+          gameData.headers['White'],
+          fallback: game.whitePlayer.name,
+        );
+        final blackName = _headerIdentityText(
+          gameData.headers['Black'],
+          fallback: game.blackPlayer.name,
+        );
         final whiteElo =
             int.tryParse(gameData.headers['WhiteElo']?.toString() ?? '') ??
             game.whitePlayer.rating;
@@ -4167,7 +4172,7 @@ class ChessBoardScreenNotifierNew
     final board = state.valueOrNull;
     if (board == null || board.game.source != GameSource.savedAnalysis) return;
     PlayerCard player(PlayerCard player, String side) => player.copyWith(
-      name: details[side]?.toString(),
+      name: details.containsKey(side) ? pgnPlayerName(details, side) : null,
       rating: details.containsKey('${side}Elo')
           ? int.tryParse('${details['${side}Elo']}') ?? 0
           : null,

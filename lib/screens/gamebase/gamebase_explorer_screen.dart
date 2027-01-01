@@ -45,6 +45,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/screens/chessboard/utils/board_workspace_layout.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/utils/text_scale.dart';
@@ -1099,7 +1100,7 @@ class _GamebaseExplorerScreenState extends ConsumerState<GamebaseExplorerScreen>
     final pgn = exportGameToPgn(game);
 
     final whitePlayer = PlayerCard(
-      name: game.metadata['White']?.toString() ?? 'White',
+      name: pgnPlayerName(game.metadata, 'White'),
       federation: '',
       title: '',
       rating: 0,
@@ -1109,7 +1110,7 @@ class _GamebaseExplorerScreenState extends ConsumerState<GamebaseExplorerScreen>
     );
 
     final blackPlayer = PlayerCard(
-      name: game.metadata['Black']?.toString() ?? 'Black',
+      name: pgnPlayerName(game.metadata, 'Black'),
       federation: '',
       title: '',
       rating: 0,

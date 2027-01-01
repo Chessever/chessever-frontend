@@ -14,6 +14,7 @@ import 'package:chessever2/screens/chessboard/analysis/chess_game.dart'
 import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/pgn_date.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -195,8 +196,8 @@ GamesTourModel convertSavedAnalysisToGame(SavedAnalysis analysis) {
 
   // Extract player info from metadata
   final md = chessGame.metadata;
-  final whiteName = md['White'] as String? ?? 'White';
-  final blackName = md['Black'] as String? ?? 'Black';
+  final whiteName = pgnPlayerName(md, 'White');
+  final blackName = pgnPlayerName(md, 'Black');
   final result = md['Result'] as String? ?? '*';
   final whiteTitle = (md['WhiteTitle'] ?? '').toString().trim();
   final blackTitle = (md['BlackTitle'] ?? '').toString().trim();
@@ -322,8 +323,8 @@ GamesTourModel convertSavedAnalysisToGame(SavedAnalysis analysis) {
 /// navigation time, when the board actually needs the moves.
 GamesTourModel savedAnalysisToCardGame(SavedAnalysis analysis) {
   final md = analysis.chessGame.metadata;
-  final whiteName = md['White'] as String? ?? 'White';
-  final blackName = md['Black'] as String? ?? 'Black';
+  final whiteName = pgnPlayerName(md, 'White');
+  final blackName = pgnPlayerName(md, 'Black');
   final result = md['Result'] as String? ?? '*';
   final whiteTitle = (md['WhiteTitle'] ?? '').toString().trim();
   final blackTitle = (md['BlackTitle'] ?? '').toString().trim();

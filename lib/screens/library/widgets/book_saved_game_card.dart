@@ -6,6 +6,7 @@ import 'package:chessever2/screens/library/widgets/saved_game_actions.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/utils/pgn_date.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -108,8 +109,8 @@ class BookSavedGameCard extends ConsumerWidget {
 
   GamesTourModel _bookAnalysisToGamesTourModel(SavedAnalysis analysis) {
     final md = analysis.chessGame.metadata;
-    final whiteName = md['White'] as String? ?? 'White';
-    final blackName = md['Black'] as String? ?? 'Black';
+    final whiteName = pgnPlayerName(md, 'White');
+    final blackName = pgnPlayerName(md, 'Black');
     final whiteTitle = (md['WhiteTitle'] ?? '').toString().trim();
     final blackTitle = (md['BlackTitle'] ?? '').toString().trim();
     final whiteCountryCode = _countryCodeFromMetadata(md, isWhite: true);

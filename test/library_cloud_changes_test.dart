@@ -213,6 +213,16 @@ void main() {
     });
     tearDown(() => Supabase.instance.dispose());
 
+    test('a game without names opens as White against Black', () {
+      final game = convertSavedAnalysisToGame(
+        server.saved.copyWith(
+          chessGame: ChessGame.fromPgn('game', '1. e4 e5 2. Nf3 *'),
+        ),
+      );
+      expect(game.whitePlayer.name, 'White');
+      expect(game.blackPlayer.name, 'Black');
+    });
+
     test('unsent edits stay with their account', () async {
       final disk = _Disk();
       final edits = SavedGameEdits(() => disk);
