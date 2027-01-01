@@ -7901,8 +7901,9 @@ class ChessBoardScreenNotifierNew
         _activeEvalKey = null;
         _activeEvalStartTime = null; // Clear start time on completion
 
-        // Stop the loading spinner when the search completes.
-        final finalState = state.value;
+        // Stop the loading spinner when the search completes. A search can
+        // outlive its board: then there is no state left to touch.
+        final finalState = mounted ? state.value : null;
         if (finalState != null && finalState.isEvaluating) {
           state = AsyncValue.data(finalState.copyWith(isEvaluating: false));
         }
