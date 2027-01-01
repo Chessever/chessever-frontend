@@ -165,14 +165,14 @@ Future<bool> showPremiumPaywallSheet({
       return false;
     }
     // One paywall for a double tap.
-    if (_adPaywallOpen) return false;
+    if (_paywallOpen) return false;
     Telemetry.log(TelemetryEvents.paywallViewed, {
       'paywall_kind': 'rewarded_choice',
       'trigger': trigger.name,
       'feature_id': ?paywallFeatureIdForAnalytics(featureId),
       'is_expired': false,
     });
-    _adPaywallOpen = true;
+    _paywallOpen = true;
     try {
       return await _openPaywall(
         context,
@@ -183,42 +183,51 @@ Future<bool> showPremiumPaywallSheet({
         offerAd: true,
       );
     } finally {
-      _adPaywallOpen = false;
+      _paywallOpen = false;
     }
   }
-  final buyer = await _checkBuyer(
-    context,
-    trigger: trigger,
-    featureId: featureId,
-  );
-  if (!context.mounted) return buyer == _Buyer.premium;
-  switch (buyer) {
-    case _Buyer.premium:
-      return resumePremiumAction(context, onEntitled: onEntitled);
-    case _Buyer.stopped:
-      return false;
-    case _Buyer.unknown:
-      showAppSnack(context, kPremiumUnverifiedMessage);
-      return false;
-    case _Buyer.ready:
-      break;
+  if (_paywallOpen) return false;
+  _paywallOpen = true;
+  try {
+    final check = _checkBuyer(context, trigger: trigger, featureId: featureId);
+    // The check takes the store and the server a second or more. A reader the
+    // app knows to be free sees the paywall at once, and it ends there.
+    final knownFree = _knownFree(context);
+    if (!knownFree) {
+      final buyer = await check;
+      if (!context.mounted) return buyer == _Buyer.premium;
+      switch (buyer) {
+        case _Buyer.premium:
+          return await resumePremiumAction(context, onEntitled: onEntitled);
+        case _Buyer.stopped:
+          return false;
+        case _Buyer.unknown:
+          showAppSnack(context, kPremiumUnverifiedMessage);
+          return false;
+        case _Buyer.ready:
+          break;
+      }
+    }
+    _logCheckoutIntent(featureId, returnTo);
+    return await _openPaywall(
+      context,
+      trigger: trigger,
+      featureId: featureId,
+      returnTo: returnTo,
+      onEntitled: onEntitled,
+      check: knownFree ? check : null,
+    );
+  } finally {
+    _paywallOpen = false;
   }
-  _logCheckoutIntent(featureId, returnTo);
-  return _openPaywall(
-    context,
-    trigger: trigger,
-    featureId: featureId,
-    returnTo: returnTo,
-    onEntitled: onEntitled,
-  );
 }
 
-/// The paywall with an ad on it is up.
-bool _adPaywallOpen = false;
+/// A paywall is up, or on its way.
+bool _paywallOpen = false;
 
 /// Forgets a paywall a failed test left open, so the next test can show one.
 @visibleForTesting
-void debugResetAdPaywall() => _adPaywallOpen = false;
+void debugResetPaywall() => _paywallOpen = false;
 
 /// AppsFlyer's checkout funnel. Counted where the reader turns to buying: as
 /// the paywall opens, or at "Get Premium" on one that offers an ad too.
@@ -309,8 +318,25 @@ Future<_Buyer> _checkBuyer(
   return _Buyer.ready;
 }
 
+/// Whether the app has settled that a full account has no Premium.
+bool _knownFree(BuildContext context) {
+  final user = Supabase.instance.client.auth.currentUser;
+  if (user == null || user.isAnonymous) return false;
+  try {
+    final container = ProviderScope.containerOf(context, listen: false);
+    if (!container.exists(subscriptionProvider)) return false;
+    final state = container.read(subscriptionProvider);
+    return !state.isSubscribed && !state.isLoading && !state.unverified;
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Opens the paywall. True once the reader has Premium: bought, restored, or
 /// ten minutes of it for an ad ([offerAd]).
+///
+/// [check] is [_checkBuyer] still on its way: the paywall waits for it before
+/// it sells anything, and lets in a subscriber it finds.
 Future<bool> _openPaywall(
   BuildContext context, {
   required PaywallTrigger trigger,
@@ -318,12 +344,13 @@ Future<bool> _openPaywall(
   String? returnTo,
   PremiumResume? onEntitled,
   bool offerAd = false,
+  Future<_Buyer>? check,
 }) async {
   AnalyticsService.instance.trackEventDetached(
     "paywall_shown",
     properties: {"trigger": trigger.name, "with_ad": offerAd},
   );
-  final handoff = _PaywallHandoff();
+  final handoff = _PaywallHandoff(check: check);
   // The paywall slides on the sheet spring every sheet rides
   // (showGlassModalBottomSheet), over the glass scrim; its own surface is
   // the paywall's.
@@ -486,8 +513,11 @@ Future<bool> requirePremiumGuardNoRef(
 
 /// What an open paywall hands back to the gate that opened it: the
 /// celebration shown on a confirmed purchase or restore, so a resumed action
-/// can wait for it to close.
+/// can wait for it to close. [check] goes the other way (see [_openPaywall]).
 class _PaywallHandoff {
+  _PaywallHandoff({this.check});
+
+  final Future<_Buyer>? check;
   Future<void>? celebration;
 }
 
@@ -608,6 +638,10 @@ class _PaywallContent extends HookConsumerWidget {
     // A guest who signs in to an account with Premium has bought nothing: the
     // paywall closes without the celebration.
     final checkingBuyer = useRef(false);
+    final check = useRef(handoff?.check);
+    // Off a paywall with an ad, and without a check on its way, the checks
+    // were made before it opened.
+    final mayBuy = useRef(!offerAd && check.value == null);
 
     // Self-heal: offerings are fetched once when SubscriptionNotifier is
     // built, which normally happens on the first frame — BEFORE the
@@ -683,28 +717,47 @@ class _PaywallContent extends HookConsumerWidget {
       Navigator.maybeOf(ctx, rootNavigator: true)?.pop(result);
     }
 
-    /// Whether the store can be asked now. Off a paywall with an ad, the
-    /// checks were made before it opened.
+    /// Closes the paywall for a reader who turns out to have Premium.
+    void letIn() {
+      final paywall = ModalRoute.of(context);
+      if (!(paywall?.isActive ?? false)) return;
+      Navigator.of(context)
+        ..popUntil((route) => identical(route, paywall))
+        ..pop(true);
+    }
+
+    useEffect(() {
+      unawaited(
+        check.value?.then((buyer) {
+          if (buyer == _Buyer.premium && context.mounted) letIn();
+        }, onError: (_) {}),
+      );
+      return null;
+    }, const []);
+
+    /// Whether the store can be asked now.
     Future<bool> readyToBuy() async {
-      if (!offerAd) return true;
+      if (mayBuy.value) return true;
       isLoading.value = true;
       adProblem.value = null;
       unverified.value = false;
       checkingBuyer.value = true;
       var buyer = _Buyer.stopped;
       try {
-        buyer = await _checkBuyer(
-          context,
-          trigger: trigger,
-          featureId: featureId,
-        );
+        final onItsWay = check.value;
+        check.value = null;
+        buyer =
+            await (onItsWay ??
+                _checkBuyer(context, trigger: trigger, featureId: featureId));
       } finally {
         checkingBuyer.value = false;
         if (context.mounted) isLoading.value = false;
       }
       if (!context.mounted) return false;
-      if (buyer == _Buyer.premium) closePaywall(true);
+      if (buyer == _Buyer.premium) letIn();
       unverified.value = buyer == _Buyer.unknown;
+      // With an ad beside it the paywall can stay up long: asked every time.
+      mayBuy.value = !offerAd && buyer == _Buyer.ready;
       return buyer == _Buyer.ready;
     }
 

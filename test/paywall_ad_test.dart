@@ -73,6 +73,8 @@ class _Subscription extends StateNotifier<SubscriptionState>
 
   int purchases = 0;
 
+  void reading(bool now) => state = state.copyWith(isLoading: now);
+
   @override
   Future<PurchaseAttemptResult> purchaseSubscription(Package package) async {
     purchases++;
@@ -107,20 +109,25 @@ void main() {
   late _Reward reward;
   bool? answer;
   var allowRewarded = true;
+  PremiumResume? onEntitled;
+
+  /// Holds the server's answer about Premium back.
+  Completer<void>? held;
 
   setUpAll(() async {
     SharedPreferences.setMockInitialValues({});
     await Supabase.initialize(
       url: 'http://127.0.0.1:54321',
       publishableKey: 'LOCAL-FIXTURE-ANON-KEY',
-      httpClient: MockClient(
-        (request) async => http.Response(
+      httpClient: MockClient((request) async {
+        await held?.future;
+        return http.Response(
           jsonEncode({'is_premium': false, 'status': 'none'}),
           200,
           headers: {'content-type': 'application/json'},
           request: request,
-        ),
-      ),
+        );
+      }),
       authOptions: const FlutterAuthClientOptions(
         detectSessionInUri: false,
         autoRefreshToken: false,
@@ -151,7 +158,9 @@ void main() {
     premium = false;
     answer = null;
     allowRewarded = true;
-    debugResetAdPaywall();
+    onEntitled = null;
+    held = null;
+    debugResetPaywall();
   });
 
   /// Lets the store and the backend answer, one after the other.
@@ -171,6 +180,12 @@ void main() {
     await tester.runAsync(() => tester.tap(find.text('Get Premium')));
     await answers(tester);
   }
+
+  /// A tap in [WidgetTester.runAsync] starts [SecondTapGuard]'s wait for a
+  /// second one on the real clock: over before the next test taps there too.
+  Future<void> forgetTap(WidgetTester tester) => tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 450)),
+  );
 
   /// Taps that reached the page behind the paywall's cross.
   var behind = 0;
@@ -218,6 +233,7 @@ void main() {
                 onPressed: () async => answer = await showPremiumPaywallSheet(
                   context: context,
                   allowRewarded: allowRewarded,
+                  onEntitled: onEntitled,
                 ),
                 child: const Text('Open'),
               ),
@@ -347,5 +363,58 @@ void main() {
     await answers(tester);
     expect(find.byType(PremiumPaywallView), findsOneWidget);
     expect(find.text(_watch), findsNothing);
+    await forgetTap(tester);
+  });
+
+  for (final known in [true, false]) {
+    testWidgets('without an ad one paywall opens for a double tap'
+        '${known ? ', at once' : ''}', (tester) async {
+      await open(tester);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+
+      allowRewarded = false;
+      held = Completer<void>();
+      subscription.reading(!known);
+      await tester.runAsync(() async {
+        await tester.tap(find.text('Open'));
+        await tester.tap(find.text('Open'), warnIfMissed: false);
+      });
+      await tester.pumpAndSettle();
+      expect(
+        find.byType(PremiumPaywallView),
+        known ? findsOneWidget : findsNothing,
+      );
+
+      held!.complete();
+      subscription.reading(false);
+      await answers(tester);
+      for (var i = 0; i < 20 && !tester.any(find.byType(PremiumPaywallView)); i++) {
+        await answers(tester);
+      }
+      expect(find.byType(PremiumPaywallView), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.close));
+      await tester.pumpAndSettle();
+      expect(find.byType(PremiumPaywallView), findsNothing);
+      expect(answer, isFalse);
+      await forgetTap(tester);
+    });
+  }
+
+  testWidgets('a subscriber the app does not know yet is let in', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+
+    allowRewarded = false;
+    premium = true;
+    await tester.runAsync(() => tester.tap(find.text('Open')));
+    await answers(tester);
+    expect(find.byType(PremiumPaywallView), findsNothing);
+    expect(answer, isTrue);
+    expect(subscription.purchases, 0);
+    await forgetTap(tester);
   });
 }
