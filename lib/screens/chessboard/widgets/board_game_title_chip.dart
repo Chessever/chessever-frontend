@@ -11,7 +11,7 @@ import 'package:flutter/material.dart';
 
 /// A player's surname as the board's title chip shows it: the part before
 /// the comma of "Surname, Given", else the last word that is not a suffix
-/// ("Jr.", "III").
+/// ("Jr.", "III") nor an initial ("Gukesh D").
 String boardGameTitleLastName(String fullName) {
   final name = fullName.trim();
   if (name.isEmpty) return fullName;
@@ -42,9 +42,10 @@ String boardGameTitleLastName(String fullName) {
   if (parts.isEmpty) return fullName;
   if (parts.length == 1) return parts.first;
 
-  // Find the last part that isn't a suffix
+  // Find the last part that isn't a suffix or an initial
   for (int i = parts.length - 1; i >= 0; i--) {
-    if (!suffixes.contains(parts[i].toLowerCase())) {
+    if (!suffixes.contains(parts[i].toLowerCase()) &&
+        parts[i].replaceAll('.', '').length > 1) {
       return parts[i];
     }
   }

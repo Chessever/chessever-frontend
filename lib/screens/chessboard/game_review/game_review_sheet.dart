@@ -13,6 +13,7 @@ import 'package:chessever2/screens/chessboard/game_review/game_review_provider.d
 import 'package:chessever2/screens/chessboard/provider/stockfish_singleton.dart';
 import 'package:chessever2/screens/chessboard/provider/stockfish_version.dart';
 import 'package:chessever2/screens/chessboard/widgets/notation_footer_actions.dart';
+import 'package:chessever2/screens/feed/widgets/feed_format.dart' show feedSurname;
 import 'package:chessever2/screens/player_profile/player_profile_screen.dart';
 import 'package:chessever2/screens/player_profile/utils/player_menu_actions.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -1264,7 +1265,7 @@ class _PlayerColumnState extends State<_PlayerColumn> {
                             color: context.colors.titleAccent,
                           ),
                         ),
-                      TextSpan(text: _playerLastName(player)),
+                      TextSpan(text: feedSurname(player.name)),
                     ],
                   ),
                   // One fixed size; a surname too wide fades at its end.
@@ -1306,14 +1307,6 @@ void _openPlayerProfile(BuildContext context, PlayerCard player) {
           ),
     ),
   );
-}
-
-String _playerLastName(PlayerCard player) {
-  final name = player.name.trim();
-  final comma = name.indexOf(',');
-  return comma > 0
-      ? name.substring(0, comma).trim()
-      : name.split(RegExp(r'\s+')).last;
 }
 
 String _playerInitials(String name) {

@@ -1,3 +1,4 @@
+import 'package:chessever2/screens/feed/widgets/feed_format.dart' show feedSurname;
 import 'package:chessever2/screens/library/widgets/library_context_menu.dart';
 import 'package:chessever2/screens/my_space/actions/space_menu_action.dart';
 import 'package:chessever2/screens/my_space/models/space_game_card.dart';
@@ -737,11 +738,4 @@ String _sideTitle(String name, String? tourId) =>
     consultationPairShortLabel(tourId, name) ?? _surname(name);
 
 /// "Carlsen, Magnus" and "Magnus Carlsen" both read "Carlsen".
-String _surname(String name) {
-  final trimmed = name.trim();
-  if (trimmed.isEmpty) return '?';
-  final comma = trimmed.indexOf(',');
-  if (comma > 0) return trimmed.substring(0, comma).trim();
-  final tokens = trimmed.split(RegExp(r'\s+'));
-  return tokens.length == 1 ? tokens.first : tokens.last;
-}
+String _surname(String name) => name.trim().isEmpty ? '?' : feedSurname(name);
