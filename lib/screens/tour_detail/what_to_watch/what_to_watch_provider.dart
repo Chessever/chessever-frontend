@@ -152,6 +152,7 @@ class WhatToWatchState {
     this.matches = const {},
     this.onFire = const {},
     this.unbeaten = const {},
+    this.online = false,
     this.complete = true,
   });
 
@@ -168,6 +169,9 @@ class WhatToWatchState {
   /// As [unbeatenPlayers] gives it.
   final Map<int, int> unbeaten;
 
+  /// Whether [onFire] is measured by the event's chess.com ratings.
+  final bool online;
+
   /// False while only some rounds of the event were read: a filter without a
   /// game may still get one.
   final bool complete;
@@ -179,6 +183,7 @@ class WhatToWatchState {
       other is WhatToWatchState &&
       other.pool == pool &&
       other.selected == selected &&
+      other.online == online &&
       other.complete == complete &&
       identical(other.onFire, onFire) &&
       identical(other.unbeaten, unbeaten) &&
@@ -191,6 +196,7 @@ class WhatToWatchState {
   int get hashCode => Object.hash(
     pool,
     selected,
+    online,
     complete,
     identityHashCode(onFire),
     identityHashCode(unbeaten),
@@ -275,6 +281,9 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
   WatchReader _reader = const WatchReader();
   Map<int, int> _shields = const {};
   Map<int, int>? _bestRatings;
+
+  /// Whether the games came with chess.com ratings.
+  bool _online = false;
   Map<int, int> _unbeaten = const {};
   Map<String, Map<String, int>> _onFire = const {};
 
@@ -316,6 +325,13 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
       }
     }
     _complete = complete;
+    _online =
+        isChessComEvent(read) &&
+        read.any(
+          (game) =>
+              game.white.onlineRating != null ||
+              game.black.onlineRating != null,
+        );
     if (games.isNotEmpty) pool = _poolOf(games.first);
     if (complete) _readOnFire();
     _readUnbeaten();
@@ -328,9 +344,10 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
     _readMatches(const [WatchFilter.favorites, WatchFilter.countrymen]);
   }
 
-  /// As [chessComPlayers] gives it, of the whole event.
+  /// As [chessComPlayers] gives it, of the whole event. Nobody where the games
+  /// bring their own chess.com ratings.
   Set<int> get chessComEventPlayers =>
-      _complete ? chessComPlayers(_games) : const {};
+      _complete && !_online ? chessComPlayers(_games) : const {};
 
   void addBestRatings(Map<int, int> ratings) {
     if (!mounted) return;
@@ -421,6 +438,7 @@ class WhatToWatchNotifier extends StateNotifier<WhatToWatchState> {
       matches: matches ?? state.matches,
       onFire: _onFire,
       unbeaten: _unbeaten,
+      online: _online,
       complete: _complete,
     );
     if (next != state) state = next;
@@ -443,6 +461,7 @@ WatchGame? watchGameOf(Games game, {DateTime? roundStart}) {
     fideId: player.fideId,
     rating: player.rating,
     federation: player.fed,
+    onlineRating: player.onlineRating,
   );
   return WatchGame(
     id: game.id,
@@ -764,6 +783,7 @@ PlayerForm? watchOpenBoardForm(
       (watch) => PlayerForm.of(
         onFire: watch.onFire,
         unbeaten: lost ? const {} : watch.unbeaten,
+        online: watch.online,
         pool: watch.pool,
         gameId: gameId,
         fideId: fideId,

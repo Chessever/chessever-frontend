@@ -354,10 +354,10 @@ class StandingsPicture extends StatelessWidget {
                         style: _bold(18, ink),
                       ),
                     ),
-                    if (leader.player.hasRating && leader.player.score > 0) ...[
+                    if ((leader.player.shownRating ?? 0) > 0) ...[
                       const SizedBox(width: 8),
                       Text(
-                        '${leader.player.score}',
+                        '${leader.player.shownRating}',
                         style: _medium(15, quietInk),
                       ),
                     ],
@@ -432,7 +432,7 @@ class StandingsPicture extends StatelessWidget {
           child: PerformanceName(
             title: row.player.title,
             name: row.name,
-            rating: row.player.hasRating ? row.player.score : null,
+            rating: row.player.shownRating,
             ratingGivesWay: true,
             minScale: .66,
             style: _text(size, FontWeight.w600, Colors.white),

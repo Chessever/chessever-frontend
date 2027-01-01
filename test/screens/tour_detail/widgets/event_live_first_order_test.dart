@@ -26,6 +26,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/round_expans
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/search_list_resume.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/widgets/event_games_quick_actions.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_games.dart';
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_place.dart';
@@ -487,6 +488,65 @@ void main() {
       // Better than the old rating beside the name says.
       expect(flames(const {1: 3200}), isEmpty);
       expect(flames(null), isEmpty);
+    });
+
+    test('a chess.com event has chess.com ratings, its games keep FIDE', () {
+      // 3+0 Thursday, 24 December 2026: round 1 came with chess.com's
+      // ratings, the other rounds with none of them. Chess.com's own page had
+      // Tahmasebi at 3130 before round 2.
+      Games game(int round, {int? mine, int? theirs, String? result}) =>
+          Games.fromJson({
+            'id': 'chess.com:$round',
+            'round_id': 'round-$round',
+            'round_slug': 'round-$round',
+            'tour_id': 'tour-1',
+            'tour_slug': 'tour-1',
+            'status': result ?? '*',
+            'last_move_time': DateTime.utc(
+              2026,
+              12,
+              24,
+              18,
+              round * 7,
+            ).toIso8601String(),
+            'players': [
+              for (final (name, id, fide, online) in [
+                ('Tahmasebi, Hamidreza', 12537527, 2327, mine),
+                ('P$round', round, 2300, theirs),
+              ])
+                {
+                  'name': name,
+                  'fideId': id,
+                  'rating': fide,
+                  'onlineRating': ?online,
+                },
+            ],
+          });
+      final container = _singleCategory(
+        liveFirst: false,
+        games: [
+          game(3, theirs: 2800),
+          // Ended while the page was open: a result without a move.
+          game(1, mine: 3145, theirs: 2657, result: '0-1'),
+          game(2, theirs: 2604, result: '0-1'),
+        ],
+      );
+      final shown = eventOnlineRatingsProvider('tour-1');
+      addTearDown(container.listen(shown, (_, _) {}).close);
+      final online = container.read(shown)!;
+      const me = 'fide:12537527';
+      expect(
+        [for (var n = 1; n <= 3; n++) online.ratingIn('chess.com:$n', me)],
+        [3145, 3130, 3115],
+      );
+      expect(online.changeIn('chess.com:1', me), -15);
+      expect(online.runOf(me)!.start, 3145);
+      // What leaves the event, also through the saved copy of the list.
+      final kept = Games.fromJson(
+        container.read(gamesTourProvider('tour-1')).value!.last.toJson(),
+      );
+      expect(GamesTourModel.fromGame(kept).whitePlayer.rating, 2327);
+      expect(kept.players!.last.onlineRating, 2604);
     });
 
     test('on fire is what adding up every performance gives', () {

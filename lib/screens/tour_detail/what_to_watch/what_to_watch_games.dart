@@ -2,6 +2,7 @@ import 'dart:math' show max;
 
 import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch.dart';
 import 'package:chessever2/utils/country_utils.dart';
+import 'package:chessever2/utils/online_ratings.dart';
 
 // The rules behind the filters, as chessever.com has them
 // (`lib/desktop/events/what_to_watch_games.dart` in chessever_frontend_desktop):
@@ -14,11 +15,15 @@ class WatchSide {
     this.fideId = 0,
     this.rating = 0,
     this.federation = '',
+    this.onlineRating,
   });
 
   final String name;
   final int fideId;
   final int rating;
+
+  /// The chess.com rating the game came with.
+  final int? onlineRating;
   final String federation;
 
   /// Names the player across the rounds of one event. Kept, because every
@@ -155,6 +160,26 @@ List<List<WatchGame>> _roundsInOrder(Iterable<WatchGame> games) {
 
 const _onFireGames = 4;
 
+/// The chess.com ratings of a chess.com event; null without them, and for any
+/// other event.
+EventOnlineRatings? onlineRatingsOf(Iterable<WatchGame> games) =>
+    isChessComEvent(games)
+    ? eventOnlineRatings([
+        for (final game in games)
+          OnlineRatingGame(
+            id: game.id,
+            roundId: game.roundId,
+            order: game.roundStart ?? game.lastMoveAt,
+            white: game.white.key,
+            black: game.black.key,
+            whiteOnline: game.white.onlineRating,
+            blackOnline: game.black.onlineRating,
+            whitePoints: game.whitePoints,
+            played: game.played,
+          ),
+      ])
+    : null;
+
 /// Whether a game was read from chess.com itself.
 bool isChessComGame(String gameId) => gameId.startsWith('chess.com:');
 
@@ -202,18 +227,25 @@ class _Run {
 /// people join late, sit out rounds and leave: there no missing game counts.
 ///
 /// Those players often have an old blitz rating, far below what they are: the
-/// same boy is 1842 in blitz and 2400 in classical. So in a chess.com event
-/// everybody counts with the highest of their FIDE ratings, [bestRatings] by
-/// FIDE id. Null while they are not read: then nobody there is on fire.
+/// same boy is 1842 in blitz and 2400 in classical. So a chess.com event is
+/// measured by its chess.com ratings, each player's as they came into it.
+/// Events from before those were kept take the highest of everybody's FIDE
+/// ratings, [bestRatings] by FIDE id. Null while they are not read: then
+/// nobody there is on fire.
 Map<String, Map<String, int>> playersOnFire(
   Iterable<WatchGame> games, {
   Map<int, int>? bestRatings,
 }) {
   final isChessCom = isChessComEvent(games);
-  if (isChessCom && bestRatings == null) return const {};
-  int ratingOf(WatchSide side) => isChessCom
+  final online = onlineRatingsOf(games);
+  if (isChessCom && online == null && bestRatings == null) return const {};
+  int ratingOf(WatchSide side) => online != null
+      ? online.runOf(side.key)?.start ?? 0
+      : isChessCom
       ? max(side.rating, bestRatings![side.fideId] ?? 0)
       : side.rating;
+  int ratingAt(WatchGame game, WatchSide side) =>
+      online == null ? ratingOf(side) : online.ratingIn(game.id, side.key) ?? 0;
   final rounds = _roundsInOrder(games);
   if (rounds.length < _onFireGames) return const {};
 
@@ -243,7 +275,7 @@ Map<String, Map<String, int>> playersOnFire(
         run.appearances++;
         final points = game.pointsOf(side);
         final rating = ratingOf(side);
-        final opponentRating = ratingOf(game.opponentOf(side));
+        final opponentRating = ratingAt(game, game.opponentOf(side));
         if (points != null && game.played && opponentRating > 0) {
           run
             ..rated += 1
@@ -327,10 +359,16 @@ Map<WatchFilter, Set<String>> watchMatchesOfGames(
           reader.favorites.contains(
             watchPlayerKey(fideId: 0, name: side.name),
           ));
-  bool isUpset(WatchGame game, WatchSide side) =>
-      game.pointsOf(side) == 1 &&
-      side.rating > 0 &&
-      game.opponentOf(side).rating - side.rating >= upsetRatingGap;
+  final readsUpsets = !known.containsKey(WatchFilter.upsets);
+  final online = readsUpsets ? onlineRatingsOf(games) : null;
+  int ratingOf(WatchGame game, WatchSide side) =>
+      online == null ? side.rating : online.ratingIn(game.id, side.key) ?? 0;
+  bool isUpset(WatchGame game, WatchSide side) {
+    if (game.pointsOf(side) != 1) return false;
+    final rating = ratingOf(game, side);
+    return rating > 0 &&
+        ratingOf(game, game.opponentOf(side)) - rating >= upsetRatingGap;
+  }
 
   // As the cards wear the shield: not in a game the player lost.
   bool isUnbeaten(WatchGame game, WatchSide side) =>
@@ -345,7 +383,6 @@ Map<WatchFilter, Set<String>> watchMatchesOfGames(
       !known.containsKey(WatchFilter.favorites) && reader.favorites.isNotEmpty;
   final readsCountrymen =
       !known.containsKey(WatchFilter.countrymen) && country.isNotEmpty;
-  final readsUpsets = !known.containsKey(WatchFilter.upsets);
   final readsUnbeaten =
       !known.containsKey(WatchFilter.unbeaten) && unbeaten.isNotEmpty;
   if (readsFavorites || readsCountrymen || readsUpsets || readsUnbeaten) {

@@ -102,13 +102,19 @@ class GamesTourContentBody extends ConsumerWidget {
     const none = WhatToWatchState();
     final marks =
         marksOf == null || ref.watch(eventHidesResultsProvider(marksOf))
-        ? (onFire: none.onFire, unbeaten: none.unbeaten, pool: none.pool)
+        ? (
+            onFire: none.onFire,
+            unbeaten: none.unbeaten,
+            pool: none.pool,
+            online: none.online,
+          )
         : ref.watch(
             whatToWatchProvider(marksOf).select(
               (watch) => (
                 onFire: watch.onFire,
                 unbeaten: watch.unbeaten,
                 pool: watch.pool,
+                online: watch.online,
               ),
             ),
           );
@@ -116,6 +122,7 @@ class GamesTourContentBody extends ConsumerWidget {
       onFire: marks.onFire,
       unbeaten: marks.unbeaten,
       pool: marks.pool,
+      online: marks.online,
       child: list,
     );
   }

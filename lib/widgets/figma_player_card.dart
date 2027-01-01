@@ -266,12 +266,16 @@ class FigmaPlayerCard extends ConsumerWidget {
     final initials = _getInitials(player.name);
     final federationForFlag = player.countryCode.trim();
     final showFlag = FederationFlag.hasVisibleFlag(federationForFlag);
+    final rating = player.shownRating;
+    final ratingChange = player.onlineRating == null
+        ? player.scoreChange
+        : player.onlineRatingChange ?? 0;
     // A pair's flags sit beside its members' names, so its second line is
     // drawn only for the side's own rating.
     final showMetaLine =
         pair == null ||
-        (player.hasRating && (!hideMissingRating || player.score > 0)) ||
-        player.scoreChange != 0;
+        (rating != null && (!hideMissingRating || rating > 0)) ||
+        ratingChange != 0;
 
     return GestureDetector(
       onTap: onTap,
@@ -392,10 +396,10 @@ class FigmaPlayerCard extends ConsumerWidget {
                             ),
                           // Rating. A rating the source never published stays
                           // blank rather than reading as 0.
-                          if (player.hasRating &&
-                              (!hideMissingRating || player.score > 0))
+                          if (rating != null &&
+                              (!hideMissingRating || rating > 0))
                             Text(
-                              player.score.toString(),
+                              '$rating',
                               style: AppTypography.textSmRegular.copyWith(
                                 color: context.colors.textSecondary,
                               ),
@@ -403,13 +407,13 @@ class FigmaPlayerCard extends ConsumerWidget {
                           // Rating change (if any), set flush against the rating
                           // exactly as shipped. The tokens are kGreenColor /
                           // kRedColor in dark and the deeper paper inks in light.
-                          if (player.scoreChange != 0)
+                          if (ratingChange != 0)
                             Text(
-                              player.scoreChange > 0
-                                  ? '+${player.scoreChange}'
-                                  : '${player.scoreChange}',
+                              ratingChange > 0
+                                  ? '+$ratingChange'
+                                  : '$ratingChange',
                               style: AppTypography.textSmMedium.copyWith(
-                                color: player.scoreChange > 0
+                                color: ratingChange > 0
                                     ? context.colors.successStrong
                                     : context.colors.danger,
                               ),

@@ -19,6 +19,10 @@ import 'package:chessever2/screens/tour_detail/games_tour/providers/knockout_tou
 import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
 import 'package:chessever2/screens/tour_detail/player_tour/player_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_screen_provider.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/what_to_watch_games.dart'
+    show isChessComGame;
+import 'package:chessever2/utils/online_ratings.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
@@ -176,6 +180,13 @@ final performanceEventProvider = Provider.autoDispose
             rounds: rounds,
             games: games,
             standings: standings,
+            online:
+                related.length == 1 &&
+                    isChessComGame(
+                      games[first.tour.id]?.firstOrNull?.id ?? '',
+                    )
+                ? ref.watch(eventOnlineRatingsProvider(first.tour.id))
+                : null,
             sections: sections.valueOrNull ?? const [],
             now: DateTime.now(),
           ),
@@ -196,6 +207,9 @@ PerformanceEvent buildPerformanceEvent({
   required DateTime now,
 
   KnockoutBracket? wholeBracket,
+
+  /// The chess.com ratings of a chess.com event.
+  EventOnlineRatings? online,
 
   /// Several stages of one event, shown together.
   bool isStages = false,
@@ -321,5 +335,6 @@ PerformanceEvent buildPerformanceEvent({
     completed: completed,
     nextRoundStart: starts.firstOrNull,
     decidedIn: performanceDecidedIn(tour.name, sections),
+    online: online,
   );
 }

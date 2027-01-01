@@ -8,7 +8,10 @@ import 'package:chessever2/screens/standings/player_standing_model.dart';
 import 'package:chessever2/screens/standings/utils/fide_rating_change.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/screens/tour_detail/what_to_watch/event_online_ratings.dart'
+    show onlineRatingKey;
 import 'package:chessever2/utils/broadcast_custom_scoring.dart';
+import 'package:chessever2/utils/online_ratings.dart';
 import 'package:flutter/foundation.dart';
 
 /// What one event says about all of its players: the table, who was seeded
@@ -213,7 +216,13 @@ class PerformanceEvent {
     bool completed = false,
     DateTime? nextRoundStart,
     String? decidedIn,
+
+    /// The chess.com ratings of a chess.com event, which count there.
+    EventOnlineRatings? online,
   }) {
+    int ratingIn(GamesTourModel game, PlayerCard player) => online == null
+        ? player.rating
+        : online.ratingIn(game.gameId, onlineRatingKey(player)) ?? 0;
     final ids = _Identities(standings, games);
     final sums = <String, _Sums>{};
     for (final (index, player) in standings.indexed) {
@@ -271,7 +280,8 @@ class PerformanceEvent {
       sums[white]?.add(n, points.white, black, counts: !decider);
       sums[black]?.add(n, points.black, white, counts: !decider);
       if (decider || isUnplayedGame(game)) continue;
-      final a = game.whitePlayer.rating, b = game.blackPlayer.rating;
+      final a = ratingIn(game, game.whitePlayer);
+      final b = ratingIn(game, game.blackPlayer);
       if (a <= 0 || b <= 0) continue;
       final expected = performanceExpected(a, b);
       sums[white]?.addSurplus(whiteScore - expected);
@@ -364,7 +374,7 @@ class PerformanceEvent {
         PerformanceEntry(
           key: key,
           name: value.player.name,
-          rating: value.player.score,
+          rating: value.player.shownRating ?? 0,
           place: value.place,
           seed: seeds[key]!,
           points: value.official ?? value.total,
@@ -459,7 +469,9 @@ class PerformanceEvent {
     }
     final order = sums.keys.toList()
       ..sort((a, b) {
-        final by = sums[b]!.player.score.compareTo(sums[a]!.player.score);
+        final by = (sums[b]!.player.shownRating ?? 0).compareTo(
+          sums[a]!.player.shownRating ?? 0,
+        );
         return by != 0 ? by : sums[a]!.place.compareTo(sums[b]!.place);
       });
     return {for (final (index, key) in order.indexed) key: index + 1};

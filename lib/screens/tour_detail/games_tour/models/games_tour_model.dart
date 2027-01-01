@@ -759,6 +759,9 @@ class PlayerCard {
   final String? gamebasePlayerId;
   final double? customPoints;
 
+  /// `Player.onlineRating`: for showing inside a chess.com event only.
+  final int? onlineRating;
+
   /// The members when this side is a pair playing one board together
   /// (`tours.info.consultationPairs`), else null. Display only: [name] stays
   /// the side's identity, and [fideId] stays the side's own (null for a
@@ -776,6 +779,7 @@ class PlayerCard {
     this.gamebasePlayerId,
     this.customPoints,
     this.pair,
+    this.onlineRating,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -793,6 +797,7 @@ class PlayerCard {
       fideId: player.fideId > 0 ? player.fideId : null,
       team: player.team.trim().isEmpty ? null : player.team.trim(),
       customPoints: player.customPoints,
+      onlineRating: player.onlineRating,
     );
   }
 
@@ -819,6 +824,7 @@ class PlayerCard {
       gamebasePlayerId: gamebasePlayerId ?? this.gamebasePlayerId,
       customPoints: customPoints ?? this.customPoints,
       pair: pair ?? this.pair,
+      onlineRating: onlineRating,
     );
   }
 
@@ -839,6 +845,7 @@ class PlayerCard {
         other.team == team &&
         other.gamebasePlayerId == gamebasePlayerId &&
         other.customPoints == customPoints &&
+        other.onlineRating == onlineRating &&
         other.pair == pair;
   }
 

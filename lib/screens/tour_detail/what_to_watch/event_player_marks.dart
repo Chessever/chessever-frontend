@@ -26,7 +26,8 @@ class PlayerForm {
   final bool byBestRating;
 
   /// Null for a player without a mark. [onFire] and [unbeaten] are as
-  /// `playersOnFire` and `unbeatenPlayers` give them.
+  /// `playersOnFire` and `unbeatenPlayers` give them, [online] when the flames
+  /// are measured by chess.com ratings, the ones beside the names.
   static PlayerForm? of({
     required Map<String, Map<String, int>> onFire,
     required Map<int, int> unbeaten,
@@ -34,6 +35,7 @@ class PlayerForm {
     required String gameId,
     int? fideId,
     required String name,
+    bool online = false,
   }) {
     final points = onFire[gameId]?[watchPlayerKey(fideId: fideId, name: name)];
     final games = unbeaten[fideId];
@@ -42,7 +44,7 @@ class PlayerForm {
       pointsAboveRating: points,
       unbeatenGames: games,
       pool: pool,
-      byBestRating: isChessComGame(gameId),
+      byBestRating: !online && isChessComGame(gameId),
     );
   }
 
@@ -78,6 +80,7 @@ class EventPlayerMarks extends InheritedTheme {
     required this.onFire,
     required this.unbeaten,
     required this.pool,
+    this.online = false,
     required super.child,
   });
 
@@ -87,6 +90,13 @@ class EventPlayerMarks extends InheritedTheme {
   /// As `unbeatenPlayers` gives it.
   final Map<int, int> unbeaten;
   final String pool;
+
+  /// See [PlayerForm.of].
+  final bool online;
+
+  /// Whether [context] is in an event's own Games list.
+  static bool isAbove(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<EventPlayerMarks>() != null;
 
   /// Null for a player without a mark, and outside an event's Games list. A
   /// card knows that its own game is [lost] before the results of the event
@@ -108,6 +118,7 @@ class EventPlayerMarks extends InheritedTheme {
       gameId: gameId,
       fideId: fideId,
       name: name,
+      online: marks.online,
     );
   }
 
@@ -116,6 +127,7 @@ class EventPlayerMarks extends InheritedTheme {
     onFire: onFire,
     unbeaten: unbeaten,
     pool: pool,
+    online: online,
     child: child,
   );
 
@@ -123,5 +135,6 @@ class EventPlayerMarks extends InheritedTheme {
   bool updateShouldNotify(EventPlayerMarks oldWidget) =>
       !identical(onFire, oldWidget.onFire) ||
       !identical(unbeaten, oldWidget.unbeaten) ||
-      pool != oldWidget.pool;
+      pool != oldWidget.pool ||
+      online != oldWidget.online;
 }
