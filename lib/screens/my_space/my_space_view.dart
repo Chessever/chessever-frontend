@@ -557,7 +557,7 @@ class _LibraryTile extends StatelessWidget {
 
   static void _open(BuildContext context) => Navigator.of(context).push(
     MaterialPageRoute<void>(
-      builder: (_) => const Scaffold(body: LibraryScreen(databasesOnly: true)),
+      builder: (_) => const LibraryScreen(databasesOnly: true),
     ),
   );
 

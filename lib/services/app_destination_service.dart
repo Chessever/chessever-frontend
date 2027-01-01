@@ -384,7 +384,7 @@ Future<bool> openAppDestination(
       case AppDestinationKind.library:
         push(
           destination.section == 'databases'
-              ? const Scaffold(body: LibraryScreen(databasesOnly: true))
+              ? const LibraryScreen(databasesOnly: true)
               : const LibraryScreen(),
         );
       case AppDestinationKind.database:

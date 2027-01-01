@@ -292,7 +292,7 @@ class PremiumTourSection extends ConsumerWidget {
         title: 'Synced library',
         cta: 'Save to a synced personal database',
         visual: const _DatabaseVisual(),
-        onUnlocked: () => _push(context, const Scaffold(body: LibraryScreen())),
+        onUnlocked: () => _push(context, const LibraryScreen()),
       ),
       _TourItem(
         id: 'desktop',
