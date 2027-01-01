@@ -327,7 +327,10 @@ String suggestedExportFilename(String folderName) {
   final sanitized = folderName
       .replaceAll(RegExp(r'[^A-Za-z0-9_\-]'), '_')
       .replaceAll(RegExp(r'_+'), '_');
-  final base = sanitized.isEmpty ? 'chessever_database' : sanitized;
+  // Nothing of a name in another script is left ("Белые" came out as "_").
+  final base = sanitized.contains(RegExp('[A-Za-z0-9]'))
+      ? sanitized
+      : 'chessever_database';
   return '$base.pgn';
 }
 

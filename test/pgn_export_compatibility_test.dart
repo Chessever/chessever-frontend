@@ -2,9 +2,15 @@ import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/notation/notation_tree.dart';
 import 'package:chessever2/screens/library/utils/gamebase_pgn_builder.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart';
+import 'package:chessever2/screens/library/utils/folder_pgn_exporter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('an exported database named in another script has a real file name', () {
+    expect(suggestedExportFilename('Мои партии'), 'chessever_database.pgn');
+    expect(suggestedExportFilename('My games'), 'My_games.pgn');
+  });
+
   group('canonicalizePgnForExport', () {
     test(
       'writes Lichess-style identity headers first without changing movetext',
