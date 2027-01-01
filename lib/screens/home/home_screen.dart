@@ -737,7 +737,6 @@ class BottomNavBarView extends HookConsumerWidget {
       controller: chrome,
       enabled: item.scrollsChrome,
       paged: item.pagesChrome,
-      quickRevealOnly: item == BottomNavBarItem.tournaments,
       child: screen,
     );
   }

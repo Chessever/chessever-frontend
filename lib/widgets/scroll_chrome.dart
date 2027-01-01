@@ -17,9 +17,8 @@ import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:motor/motor.dart';
 
 /// Chrome that steps out of the way while the reader reads: reading down a
-/// list sends the bars away, heading back up brings them back, each time on
-/// one spring. The bars never follow the finger part-way; the direction of
-/// the reader's scroll decides, and the spring does the moving.
+/// list sends the bars away. A brisk drag back or reaching the top brings
+/// them back. The bars move on one spring and never follow a drag part-way.
 ///
 /// The reader's speed sets the spring ([motionForSpeed]): a slow drag
 /// moves the bars gently ([gentleSettle]), a flick snaps them
@@ -39,11 +38,9 @@ import 'package:motor/motor.dart';
 /// * the outermost vertical list of the region, by the reader's own scroll:
 ///   their drag and the coast after it. Never a horizontal scroll, a list
 ///   nested in another, or a list too short to need the room ([minRange]);
-/// * heading up by [listTravel] brings the bars back at the pace required
-///   by [ScrollChromeRegion.quickRevealOnly]; heading down by as
-///   much sends them away, once the list is past its top region (the top
-///   bar's height): a thumb wobbling on the glass, short of [listTravel]
-///   either way, never pumps them;
+/// * scrolling down by [listTravel] past the top region hides the bars.
+///   To reveal them before reaching the top, drag back by [_revealDistance]
+///   within [_revealWindow]. Slow reading and short drags leave them hidden;
 /// * the top is always home: any scroll of the reader's that finds the list
 ///   at its top ([topSlack]), pulled past it, or pulling against it, brings
 ///   the bars back, a coast reaching the top included;
@@ -388,7 +385,6 @@ class ScrollChromeController extends ChangeNotifier
   /// The region pages rather than scrolls (see [ScrollChromeRegion.paged]).
   bool _paged = false;
 
-  bool _quickRevealOnly = false;
   static const _revealWindow = Duration(milliseconds: 140);
   static const double _revealDistance = 60;
   final _upwardSamples = Queue<({Duration time, double distance})>();
@@ -1088,9 +1084,8 @@ class ScrollChromeController extends ChangeNotifier
     return _run - _upwardSamples.first.distance >= _revealDistance;
   }
 
-  /// Runs [d] of the reader's travel (positive down the list) and, once
-  /// it has run [listTravel] one way, springs the bars that way: back when
-  /// heading up; away when heading down, if the list can take them away and
+  /// Tracks [d] of travel (positive down the list). A [_quickReturn] shows
+  /// the bars. Scrolling down hides them if the list has enough room and
   /// is past its top region (the top bar's height and a turn's travel, so
   /// the list it carries is never put back at its top, where the bars would
   /// be home again, and a reader turning straight back never finds the
@@ -1103,7 +1098,7 @@ class ScrollChromeController extends ChangeNotifier
       _upwardSamples.clear();
     }
     _run += d.abs();
-    if (way < 0 && _quickRevealOnly && _aim == 0 && !_quickReturn()) return;
+    if (way < 0 && _aim == 0 && !_quickReturn()) return;
     if (_run < listTravel) return;
     if (way < 0) {
       _settleOver(list, 1);
@@ -1404,7 +1399,6 @@ class ScrollChromeRegion extends StatefulWidget {
     required this.child,
     this.enabled = true,
     this.paged = false,
-    this.quickRevealOnly = false,
   });
 
   final ScrollChromeController controller;
@@ -1420,10 +1414,6 @@ class ScrollChromeRegion extends StatefulWidget {
   /// never takes any of the drag. Content under it keeps its size: its
   /// pages are laid out clear of the bars, which slide over them.
   final bool paged;
-
-  /// Keep hidden bars out of the way during slow upward reading. A quick
-  /// scroll back or reaching the top of the list still reveals them.
-  final bool quickRevealOnly;
 
   @override
   State<ScrollChromeRegion> createState() => _ScrollChromeRegionState();
@@ -1514,7 +1504,6 @@ class _ScrollChromeRegionState extends State<ScrollChromeRegion> {
     final controller = widget.controller
       ..reduceMotion = reduceMotion
       .._paged = widget.paged
-      .._quickRevealOnly = widget.quickRevealOnly
       // Reduced motion only drops the springs (the bars snap): on Android
       // it is on whenever the animator scale is 0, which many battery
       // savers set, and the bars must still step away there. A screen
