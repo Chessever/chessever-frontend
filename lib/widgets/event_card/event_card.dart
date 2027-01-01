@@ -189,7 +189,7 @@ class EventCard extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: _MetaLine(
+                        child: EventMetaLine(
                           dates: _compactDates(tourEventCardModel),
                           timeControlSpan: _timeControlSpan(
                             AppTypography.textXsMedium.copyWith(
@@ -288,7 +288,7 @@ class EventCard extends ConsumerWidget {
               SizedBox(height: 4.h),
 
               // Meta (dates · time-control · location/ELO) on a single line.
-              _MetaLine(
+              EventMetaLine(
                 dates: _compactDates(tourEventCardModel),
                 timeControlSpan: _timeControlSpan(
                   AppTypography.textXsMedium.copyWith(
@@ -336,7 +336,7 @@ class EventCard extends ConsumerWidget {
     return TimeUtils.shortDates(model.dates);
   }
 
-  /// Inline time-control glyph for the [_MetaLine] [Text.rich] — lets the
+  /// Inline time-control glyph for the [EventMetaLine] [Text.rich] — lets the
   /// icon participate in ellipsizing so meta always fits one line.
   InlineSpan _timeControlSpan(TextStyle fallbackStyle) {
     final assetPath = TimeControlGlyph.assetForLabel(
@@ -525,8 +525,10 @@ class EventMenuTriggerState extends ConsumerState<EventMenuTrigger> {
 /// location when present) may ellipsize under width pressure; avg Elo is kept
 /// outside that overflow so trailing digits never clip on long cross-month
 /// ranges.
-class _MetaLine extends StatelessWidget {
-  const _MetaLine({
+@visibleForTesting
+class EventMetaLine extends StatelessWidget {
+  const EventMetaLine({
+    super.key,
     required this.dates,
     required this.timeControlSpan,
     required this.showLocation,
@@ -588,10 +590,11 @@ class _MetaLine extends StatelessWidget {
       );
       if (MediaQuery.textScalerOf(context).scale(12) <= 12) return row;
       // Enlarged text needs one flexible prefix. Default-size paragraphs keep
-      // their original baselines; Elo stays outside truncation in both cases.
+      // their original baselines; Elo stays outside truncation in both cases
+      // and right after what was written, never pushed to the card's edge.
       return Row(
         children: [
-          Expanded(
+          Flexible(
             child: Text.rich(
               TextSpan(
                 style: style,
@@ -604,6 +607,7 @@ class _MetaLine extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               softWrap: false,
+              textWidthBasis: TextWidthBasis.longestLine,
             ),
           ),
           Text.rich(

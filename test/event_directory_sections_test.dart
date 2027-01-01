@@ -11,6 +11,7 @@ import 'package:chessever2/screens/group_event/directory/event_directory_reader.
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/event_card/event_card.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -112,6 +113,49 @@ void main() {
     );
     expect(line.text.toPlainText(), contains('Dec 27'));
     expect(line.didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('larger text keeps the rating beside the dates', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Align(
+              alignment: Alignment.topLeft,
+              child: MediaQuery.withClampedTextScaling(
+                minScaleFactor: 1.15,
+                maxScaleFactor: 1.15,
+                child: const EventMetaLine(
+                  dates: 'Jan 1 - 6',
+                  timeControlSpan: TextSpan(text: 'Blitz'),
+                  showLocation: false,
+                  location: null,
+                  showElo: true,
+                  elo: 2650,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    final dates = find.textContaining('Jan 1', findRichText: true);
+    final rating = find.textContaining('2650', findRichText: true);
+    final words = tester.renderObject<RenderParagraph>(dates);
+    final written = words
+        .getBoxesForSelection(
+          TextSelection(
+            baseOffset: 0,
+            extentOffset: words.text.toPlainText().length,
+          ),
+        )
+        .last
+        .right;
+    expect(
+      tester.getTopLeft(rating).dx - tester.getTopLeft(dates).dx - written,
+      lessThan(2),
+    );
   });
 
   testWidgets('a tapped event opens without waiting for a slow server', (
