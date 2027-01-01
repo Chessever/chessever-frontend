@@ -240,9 +240,13 @@
        <meta-data
            android:name="flutterEmbedding"
            android:value="2" />
-      <!-- Keep Android platform views on Flutter's supported default
-           composition path. HCPP is still experimental and can abort the
-           engine during WebView detach/end-of-frame transitions. -->
+      <!-- HCPP (platform views through SurfaceControl, Android 14+ on Vulkan)
+           stays off: it is experimental and can abort the engine as a WebView
+           leaves. Said outright, because without this key the Flutter tool
+           decides, and a Flutter it does not know as "stable" turns it on. -->
+     <meta-data
+          android:name="io.flutter.embedding.android.EnableHcpp"
+          android:value="false" />
      <meta-data
           android:name="com.google.firebase.messaging.default_notification_channel_id"
           android:value="chessever_direct" />
