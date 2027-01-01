@@ -3405,6 +3405,7 @@ class _ChessBoardScreenState extends ConsumerState<ChessBoardScreenNew>
     _isRouteCovered = true;
     _telemetry?.visibility(uncovered: false);
     if (_showTutorialOverlay) _onWalkthroughFinished();
+    if (_showPinchTutorial) _onPinchTutorialFinished();
     // A menu, a popover or the move actions hang over the board for a
     // moment: the board stays on screen and live under it. Pausing the
     // engine and the PiP feed here, and resuming both when it closes,

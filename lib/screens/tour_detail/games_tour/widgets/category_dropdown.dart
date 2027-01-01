@@ -1,3 +1,4 @@
+import 'package:chessever2/widgets/page_float.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -297,12 +298,15 @@ class _CategoryDropdownContent extends HookConsumerWidget {
     // The open panel's overlay entry. Only this widget inserts and removes
     // it, so the chip never waits on a listener to close it.
     final entry = useRef<_OpenPanel?>(null);
+    final float = useRef<PageFloat?>(null);
     // Panels folding shut after a close: each takes itself away when its
     // fold is done, or with the chip if the chip leaves first.
     final folding = useRef<Set<_OpenPanel>>(<_OpenPanel>{});
 
     void release() {
       entry.value = null;
+      float.value?.end();
+      float.value = null;
       if (ResponsiveHelper.isTablet) {
         TabletPopupState.markClosed();
       }
@@ -369,6 +373,11 @@ class _CategoryDropdownContent extends HookConsumerWidget {
       );
       if (panel != null) {
         entry.value = panel;
+        float.value = PageFloat(
+          context,
+          onBack: closeDropdown,
+          onLeft: () => closeDropdown(instant: true),
+        );
         isOpen.value = true;
       }
     }

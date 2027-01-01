@@ -2,6 +2,7 @@ import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/main_button.dart';
+import 'package:chessever2/widgets/page_float.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
@@ -1603,6 +1604,7 @@ class _TitleSelectorState extends State<_TitleSelector>
   }
 
   _TierPanel? _panel;
+  PageFloat? _float;
 
   /// Panels folding shut after a close: each takes itself away when its
   /// fold is done, or with the chip if the chip leaves first.
@@ -1620,8 +1622,14 @@ class _TitleSelectorState extends State<_TitleSelector>
     for (final tier in kSmartEventTiers) tier.name,
   ];
 
+  void _endFloat() {
+    _float?.end();
+    _float = null;
+  }
+
   /// Takes every panel away now, folding or not.
   void _removeOverlay() {
+    _endFloat();
     _panel?.dispose();
     _panel = null;
     for (final panel in _folding) {
@@ -1673,6 +1681,11 @@ class _TitleSelectorState extends State<_TitleSelector>
     );
     panel = _panel = _TierPanel(entry, closing);
     overlayState.insert(entry);
+    _float = PageFloat(
+      context,
+      onBack: _close,
+      onLeft: () => _close(instant: true),
+    );
     _shimmerController.stop();
     setState(() => _isOpen = true);
   }
@@ -1682,6 +1695,7 @@ class _TitleSelectorState extends State<_TitleSelector>
   /// folding panel already takes taps. [instant] takes it away now.
   void _close({bool instant = false}) {
     if (!_isOpen) return;
+    _endFloat();
     final panel = _panel;
     _panel = null;
     if (panel != null) {

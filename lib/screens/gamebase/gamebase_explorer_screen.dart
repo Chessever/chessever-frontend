@@ -49,6 +49,7 @@ import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/main_button.dart';
+import 'package:chessever2/widgets/page_float.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
@@ -2953,6 +2954,7 @@ class _ExplorerBottomPanelsState extends ConsumerState<_ExplorerBottomPanels>
   int _currentPageIndex = 0;
   bool _showTutorialOverlay = false;
   OverlayEntry? _tutorialEntry;
+  PageFloat? _tutorialFloat;
 
   @override
   void initState() {
@@ -3103,9 +3105,16 @@ class _ExplorerBottomPanelsState extends ConsumerState<_ExplorerBottomPanels>
       ),
     );
     Overlay.of(context, rootOverlay: true).insert(_tutorialEntry!);
+    _tutorialFloat = PageFloat(
+      context,
+      onBack: _onWalkthroughFinished,
+      onLeft: _onWalkthroughFinished,
+    );
   }
 
   void _removeTutorialOverlay() {
+    _tutorialFloat?.end();
+    _tutorialFloat = null;
     _tutorialEntry?.remove();
     _tutorialEntry = null;
   }

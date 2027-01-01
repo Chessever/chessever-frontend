@@ -18,6 +18,7 @@ import 'package:chessever2/widgets/glass_anchored_route.dart'
         GlassFoldTransition,
         GlassScrimPainter;
 import 'package:chessever2/utils/text_scale.dart';
+import 'package:chessever2/widgets/page_float.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -64,6 +65,7 @@ class _LikeTagChipState extends ConsumerState<LikeTagChip>
   /// The open menu's grow and fold; a new one for every open.
   GlassFold? _fold;
   OverlayEntry? _menuEntry;
+  PageFloat? _float;
   Timer? _confirmationTimer;
 
   bool _pressed = false;
@@ -99,6 +101,7 @@ class _LikeTagChipState extends ConsumerState<LikeTagChip>
     // Synchronous teardown — no setState — so a chip swapped out mid-menu by
     // the AppBar's AnimatedSwitcher can't leak its overlay entry.
     WidgetsBinding.instance.removeObserver(this);
+    _endFloat();
     _menuEntry?.remove();
     _menuEntry?.dispose();
     _menuEntry = null;
@@ -181,12 +184,25 @@ class _LikeTagChipState extends ConsumerState<LikeTagChip>
       },
     );
     overlay.insert(_menuEntry!);
+    _float = PageFloat(
+      context,
+      onBack: _closeMenu,
+      onLeft: () {
+        _closeMenu();
+        _dropMenuEntry();
+      },
+    );
     if (MediaQuery.disableAnimationsOf(context)) {
       _menu.value = 1;
     } else {
       _menu.value = 0;
       _menu.animateWith(GlassAnchoredMotion.simulation(from: 0));
     }
+  }
+
+  void _endFloat() {
+    _float?.end();
+    _float = null;
   }
 
   void _dropMenuEntry() {
@@ -201,6 +217,7 @@ class _LikeTagChipState extends ConsumerState<LikeTagChip>
   /// holds nothing (at once under reduced motion).
   void _closeMenu() {
     if (!_menuOpen) return;
+    _endFloat();
     final entry = _menuEntry;
     _fold?.close();
     setState(() => _menuOpen = false);
