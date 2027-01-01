@@ -429,7 +429,8 @@ class _BulkAddToFolderPageState extends ConsumerState<_BulkAddToFolderPage> {
       container.invalidate(libraryFoldersStreamProvider);
 
       final added = _savedEntries > 0
-          ? 'Added $_savedEntries entries to your folders'
+          ? 'Added ${countLabel(_savedEntries, 'entry', many: 'entries')} '
+                'to your folders'
           : 'No new games were added';
       if (_failedGames > 0) {
         // The sheet stays up: adding again skips the games already there.

@@ -756,6 +756,29 @@ void main() {
     });
   }
 
+  for (final games in [board.take(1).toList(), board]) {
+    testWidgets('saving ${games.length} of a selection is counted in words that '
+        'fit', (tester) async {
+      await _openPageThatSaves(
+        tester,
+        repository: _FlakyLibrary(),
+        paid: false,
+        save: (context) =>
+            showBulkAddToFolderSheet(context: context, games: games),
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_database.name).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add (1)'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      final count = games.length == 1 ? '1 entry' : '${games.length} entries';
+      expect(find.text('Added $count to your folders'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    });
+  }
+
   testWidgets('without a connection both save buttons say so', (tester) async {
     final repository = _FlakyLibrary()..offline = true;
     await _openPageThatSaves(

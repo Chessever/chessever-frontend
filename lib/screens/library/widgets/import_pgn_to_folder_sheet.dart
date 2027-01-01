@@ -346,7 +346,8 @@ class _ImportPgnToFolderPageState
       showAppSnackOn(
         messenger,
         _savedEntries > 0
-        ? 'Imported $_savedEntries entries into your folders'
+        ? 'Imported ${countLabel(_savedEntries, 'entry', many: 'entries')} '
+              'into your folders'
         : 'No games were imported',
       );
       HapticFeedbackService.success();
