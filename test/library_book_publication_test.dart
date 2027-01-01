@@ -29,6 +29,7 @@ class _Adapter implements HttpClientAdapter {
   final requests = <RequestOptions>[];
   int responseStatus = 200;
   String status = 'draft';
+  bool offline = false;
   @override
   Future<ResponseBody> fetch(
     RequestOptions options,
@@ -36,6 +37,12 @@ class _Adapter implements HttpClientAdapter {
     Future<void>? cancelFuture,
   ) async {
     requests.add(options);
+    if (offline) {
+      throw DioException.connectionError(
+        requestOptions: options,
+        reason: 'Failed host lookup',
+      );
+    }
     return ResponseBody.fromString(
       jsonEncode({
         'status': 'success',
@@ -284,6 +291,37 @@ void main() {
       dio.close();
     },
   );
+
+  test('a database that stays is not explained as a book', () async {
+    Future<String> said(_Adapter adapter) async {
+      final dio = Dio()..httpClientAdapter = adapter;
+      addTearDown(dio.close);
+      try {
+        await deleteLibraryFolderWithPublications(
+          folder: _folder(),
+          publisher: GamebaseLibraryBookPublisher(
+            dio: dio,
+            baseUrl: 'https://example.test',
+            accessToken: () => 'session',
+          ),
+          deleteFolder: (_) async => fail('still there'),
+        );
+      } on LibraryBookPublicationException catch (e) {
+        return e.message;
+      }
+      return '';
+    }
+
+    // No internet, then a server that does not answer as it should.
+    expect(
+      await said(_Adapter()..offline = true),
+      startsWith('No internet connection'),
+    );
+    expect(
+      await said(_Adapter()..responseStatus = 503),
+      allOf(contains('delete'), isNot(contains('ook'))),
+    );
+  });
 
   test(
     'failed subtree withdrawal blocks deletion; unconfigured retains legacy deletion',

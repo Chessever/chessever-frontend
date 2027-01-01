@@ -13,6 +13,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/repository/library/models/library_folder.dart';
 import 'package:chessever2/screens/library/providers/library_folders_provider.dart'
     show kTwicBookId, kMiniaturesBookId;
+import 'package:chessever2/utils/user_error_message.dart';
 
 /// Link sharing and catalog publication are independent. A share token alone
 /// never makes a folder a public book.
@@ -805,7 +806,18 @@ class GamebaseLibraryBookPublisher implements LibraryBookPublisher {
           'Crediting someone else is not available here yet. Choose Me for now; your details are still here.',
         );
       }
-      final message = switch (error.response?.statusCode) {
+      // Deleting a folder or a database asks here first. Most were never a
+      // book, so the reader is told about the delete, not about a book.
+      final status = error.response?.statusCode;
+      if (query?['includeDescendants'] == true &&
+          status != 401 &&
+          status != 409) {
+        const failed = 'Could not delete this item. Please try again.';
+        throw LibraryBookPublicationException(
+          status == null ? userFacingError(error, fallback: failed) : failed,
+        );
+      }
+      final message = switch (status) {
         401 => 'Your session expired. Sign in again to continue.',
         403 => 'You do not have permission to publish this folder.',
         404 ||
