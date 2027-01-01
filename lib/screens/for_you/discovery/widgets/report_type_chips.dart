@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 
 /// One content-sized row, using the same rounded marks as the Reports header.
 /// The marks are bare, with no secondary tile or independent accent palette.
-class ReportTypeChips extends StatelessWidget {
+class ReportTypeChips extends StatefulWidget {
   const ReportTypeChips({
     super.key,
     required this.selected,
@@ -47,6 +47,39 @@ class ReportTypeChips extends StatelessWidget {
   };
 
   @override
+  State<ReportTypeChips> createState() => _ReportTypeChipsState();
+}
+
+class _ReportTypeChipsState extends State<ReportTypeChips> {
+  final _openedOnKey = GlobalKey();
+
+  /// The type the page opened with, when it did not open on All.
+  ReportGameType? _openedOn;
+
+  Set<ReportGameType> get selected => widget.selected;
+  ValueChanged<Set<ReportGameType>> get onSelected => widget.onSelected;
+  void Function(BuildContext context, ReportGameType? type)? get onLongPress =>
+      widget.onLongPress;
+
+  @override
+  void initState() {
+    super.initState();
+    // Opened from a link on a type past the edge: the row starts on it, or
+    // the games below look filtered by nothing.
+    for (final type in ReportTypeChips.order) {
+      if (selected.contains(type)) _openedOn ??= type;
+    }
+    if (_openedOn == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final chip = _openedOnKey.currentContext;
+      if (!mounted || chip == null) return;
+      Scrollable.of(
+        chip,
+      ).position.ensureVisible(chip.findRenderObject()!, alignment: 0.5);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => SingleChildScrollView(
     scrollDirection: Axis.horizontal,
     primary: false,
@@ -55,9 +88,10 @@ class ReportTypeChips extends StatelessWidget {
     ),
     child: Row(
       children: [
-        for (final (index, type) in order.indexed) ...[
+        for (final (index, type) in ReportTypeChips.order.indexed) ...[
           if (index > 0) SizedBox(width: 8.w),
           Tooltip(
+            key: type != null && type == _openedOn ? _openedOnKey : null,
             triggerMode: onLongPress == null
                 ? TooltipTriggerMode.longPress
                 : TooltipTriggerMode.manual,
@@ -88,7 +122,7 @@ class ReportTypeChips extends StatelessWidget {
                     },
                     showCheckmark: false,
                     avatar: Icon(
-                      iconFor(type),
+                      ReportTypeChips.iconFor(type),
                       size: 20.ic,
                       color: isSelected
                           ? context.colors.background

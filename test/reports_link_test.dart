@@ -5,7 +5,10 @@ import 'package:chessever2/screens/for_you/discovery/models/report_game_type.dar
 import 'package:chessever2/screens/for_you/discovery/models/reports_link.dart';
 import 'package:chessever2/screens/for_you/discovery/models/reports_query.dart';
 import 'package:chessever2/screens/for_you/discovery/reports_share.dart';
+import 'package:chessever2/screens/for_you/discovery/widgets/report_type_chips.dart';
 import 'package:chessever2/services/app_destination.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Reports links through the shared codec (docs/reports_search_contract.md,
@@ -256,6 +259,35 @@ void main() {
     );
     expect(query.searchText, normalizeReportsSearchText(moves));
     expect(query.searchText, endsWith('Be7 6.'));
+  });
+
+  testWidgets('a link to one kind of games opens with that kind in view', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(375, 667);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final types = reportsQueryFromLink(
+      Uri.parse('https://chessever.com/app/reports/all?types=miniature'),
+    ).types;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            ResponsiveHelper.init(context);
+            return Scaffold(
+              body: ReportTypeChips(selected: types, onSelected: (_) {}),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+    final chip = tester.getRect(
+      find.byKey(const ValueKey('report_type_miniature')),
+    );
+    expect(chip.left, greaterThanOrEqualTo(0));
+    expect(chip.right, lessThanOrEqualTo(375));
   });
 }
 
