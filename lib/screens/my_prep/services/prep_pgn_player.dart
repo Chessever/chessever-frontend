@@ -55,7 +55,8 @@ const _placeholders = {
 ///
 /// [known] names (the profile's own) are taken first wherever they appear.
 /// With nothing known and two players level across the file (a match, a
-/// single game) the reading holds [PrepPgnReading.candidates] instead.
+/// single game), or nobody in half of its games (a tournament), the reading
+/// holds [PrepPgnReading.candidates] instead.
 PrepPgnReading readPrepPgnPlayer(
   List<String> texts, {
   Iterable<String> known = const [],
@@ -101,6 +102,14 @@ PrepPgnReading readPrepPgnPlayer(
       return byCount != 0 ? byCount : a.compareTo(b);
     });
 
+  // Everybody in the file, most games first: in a tournament's games the
+  // reader may be looking for any of them.
+  PrepPgnReading ask() => PrepPgnReading(
+    candidates: [
+      for (final key in ranked) PrepPgnCandidate(spelling(key), counts[key]!),
+    ],
+  );
+
   final knownKeys = {for (final name in known) treePlayerKey(name)}
     ..removeWhere((k) => k.isEmpty);
   final chosen = {
@@ -111,20 +120,14 @@ PrepPgnReading readPrepPgnPlayer(
     final top = ranked.first;
     // Level with the leader across the board from them: the file is as
     // much theirs, and only the reader can say whose it is.
-    final level = [
-      for (final key in ranked.skip(1))
-        if (counts[key]! * 10 >= counts[top]! * 9 &&
-            (opponents[top]?.contains(key) ?? false))
-          key,
-    ];
-    if (level.isNotEmpty) {
-      return PrepPgnReading(
-        candidates: [
-          for (final key in [top, ...level].take(6))
-            PrepPgnCandidate(spelling(key), counts[key]!),
-        ],
-      );
-    }
+    final level = ranked
+        .skip(1)
+        .any(
+          (key) =>
+              counts[key]! * 10 >= counts[top]! * 9 &&
+              (opponents[top]?.contains(key) ?? false),
+        );
+    if (level) return ask();
     chosen.add(top);
   }
 
@@ -185,10 +188,15 @@ PrepPgnReading readPrepPgnPlayer(
     }
   }
 
+  final theirs = games.where((g) => g.any(chosen.contains)).length;
+  // Not one player's games: a tournament in which somebody played one more.
+  if (!chosen.any(knownKeys.contains) && theirs * 2 < games.length) {
+    return ask();
+  }
   final names = ranked.where(chosen.contains).toList();
   return PrepPgnReading(
     names: [for (final key in names) spelling(key)],
-    games: games.where((g) => g.any(chosen.contains)).length,
+    games: theirs,
   );
 }
 

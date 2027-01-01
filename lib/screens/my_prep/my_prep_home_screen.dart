@@ -97,8 +97,14 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
     if (!_unfolded.remove(profileId)) _unfolded.add(profileId);
   });
 
-  void _select(int index) {
+  void _pageChanged(int index) {
     if (index == _tab) return;
+    _chrome.show();
+    setState(() => _tab = index);
+  }
+
+  void _select(int index) {
+    if (index == _tab && !_pageController.headsElsewhere(index)) return;
     setState(() => _tab = index);
     // Another tab opens with its header in place.
     _chrome.show();
@@ -210,21 +216,21 @@ class _MyPrepHomeScreenState extends ConsumerState<MyPrepHomeScreen>
               Expanded(
                 child: ScrollChromeRegion(
                   controller: _chrome,
-                  child: PageView(
+                  child: PagesAtRest(
                     controller: _pageController,
-                    onPageChanged: (index) {
-                      if (index == _tab) return;
-                      _chrome.show();
-                      setState(() => _tab = index);
-                    },
-                    children: [
-                      _OpponentsTab(
-                        unfolded: _unfolded,
-                        onFold: _fold,
-                        justAddedProfile: _justAddedProfile,
-                      ),
-                      _FavoritesTab(onAdded: _openAddedProfile),
-                    ],
+                    onRest: _pageChanged,
+                    child: PageView(
+                      controller: _pageController,
+                      onPageChanged: _pageChanged,
+                      children: [
+                        _OpponentsTab(
+                          unfolded: _unfolded,
+                          onFold: _fold,
+                          justAddedProfile: _justAddedProfile,
+                        ),
+                        _FavoritesTab(onAdded: _openAddedProfile),
+                      ],
+                    ),
                   ),
                 ),
               ),

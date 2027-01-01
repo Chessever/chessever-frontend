@@ -44,10 +44,12 @@ bool starNotificationsEnabled(FavoriteEvent favorite) {
 
 enum StarNotificationSubject { event, collection, player, author, repertoire }
 
-/// Dismissing the dialog is equivalent to Just star.
+/// Dismissing the dialog is equivalent to Just star. [heart] when a heart
+/// asked: players have a heart, events, collections and prep profiles a star.
 Future<bool> askStarNotifications(
   BuildContext context, {
   required StarNotificationSubject subject,
+  bool heart = false,
 }) async {
   if (!context.mounted) return false;
   LaunchPrompts.shown(LaunchPrompt.starAlerts);
@@ -55,7 +57,7 @@ Future<bool> askStarNotifications(
     context: context,
     title: 'Get notifications for this ${subject.name}?',
     confirmText: 'Notify me',
-    cancelText: 'Just star',
+    cancelText: heart ? 'Just favorite' : 'Just star',
   );
   Telemetry.log(TelemetryEvents.starAlertChoiceResolved, {
     'subject': subject.name,
@@ -124,6 +126,19 @@ Future<void> setStarredEventAlerts(
       if (isEventStar(star) && star.metadata[kFavoriteAlertsKey] != null)
         notifier.updateMetadata(star.eventId, {kFavoriteAlertsKey: null}),
   ]);
+}
+
+/// The star stays as it was: the reader who tapped it is told.
+void sayStarNotSaved(ScaffoldMessengerState? messenger, Object error) {
+  if (messenger == null) return;
+  showAppSnackOn(
+    messenger,
+    userFacingError(
+      error,
+      fallback: 'Could not change the star. Please try again.',
+    ),
+    tone: AppSnackTone.danger,
+  );
 }
 
 /// [notify] answers the alerts question for a control that already asked it
@@ -369,6 +384,7 @@ PlayerStarFlow playerStarNotificationFlow(BuildContext context) {
     final wantsAlerts = await askStarNotifications(
       context,
       subject: StarNotificationSubject.player,
+      heart: true,
     );
     await save(wantsAlerts);
     if (wantsAlerts) {

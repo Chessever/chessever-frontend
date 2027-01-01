@@ -219,6 +219,7 @@ class _GamesPinController extends StateNotifier<GamesPinState> {
     _listenToCountrySelection();
     _listenToPrimaryGames();
     _listenToAutoPinPreferences();
+    ref.listen(pinsChangedProvider, (_, _) => loadPinnedGames());
     if (_pinLoadInFlight == null) loadPinnedGames();
   }
 

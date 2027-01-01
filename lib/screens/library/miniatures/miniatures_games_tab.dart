@@ -678,6 +678,7 @@ class _MiniaturesGamesTabState extends ConsumerState<MiniaturesGamesTab>
         streamEnabled: false,
         playerProfileDataSource: PlayerProfileDataSource.twic,
         pinnedIds: const [],
+        showPin: false,
         onPinToggle: (_) {},
         onChangedWithLiveGames: (_) => _openGame(allGames, gameIndex),
       ),

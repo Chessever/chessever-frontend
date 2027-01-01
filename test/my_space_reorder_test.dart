@@ -1,3 +1,9 @@
+import 'dart:convert';
+import 'dart:io' show SocketException;
+
+import 'package:chessever2/providers/auth_state_provider.dart';
+import 'package:chessever2/repository/authentication/model/app_user.dart';
+import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/screens/my_space/actions/space_edit_actions.dart'
     show spaceStoreIndexFor;
 import 'package:chessever2/screens/my_space/models/space_shortcut.dart';
@@ -8,7 +14,13 @@ import 'package:chessever2/screens/my_space/widgets/space_edit_grid.dart'
     show SpaceEditItem, spaceEditBand, spaceEditPreviewOrder, spaceEditRows;
 import 'package:flutter/widgets.dart' show SizedBox;
 import 'package:chessever2/screens/my_space/widgets/space_reorder.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 SpaceShortcut _playerTile(String id, String name, double sort) => SpaceShortcut(
   id: id,
@@ -237,6 +249,151 @@ void main() {
         ['b'],
         ['c'],
       ]);
+    });
+  });
+
+  group('without internet', () {
+    final phone = <String, String>{};
+    late List<Map<String, dynamic>> table;
+    var online = true;
+
+    setUpAll(() async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      databaseFactory = databaseFactorySqflitePlugin;
+      // The phone's own storage, which outlives the app.
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('com.tekartik.sqflite'),
+            (call) async {
+              final args = (call.arguments as Map?)?['arguments'] as List?;
+              switch (call.method) {
+                case 'getDatabasesPath':
+                  return '/phone';
+                case 'openDatabase' || 'insert':
+                  if (args != null) phone['${args[0]}'] = '${args[2]}';
+                  return 1;
+                case 'query' when args?.length == 2:
+                  final value = phone['${args!.first}'];
+                  return {
+                    'columns': ['value', 'cached_at'],
+                    'rows': [
+                      if (value != null) [value, 0],
+                    ],
+                  };
+                case 'query':
+                  return {'columns': <String>[], 'rows': <List<Object?>>[]};
+              }
+              return null;
+            },
+          );
+      SharedPreferences.setMockInitialValues({
+        'my_space_seeded_v1:reader': 'synced',
+        'my_space_trim_openings_v1:reader': true,
+      });
+      await SharedPreferencesService.instance.initialize();
+      // A file run before this one may have left its server behind.
+      try {
+        await Supabase.instance.dispose();
+      } catch (_) {}
+      await Supabase.initialize(
+        url: 'https://placeholder.supabase.co',
+        publishableKey: 'LOCAL-FIXTURE-KEY',
+        authOptions: const FlutterAuthClientOptions(
+          detectSessionInUri: false,
+          autoRefreshToken: false,
+        ),
+        // No live updates here: a real socket would fail after the test.
+        realtimeClientOptions: RealtimeClientOptions(
+          transport: (_, _) => throw const SocketException('no network'),
+        ),
+        httpClient: MockClient((request) async {
+          if (!online) throw const SocketException('no network');
+          final target = request.url.queryParameters['target_id'];
+          if (request.method == 'DELETE') {
+            table.removeWhere((row) => 'eq.${row['target_id']}' == target);
+          } else if (request.method == 'PATCH') {
+            for (final row in table) {
+              if ('eq.${row['target_id']}' != target) continue;
+              row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
+            }
+          }
+          return http.Response(
+            request.method == 'GET' ? jsonEncode(table) : '',
+            request.method == 'GET' ? 200 : 204,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }),
+      );
+    });
+
+    tearDownAll(() => Supabase.instance.dispose());
+
+    setUp(() {
+      online = true;
+      phone.clear();
+      table = [
+        for (final pin in [_a, _b])
+          {
+            ...pin.toInsert(),
+            'id': pin.id,
+            'user_id': 'reader',
+            'created_at': '2026-12-01T00:00:00Z',
+          },
+      ];
+    });
+
+    /// The app opened anew, and what My Space shows once it has settled.
+    Future<(ProviderContainer, List<String>)> opened() async {
+      final app = ProviderContainer(
+        overrides: [
+          currentUserProvider.overrideWithValue(
+            AppUser(id: 'reader', createdAt: DateTime.utc(2026)),
+          ),
+        ],
+      );
+      app.listen(spaceShortcutsProvider, (_, _) {});
+      await app.read(spaceShortcutsProvider.future);
+      await pumpEventQueue();
+      return (
+        app,
+        [
+          for (final p in app.read(spaceShortcutsProvider).requireValue)
+            p.title,
+        ],
+      );
+    }
+
+    test('what was taken out stays out, and the server learns of it', () async {
+      final (app, before) = await opened();
+      expect(before, ['Alpha', 'Bravo']);
+      online = false;
+      await app
+          .read(spaceShortcutsProvider.notifier)
+          .removeTarget(_a.kind, _a.targetId);
+      app.dispose();
+      online = true;
+      final (again, after) = await opened();
+      expect(after, ['Bravo']);
+      expect([for (final row in table) row['title']], ['Bravo']);
+      again.dispose();
+    });
+
+    test('a new order stays, and the server learns of it', () async {
+      final (app, _) = await opened();
+      online = false;
+      await app
+          .read(spaceShortcutsProvider.notifier)
+          .moveWithinSection(_b.key, 0);
+      app.dispose();
+      online = true;
+      final (again, after) = await opened();
+      expect(after, ['Bravo', 'Alpha']);
+      expect(
+        table.last['sort_index'],
+        greaterThan(table.first['sort_index'] as num),
+      );
+      again.dispose();
     });
   });
 }

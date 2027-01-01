@@ -72,7 +72,7 @@ class TimeUtils {
           _months.indexOf(across[4]!) < _months.indexOf(across[1]!);
       if (!underAYear) return text;
       final days = '${across[1]} ${across[2]} - ${across[4]} ${across[5]}';
-      return from == thisYear ? days : '$days, $to';
+      return from == thisYear || to == thisYear ? days : '$days, $to';
     }
     final year = ', $thisYear';
     return text.endsWith(year)

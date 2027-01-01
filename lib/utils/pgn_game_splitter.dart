@@ -15,6 +15,9 @@ final _tagLine = RegExp(r'^\s*\[\s*([A-Za-z0-9_]+)\s+"');
 ///   all, not even a result;
 /// - a comment is still open: its `}` is missing, and the rest of the file
 ///   is not that comment.
+///
+/// Games that are only moves have no tag line between them. There, after a
+/// result and a blank line, move 1 starts the next one.
 List<String> splitPgnGames(String text) {
   final games = <String>[];
   final current = StringBuffer();
@@ -46,6 +49,13 @@ List<String> splitPgnGames(String text) {
       afterBlank = false;
       continue;
     }
+    if (afterBlank &&
+        moves &&
+        !inComment &&
+        _firstMove.hasMatch(line) &&
+        _result.hasMatch(current.toString().trimRight())) {
+      close();
+    }
     afterBlank = blank;
     if (!inComment && line.startsWith('%')) continue;
     for (var i = 0; i < line.length; i++) {
@@ -65,3 +75,6 @@ List<String> splitPgnGames(String text) {
   close();
   return games;
 }
+
+final _firstMove = RegExp(r'^\s*1\s*\.');
+final _result = RegExp(r'(?:^|\s)(?:1-0|0-1|1/2-1/2|\*)$');

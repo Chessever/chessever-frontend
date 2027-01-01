@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:io' show Platform;
 
@@ -7,6 +8,7 @@ import 'package:chessever2/services/deep_link_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
 import 'package:chessever2/utils/user_error_message.dart';
@@ -36,7 +38,6 @@ Future<bool> showAuthUpgradeSheet({
     constraints: ResponsiveHelper.bottomSheetConstraints,
     builder:
         (_) => _AuthUpgradeSheet(
-          hostContext: context,
           title: title,
           message: message,
           dismissLabel: dismissLabel,
@@ -62,14 +63,12 @@ Future<bool> requireFullAuthGuard(BuildContext context) async {
 
 class _AuthUpgradeSheet extends HookWidget {
   const _AuthUpgradeSheet({
-    required this.hostContext,
     this.title,
     this.message,
     this.dismissLabel,
     this.completeSignInInSheet = false,
   });
 
-  final BuildContext hostContext;
   final String? title;
   final String? message;
   final String? dismissLabel;
@@ -93,7 +92,6 @@ class _AuthUpgradeSheet extends HookWidget {
           tone: context.colors.surface,
           solid: true,
           child: _AuthUpgradePage(
-            hostContext: hostContext,
             scrollController: scrollController,
             title: title,
             message: message,
@@ -108,7 +106,6 @@ class _AuthUpgradeSheet extends HookWidget {
 
 class _AuthUpgradePage extends HookConsumerWidget {
   const _AuthUpgradePage({
-    required this.hostContext,
     this.scrollController,
     this.title,
     this.message,
@@ -116,7 +113,6 @@ class _AuthUpgradePage extends HookConsumerWidget {
     this.completeSignInInSheet = false,
   });
 
-  final BuildContext hostContext;
   final ScrollController? scrollController;
   final String? title;
   final String? message;
@@ -128,9 +124,10 @@ class _AuthUpgradePage extends HookConsumerWidget {
     final isSigningIn = useState(false);
 
     Future<void> startAuthFlow() async {
-      Navigator.of(hostContext).pop(); // Close sheet first
-      // Use host context so navigation happens on app navigator
-      Navigator.of(hostContext).pushNamed('/auth_screen');
+      // Its own navigator: what opened the sheet may be gone by now.
+      final navigator = Navigator.of(context);
+      popOwnRoute(context);
+      unawaited(navigator.pushNamed('/auth_screen'));
     }
 
     Future<void> signIn(Future<void> Function() signInMethod) async {
@@ -138,7 +135,7 @@ class _AuthUpgradePage extends HookConsumerWidget {
       isSigningIn.value = true;
       try {
         await signInMethod();
-        if (context.mounted) Navigator.of(context).pop();
+        if (context.mounted) popOwnRoute(context);
         // No new Home is built after a sign-in in the sheet, so a link or push
         // tapped while Google or Apple was asking is opened from here.
         DeepLinkService.instance.drainPendingDestination();
@@ -192,7 +189,7 @@ class _AuthUpgradePage extends HookConsumerWidget {
                         ),
                         size: 22.ic,
                       ),
-                      onPressed: () => Navigator.of(hostContext).pop(),
+                      onPressed: () => popOwnRoute(context),
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(),
                     ),
@@ -286,7 +283,7 @@ class _AuthUpgradePage extends HookConsumerWidget {
                 SizedBox(height: 4.h),
                 _DismissButton(
                   label: dismissLabel!,
-                  onTap: () => Navigator.of(hostContext).pop(),
+                  onTap: () => popOwnRoute(context),
                 ),
               ],
               SizedBox(height: 8.h),
@@ -674,8 +671,7 @@ class _SheetPreviewHost extends StatelessWidget {
         // The sheet takes a host context for its pops; in the previewer that is
         // simply this subtree.
         builder:
-            (hostContext) => _AuthUpgradeSheet(
-              hostContext: hostContext,
+            (_) => _AuthUpgradeSheet(
               title: title,
               message: message,
               dismissLabel: dismissLabel,

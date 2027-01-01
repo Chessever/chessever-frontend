@@ -21,6 +21,7 @@ import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.da
 import 'package:chessever2/screens/my_space/providers/repertoire_positions_provider.dart';
 import 'package:chessever2/screens/my_space/widgets/repertoire_opening_picker.dart';
 import 'package:chessever2/utils/eco_openings.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/page_header_row.dart';
 import 'package:chessever2/widgets/page_spring.dart';
 import 'package:chessever2/screens/my_space/providers/repertoire_match.dart';
@@ -563,7 +564,7 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     final stillSaved =
         ref.read(_provider).openings.any((o) => o.id == entry.id) ||
         ref.read(_positionsProvider).any((p) => p.id == entry.id);
-    if (!stillSaved) Navigator.of(pageContext).pop();
+    if (!stillSaved) popOwnRoute(pageContext);
   }
 
   Future<void> _setFilters() async {
@@ -581,6 +582,17 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
     if (next == null || !_sameAccount) return;
     final saved = await ref.read(_provider.notifier).setFilters(next);
     if (!saved && _sameAccount) _showMessage('Couldn’t save your filters.');
+  }
+
+  void _pageChanged(int index) {
+    if (index == _selectedTab) return;
+    _landed = false;
+    setState(() {
+      _selectedTab = index;
+      if (index == _games) {
+        _unionOpened = true;
+      }
+    });
   }
 
   /// Games is the whole repertoire. With an opening saved and no Premium it
@@ -709,46 +721,41 @@ class _PrivateRepertoireState extends ConsumerState<_PrivateRepertoire> {
                   // or past its first games. A page off screen
                   // holds no live stream and does not refresh
                   // ([RepertoireSmartEventGames.active]).
-                  child: PageView(
+                  child: PagesAtRest(
                     controller: _pages,
-                    physics: hasEntries
-                        ? null
-                        : const NeverScrollableScrollPhysics(),
-                    onPageChanged: (index) {
-                      if (index == _selectedTab) return;
-                      _landed = false;
-                      setState(() {
-                        _selectedTab = index;
-                        if (index == _games) {
-                          _unionOpened = true;
-                        }
-                      });
-                    },
-                    children: [
-                      if (!hasEntries)
-                        const _EmptyRepertoire()
-                      else if (_unionOpened)
-                        _union(
-                          repertoire,
-                          positions,
-                          match: unionMatch,
-                          unread: unionUnread,
-                        )
-                      else
-                        const SizedBox.shrink(),
-                      if (!hasEntries)
-                        const _EmptyRepertoire()
-                      else
-                        _RepertoireList(
-                          repertoire: repertoire,
-                          subscribed: subscribed,
-                          onOpenOpening: _showOpening,
-                          onRemoveOpening: _removeOpening,
-                          positions: positions,
-                          onOpenPosition: _showPosition,
-                          onRemovePosition: _removePosition,
-                        ),
-                    ],
+                    onRest: _pageChanged,
+                    child: PageView(
+                      controller: _pages,
+                      physics: hasEntries
+                          ? null
+                          : const NeverScrollableScrollPhysics(),
+                      onPageChanged: _pageChanged,
+                      children: [
+                        if (!hasEntries)
+                          const _EmptyRepertoire()
+                        else if (_unionOpened)
+                          _union(
+                            repertoire,
+                            positions,
+                            match: unionMatch,
+                            unread: unionUnread,
+                          )
+                        else
+                          const SizedBox.shrink(),
+                        if (!hasEntries)
+                          const _EmptyRepertoire()
+                        else
+                          _RepertoireList(
+                            repertoire: repertoire,
+                            subscribed: subscribed,
+                            onOpenOpening: _showOpening,
+                            onRemoveOpening: _removeOpening,
+                            positions: positions,
+                            onOpenPosition: _showPosition,
+                            onRemovePosition: _removePosition,
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ],

@@ -5,6 +5,8 @@ import 'package:chessever2/screens/library/widgets/library_game_card.dart';
 import 'package:chessever2/screens/library/widgets/saved_game_actions.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
+import 'package:chessever2/utils/pgn_date.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/widgets/card_context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -107,8 +109,8 @@ class BookSavedGameCard extends ConsumerWidget {
 
   GamesTourModel _bookAnalysisToGamesTourModel(SavedAnalysis analysis) {
     final md = analysis.chessGame.metadata;
-    final whiteName = md['White'] as String? ?? 'White';
-    final blackName = md['Black'] as String? ?? 'Black';
+    final whiteName = pgnPlayerName(md, 'White');
+    final blackName = pgnPlayerName(md, 'Black');
     final whiteTitle = (md['WhiteTitle'] ?? '').toString().trim();
     final blackTitle = (md['BlackTitle'] ?? '').toString().trim();
     final whiteCountryCode = _countryCodeFromMetadata(md, isWhite: true);
@@ -130,7 +132,10 @@ class BookSavedGameCard extends ConsumerWidget {
     final openingName = md['Opening']?.toString() ?? '';
     final event =
         md['Event']?.toString() ?? md['Site']?.toString() ?? 'library';
-    final round = md['Round']?.toString() ?? 'saved_analysis';
+    final savedRound = md['Round']?.toString();
+    final round = savedRound == null || isInternalGameLabel(savedRound)
+        ? 'saved_analysis'
+        : savedRound;
     // Speed word first: `TimeControl` is the PGN machine field
     // (`40/5400+30:1800+30`) and this row wants "Standard".
     final tcCategory = md['TcCategory']?.toString();
@@ -138,26 +143,7 @@ class BookSavedGameCard extends ConsumerWidget {
         (tcCategory != null && tcCategory.isNotEmpty)
             ? tcCategory
             : md['TimeControl']?.toString();
-    final dateStr = md['Date']?.toString();
-
-    DateTime? parsedDate;
-    if (dateStr != null && dateStr.isNotEmpty) {
-      try {
-        if (dateStr.contains('.')) {
-          final parts = dateStr.split('.');
-          if (parts.length == 3) {
-            final year = int.tryParse(parts[0]);
-            final month = int.tryParse(parts[1]);
-            final day = int.tryParse(parts[2]);
-            if (year != null && month != null && day != null) {
-              parsedDate = DateTime(year, month, day);
-            }
-          }
-        } else {
-          parsedDate = DateTime.tryParse(dateStr);
-        }
-      } catch (_) {}
-    }
+    final parsedDate = parsePgnDate(md['Date']?.toString());
 
     return GamesTourModel(
       gameId: analysis.id,

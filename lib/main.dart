@@ -5,6 +5,7 @@ import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/services/pip_service.dart';
 import 'package:chessever2/services/restart_place.dart';
 import 'package:chessever2/services/restart_safety.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/second_tap_guard.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_navigation.dart';
 import 'package:chessever2/widgets/paywall/rewarded_premium/rewarded_access_ui.dart';
@@ -1634,6 +1635,7 @@ class MyApp extends HookConsumerWidget {
           darkTheme: AppTheme.darkTheme,
           themeMode: themeMode,
           navigatorKey: navigatorKey,
+          scaffoldMessengerKey: appMessengerKey,
           navigatorObservers: [
             SecondTapGuard.observer,
             RewardedNavigationObserver.instance,

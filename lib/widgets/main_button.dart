@@ -29,6 +29,20 @@ ButtonStyle mainButtonStyle(
   );
 }
 
+/// A main button's words where the button is narrow, such as beside Reset in a
+/// filter popup: one line, drawn smaller rather than cut or broken in two.
+class MainButtonLabel extends StatelessWidget {
+  const MainButtonLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(text, maxLines: 1, softWrap: false),
+  );
+}
+
 /// The spinner a main button shows while its action runs.
 class MainButtonSpinner extends StatelessWidget {
   const MainButtonSpinner({super.key, this.size = 18});

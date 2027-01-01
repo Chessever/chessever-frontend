@@ -1,5 +1,7 @@
 import 'package:chessever2/providers/event_pin_refresh_provider.dart';
 import 'package:chessever2/providers/for_you_games_provider.dart';
+import 'package:chessever2/repository/local_storage/tournament/games/pin_games_local_storage.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/own_event_pin.dart';
 import 'package:chessever2/providers/for_you_games_logic.dart';
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/game/games.dart';
@@ -726,4 +728,33 @@ void main() {
       expect(storage.unpinnedOverridesByTourId['tour-b'], isEmpty);
     },
   );
+
+  test('a game pinned in a list of many events is pinned in its own event, '
+      'says so, and a second tap takes the pin off', () async {
+    for (final eventId in ['event-1', null]) {
+      final storage = _FakeForYouPinStorage();
+      final container = ProviderContainer(
+        overrides: [
+          forYouPinStorageProvider.overrideWithValue(storage),
+          // Home's boards arrive without the phone's own pins.
+          forYouEventSnapshotProvider.overrideWith((ref, eventId) {
+            return AsyncValue.data(_snapshot(eventId));
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      Future<List<String>> tapPin() async {
+        await container
+            .read(forYouPinActionProvider)
+            .togglePin(eventId: eventId, gameId: 'game-1', tourId: 'tour-b');
+        container.read(pinsChangedProvider.notifier).state++;
+        return container.read(handPinnedGamesProvider('tour-b').future);
+      }
+
+      expect(await tapPin(), ['game-1']);
+      expect(storage.pinsByTourId['tour-b'], ['game-1']);
+      expect(await tapPin(), isEmpty);
+      expect(storage.pinsByTourId['tour-b'], isEmpty);
+    }
+  });
 }

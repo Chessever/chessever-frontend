@@ -1618,7 +1618,8 @@ _PlayerNameFit _fitPlayerName({
           .split(_playerNameWhitespace)
           .where((token) => token.isNotEmpty)
           .toList();
-      if (tokens.length > 1) {
+      // "Gukesh D" is as short as it gets: an initial is no surname.
+      if (tokens.length > 1 && tokens.last.replaceAll('.', '').length > 1) {
         displaySurname = tokens.last;
         displayFirstName = ' ${tokens.first.characters.first.toUpperCase()}.';
       } else {

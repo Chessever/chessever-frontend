@@ -159,6 +159,17 @@ bool _namesTournament(String? value, {String? whiteName, String? blackName}) {
   );
 }
 
+/// A name the app gives games that stand in no round or event, for itself
+/// ("opening_explorer", "board_editor"). Nobody should read it, or find it in
+/// the PGN of a game they saved.
+bool isInternalGameLabel(String? value) {
+  final text = value?.trim() ?? '';
+  return _internalGameLabel.hasMatch(text) ||
+      const {'gamebase', 'library', 'search'}.contains(text);
+}
+
+final RegExp _internalGameLabel = RegExp(r'^[a-z]+(?:_[a-z]+)+$');
+
 bool isReadableLibraryEventName(
   String? value, {
   String? whiteName,

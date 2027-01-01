@@ -7,6 +7,7 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/app_button.dart';
@@ -247,7 +248,7 @@ class _ProfileAvatarEditorState extends ConsumerState<_ProfileAvatarEditor> {
         'Profile photo updated.',
         tone: AppSnackTone.success,
       );
-      Navigator.of(context).pop();
+      popOwnRoute(context);
     } catch (error) {
       if (mounted) {
         setState(

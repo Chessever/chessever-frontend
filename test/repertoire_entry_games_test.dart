@@ -19,6 +19,7 @@ import 'package:chessever2/screens/my_space/providers/repertoire_positions_provi
 import 'package:chessever2/screens/my_space/providers/repertoire_premium_gate.dart';
 import 'package:chessever2/screens/my_space/providers/space_shortcuts_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/event_no_spoilers_provider.dart';
+import 'package:chessever2/screens/tour_detail/games_tour/providers/own_event_pin.dart';
 import 'package:chessever2/services/rewarded_premium/rewarded_access_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/date_time_provider.dart';
@@ -400,6 +401,8 @@ class _Scene {
       authStateProvider.overrideWith(() => _Reader(account)),
       subscriptionProvider.overrideWith((_) => _FreeSubscription()),
       premiumAccessProvider.overrideWith((ref) => ref.watch(_access)),
+      // No disk here to keep pins on.
+      handPinnedGamesProvider.overrideWith((ref, _) async => const []),
       repertoirePremiumPromptProvider.overrideWithValue((
         _,
         feature, {

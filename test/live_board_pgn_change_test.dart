@@ -15,6 +15,7 @@ import 'package:chessever2/repository/supabase/game/games.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report_store.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
+import 'package:chessever2/screens/chessboard/provider/current_eval_provider.dart';
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/models/models.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -64,6 +65,7 @@ void main() {
     WidgetTester tester, {
     int? linkedMove,
     Completer<void>? movesHeld,
+    Completer<CloudEval>? evalHeld,
   }) async {
     final raws = List<Games>.generate(
       3,
@@ -97,6 +99,8 @@ void main() {
         gamebaseRepositoryProvider.overrideWithValue(_FakeGamebaseRepository()),
         gameStreamRepositoryProvider.overrideWithValue(stream),
         localEvalCacheProvider.overrideWith(_FakeLocalEvalCache.new),
+        if (evalHeld != null)
+          cascadeEvalProviderForBoard.overrideWith((_, _) => evalHeld.future),
         engineSettingsProviderNew.overrideWith(_FakeEngineSettingsNotifier.new),
         boardEngineLinesVisibleProvider.overrideWith(_VisibleBoardLines.new),
         gamebaseOverlayEnabledProvider.overrideWith(
@@ -366,6 +370,21 @@ void main() {
       c.dispose();
     },
   );
+
+  testWidgets('an evaluation that answers after the board was left is dropped', (
+    tester,
+  ) async {
+    final held = Completer<CloudEval>();
+    final (c, _, _) = await boot(tester, evalHeld: held);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    c.dispose();
+    held.complete(
+      CloudEval(fen: _fens.first, knodes: 1, depth: 20, pvs: const []),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(tester.takeException(), isNull);
+  });
 
   // Last: it leaves a reader signed in.
   test('the floating board asks for its game without the reader\'s login, which '

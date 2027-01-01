@@ -12,6 +12,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/screens/tour_detail/games_tour/utils/game_space_shortcut.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/consultation_pairs.dart';
+import 'package:chessever2/watch/core/watch_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// London Chess Classic 2026: Pro Biz Cup (tour `y4zMp0Kj`). The surfaces
@@ -64,6 +65,23 @@ FeedItem _item(GamesTourModel game) =>
     FeedItem(game: game, plies: const [], reason: '');
 
 void main() {
+  // FIDE writes Gukesh and Praggnanandhaa like this. Chips and titles called
+  // them "D" and "R".
+  test('an initial at the end never stands for the name', () {
+    for (final (name, short) in const [
+      ('Gukesh D', 'Gukesh'),
+      ('Praggnanandhaa R.', 'Praggnanandhaa'),
+      ('Narayanan S L', 'Narayanan'),
+      ('Magnus Carlsen', 'Carlsen'),
+      ('So, Wesley', 'So'),
+    ]) {
+      expect(boardGameTitleLastName(name), short);
+      expect(feedSurname(name), short);
+    }
+    expect(watchShortName('Gukesh D'), 'Gukesh D');
+    expect(watchShortName('Magnus Carlsen'), 'M. Carlsen');
+  });
+
   tearDown(ConsultationPairRegistry.instance.clear);
 
   group('surname slots', () {

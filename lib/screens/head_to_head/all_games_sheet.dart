@@ -164,7 +164,9 @@ class _GamesSheet extends StatelessWidget {
                         itemCount: games.length,
                         itemBuilder: (context, index) {
                           final game = games[index];
-                          final day = versusPlayedOn(game) ?? game.bucketDate;
+                          final day = versusPlayedOn(game) == null
+                              ? game.bucketDate
+                              : game.readerDay;
                           final aWhite = pair.a.holds(game.whitePlayer);
                           final drawn = game.gameStatus == GameStatus.draw;
                           final aWon =

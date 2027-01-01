@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:chessever2/e2e/e2e_config.dart';
+import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/country_dropdown_provider.dart';
+import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/providers/guest_session_provider.dart';
 import 'package:chessever2/repository/api_utils/api_exceptions.dart';
@@ -183,8 +185,12 @@ class _SplashScreenProvider {
         StartupTrace.mark('route:onboarding');
         openStartupRoute(context, '/onboarding');
       case StartupDestination.home:
-        // Home's first boards paint with pieces: the preload main() started.
-        await ChessgroundPieceImageCache.awaitStartupPreload();
+        // Home's first boards paint with pieces (the preload main() started),
+        // and its games stand in the view and on the board the reader chose.
+        await Future.wait([
+          ChessgroundPieceImageCache.awaitStartupPreload(),
+          _awaitBoardSettings(),
+        ]);
         // The session was read before the waits above. Supabase refreshes a
         // stored one in the background and drops it when it was revoked, and
         // AuthStateListener leaves a sign-out during the splash to us.
@@ -207,6 +213,19 @@ class _SplashScreenProvider {
     }
 
     DeepLinkService.notifyAppReady();
+  }
+
+  /// The reader's board and engine settings. The copy this phone keeps is
+  /// there at once; without one the account gets a moment to answer.
+  Future<void> _awaitBoardSettings() async {
+    try {
+      await Future.wait([
+        ref.read(boardSettingsProviderNew.future),
+        ref.read(engineSettingsProviderNew.future),
+      ]).timeout(const Duration(seconds: 1));
+    } catch (_) {
+      // They follow once Home is open.
+    }
   }
 
   void _openAuth(BuildContext context) {

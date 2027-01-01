@@ -471,8 +471,10 @@ class GamesTourScreenProvider
     String gameId, {
     required String sourceTourId,
   }) async {
+    final tourId = aboutTourModel?.id;
+    if (tourId == null) return;
     await ref
-        .read(gamesPinprovider(aboutTourModel!.id).notifier)
+        .read(gamesPinprovider(tourId).notifier)
         .togglePin(gameId: gameId, sourceTourId: sourceTourId);
     bumpEventPinRefreshSignal(
       ref,

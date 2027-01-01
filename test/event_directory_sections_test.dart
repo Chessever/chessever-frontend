@@ -7,6 +7,7 @@ import 'package:chessever2/utils/favorite_event_ids.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:chessever2/utils/time_utils.dart';
 
 EventCardData _card({
   required String slug,
@@ -559,6 +560,17 @@ void main() {
         'far_star',
       ]);
     });
+  });
+
+  test('an event over New Year reads the same on both sides of it', () {
+    String dates(DateTime now) => TimeUtils.shortDateRange(
+      DateTime(2026, 12, 27),
+      DateTime(2027, 1, 5),
+      now: now,
+    );
+    expect(dates(DateTime(2026, 12, 31)), 'Dec 27 - Jan 5');
+    expect(dates(DateTime(2027, 1, 1)), 'Dec 27 - Jan 5');
+    expect(dates(DateTime(2028, 1, 1)), 'Dec 27 - Jan 5, 2027');
   });
 }
 

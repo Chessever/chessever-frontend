@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/share_card.dart'
     show shareOriginOf;
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
@@ -168,7 +169,7 @@ class ContestAd extends StatelessWidget {
         sharePositionOrigin: shareOriginOf(button),
       );
       if (result.status == ShareResultStatus.success && context.mounted) {
-        Navigator.of(context).pop();
+        popOwnRoute(context);
       }
     } catch (_) {
       // No share menu: they get the link anyway. The ad closes first, because
@@ -180,7 +181,7 @@ class ContestAd extends StatelessWidget {
       }
       if (!context.mounted) return;
       final messenger = ScaffoldMessenger.of(context);
-      Navigator.of(context).pop();
+      popOwnRoute(context);
       showAppSnackOn(messenger, 'Invite link copied');
     }
   }

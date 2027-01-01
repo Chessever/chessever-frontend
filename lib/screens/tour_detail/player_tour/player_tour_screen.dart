@@ -188,13 +188,15 @@ class _StandingsList extends ConsumerWidget {
             ref.watch(favoritePlayersProviderNew).valueOrNull ??
             const <FavoritePlayer>[],
         onOpen: (context, player) => openPlayerScoreCard(context, ref, player),
-        onMenu: (context, player, {required isFavorite}) => _showStandingMenu(
-          context,
-          ref,
-          player: player,
-          isFavorite: isFavorite,
-          onOpen: () => openPlayerScoreCard(context, ref, player),
-        ),
+        onMenu: (context, player, {required isFavorite, required lifted}) =>
+            _showStandingMenu(
+              context,
+              ref,
+              player: player,
+              isFavorite: isFavorite,
+              onOpen: () => openPlayerScoreCard(context, ref, player),
+              lifted: lifted,
+            ),
       );
     }
     return Padding(
@@ -387,6 +389,7 @@ void _showStandingMenu(
   required bool isFavorite,
   required VoidCallback onOpen,
   ConsultationPair? pair,
+  WidgetBuilder? lifted,
 }) {
   final playerDraft = spacePlayerDraft(
     playerName: player.name,
@@ -410,14 +413,16 @@ void _showStandingMenu(
   );
   showLibraryContextMenu(
     context: context,
-    previewBuilder: (_) => FigmaPlayerCard(
-      player: player,
-      rank: player.overallRank,
-      isFavorite: isFavorite,
-      showFavoriteButton: false,
-      consultationPair: pair,
-      onTap: () {},
-    ),
+    previewBuilder:
+        lifted ??
+        (_) => FigmaPlayerCard(
+          player: player,
+          rank: player.overallRank,
+          isFavorite: isFavorite,
+          showFavoriteButton: false,
+          consultationPair: pair,
+          onTap: () {},
+        ),
     onPreviewTap: onOpen,
     actions: [
       LibraryMenuAction(

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/repository/local_storage/local_storage_repository.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/local_storage/sesions_manager/session_manager.dart';
@@ -41,6 +43,18 @@ class _NoDatabase implements AppDatabase {
       throw StateError('No database in this test');
 }
 
+/// The settings this phone kept.
+class _KeptBoard extends BoardSettingsNotifierNew {
+  @override
+  Future<BoardSettingsNew> build() async =>
+      const BoardSettingsNew(gamesListViewModeIndex: 2);
+}
+
+class _KeptEngine extends EngineSettingsNotifierNew {
+  @override
+  Future<EngineSettings> build() async => const EngineSettings();
+}
+
 /// The splash reads the session, then waits for the piece images. A refresh
 /// token rejected during that wait signs the user out under the splash.
 void main() {
@@ -69,6 +83,7 @@ void main() {
     WidgetTester tester,
     _Session session, {
     required void Function() duringPreload,
+    WidgetBuilder home = _home,
   }) async {
     final preload = Completer<void>();
     ChessgroundPieceImageCache.startupPreload = preload.future;
@@ -78,6 +93,8 @@ void main() {
           sessionManagerProvider.overrideWithValue(session),
           onboardingRepositoryProvider.overrideWithValue(_Onboarding()),
           appDatabaseProvider.overrideWithValue(_NoDatabase()),
+          boardSettingsProviderNew.overrideWith(_KeptBoard.new),
+          engineSettingsProviderNew.overrideWith(_KeptEngine.new),
         ],
         child: MaterialApp(
           routes: {
@@ -89,7 +106,7 @@ void main() {
                 child: const Text('splash'),
               ),
             ),
-            '/home_screen': (_) => const Text('home'),
+            '/home_screen': home,
             '/auth_screen': (_) => const Text('auth'),
           },
         ),
@@ -122,4 +139,28 @@ void main() {
     expect(find.text('home'), findsOneWidget);
     expect(find.text('auth'), findsNothing);
   });
+
+  testWidgets('Home opens in the view the reader chose', (tester) async {
+    final views = <int?>[];
+    await start(
+      tester,
+      _Session(),
+      duringPreload: () {},
+      home: (_) => Consumer(
+        builder: (_, ref, _) {
+          views.add(
+            ref
+                .watch(boardSettingsProviderNew)
+                .valueOrNull
+                ?.gamesListViewModeIndex,
+          );
+          return const Text('home');
+        },
+      ),
+    );
+    expect(find.text('home'), findsOneWidget);
+    expect(views.first, 2);
+  });
 }
+
+Widget _home(BuildContext context) => const Text('home');

@@ -257,11 +257,7 @@ class _MiniaturePlayersFilterDialogState
                 );
               },
               style: mainButtonStyle(context),
-              child: const Text(
-                'Apply Filters',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+              child: const MainButtonLabel('Apply Filters'),
             ),
           ),
         ],

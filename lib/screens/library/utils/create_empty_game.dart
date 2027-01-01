@@ -1,4 +1,5 @@
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 
 /// Creates an empty game with starting position for analysis
 ///
@@ -33,7 +34,7 @@ GamesTourModel createEmptyGame() {
   // Create basic PGN with just headers and starting position
   final pgn = '''[Event "New Analysis"]
 [Site "ChessEver"]
-[Date "${DateTime.now().toIso8601String().split('T')[0]}"]
+[Date "${pgnDate(DateTime.now())}"]
 [White "White"]
 [Black "Black"]
 [Result "*"]

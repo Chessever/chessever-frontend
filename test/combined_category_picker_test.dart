@@ -1,3 +1,4 @@
+import 'package:chessever2/main.dart' show routeObserver;
 import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/group_event/model/about_tour_model.dart';
@@ -89,6 +90,7 @@ Future<ProviderContainer> _pumpPicker(
       container: container,
       child: MaterialApp(
         theme: AppTheme.darkTheme,
+        navigatorObservers: [routeObserver],
         home: Builder(
           builder: (context) {
             ResponsiveHelper.init(context);
@@ -191,6 +193,28 @@ void main() {
 
     expect(container.read(combinedCategorySelectedProvider), isFalse);
     expect(find.text('Group A'), findsWidgets);
+    await _drain(tester);
+  });
+
+  testWidgets('the open list goes on Back and under a page a link opens', (
+    tester,
+  ) async {
+    await _pumpPicker(tester, tours: [_groupA, _groupB]);
+    await _openPicker(tester);
+    expect(_combinedRow(2), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await _settlePicker(tester);
+    expect(_combinedRow(2), findsNothing);
+    expect(find.byType(CategoryDropdown), findsOneWidget);
+
+    await _openPicker(tester);
+    expect(_combinedRow(2), findsOneWidget);
+    Navigator.of(
+      tester.element(find.byType(CategoryDropdown)),
+    ).push(MaterialPageRoute<void>(builder: (_) => const Scaffold()));
+    await _settlePicker(tester);
+    expect(_combinedRow(2), findsNothing);
+    expect(tester.takeException(), isNull);
     await _drain(tester);
   });
 

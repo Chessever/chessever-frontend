@@ -3,6 +3,7 @@ import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
@@ -148,6 +149,7 @@ class _ReviewFlowDialogState extends State<ReviewFlowDialog> {
         duration: const Duration(milliseconds: 300),
         curve: Curves.easeOutCubic,
         child: AnimatedSwitcher(
+          layoutBuilder: switcherStack,
           duration: const Duration(milliseconds: 300),
           switchInCurve: Curves.easeOut,
           switchOutCurve: Curves.easeIn,

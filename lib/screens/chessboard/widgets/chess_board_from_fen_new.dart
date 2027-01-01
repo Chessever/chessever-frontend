@@ -30,6 +30,7 @@ import 'package:chessever2/utils/pgn_clock_utils.dart';
 import 'package:chessever2/utils/pgn_export_utils.dart' show movesOnlyPgn;
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/string_utils.dart';
+import 'package:chessever2/utils/tour_names.dart';
 import 'package:chessever2/widgets/board_like_heart.dart';
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
@@ -457,12 +458,11 @@ Future<void> showGameShareOverlay(
     boxShadow: const [],
   );
 
-  // Format tournament and round names. Archive rows keep a written event name
-  // in `tourSlug`, so only real slugs get title-cased.
-  final tournamentName =
-      game.tourSlug?.trim().isNotEmpty == true
-          ? StringUtils.titleFromSlugOrName(game.tourSlug!)
-          : null;
+  final tournamentName = TourNames.titleOf(
+    game.tourId,
+    sectionName: game.sectionName,
+    slug: game.tourSlug,
+  );
   final roundInfo =
       game.roundSlug != null
           ? StringUtils.formatRoundLabel(game.roundSlug)

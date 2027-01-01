@@ -268,7 +268,8 @@ bool watchPlayerMatches(Player player, WatchStanding standing) =>
 
 /// Short form of a player's name for tight rows: `Carlsen, Magnus` →
 /// `Carlsen, M.`, `Magnus Carlsen` → `M. Carlsen`. Names that cannot be
-/// shortened come back unchanged.
+/// shortened come back unchanged, and so does one that ends in an initial
+/// already (`Gukesh D`).
 String watchShortName(String name) {
   final trimmed = name.trim();
   final comma = trimmed.indexOf(',');
@@ -279,7 +280,9 @@ String watchShortName(String name) {
     return '$last, ${String.fromCharCode(first.runes.first)}.';
   }
   final parts = trimmed.split(RegExp(r'\s+'));
-  if (parts.length < 2) return trimmed;
+  if (parts.length < 2 || parts.last.replaceAll('.', '').length < 2) {
+    return trimmed;
+  }
   return '${String.fromCharCode(parts.first.runes.first)}. ${parts.skip(1).join(' ')}';
 }
 

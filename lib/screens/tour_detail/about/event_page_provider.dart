@@ -608,6 +608,10 @@ enum EventPlay {
 
   /// The server's own word that nothing has begun.
   notBegun,
+
+  /// It has begun, and only the opening round is in yet: one round cannot
+  /// tell whether ChessEver has the whole event.
+  openingRound,
   begun,
 }
 
@@ -634,6 +638,7 @@ final eventPlayProvider = Provider.autoDispose.family<EventPlay, String>((
       (state) => (
         loading: !state.hasValue && !state.hasError,
         begun: state.valueOrNull?.any(_rawGameHasBegun) ?? false,
+        listed: loader.isCatalogComplete,
         whole: state.hasValue && loader.hasReadWholeEvent,
       ),
     ),
@@ -646,7 +651,9 @@ final eventPlayProvider = Provider.autoDispose.family<EventPlay, String>((
             model.tour.players.any((player) => (player.score ?? 0) > 0),
       ) ??
       false;
-  if (games.begun || scored) return EventPlay.begun;
+  if (games.begun || scored) {
+    return games.listed ? EventPlay.begun : EventPlay.openingRound;
+  }
   return games.whole ? EventPlay.notBegun : EventPlay.unsure;
 });
 
@@ -668,6 +675,7 @@ class StandingsTabSaysPlayers extends AutoDisposeFamilyNotifier<bool, String> {
     final play = ref.watch(eventPlayProvider(tourId));
     if (_settled == null) {
       if (play == EventPlay.loading) return onlyPlayers;
+      if (play == EventPlay.openingRound) return false;
       _settled = onlyPlayers;
     }
     if (play == EventPlay.notBegun) _awaitsStart = true;

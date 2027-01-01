@@ -374,9 +374,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       unawaited(_showUpgrade());
       return;
     }
-    var selected = _selected;
     final content = _controller.text.trim();
-    if (selected == null || content.isEmpty || _loading || _sending) return;
+    if (content.isEmpty || _loading || _sending) return;
+    // The chats could not be loaded: they come first, or this would start a
+    // new one beside the one that was open. It says so when they still cannot.
+    if (_selected == null) await _load();
+    if (!mounted || _sending) return;
+    var selected = _selected;
+    if (selected == null) return;
     final generation = ++_loadGeneration;
     Telemetry.log(TelemetryEvents.botvinnikMessageSent, {
       'conversation_turn':

@@ -211,6 +211,15 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
     });
     // Back in the app is when a change made offline can usually be sent.
     ref.listen(appResumedSignalProvider, (_, _) => _sendUnsaved());
+    // What this phone kept stands until the account answers: without it the
+    // app opened with the default view and board, and jumped to the reader's.
+    var disposed = false;
+    ref.onDispose(() => disposed = true);
+    final kept = await _keptSettings(userId);
+    if (kept != null && !disposed && !state.hasValue) {
+      unawaited(_preloadPieceImages(kept));
+      state = AsyncValue.data(kept);
+    }
     return await _loadSettings();
   }
 
@@ -586,15 +595,21 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
   }
 
   Future<BoardSettingsNew> _getCachedSettings(String? userId) async {
+    if (userId == null) return const BoardSettingsNew();
+    final settings = await _keptSettings(userId) ?? const BoardSettingsNew();
+    await _preloadPieceImages(settings);
+    return settings;
+  }
+
+  /// [userId]'s settings as this phone last had them, or null.
+  Future<BoardSettingsNew?> _keptSettings(String? userId) async {
+    if (userId == null) return null;
     try {
-      if (userId == null) return const BoardSettingsNew();
       final db = ref.read(boardSettingsCacheProvider);
       final json = await db.getString('$_cacheKey:$userId');
       if (json == null) {
-        debugPrint('[BoardSettings] No cached settings, using defaults');
-        const settings = BoardSettingsNew();
-        await _preloadPieceImages(settings);
-        return settings;
+        debugPrint('[BoardSettings] No cached settings');
+        return null;
       }
 
       final map = jsonDecode(json) as Map<String, dynamic>;
@@ -610,7 +625,8 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
         );
       }
 
-      final settings = BoardSettingsNew(
+      debugPrint('[BoardSettings] Loaded settings from cache');
+      return BoardSettingsNew(
         boardColorIndex: boardColorIndex,
         boardThemeIndex: boardThemeIndex,
         showEvaluationBar: map['showEvaluationBar'] as bool? ?? true,
@@ -623,14 +639,9 @@ class BoardSettingsNotifierNew extends AsyncNotifier<BoardSettingsNew> {
         rawPgnMode: map['rawPgnMode'] as bool? ?? false,
         pipModeIndex: map['pipModeIndex'] as int? ?? 1,
       );
-      await _preloadPieceImages(settings);
-      debugPrint('[BoardSettings] Loaded settings from cache');
-      return settings;
     } catch (e) {
       debugPrint('[BoardSettings] Error getting cached settings: $e');
-      const settings = BoardSettingsNew();
-      await _preloadPieceImages(settings);
-      return settings;
+      return null;
     }
   }
 

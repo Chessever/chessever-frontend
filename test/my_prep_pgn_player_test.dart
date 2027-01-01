@@ -67,6 +67,20 @@ void main() {
     },
   );
 
+  test('a tournament asks with everybody who played in it', () {
+    final players = [for (var i = 1; i <= 8; i++) 'Player Number$i'];
+    final pgn = [
+      for (final white in players)
+        for (final black in players)
+          if (white.compareTo(black) < 0) game(white, black),
+      game('Late Entry', players.first),
+    ].join('\n');
+    expect(
+      readPrepPgnPlayer([pgn]).candidates.map((c) => c.name),
+      unorderedEquals([...players, 'Late Entry']),
+    );
+  });
+
   test(
     'placeholders, unplayed games and comments are not players or games',
     () {

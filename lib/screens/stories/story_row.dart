@@ -62,8 +62,13 @@ abstract final class StoryRowMetrics {
 
   /// The name's line, room for it at its largest text scale
   /// ([kDenseTextScale]), so a larger text setting never spills it into the
-  /// tiles below.
-  static double get labelHeight => 18.sp;
+  /// tiles below. Whole pixels, as text is laid out: a line a fraction taller
+  /// than its room fades out at the bottom.
+  static double get labelHeight =>
+      (_labelSize.f * _labelLine * kDenseTextScale).ceilToDouble();
+
+  static const double _labelSize = 12;
+  static const double _labelLine = 1.25;
 
   /// The row's height, the name included.
   static double get height => item + labelGap + labelHeight;
@@ -99,7 +104,10 @@ abstract final class StoryRowMetrics {
 
   /// The name's type: one size, whatever its length.
   static TextStyle labelType() =>
-      AppTypography.textXsMedium.copyWith(fontSize: 12.f, height: 1.25);
+      AppTypography.textXsMedium.copyWith(
+        fontSize: _labelSize.f,
+        height: _labelLine,
+      );
 
   /// Decode once at the row's physical diameter. The viewer reuses this
   /// image while the circle moves into its smaller header position.
@@ -810,6 +818,7 @@ class _TodayStoryRowState extends ConsumerState<TodayStoryRow>
       actionLabel: 'Undo',
       onAction: () => notifier.setMode(StoryRowMode.on),
     );
+    if (snack == null) return;
     _hiddenSnack = (snack: snack, messenger: messenger);
     unawaited(
       snack.closed.then((_) {

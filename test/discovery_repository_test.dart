@@ -1383,6 +1383,38 @@ void main() {
       },
     );
 
+    test('a game over after a move or two is no miniature', () async {
+      Map<String, dynamic> lasting(String id, String moves) {
+        final pgn = '$moves \$247 {[%eval 9.0]} 1/2-1/2';
+        return {
+          ...classified(id, [
+            'miniature',
+          ], pgnHash: md5.convert(utf8.encode(pgn)).toString()),
+          'pgn': pgn,
+        };
+      }
+
+      rows = [
+        lasting('one', '1. e4'),
+        lasting('two', '1. e4 (1. d4 d5 2. c4 e6 3. Nc3) e5 2. Nf3 Nc6'),
+        lasting('three', '1. e4 e5 2. Qh5 Ke7 3. Qxe5#'),
+      ];
+      Future<List<String>> ids(ReportsQuery query) async => [
+        for (final game in (await repository.fetchReportGamesPage(
+          query: query,
+        )).items)
+          game.gameId,
+      ];
+      const miniatures = ReportsQuery(types: {ReportGameType.miniature});
+      expect(await ids(miniatures), ['three']);
+      // They are still analyzed games.
+      expect(await ids(const ReportsQuery()), hasLength(3));
+      final table = await repository.fetchAnalyzedGamesPage(
+        gameType: ReportGameType.miniature,
+      );
+      expect(table.items.map((game) => game.gameId), ['three']);
+    });
+
     test(
       'a missing search RPC falls back to the legacy read only when allowed',
       () async {

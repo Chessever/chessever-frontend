@@ -1,6 +1,9 @@
 import 'package:chessever2/services/in_app_messaging/surface.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
+import 'package:chessever2/utils/own_route.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/main_button.dart';
+import 'package:chessever2/widgets/page_float.dart';
 import 'package:chessever2/widgets/window_metrics_dismissal.dart';
 import 'package:chessever2/widgets/glass_dropdown.dart';
 import 'package:chessever2/widgets/paywall/premium_game_access.dart';
@@ -48,7 +51,6 @@ import 'package:chessever2/utils/event_time_control.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_screen_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/games_tour_content_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/widgets/game_card_wrapper/game_card_wrapper_provider.dart';
@@ -223,8 +225,15 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
     Telemetry.screenTab(context, 'smart_event_$tab', method: method);
   }
 
+  void _pageChanged(int i) {
+    if (_index == i) return;
+    _logTab(i, 'swipe');
+    _chrome.show();
+    setState(() => _index = i);
+  }
+
   void _select(int i) {
-    if (_index == i) {
+    if (_index == i && !_page.headsElsewhere(i)) {
       _scrollToTopBus.request();
       return;
     }
@@ -318,7 +327,6 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
     if (_saving || _confirmingLeave) return;
     _confirmingLeave = true;
     try {
-      final navigator = Navigator.of(context);
       final confirmed = await showSmoothConfirmDialog(
         context: context,
         title: 'Apply changes?',
@@ -333,7 +341,7 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
       if (!confirmed && _editor?.recoveryRequired == true) return;
       if (confirmed && !await _applyConfigChanges()) return;
       if (!mounted) return;
-      navigator.pop();
+      popOwnRoute(context);
     } finally {
       _confirmingLeave = false;
     }
@@ -541,21 +549,21 @@ class _SmartEventScreenState extends ConsumerState<SmartEventScreen>
                               controller: _chrome,
                               child: ScrollToTopScope(
                                 bus: _scrollToTopBus,
-                                child: PageView(
+                                child: PagesAtRest(
                                   controller: _page,
-                                  // Searching holds the tab: the search belongs
-                                  // to it.
-                                  physics: _search.pagePhysics(),
-                                  onPageChanged: (i) {
-                                    if (_index != i) _logTab(i, 'swipe');
-                                    if (_index != i) _chrome.show();
-                                    setState(() => _index = i);
-                                  },
-                                  children: const [
-                                    _AboutTab(),
-                                    _GamesTab(),
-                                    _EventsTab(),
-                                  ],
+                                  onRest: _pageChanged,
+                                  child: PageView(
+                                    controller: _page,
+                                    // Searching holds the tab: the search belongs
+                                    // to it.
+                                    physics: _search.pagePhysics(),
+                                    onPageChanged: _pageChanged,
+                                    children: const [
+                                      _AboutTab(),
+                                      _GamesTab(),
+                                      _EventsTab(),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -1501,6 +1509,7 @@ class _AppBarTitle extends StatelessWidget {
 
     if (scope.tabIndex == 0) {
       return AnimatedSwitcher(
+        layoutBuilder: switcherStack,
         duration: const Duration(milliseconds: 220),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
@@ -1515,6 +1524,7 @@ class _AppBarTitle extends StatelessWidget {
     }
 
     return AnimatedSwitcher(
+      layoutBuilder: switcherStack,
       duration: const Duration(milliseconds: 220),
       switchInCurve: Curves.easeOutCubic,
       switchOutCurve: Curves.easeInCubic,
@@ -1594,6 +1604,7 @@ class _TitleSelectorState extends State<_TitleSelector>
   }
 
   _TierPanel? _panel;
+  PageFloat? _float;
 
   /// Panels folding shut after a close: each takes itself away when its
   /// fold is done, or with the chip if the chip leaves first.
@@ -1611,8 +1622,14 @@ class _TitleSelectorState extends State<_TitleSelector>
     for (final tier in kSmartEventTiers) tier.name,
   ];
 
+  void _endFloat() {
+    _float?.end();
+    _float = null;
+  }
+
   /// Takes every panel away now, folding or not.
   void _removeOverlay() {
+    _endFloat();
     _panel?.dispose();
     _panel = null;
     for (final panel in _folding) {
@@ -1664,6 +1681,11 @@ class _TitleSelectorState extends State<_TitleSelector>
     );
     panel = _panel = _TierPanel(entry, closing);
     overlayState.insert(entry);
+    _float = PageFloat(
+      context,
+      onBack: _close,
+      onLeft: () => _close(instant: true),
+    );
     _shimmerController.stop();
     setState(() => _isOpen = true);
   }
@@ -1673,6 +1695,7 @@ class _TitleSelectorState extends State<_TitleSelector>
   /// folding panel already takes taps. [instant] takes it away now.
   void _close({bool instant = false}) {
     if (!_isOpen) return;
+    _endFloat();
     final panel = _panel;
     _panel = null;
     if (panel != null) {
@@ -2937,6 +2960,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
             gameIndex: gameIndex < 0 ? 0 : gameIndex,
             isChessBoardVisible: viewMode == GamesListViewMode.chessBoard,
             viewSource: _viewSource,
+            pinInOwnEvent: true,
             onReturnFromChessboard: (_) {},
             liveBatchKey: liveBatchKeyByGameId[game.gameId],
             allowStockfishFallback: allowStockfishFallback,
@@ -3165,6 +3189,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       enabled:
           _routeIsCurrent && _appIsResumed && tabScope.tabIndex == 1 && seen,
       child: AnimatedSwitcher(
+        layoutBuilder: switcherStack,
         duration: const Duration(milliseconds: 250),
         switchInCurve: Curves.easeOut,
         switchOutCurve: Curves.easeIn,
@@ -3272,16 +3297,13 @@ class _GamesTabState extends ConsumerState<_GamesTab>
       game: game,
       orderedGames: games,
       gameIndex: safeIndex,
-      pinnedIds: gamesData.pinnedGamedIs,
       liveBatchKey: liveBatchKey,
       allowStockfishFallback: allowStockfishFallback,
       streamEnabled: streamEnabled,
       // Carried for the player-name tap, which opens the score card straight
       // from the card without going through [navigateToChessBoard].
       viewSource: _viewSource,
-      onPinToggle: (g) async => await ref
-          .read(gamesTourScreenProvider.notifier)
-          .togglePinGame(g.gameId, sourceTourId: g.tourId),
+      pinInOwnEvent: true,
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -3374,7 +3396,7 @@ class _GamesTabState extends ConsumerState<_GamesTab>
   }
 
   DateTime _gameDay(GamesTourModel game) {
-    final raw = game.gameDay ?? game.bucketDate ?? DateTime.now();
+    final raw = game.readerDay ?? DateTime.now();
     return DateTime(raw.year, raw.month, raw.day);
   }
 
@@ -3905,14 +3927,11 @@ class _EventsTabState extends ConsumerState<_EventsTab>
       game: game,
       orderedGames: games,
       gameIndex: safeIndex,
-      pinnedIds: gamesData.pinnedGamedIs,
       liveBatchKey: liveBatchKey,
       allowStockfishFallback: true,
       streamEnabled: streamEnabled,
       viewSource: ChessboardView.smartEvent,
-      onPinToggle: (updated) async => await ref
-          .read(gamesTourScreenProvider.notifier)
-          .togglePinGame(updated.gameId, sourceTourId: updated.tourId),
+      pinInOwnEvent: true,
       onChangedWithLiveGames: (updatedGames) async {
         final allowed = await _guardGameOpen(context, updatedGames[safeIndex]);
         if (!allowed || !mounted) return;
@@ -4120,6 +4139,7 @@ class _EventsTabState extends ConsumerState<_EventsTab>
                       isChessBoardVisible:
                           viewMode == GamesListViewMode.chessBoard,
                       viewSource: ChessboardView.smartEvent,
+                      pinInOwnEvent: true,
                       onReturnFromChessboard: (_) {},
                       liveBatchKey: liveBatchKeyByGameId[game.gameId],
                       allowStockfishFallback: true,
@@ -4149,6 +4169,7 @@ class _EventsTabState extends ConsumerState<_EventsTab>
     return TickerMode(
       enabled: streamEnabled,
       child: AnimatedSwitcher(
+        layoutBuilder: switcherStack,
         duration: const Duration(milliseconds: 250),
         switchInCurve: Curves.easeOut,
         switchOutCurve: Curves.easeIn,

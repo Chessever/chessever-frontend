@@ -1,4 +1,5 @@
 import 'package:chessever2/repository/library/library_game_event.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -50,8 +51,8 @@ GamesTourModel chessGameToImportedGamesTourModel(ChessGame game) {
 
   final status = GameStatus.fromString(_knownHeader(md['Result']) ?? '*');
   final parsedDate =
-      _parsePgnDate(_knownHeader(md['Date'])) ??
-      _parsePgnDate(_knownHeader(md['UTCDate']));
+      parsePgnDate(_knownHeader(md['Date'])) ??
+      parsePgnDate(_knownHeader(md['UTCDate']));
   final last = game.mainline.lastOrNull;
   int? whiteClock = parsePgnClockToSeconds(_knownHeader(md['WhiteClock']));
   int? blackClock = parsePgnClockToSeconds(_knownHeader(md['BlackClock']));
@@ -153,30 +154,6 @@ int? _parseFideId(dynamic raw) {
   if (s.isEmpty || s == '?' || s == '0') return null;
   final parsed = int.tryParse(s);
   return (parsed != null && parsed > 0) ? parsed : null;
-}
-
-DateTime? _parsePgnDate(String? date) {
-  if (date == null || date.isEmpty) return null;
-  try {
-    if (date.contains('.')) {
-      final parts = date.split('.');
-      if (parts.length == 3) {
-        final y = int.tryParse(parts[0]);
-        final m = int.tryParse(parts[1]);
-        final d = int.tryParse(parts[2]);
-        if (y != null && m != null && d != null) {
-          final parsed = DateTime(y, m, d);
-          if (y > 0 && parsed.year == y && parsed.month == m && parsed.day == d) {
-            return parsed;
-          }
-          return null;
-        }
-      }
-    }
-    return DateTime.tryParse(date);
-  } catch (_) {
-    return null;
-  }
 }
 
 /// Centralizes "take a PGN blob and route the user somewhere sensible".

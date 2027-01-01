@@ -274,86 +274,92 @@ class _NewsReaderPagerState extends ConsumerState<NewsReaderPager> {
   @override
   Widget build(BuildContext context) {
     ref.listen(feedAdsVisibleProvider, (_, _) => _replacePages());
-    return PageView.builder(
-      scrollDirection: _footerAdvance ? Axis.vertical : Axis.horizontal,
-      controller: _pages,
-      // Match Feed: prepare the next article or ad before the swipe lands.
-      allowImplicitScrolling: true,
-      itemCount: _entries.length,
-      onPageChanged: _pageChanged,
-      findChildIndexCallback: (key) {
-        final index = _entries.indexWhere(
-          (entry) => ValueKey(entry.key) == key,
-        );
-        return index < 0 ? null : index;
-      },
-      itemBuilder: (context, index) {
-        final entry = _entries[index];
-        if (entry is FeedAdEntry) {
-          return GestureDetector(
-            key: ValueKey(entry.key),
-            behavior: HitTestBehavior.opaque,
-            onVerticalDragStart: (_) => _adDragDistance = 0,
-            onVerticalDragUpdate: (details) =>
-                _adDragDistance += details.primaryDelta ?? 0,
-            onVerticalDragEnd: (details) => _swipeAd(entry, details),
-            onVerticalDragCancel: () => _adDragDistance = 0,
-            child: Scaffold(
-              backgroundColor: context.colors.background,
-              appBar: AppBar(
-                title: Text('News', style: AppTypography.textMdMedium),
-                centerTitle: true,
-                toolbarHeight: 52,
+    // A turn is not for stopping: a touch during it held the page, and with the
+    // pager back on its side before the finger left, the touch never ended and
+    // two articles stood half in view.
+    return AbsorbPointer(
+      absorbing: _footerAdvance,
+      child: PageView.builder(
+        scrollDirection: _footerAdvance ? Axis.vertical : Axis.horizontal,
+        controller: _pages,
+        // Match Feed: prepare the next article or ad before the swipe lands.
+        allowImplicitScrolling: true,
+        itemCount: _entries.length,
+        onPageChanged: _pageChanged,
+        findChildIndexCallback: (key) {
+          final index = _entries.indexWhere(
+            (entry) => ValueKey(entry.key) == key,
+          );
+          return index < 0 ? null : index;
+        },
+        itemBuilder: (context, index) {
+          final entry = _entries[index];
+          if (entry is FeedAdEntry) {
+            return GestureDetector(
+              key: ValueKey(entry.key),
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragStart: (_) => _adDragDistance = 0,
+              onVerticalDragUpdate: (details) =>
+                  _adDragDistance += details.primaryDelta ?? 0,
+              onVerticalDragEnd: (details) => _swipeAd(entry, details),
+              onVerticalDragCancel: () => _adDragDistance = 0,
+              child: Scaffold(
                 backgroundColor: context.colors.background,
-                foregroundColor: context.colors.iconPrimary,
-                surfaceTintColor: Colors.transparent,
-                elevation: 0,
-                scrolledUnderElevation: 0,
-                // The reader's own way back, at the same place.
-                leadingWidth:
-                    SearchHeaderMetrics.leadingInset +
-                    SearchHeaderMetrics.backTarget,
-                leading: Padding(
-                  padding: EdgeInsetsDirectional.only(
-                    start: SearchHeaderMetrics.leadingInset,
+                appBar: AppBar(
+                  title: Text('News', style: AppTypography.textMdMedium),
+                  centerTitle: true,
+                  toolbarHeight: 52,
+                  backgroundColor: context.colors.background,
+                  foregroundColor: context.colors.iconPrimary,
+                  surfaceTintColor: Colors.transparent,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  // The reader's own way back, at the same place.
+                  leadingWidth:
+                      SearchHeaderMetrics.leadingInset +
+                      SearchHeaderMetrics.backTarget,
+                  leading: Padding(
+                    padding: EdgeInsetsDirectional.only(
+                      start: SearchHeaderMetrics.leadingInset,
+                    ),
+                    child: const Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: PageBackButton(),
+                    ),
                   ),
-                  child: const Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: PageBackButton(),
+                ),
+                body: SafeArea(
+                  top: false,
+                  child: FeedAdPage(
+                    entry: entry,
+                    onUnavailable: () => _withdraw(entry),
+                    returnTo: 'news/reader',
                   ),
                 ),
               ),
-              body: SafeArea(
-                top: false,
-                child: FeedAdPage(
-                  entry: entry,
-                  onUnavailable: () => _withdraw(entry),
-                  returnTo: 'news/reader',
-                ),
-              ),
+            );
+          }
+          final article = (entry as FeedNewsEntry).news;
+          final canAdvance = index < _entries.length - 1 || _more;
+          return HeroMode(
+            key: ValueKey(entry.key),
+            enabled: index == _index,
+            child: NewsReaderScreen(
+              key: ValueKey(article.key),
+              news: article,
+              heroTag: (widget.heroScope, article.key),
+              onNext: canAdvance ? () => _turn(entry.key) : null,
+              onPrevious: index > 0
+                  ? () => _turn(entry.key, previous: true)
+                  : null,
+              previousIsAd: index > 0 && _entries[index - 1] is FeedAdEntry,
+              nextIsAd:
+                  index + 1 < _entries.length &&
+                  _entries[index + 1] is FeedAdEntry,
             ),
           );
-        }
-        final article = (entry as FeedNewsEntry).news;
-        final canAdvance = index < _entries.length - 1 || _more;
-        return HeroMode(
-          key: ValueKey(entry.key),
-          enabled: index == _index,
-          child: NewsReaderScreen(
-            key: ValueKey(article.key),
-            news: article,
-            heroTag: (widget.heroScope, article.key),
-            onNext: canAdvance ? () => _turn(entry.key) : null,
-            onPrevious: index > 0
-                ? () => _turn(entry.key, previous: true)
-                : null,
-            previousIsAd: index > 0 && _entries[index - 1] is FeedAdEntry,
-            nextIsAd:
-                index + 1 < _entries.length &&
-                _entries[index + 1] is FeedAdEntry,
-          ),
-        );
-      },
+        },
+      ),
     );
   }
 }

@@ -1,3 +1,5 @@
+import 'package:chessever2/utils/pgn_date.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/main_button.dart';
 import 'dart:async';
 
@@ -99,13 +101,51 @@ const List<Color> _folderColorPresets = [
 ];
 
 /// Outer shell widget that sets up the smooth_sheets structure
-class _SaveAnalysisSheet extends ConsumerWidget {
+class _SaveAnalysisSheet extends ConsumerStatefulWidget {
   final SaveAnalysisSheetConfig config;
 
   const _SaveAnalysisSheet({required this.config});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_SaveAnalysisSheet> createState() => _SaveAnalysisSheetState();
+}
+
+class _SaveAnalysisSheetState extends ConsumerState<_SaveAnalysisSheet> {
+  static const _tallest = 0.92;
+
+  final _sheet = SheetController();
+  bool _typing = false;
+
+  /// The sheet takes all its height for the keyboard, which leaves too little
+  /// of it on a small phone.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final typing = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (typing && !_typing) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_sheet.hasClient) return;
+        unawaited(
+          _sheet.animateTo(
+            const SheetOffset.proportionalToViewport(_tallest),
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic,
+          ),
+        );
+      });
+    }
+    _typing = typing;
+  }
+
+  @override
+  void dispose() {
+    _sheet.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final config = widget.config;
     final navigator = Navigator(
       onGenerateInitialRoutes:
           (_, __) => [
@@ -117,7 +157,7 @@ class _SaveAnalysisSheet extends ConsumerWidget {
                 snaps: const [
                   SheetOffset.proportionalToViewport(0.55),
                   SheetOffset.proportionalToViewport(0.75),
-                  SheetOffset.proportionalToViewport(0.92),
+                  SheetOffset.proportionalToViewport(_tallest),
                 ],
                 minFlingSpeed: 600.0,
               ),
@@ -131,6 +171,7 @@ class _SaveAnalysisSheet extends ConsumerWidget {
         isContentScrollAware: true,
       ),
       child: PagedSheet(
+        controller: _sheet,
         // Solid glass: its bar floats over a list that scrolls under it, so
         // the bar has to be opaque, and on solid glass it is the very same
         // surface (no band across the sheet).
@@ -141,10 +182,31 @@ class _SaveAnalysisSheet extends ConsumerWidget {
           solid: true,
         ),
         shrinkChildToAvoidDynamicOverlap: true,
-        navigator: navigator,
+        // The page is as tall as the room over the keyboard and starts as low
+        // as the sheet does: that much of it lies behind the keyboard.
+        navigator: _BehindKeyboard(
+          height: _typing
+              ? MediaQuery.sizeOf(context).height * (1 - _tallest)
+              : 0,
+          child: navigator,
+        ),
       ),
     );
   }
+}
+
+/// How much of the sheet's page the keyboard covers.
+class _BehindKeyboard extends InheritedWidget {
+  const _BehindKeyboard({required this.height, required super.child});
+
+  final double height;
+
+  static double of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_BehindKeyboard>()?.height ??
+      0;
+
+  @override
+  bool updateShouldNotify(_BehindKeyboard old) => old.height != height;
 }
 
 /// Inner page widget with actual content
@@ -473,8 +535,9 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
     _blackEloController = TextEditingController(
       text: metadata['BlackElo']?.toString() ?? '',
     );
+    final round = metadata['Round']?.toString() ?? '';
     _roundController = TextEditingController(
-      text: metadata['Round']?.toString() ?? '',
+      text: isInternalGameLabel(round) ? '' : round,
     );
     _subroundController = TextEditingController(
       text: metadata['Subround']?.toString() ?? '',
@@ -482,19 +545,10 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
 
     _selectedResult = metadata['Result']?.toString() ?? '*';
 
-    // Parse date YYYY.MM.DD
-    final dateStr = metadata['Date']?.toString() ?? '';
-    final dateParts = dateStr.split('.');
-    _yearController = TextEditingController(
-      text:
-          (dateParts.isNotEmpty && dateParts[0] != '????') ? dateParts[0] : '',
-    );
-    _monthController = TextEditingController(
-      text: (dateParts.length > 1 && dateParts[1] != '??') ? dateParts[1] : '',
-    );
-    _dayController = TextEditingController(
-      text: (dateParts.length > 2 && dateParts[2] != '??') ? dateParts[2] : '',
-    );
+    final date = pgnDateParts(metadata['Date']?.toString());
+    _yearController = TextEditingController(text: date.year);
+    _monthController = TextEditingController(text: date.month);
+    _dayController = TextEditingController(text: date.day);
   }
 
   void _resetControllers() {
@@ -766,6 +820,16 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
           canonicalEvent?.sourceTournamentId ??
           normalizeSourceTournamentId(state.game.tourId);
 
+      // What the reader filled in. A field left empty is no answer: a game
+      // still going on gets its result later.
+      final before = analysisGame.metadata;
+      const empty = {'', '?', '*', '????.??.??'};
+      final details = {
+        for (final MapEntry(:key, :value) in updatedMetadata.entries)
+          if (value != before[key] &&
+              !(before[key] == null && empty.contains(value)))
+            key: value,
+      };
       analysisGame = analysisGame.copyWith(metadata: updatedMetadata);
 
       // Copy level `moves`: the saved copy is the moves-only PGN, with no
@@ -921,6 +985,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                 // A moves-only copy stays moves-only: auto-save and Update
                 // never write the board's analysis over it.
                 movesOnly: movesOnly,
+                details: details,
               );
         }
       }
@@ -1266,6 +1331,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
         ),
         body: SingleChildScrollView(
           physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.only(bottom: _BehindKeyboard.of(context)),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1304,6 +1370,11 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       ),
     );
   }
+
+  /// Keeps the field being typed in clear of what the keyboard covers.
+  EdgeInsets get _fieldScrollPadding =>
+      const EdgeInsets.all(20) +
+      EdgeInsets.only(bottom: _BehindKeyboard.of(context));
 
   Widget _buildDragHandle() {
     return Center(
@@ -1669,6 +1740,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
       child: TextField(
         controller: controller,
         enabled: !_isSaving,
+        scrollPadding: _fieldScrollPadding,
         inputFormatters: shortTextOnly,
         style: AppTypography.textSmRegular.copyWith(
           color: context.colors.textPrimary,
@@ -1716,6 +1788,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                   : TextField(
                     controller: controller,
                     enabled: !_isSaving,
+                    scrollPadding: _fieldScrollPadding,
                     keyboardType:
                         isNumeric ? TextInputType.number : TextInputType.text,
                     inputFormatters:
@@ -2150,6 +2223,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
 
           // Content based on mode
           AnimatedSwitcher(
+            layoutBuilder: switcherStack,
             duration: const Duration(milliseconds: 300),
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,
@@ -2196,6 +2270,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
             controller: _newFolderNameController,
             focusNode: _newFolderNameFocusNode,
             enabled: !_isSaving,
+            scrollPadding: _fieldScrollPadding,
             maxLength: 50,
             style: AppTypography.textMdRegular.copyWith(
               color: context.colors.textPrimary,
@@ -2674,7 +2749,7 @@ class _SaveAnalysisPageState extends ConsumerState<_SaveAnalysisPage>
                   ? null
                   : () {
                       HapticFeedback.lightImpact();
-                      Navigator.of(widget.config.hostContext).pop();
+                      popOwnRoute(context);
                     },
               style: TextButton.styleFrom(
                 foregroundColor: context.colors.textSecondary,

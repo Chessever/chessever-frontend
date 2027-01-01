@@ -35,6 +35,55 @@ void main() {
     });
   });
 
+  test('a game stands under the day the reader saw it', () {
+    // The server files both under the UTC day of their last move.
+    final games = [
+      _game(
+        'evening in Chicago',
+        status: GameStatus.ongoing,
+        gameDay: DateTime(2027),
+        lastMoveTime: DateTime.utc(2027, 1, 1, 2, 10),
+      ),
+      _game(
+        'night in Istanbul',
+        status: GameStatus.draw,
+        gameDay: DateTime(2026, 12, 31),
+        lastMoveTime: DateTime.utc(2026, 12, 31, 22, 30),
+      ),
+      // No move has a time: a date is the same date everywhere.
+      _game(
+        'date only',
+        status: GameStatus.draw,
+        gameDay: DateTime(2026, 12, 30),
+        lastMoveTime: DateTime(2026, 12, 30),
+      ),
+      // A day corrected by hand.
+      _game(
+        'by hand',
+        status: GameStatus.draw,
+        gameDay: DateTime(2026, 12, 20),
+        lastMoveTime: DateTime.utc(2026, 12, 31, 12),
+      ),
+    ];
+    Map<String, List<String>> at(int hours) => {
+      for (final MapEntry(:key, :value) in groupFavoriteGamesByDay(
+        games,
+        local: (time) => time.toUtc().add(Duration(hours: hours)),
+      ).entries)
+        key: _ids(value),
+    };
+    expect(at(-6), {
+      '2026-12-31': ['evening in Chicago', 'night in Istanbul'],
+      '2026-12-30': ['date only'],
+      '2026-12-20': ['by hand'],
+    });
+    expect(at(3), {
+      '2027-01-01': ['evening in Chicago', 'night in Istanbul'],
+      '2026-12-30': ['date only'],
+      '2026-12-20': ['by hand'],
+    });
+  });
+
   group('groupFavoriteGamesByDay with the server\'s live set', () {
     final now = DateTime.utc(2026, 11, 17, 15);
     final today = DateTime.utc(2026, 11, 17);

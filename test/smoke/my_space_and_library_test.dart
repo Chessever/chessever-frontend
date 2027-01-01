@@ -716,6 +716,36 @@ void main() {
   // -------------------------------------------------------------------------
   // Library: Save Analysis (save-to-library guard) and Add to Library sheet.
   // -------------------------------------------------------------------------
+  for (final phone in const [Size(375, 667), Size(360, 740), Size(440, 956)]) {
+    testWidgets('the name of a new database stands over the keyboard on a '
+        '${phone.width.round()} wide phone', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = phone;
+      addTearDown(tester.view.reset);
+      await _openSaveSheet(tester, 1);
+      await tester.tap(find.text('New Database'));
+      await tester.pump(const Duration(milliseconds: 50));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 290);
+      await tester.pumpAndSettle();
+
+      final name = find.ancestor(
+        of: find.text('Folder name'),
+        matching: find.byType(TextField),
+      );
+      final save = find.byType(FilledButton);
+      expect(tester.getRect(save).bottom, lessThan(phone.height - 290));
+      expect(
+        tester.getRect(name).bottom,
+        lessThanOrEqualTo(tester.getRect(save).top),
+      );
+      expect(name.hitTestable(), findsOneWidget);
+      await tester.enterText(name, 'My games');
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final window in duoWindowCases) {
     for (final scale in _scales) {
       testWidgets('Save Analysis guards Save until a database is picked in '

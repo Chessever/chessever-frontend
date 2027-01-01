@@ -1,10 +1,19 @@
+import 'dart:async';
+import 'dart:io' show SocketException;
+
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_event.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_broadcast.dart';
+import 'package:chessever2/repository/supabase/group_broadcast/group_tour_repository.dart';
+import 'package:chessever2/screens/group_event/directory/event_directory_models.dart';
+import 'package:chessever2/screens/group_event/directory/event_directory_open.dart';
 import 'package:chessever2/screens/group_event/model/tour_event_card_model.dart';
 import 'package:chessever2/screens/group_event/widget/all_events_tab_widget.dart';
+import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/widgets/event_card/event_card.dart';
+import 'package:chessever2/widgets/event_card/event_context_menu.dart';
 import 'package:chessever2/widgets/event_card/event_image_provider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -12,6 +21,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../fixtures/screen_sizes.dart';
+
+/// A server that takes its time.
+class _SlowEvents extends Fake implements GroupBroadcastRepository {
+  final answer = Completer<GroupBroadcast>();
+
+  @override
+  Future<GroupBroadcast> getGroupBroadcastById(String id) => answer.future;
+}
+
+/// No internet: no star can be given or taken.
+class _OfflineStars extends FavoriteEventsNotifier {
+  @override
+  Future<List<FavoriteEvent>> build() async => [
+    FavoriteEvent(
+      id: 'fav',
+      userId: 'u1',
+      eventId: '54th_rilton_cup',
+      eventName: 'Rilton Cup',
+      metadata: const {},
+      createdAt: DateTime(2026, 12, 27),
+      updatedAt: DateTime(2026, 12, 27),
+    ),
+  ];
+
+  @override
+  Future<void> removeFavorite(String eventId, {String? eventName}) async =>
+      throw const SocketException('Failed host lookup');
+}
 
 void main() {
   for (final window in duoWindowCases) {
@@ -40,6 +77,101 @@ void main() {
       });
     }
   }
+
+  testWidgets('a star that could not be saved says so', (tester) async {
+    late WidgetRef ref;
+    late BuildContext page;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [favoriteEventsProvider.overrideWith(_OfflineStars.new)],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Consumer(
+              builder: (context, r, _) {
+                (page, ref) = (context, r);
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    final changed = toggleEventFavorite(
+      context: page,
+      ref: ref,
+      model: GroupEventCardModel.fromGroupBroadcast(
+        GroupBroadcast(
+          id: '54th_rilton_cup',
+          createdAt: DateTime(2026, 12, 27),
+          name: 'Rilton Cup',
+          search: const [],
+        ),
+        const [],
+      ),
+    );
+    await tester.pump();
+    expect(await changed, isNull);
+    await tester.pump();
+    expect(find.textContaining('No internet connection'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
+  testWidgets('a tapped event opens without waiting for a slow server', (
+    tester,
+  ) async {
+    final events = _SlowEvents();
+    final routes = <String?>[];
+    late WidgetRef ref;
+    late BuildContext page;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [groupBroadcastRepositoryProvider.overrideWithValue(events)],
+        child: MaterialApp(
+          onGenerateRoute: (settings) {
+            routes.add(settings.name);
+            return MaterialPageRoute<void>(
+              settings: settings,
+              builder: (_) => Consumer(
+                builder: (context, r, _) {
+                  if (settings.name == '/') (page, ref) = (context, r);
+                  return const Scaffold();
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    unawaited(
+      openEventDirectoryCard(
+        page,
+        ref,
+        EventCardData(const {
+          'slug': 'rilton',
+          'title': 'Rilton Cup',
+          'state': 'current',
+          'startsAt': '2026-12-27T12:00:00Z',
+          'end': '2027-01-05',
+          'groupIds': ['54th_rilton_cup'],
+        }),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(routes, ['/', '/tournament_detail_screen']);
+    final open = ref.read(selectedBroadcastModelProvider)!;
+    expect(open.id, '54th_rilton_cup');
+    expect(open.name, 'Rilton Cup');
+    expect(open.dateStart, DateTime.utc(2026, 12, 27, 12));
+    expect(open.dateEnd, DateTime.utc(2027, 1, 5));
+    expect(open.writerKnown, isFalse);
+
+    // A late no is not an error any more.
+    events.answer.completeError(StateError('offline'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+  });
 }
 
 Future<void> _pump(

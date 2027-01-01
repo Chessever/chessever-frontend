@@ -208,6 +208,7 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     try {
       pageRouteObserver.subscribe(this, route);
       _routeSubscribed = true;
+      route.secondaryAnimation?.addStatusListener(_onCoverStatus);
     } finally {
       _isSubscribingToRoute = false;
     }
@@ -235,6 +236,7 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
     if (_routeSubscribed) {
       pageRouteObserver.unsubscribe(this);
     }
+    _pageRoute?.secondaryAnimation?.removeStatusListener(_onCoverStatus);
     _pageRoute = null;
     ForegroundTaskScheduler.cancel('for_you_games_route_return_$hashCode');
     ForegroundTaskScheduler.cancel('for_you_games_resume_$hashCode');
@@ -282,8 +284,16 @@ class _ForYouGamesWidgetState extends ConsumerState<ForYouGamesWidget>
 
   // Keep rendering while the app is backgrounded so the OS app-switcher
   // snapshot still shows the current cards. Route coverage is what should
-  // remove this tab from the tree.
-  bool get _isActiveOnScreen => _routeIsCurrent;
+  // remove this tab from the tree: once the page over it stands, not while
+  // it slides in or a swipe back uncovers Today. Until then Today is in view.
+  bool get _isActiveOnScreen =>
+      _routeIsCurrent ||
+      (_pageRoute?.secondaryAnimation?.status.isAnimating ?? false);
+
+  /// The page over Today began to move, or came to rest.
+  void _onCoverStatus(AnimationStatus status) {
+    if (mounted && !_routeIsCurrent) setState(() {});
+  }
 
   void _setRouteActive(bool isActive, {bool refreshNow = false}) {
     if (!mounted) return;
@@ -1253,6 +1263,7 @@ class _TabletGameCard extends ConsumerWidget {
       onChangedWithLiveGames: (updatedGames) =>
           _openForYouGame(context, ref, updatedGames, index),
       pinnedIds: pinnedIds,
+      pinInOwnEvent: true,
       onPinToggle: (_) => ref
           .read(forYouPinActionProvider)
           .togglePin(
@@ -1381,6 +1392,7 @@ class _ForYouEventGames extends ConsumerWidget {
                   onChangedWithLiveGames: (updatedGames) =>
                       _openForYouGame(context, ref, updatedGames, i),
                   pinnedIds: pinnedIds,
+                  pinInOwnEvent: true,
                   onPinToggle: (_) => ref
                       .read(forYouPinActionProvider)
                       .togglePin(
@@ -1405,6 +1417,7 @@ class _ForYouEventGames extends ConsumerWidget {
                         onChangedWithLiveGames: (updatedGames) =>
                             _openForYouGame(context, ref, updatedGames, i + 1),
                         pinnedIds: pinnedIds,
+                        pinInOwnEvent: true,
                         onPinToggle: (_) => ref
                             .read(forYouPinActionProvider)
                             .togglePin(
@@ -1513,6 +1526,7 @@ class _ForYouGameCard extends ConsumerWidget {
         allowStockfishFallback: true,
         streamEnabled: true,
         onBeforeOpen: () => ensurePastGameAccess(context, game: game),
+        pinInOwnEvent: true,
         onPinToggle: (_) => ref
             .read(forYouPinActionProvider)
             .togglePin(

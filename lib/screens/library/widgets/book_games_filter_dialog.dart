@@ -262,7 +262,7 @@ class _BookGamesFilterDialogState extends State<BookGamesFilterDialog> {
               child: FilledButton(
                 onPressed: _applyFilters,
                 style: mainButtonStyle(context),
-                child: const Text('Apply Filters'),
+                child: const MainButtonLabel('Apply Filters'),
               ),
             ),
           ),

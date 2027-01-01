@@ -12,6 +12,8 @@ import 'package:chessever2/screens/search/sections/search_smart_events_page.dart
 import 'package:chessever2/screens/search/search_tab_screen.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
+import 'package:chessever2/theme/app_theme.dart';
+import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:dio/dio.dart';
 import 'package:chessever2/screens/library/library_screen.dart';
 import 'package:chessever2/screens/my_prep/my_prep_home_screen.dart';
@@ -157,11 +159,41 @@ void main() {
     expect(opened.last, isA<MyLikesScreen>());
     expect(await open('/app/my-space/library'), isTrue);
     expect(
-      ((opened.last as Scaffold).body! as LibraryScreen).databasesOnly,
+      (opened.last as LibraryScreen).databasesOnly,
       isTrue,
     );
     expect(await open('/app/library'), isTrue);
     expect((opened.last as LibraryScreen).databasesOnly, isFalse);
+  });
+
+  testWidgets('Library stands as a page of its own behind any link', (
+    tester,
+  ) async {
+    final errors = <String>[];
+    final report = FlutterError.onError;
+    FlutterError.onError = (details) =>
+        errors.add(details.exceptionAsString());
+    addTearDown(() => FlutterError.onError = report);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.darkTheme,
+          home: Builder(
+            builder: (context) {
+              ResponsiveHelper.init(context);
+              return const LibraryScreen();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 2));
+    FlutterError.onError = report;
+    expect(
+      errors.where((error) => error.contains('No Material widget found')),
+      isEmpty,
+    );
   });
 
   testWidgets(

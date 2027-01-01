@@ -55,6 +55,55 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
   }
 
+  // On Android every open page moves to another place in the widget tree
+  // while a sheet is dragged (GestureSyncedPredictiveBackBuilder).
+  testWidgets('a sheet dragged on Android leaves the round and tab alone', (
+    tester,
+  ) async {
+    await pump(tester);
+    ref.read(userSelectedRoundProvider.notifier).state = (
+      id: 'R2',
+      userSelected: true,
+    );
+    ref.read(selectedTourModeProvider.notifier).state =
+        TournamentDetailScreenMode.standings;
+    await tester.pump();
+    navigator.currentState!.didStartUserGesture();
+    await tester.pump();
+    await tester.pump();
+    navigator.currentState!.didStopUserGesture();
+    await tester.pump();
+    await tester.pump();
+    expect(ref.read(userSelectedRoundProvider)?.id, 'R2');
+    expect(
+      ref.read(selectedTourModeProvider),
+      TournamentDetailScreenMode.standings,
+    );
+    await end(tester);
+  });
+
+  testWidgets('a closed event page leaves no round or tab behind', (
+    tester,
+  ) async {
+    await pump(tester);
+    ref.read(userSelectedRoundProvider.notifier).state = (
+      id: 'R2',
+      userSelected: true,
+    );
+    ref.read(selectedTourModeProvider.notifier).state =
+        TournamentDetailScreenMode.standings;
+    await tester.pump();
+    navigator.currentState!.pop();
+    await tester.pump();
+    for (var i = 0; i < 60; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.byType(TournamentDetailScreen), findsNothing);
+    expect(ref.read(userSelectedRoundProvider), isNull);
+    expect(ref.read(selectedTourModeProvider), TournamentDetailScreenMode.games);
+    await end(tester);
+  });
+
   for (final route in ['/tournament_detail_screen', '/board']) {
     testWidgets('the round and tab survive the page they replace ($route)', (
       tester,

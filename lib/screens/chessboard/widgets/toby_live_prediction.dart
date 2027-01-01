@@ -31,6 +31,7 @@ import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessground/chessground.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter/material.dart';
@@ -659,6 +660,7 @@ class TobyPredictsLine extends StatelessWidget {
                                       // Same slab before and after the final
                                       // reading: the bar fades in, nothing moves.
                                       child: AnimatedSwitcher(
+                                        layoutBuilder: switcherStack,
                                         duration: fade,
                                         child: outcome == null
                                             ? TobyOutcomeBar(

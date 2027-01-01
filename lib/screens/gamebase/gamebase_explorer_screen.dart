@@ -45,9 +45,12 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/adaptive_window.dart';
 import 'package:chessever2/screens/chessboard/utils/board_workspace_layout.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/main_button.dart';
+import 'package:chessever2/widgets/page_float.dart';
 import 'package:chessever2/widgets/screen_wrapper.dart';
 import 'package:chessever2/widgets/search/search_clear_button.dart';
 import 'package:chessever2/widgets/search_mode/search_mode.dart'
@@ -1097,7 +1100,7 @@ class _GamebaseExplorerScreenState extends ConsumerState<GamebaseExplorerScreen>
     final pgn = exportGameToPgn(game);
 
     final whitePlayer = PlayerCard(
-      name: game.metadata['White']?.toString() ?? 'White',
+      name: pgnPlayerName(game.metadata, 'White'),
       federation: '',
       title: '',
       rating: 0,
@@ -1107,7 +1110,7 @@ class _GamebaseExplorerScreenState extends ConsumerState<GamebaseExplorerScreen>
     );
 
     final blackPlayer = PlayerCard(
-      name: game.metadata['Black']?.toString() ?? 'Black',
+      name: pgnPlayerName(game.metadata, 'Black'),
       federation: '',
       title: '',
       rating: 0,
@@ -2952,6 +2955,7 @@ class _ExplorerBottomPanelsState extends ConsumerState<_ExplorerBottomPanels>
   int _currentPageIndex = 0;
   bool _showTutorialOverlay = false;
   OverlayEntry? _tutorialEntry;
+  PageFloat? _tutorialFloat;
 
   @override
   void initState() {
@@ -3102,9 +3106,16 @@ class _ExplorerBottomPanelsState extends ConsumerState<_ExplorerBottomPanels>
       ),
     );
     Overlay.of(context, rootOverlay: true).insert(_tutorialEntry!);
+    _tutorialFloat = PageFloat(
+      context,
+      onBack: _onWalkthroughFinished,
+      onLeft: _onWalkthroughFinished,
+    );
   }
 
   void _removeTutorialOverlay() {
+    _tutorialFloat?.end();
+    _tutorialFloat = null;
     _tutorialEntry?.remove();
     _tutorialEntry = null;
   }
@@ -3194,51 +3205,67 @@ class _ExplorerBottomPanelsState extends ConsumerState<_ExplorerBottomPanels>
       fit: StackFit.expand,
       children: [
         pageView,
-        Material(
-          color: explorerSheetSurface(context).withValues(alpha: 0.94),
-          child: Semantics(
-            button: true,
-            label: 'Exit engine line preview',
-            child: InkWell(
-              key: const ValueKey<String>(
-                'opening_explorer_pv_preview_dismiss',
-              ),
-              onTap: () =>
-                  ref.read(explorerEvalProvider.notifier).clearPvPreview(),
-              child: Center(
-                child: Padding(
-                  padding: EdgeInsets.all(20.sp),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.close_rounded,
-                        color: context.colors.textPrimary,
-                        size: 24.sp,
-                      ),
-                      SizedBox(height: 8.sp),
-                      Text(
-                        'Previewing engine line',
-                        style: AppTypography.textSmMedium.copyWith(
-                          color: context.colors.textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      SizedBox(height: 4.sp),
-                      Text(
-                        'Tap to return to the explorer',
-                        style: AppTypography.textXsRegular.copyWith(
-                          color: context.colors.textSecondary,
-                        ),
-                      ),
-                    ],
+        ExplorerPreviewVeil(
+          onTap: () => ref.read(explorerEvalProvider.notifier).clearPvPreview(),
+        ),
+      ],
+    );
+  }
+}
+
+/// What lies over the explorer's moves while an engine line is previewed on
+/// its board.
+@visibleForTesting
+class ExplorerPreviewVeil extends StatelessWidget {
+  const ExplorerPreviewVeil({super.key, required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: explorerSheetSurface(context).withValues(alpha: 0.94),
+      child: Semantics(
+        button: true,
+        label: 'Exit engine line preview',
+        child: InkWell(
+          key: const ValueKey<String>('opening_explorer_pv_preview_dismiss'),
+          onTap: onTap,
+          child: Center(
+            // Scrolls only when larger text outgrows a short panel, as the
+            // same note on a game's board does.
+            child: SingleChildScrollView(
+              primary: false,
+              padding: EdgeInsets.all(20.sp),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.close_rounded,
+                    color: context.colors.textPrimary,
+                    size: 24.sp,
                   ),
-                ),
+                  SizedBox(height: 8.sp),
+                  Text(
+                    'Previewing engine line',
+                    style: AppTypography.textSmMedium.copyWith(
+                      color: context.colors.textPrimary,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 4.sp),
+                  Text(
+                    'Tap to return to the explorer',
+                    style: AppTypography.textXsRegular.copyWith(
+                      color: context.colors.textSecondary,
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -3659,6 +3686,7 @@ class _ExplorerNotationViewState extends ConsumerState<_ExplorerNotationView> {
                 ),
                 child: Center(
                   child: AnimatedSwitcher(
+                    layoutBuilder: switcherStack,
                     duration: const Duration(milliseconds: 150),
                     child: Icon(
                       isCollapsed ? Icons.add_rounded : Icons.remove_rounded,

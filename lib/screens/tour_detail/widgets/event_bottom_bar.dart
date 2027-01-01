@@ -4,6 +4,7 @@ import 'package:chessever2/screens/home/widget/home_nav_dock.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/widgets/glass_surface.dart';
 import 'package:chessever2/widgets/ink_fab.dart' show AnimationProduct;
 import 'package:chessever2/widgets/press_spring.dart';
@@ -247,6 +248,7 @@ class _EventBottomBarState extends State<EventBottomBar> {
                   )
                 : shown(
                     AnimatedSwitcher(
+                      layoutBuilder: switcherStack,
                       duration: still
                           ? Duration.zero
                           : const Duration(milliseconds: 180),

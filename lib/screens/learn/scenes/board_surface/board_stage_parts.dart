@@ -35,7 +35,7 @@ class LearnBoardEngineDefaults extends EngineSettingsNotifierNew {
 /// The providers every board demo fixes. Board theme and pieces stay the
 /// reader's own (local settings, already loaded by the app).
 List<Override> learnBoardSurfaceOverrides() => [
-  engineSettingsProviderNew.overrideWith(LearnBoardEngineDefaults.new),
+  ...demoEngineSettings(LearnBoardEngineDefaults.new),
 ];
 
 /// A value of the loop that tells its listeners only when it changes, so a

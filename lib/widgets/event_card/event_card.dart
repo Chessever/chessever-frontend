@@ -189,7 +189,7 @@ class EventCard extends ConsumerWidget {
                   Row(
                     children: [
                       Expanded(
-                        child: _MetaLine(
+                        child: EventMetaLine(
                           dates: _compactDates(tourEventCardModel),
                           timeControlSpan: _timeControlSpan(
                             AppTypography.textXsMedium.copyWith(
@@ -288,7 +288,7 @@ class EventCard extends ConsumerWidget {
               SizedBox(height: 4.h),
 
               // Meta (dates · time-control · location/ELO) on a single line.
-              _MetaLine(
+              EventMetaLine(
                 dates: _compactDates(tourEventCardModel),
                 timeControlSpan: _timeControlSpan(
                   AppTypography.textXsMedium.copyWith(
@@ -336,7 +336,7 @@ class EventCard extends ConsumerWidget {
     return TimeUtils.shortDates(model.dates);
   }
 
-  /// Inline time-control glyph for the [_MetaLine] [Text.rich] — lets the
+  /// Inline time-control glyph for the [EventMetaLine] [Text.rich] — lets the
   /// icon participate in ellipsizing so meta always fits one line.
   InlineSpan _timeControlSpan(TextStyle fallbackStyle) {
     final assetPath = TimeControlGlyph.assetForLabel(
@@ -525,8 +525,10 @@ class EventMenuTriggerState extends ConsumerState<EventMenuTrigger> {
 /// location when present) may ellipsize under width pressure; avg Elo is kept
 /// outside that overflow so trailing digits never clip on long cross-month
 /// ranges.
-class _MetaLine extends StatelessWidget {
-  const _MetaLine({
+@visibleForTesting
+class EventMetaLine extends StatelessWidget {
+  const EventMetaLine({
+    super.key,
     required this.dates,
     required this.timeControlSpan,
     required this.showLocation,
@@ -587,12 +589,18 @@ class _MetaLine extends StatelessWidget {
         ],
       );
       if (MediaQuery.textScalerOf(context).scale(12) <= 12) return row;
-      // Enlarged text needs one flexible prefix. Default-size paragraphs keep
-      // their original baselines; Elo stays outside truncation in both cases.
-      return Row(
-        children: [
-          Expanded(
-            child: Text.rich(
+      // Enlarged text has less room, and a date of last year is long ("Dec 26
+      // - 30, 2026"): cut, the line lost its glyph. It is drawn smaller
+      // instead, as much as it needs. Default-size paragraphs keep their
+      // original baselines; Elo stays right after what was written in both
+      // cases, never pushed to the card's edge.
+      return FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: AlignmentDirectional.centerStart,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text.rich(
               TextSpan(
                 style: style,
                 children: [
@@ -602,20 +610,19 @@ class _MetaLine extends StatelessWidget {
                 ],
               ),
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               softWrap: false,
             ),
-          ),
-          Text.rich(
-            TextSpan(
-              style: style,
-              children: [
-                _dotSpan(baseColor),
-                TextSpan(text: 'Ø $elo'),
-              ],
+            Text.rich(
+              TextSpan(
+                style: style,
+                children: [
+                  _dotSpan(baseColor),
+                  TextSpan(text: 'Ø $elo'),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
 
@@ -1401,27 +1408,42 @@ class _NextRoundLine extends ConsumerWidget {
       letterSpacing: 0.1,
     );
 
+    // "Round 1" and a countdown are drawn a little smaller where the card is
+    // narrow: cut, "starts in 29…" says neither minutes nor seconds.
+    final fits = isCountdown && roundName.length <= 10;
+    // One line of words: the round, then when it is played.
+    final words = Text.rich(
+      TextSpan(
+        // Digits of one width, or the size would follow every second.
+        style: fits
+            ? textStyle.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              )
+            : textStyle,
+        children: [
+          if (showName) ...[
+            TextSpan(
+              text: roundName,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const TextSpan(text: '  ·  '),
+          ],
+          TextSpan(text: label),
+        ],
+      ),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+    );
     final line = Padding(
       padding: EdgeInsets.only(top: 3.h),
-      // One line of words: the round, then when it is played.
-      child: Text.rich(
-        TextSpan(
-          style: textStyle,
-          children: [
-            if (showName) ...[
-              TextSpan(
-                text: roundName,
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              const TextSpan(text: '  ·  '),
-            ],
-            TextSpan(text: label),
-          ],
-        ),
-        maxLines: 1,
-        softWrap: false,
-        overflow: TextOverflow.ellipsis,
-      ),
+      child: fits
+          ? FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: words,
+            )
+          : words,
     );
 
     if (!isInitialLoading) return line;

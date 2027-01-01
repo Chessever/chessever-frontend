@@ -253,7 +253,7 @@ Future<bool?> toggleEventFavorite({
     return isFavorited;
   } catch (e) {
     debugPrint('[EventCard] Error toggling favorite: $e');
-    // Silently handle error - state will be corrected on next refresh.
+    sayStarNotSaved(messenger, e);
     return null;
   }
 }

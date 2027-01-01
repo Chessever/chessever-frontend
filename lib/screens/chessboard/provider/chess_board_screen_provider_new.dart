@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'package:chessever2/repository/library/library_game_event.dart';
 import 'package:chessever2/screens/chessboard/utils/move_hold_repeater.dart';
 import 'package:chessever2/screens/chessboard/provider/initial_fen_mainline.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
@@ -44,8 +45,10 @@ import 'package:chessever2/screens/tour_detail/games_tour/utils/live_game_positi
 import 'package:chessever2/theme/app_theme.dart';
 import 'package:chessever2/utils/chess_title_utils.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/utils/pgn_time_control.dart';
 import 'package:chessever2/utils/time_control_bonus.dart';
+import 'package:chessever2/utils/tour_names.dart';
 import 'package:chessground/chessground.dart';
 import 'package:collection/collection.dart';
 import 'package:dartchess/dartchess.dart';
@@ -1493,10 +1496,14 @@ class ChessBoardScreenNotifierNew
 
       // Update game model with metadata from PGN headers if available
       if (gameData.headers.isNotEmpty) {
-        final whiteName = (gameData.headers['White'] ?? game.whitePlayer.name)
-            .trim();
-        final blackName = (gameData.headers['Black'] ?? game.blackPlayer.name)
-            .trim();
+        final whiteName = _headerIdentityText(
+          gameData.headers['White'],
+          fallback: game.whitePlayer.name,
+        );
+        final blackName = _headerIdentityText(
+          gameData.headers['Black'],
+          fallback: game.blackPlayer.name,
+        );
         final whiteElo =
             int.tryParse(gameData.headers['WhiteElo']?.toString() ?? '') ??
             game.whitePlayer.rating;
@@ -4104,14 +4111,19 @@ class ChessBoardScreenNotifierNew
   /// Sets the analysis ID so that auto-save starts working.
   /// [movesOnly]: the row holds a moves-only copy (copy level `moves`), and
   /// every later write to it stays moves-only ([savedAnalysisWrite]).
+  /// [details]: the names, event, result and so on the reader filled in while
+  /// saving. The board goes on with them: with its own old ones, the next
+  /// auto-save put those back.
   void attachSavedAnalysisId({
     required String analysisId,
     required String title,
     String? folderId,
     List<String> tags = const <String>[],
     bool movesOnly = false,
+    Map<String, dynamic> details = const {},
   }) {
     _savedRowMovesOnly = movesOnly;
+    _takeDetails(details);
     openedSavedGame = null;
     final currentState = state.valueOrNull;
     savedAnalysisData = SavedAnalysisData(
@@ -4153,6 +4165,33 @@ class ChessBoardScreenNotifierNew
       });
     }
     debugPrint('🎯 ChessBoard[$index]: Attached saved analysis ID=$analysisId');
+  }
+
+  void _takeDetails(Map<String, dynamic> details) {
+    final navigator = _analysisNavigator;
+    if (details.isEmpty || navigator == null) return;
+    navigator.setDetails(details);
+    _syncAnalysisFromNavigator(navigator.state);
+
+    // A board of the saved game itself shows them too. One of the event keeps
+    // the event's own names, whatever the reader calls their copy.
+    final board = state.valueOrNull;
+    if (board == null || board.game.source != GameSource.savedAnalysis) return;
+    PlayerCard player(PlayerCard player, String side) => player.copyWith(
+      name: details.containsKey(side) ? pgnPlayerName(details, side) : null,
+      rating: details.containsKey('${side}Elo')
+          ? int.tryParse('${details['${side}Elo']}') ?? 0
+          : null,
+    );
+    game = game.copyWith(
+      whitePlayer: player(game.whitePlayer, 'White'),
+      blackPlayer: player(game.blackPlayer, 'Black'),
+      gameStatus: details.containsKey('Result')
+          ? GameStatus.fromString(details['Result']?.toString())
+          : null,
+      eco: details['ECO']?.toString(),
+    );
+    state = AsyncValue.data(board.copyWith(game: game));
   }
 
   /// Forget the library analysis this board was editing. Used when the game is
@@ -4474,12 +4513,17 @@ class ChessBoardScreenNotifierNew
     if (metadata['Event'] == null ||
         metadata['Event'] == '?' ||
         metadata['Event'] == 'Gamebase') {
-      final eventName = (game.tourSlug != null && game.tourSlug!.isNotEmpty)
-          ? game.tourSlug!
-          : game.tourId;
+      final eventName =
+          TourNames.titleOf(
+            game.tourId,
+            sectionName: game.sectionName,
+            slug: game.tourSlug,
+          ) ??
+          game.tourId;
       if (eventName.isNotEmpty &&
-          eventName != 'library' &&
-          eventName != 'Gamebase') {
+          eventName != 'Gamebase' &&
+          !isInternalGameLabel(game.tourId) &&
+          !isInternalGameLabel(eventName)) {
         metadata['Event'] = eventName;
       }
     }
@@ -4488,9 +4532,7 @@ class ChessBoardScreenNotifierNew
       final roundName = (game.roundSlug != null && game.roundSlug!.isNotEmpty)
           ? game.roundSlug!
           : game.roundId;
-      if (roundName.isNotEmpty &&
-          roundName != 'saved_analysis' &&
-          roundName != 'gamebase') {
+      if (roundName.isNotEmpty && !isInternalGameLabel(roundName)) {
         metadata['Round'] = roundName;
       }
     }
@@ -7910,8 +7952,9 @@ class ChessBoardScreenNotifierNew
         _activeEvalKey = null;
         _activeEvalStartTime = null; // Clear start time on completion
 
-        // Stop the loading spinner when the search completes.
-        final finalState = state.value;
+        // Stop the loading spinner when the search completes. A search can
+        // outlive its board: then there is no state left to touch.
+        final finalState = mounted ? state.value : null;
         if (finalState != null && finalState.isEvaluating) {
           state = AsyncValue.data(finalState.copyWith(isEvaluating: false));
         }

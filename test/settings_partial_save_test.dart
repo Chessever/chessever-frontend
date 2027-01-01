@@ -8,6 +8,7 @@ import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
 import 'package:chessever2/providers/engine_settings_provider.dart';
 import 'package:chessever2/providers/pip_mode_provider.dart';
+import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/repository/local_storage/onboarding/onboarding_repository.dart';
 import 'package:chessever2/repository/migration/settings_migration_service.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
@@ -104,11 +105,21 @@ void main() {
   late bool noNetwork;
   late Completer<void>? heldRead;
   late Map<String, Object?>? rejects;
+  var deletion = (200, '{"deleted":true}');
   late SupabaseClient client;
   late _MemoryCache cache;
   late ProviderContainer container;
 
   final server = MockClient((request) async {
+    if (request.url.path.endsWith('/rpc/delete_user_account')) {
+      if (noNetwork) throw const SocketException('no network');
+      return http.Response(
+        deletion.$2,
+        deletion.$1,
+        request: request,
+        headers: {'content-type': 'application/json'},
+      );
+    }
     if (!request.url.path.endsWith('/user_engine_settings')) {
       return http.Response('{}', 200, request: request);
     }
@@ -216,6 +227,41 @@ void main() {
         if (e.key != 'updated_at' && e.value != before[e.key]) e.key: e.value,
     };
   }
+
+  test('opened again, it shows what this phone kept before the account '
+      'answers', () async {
+    failRead = false;
+    await container.read(boardSettingsProviderNew.future);
+    await container.read(engineSettingsProviderNew.future);
+    await pumpEventQueue();
+    start();
+    heldRead = Completer();
+    container
+      ..listen(boardSettingsProviderNew, (_, _) {})
+      ..listen(engineSettingsProviderNew, (_, _) {});
+    // The splash waits for these two.
+    final board = await container
+        .read(boardSettingsProviderNew.future)
+        .timeout(const Duration(seconds: 1));
+    expect(board.gamesListViewModeIndex, 2);
+    expect(board.boardThemeIndex, 4);
+    final engine = await container
+        .read(engineSettingsProviderNew.future)
+        .timeout(const Duration(seconds: 1));
+    expect(engine.showEngineGauge, isFalse);
+    // And then what another device chose since.
+    row.addAll({'board_theme_index': 6, 'show_engine_gauge': true});
+    heldRead!.complete();
+    await pumpEventQueue();
+    expect(
+      container.read(boardSettingsProviderNew).requireValue.boardThemeIndex,
+      6,
+    );
+    expect(
+      container.read(engineSettingsProviderNew).requireValue.showEngineGauge,
+      isTrue,
+    );
+  });
 
   test('a board setting saves alone', () async {
     await container.read(boardSettingsProviderNew.future);
@@ -738,5 +784,51 @@ void main() {
     row = {};
     await migration.migrateSettingsToSupabase();
     expect(row['sound_enabled'], isTrue);
+  });
+
+  group('deleting the account', () {
+    setUp(() async {
+      deletion = (200, '{"deleted":true}');
+      await client.auth.recoverSession(session);
+      container.listen(authStateProvider, (_, _) {});
+      await container.read(authStateProvider.future);
+    });
+
+    Future<bool> deletes() async {
+      try {
+        await container.read(authStateProvider.notifier).deleteAccount();
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    bool signedIn() =>
+        client.auth.currentUser != null &&
+        container.read(authStateProvider).requireValue.isAuthenticated;
+
+    test('without internet says so and leaves everything as it is', () async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('kept', 'yes');
+      noNetwork = true;
+      expect(await deletes(), isFalse);
+      await pumpEventQueue();
+      // Signed out, the reader would think the account is gone.
+      expect(signedIn(), isTrue);
+      expect(prefs.getString('kept'), 'yes');
+      // The internet is back.
+      noNetwork = false;
+      expect(await deletes(), isTrue);
+      await pumpEventQueue();
+      expect(signedIn(), isFalse);
+      expect(prefs.getString('kept'), isNull);
+    });
+
+    test('is done when the answer to an earlier try was lost', () async {
+      deletion = (403, '{"code":"42501","message":"Account no longer exists"}');
+      expect(await deletes(), isTrue);
+      await pumpEventQueue();
+      expect(signedIn(), isFalse);
+    });
   });
 }

@@ -17,6 +17,7 @@ class InboxState {
     this.messages = const [],
     this.loading = true,
     this.refreshing = false,
+    this.answered = false,
     this.syncError,
     this.cacheError,
     this.marking = const {},
@@ -26,6 +27,10 @@ class InboxState {
   final List<InboxMessage> messages;
   final bool loading;
   final bool refreshing;
+
+  /// The server has listed this account's messages, now or on an earlier
+  /// visit that this phone remembers.
+  final bool answered;
   final String? syncError;
   final String? cacheError;
   final Set<String> marking;
@@ -43,6 +48,7 @@ class InboxState {
     List<InboxMessage>? messages,
     bool? loading,
     bool? refreshing,
+    bool? answered,
     String? syncError,
     bool clearSyncError = false,
     String? cacheError,
@@ -54,6 +60,7 @@ class InboxState {
     messages: messages ?? this.messages,
     loading: loading ?? this.loading,
     refreshing: refreshing ?? this.refreshing,
+    answered: answered ?? this.answered,
     syncError: clearSyncError ? null : syncError ?? this.syncError,
     cacheError: clearCacheError ? null : cacheError ?? this.cacheError,
     marking: marking ?? this.marking,
@@ -135,6 +142,7 @@ class InboxController extends StateNotifier<InboxState> {
             ),
           ),
           loading: false,
+          answered: true,
           clearCacheError: true,
         );
         if (_hasServerSnapshot) await _persist();
@@ -214,6 +222,7 @@ class InboxController extends StateNotifier<InboxState> {
         ),
         loading: false,
         refreshing: false,
+        answered: true,
         clearSyncError: true,
       );
       await _persist();
@@ -385,13 +394,14 @@ final inboxHasUnreadProvider = Provider<bool>(
 
 /// Whether the Inbox has anything to offer: saved messages, or a server that
 /// answered. A build that reaches users before the Inbox backend is live keeps
-/// its entry point hidden instead of leading to an error page.
+/// its entry point hidden instead of leading to an error page. A read that
+/// fails later takes nothing back: offline the row came and went with every
+/// try, and the rows below it jumped under the finger.
 final inboxAvailableProvider = Provider<bool>(
   (ref) => ref.watch(
     inboxProvider.select(
       (state) =>
-          state.messages.isNotEmpty ||
-          (state.ownerId != null && !state.loading && state.syncError == null),
+          state.messages.isNotEmpty || (state.ownerId != null && state.answered),
     ),
   ),
 );

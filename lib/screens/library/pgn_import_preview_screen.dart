@@ -1,3 +1,4 @@
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
@@ -130,7 +131,7 @@ class _PgnImportPreviewScreenState
       sourceLabel: widget.sourceLabel,
     );
     if (saved && mounted) {
-      Navigator.of(context).pop();
+      popOwnRoute(context);
     }
   }
 

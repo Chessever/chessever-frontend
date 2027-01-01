@@ -121,7 +121,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
       final currentIndex = FavoritesScreenMode.values.indexOf(
         ref.read(selectedFavoritesModeProvider),
       );
-      if (index == currentIndex) {
+      if (index == currentIndex && !_pageController.headsElsewhere(index)) {
         _scrollToTopBus.request();
         return;
       }
@@ -296,34 +296,38 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
                       // tab it opened on.
                       child: ListenableBuilder(
                         listenable: _search,
-                        builder: (context, _) => PageView.builder(
+                        builder: (context, _) => PagesAtRest(
                           controller: _pageController,
-                          physics: _search.pagePhysics(),
-                          itemCount: 3,
-                          onPageChanged: _handlePageChanged,
-                          itemBuilder: (context, index) {
-                            final isCurrent =
-                                index ==
-                                FavoritesScreenMode.values.indexOf(shownMode);
-                            final Widget page = switch (index) {
-                              0 => FavoritesListTab(
-                                onBrowsePlayers: _browsePlayers,
-                              ),
-                              1 => FavoritesGamesTab(
-                                onBrowsePlayers: _browsePlayers,
-                              ),
-                              2 => const FavoritesPlayersTab(),
-                              _ => Center(
-                                child: Text(
-                                  'Invalid page index: $index',
-                                  style: TextStyle(
-                                    color: context.colors.textPrimary,
+                          onRest: _handlePageChanged,
+                          child: PageView.builder(
+                            controller: _pageController,
+                            physics: _search.pagePhysics(),
+                            itemCount: 3,
+                            onPageChanged: _handlePageChanged,
+                            itemBuilder: (context, index) {
+                              final isCurrent =
+                                  index ==
+                                  FavoritesScreenMode.values.indexOf(shownMode);
+                              final Widget page = switch (index) {
+                                0 => FavoritesListTab(
+                                  onBrowsePlayers: _browsePlayers,
+                                ),
+                                1 => FavoritesGamesTab(
+                                  onBrowsePlayers: _browsePlayers,
+                                ),
+                                2 => const FavoritesPlayersTab(),
+                                _ => Center(
+                                  child: Text(
+                                    'Invalid page index: $index',
+                                    style: TextStyle(
+                                      color: context.colors.textPrimary,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            };
-                            return TickerMode(enabled: isCurrent, child: page);
-                          },
+                              };
+                              return TickerMode(enabled: isCurrent, child: page);
+                            },
+                          ),
                         ),
                       ),
                     ),

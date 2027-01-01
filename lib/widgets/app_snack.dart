@@ -8,6 +8,9 @@ import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:flutter/material.dart';
 
+/// The app's own messenger, under every page.
+final appMessengerKey = GlobalKey<ScaffoldMessengerState>();
+
 /// Semantic weight of a snack. Only the ink changes — the capsule itself is
 /// always the same object for the theme (ink-black in dark, paper in light),
 /// so two stacked toasts never fight each other for attention the way a red
@@ -85,7 +88,10 @@ bool _isInOpenPopup(BuildContext context) {
 ///
 /// Lands on the page, so behind a sheet that is still open: say what concerns
 /// an open sheet with [showAppSnack] and its context.
-ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackOn(
+///
+/// A page with a messenger of its own (Events) can be gone by then, and its
+/// messenger with it: the message is said on the page that is open now.
+ScaffoldFeatureController<SnackBar, SnackBarClosedReason>? showAppSnackOn(
   ScaffoldMessengerState messenger,
   String message, {
   AppSnackTone tone = AppSnackTone.neutral,
@@ -93,6 +99,11 @@ ScaffoldFeatureController<SnackBar, SnackBarClosedReason> showAppSnackOn(
   FutureOr<void> Function()? onAction,
   Duration? duration,
 }) {
+  if (!messenger.mounted) {
+    final app = appMessengerKey.currentState;
+    if (app == null) return null;
+    messenger = app;
+  }
   final life =
       duration ?? _defaultDuration(tone: tone, hasAction: actionLabel != null);
   // Replace rather than queue: a message that has to wait its turn is stale by

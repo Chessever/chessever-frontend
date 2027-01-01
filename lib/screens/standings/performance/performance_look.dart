@@ -18,6 +18,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/utils/text_scale.dart';
 import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:chessever2/widgets/retrying_network_image.dart';
@@ -477,6 +478,10 @@ class PerformanceHeadlineText extends StatelessWidget {
         double width(String text, double fontSize) =>
             _cachedTextWidth(text, style.copyWith(fontSize: fontSize), scaler);
 
+        // As small as it is ever drawn: the reader's larger text comes on top
+        // of a size, so a line that fits at [smallest] no longer did.
+        final least = smallest / context.textGrowth;
+
         // The full wording at a size that still reads as a headline, else the
         // shorter one.
         String choose(List<String> lines) => lines.firstWhere(
@@ -492,23 +497,23 @@ class PerformanceHeadlineText extends StatelessWidget {
         double fit;
         if (fits(size)) {
           fit = size;
-        } else if (!fits(smallest)) {
-          fit = smallest;
+        } else if (!fits(least)) {
+          fit = least;
         } else {
-          // Binary search over 0.5pt steps between smallest and size.
-          final steps = ((size - smallest) * 2).floor();
+          // Binary search over 0.5pt steps between least and size.
+          final steps = ((size - least) * 2).floor();
           var low = 0;
           var high = steps;
           while (low < high) {
             final mid = (low + high + 1) >> 1;
-            final candidate = smallest + mid * .5;
+            final candidate = least + mid * .5;
             if (fits(candidate)) {
               low = mid;
             } else {
               high = mid - 1;
             }
           }
-          fit = smallest + low * .5;
+          fit = least + low * .5;
         }
         return Semantics(
           header: true,

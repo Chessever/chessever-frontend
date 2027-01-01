@@ -13,8 +13,9 @@
 #
 # appbundle / ipa run `shorebird release` with SHOREBIRD_FLUTTER_VERSION and
 # need SHOREBIRD_TOKEN. Only CHESSEVER_PLAIN_FLUTTER_BUILD=true (the release
-# workflow's emergency `plain_flutter_build` input) builds with plain Flutter,
-# and that binary can never take a patch. patch-* run `shorebird patch` for
+# workflow's `plain_flutter_build` for an emergency, or for Android alone
+# `android_without_shorebird`) builds with plain Flutter, and that binary can
+# never take a patch. patch-* run `shorebird patch` for
 # PATCH_RELEASE_VERSION on PATCH_TRACK with the same defines, flavor and
 # target as the release; Shorebird refuses native changes and carries the
 # assets of pubspec.yaml.
@@ -75,7 +76,7 @@ if [ "${CHESSEVER_PLAIN_FLUTTER_BUILD:-}" = true ]; then
     appbundle | ipa) ;;
     *) echo '::error::A patch always goes through Shorebird.'; exit 1 ;;
   esac
-  echo '::warning::Plain Flutter build (plain_flutter_build): this binary can never receive a Shorebird patch.'
+  echo '::warning::Plain Flutter build, without Shorebird: this binary can never receive a Shorebird patch.'
   flutter build "$target" --release "${flavor_args[@]}" "$@" "${args[@]}"
   exit 0
 fi

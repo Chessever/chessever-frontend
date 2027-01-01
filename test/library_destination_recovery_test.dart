@@ -21,9 +21,12 @@ import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/bulk_add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/import_pgn_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/move_game_to_database_sheet.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/widgets/app_snack.dart';
+import 'package:chessever2/widgets/game_filter/filter_popup_components.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -527,6 +530,34 @@ void main() {
     expect(find.text('Error loading folders'), findsNothing);
   });
 
+  testWidgets('the bulk save picker offers databases, not the folder they are '
+      'in', (tester) async {
+    final folder = _database.copyWith(
+      id: 'folder-1',
+      name: 'My Folder',
+      nodeType: LibraryFolder.nodeTypeFolder,
+    );
+    await _openImportSheet(
+      tester,
+      repository: _LibraryRepository(),
+      bulk: true,
+      streamFactory: () => Stream.value([
+        folder,
+        _database.copyWith(parentId: folder.id),
+      ]),
+    );
+    await tester.pumpAndSettle();
+
+    // A tick here left the Add button grey, without a word.
+    await tester.tap(find.text('My Folder'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check_circle_rounded), findsNothing);
+
+    await tester.tap(find.text(_database.name));
+    await tester.pumpAndSettle();
+    expect(find.text('Add (1)'), findsOneWidget);
+  });
+
   testWidgets('live recovery wins over an older in-flight HTTP snapshot', (
     tester,
   ) async {
@@ -737,6 +768,99 @@ void main() {
     });
   }
 
+  for (final games in [board.take(1).toList(), board]) {
+    testWidgets('saving ${games.length} of a selection is counted in words that '
+        'fit', (tester) async {
+      await _openPageThatSaves(
+        tester,
+        repository: _FlakyLibrary(),
+        paid: false,
+        save: (context) =>
+            showBulkAddToFolderSheet(context: context, games: games),
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_database.name).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add (1)'));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+      final count = games.length == 1 ? '1 entry' : '${games.length} entries';
+      expect(find.text('Added $count to your folders'), findsOneWidget);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+    });
+  }
+
+  testWidgets('a filter window on a small phone with larger text shows its '
+      'button whole', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) {
+          ResponsiveHelper.init(context);
+          return MediaQuery.withClampedTextScaling(
+            minScaleFactor: 1.15,
+            child: child!,
+          );
+        },
+        home: Builder(
+          builder: (context) => Center(
+            child: FilterPopupFrame(
+              sections: const [],
+              onReset: () {},
+              onApply: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    final label = tester.renderObject<RenderParagraph>(
+      find.text('Apply Filters'),
+    );
+    expect(label.didExceedMaxLines, isFalse);
+  });
+
+  testWidgets('a message for a page that is gone is said on the next one', (
+    tester,
+  ) async {
+    late ScaffoldMessengerState messenger;
+    await tester.pumpWidget(
+      MaterialApp(
+        scaffoldMessengerKey: appMessengerKey,
+        builder: (context, child) {
+          ResponsiveHelper.init(context);
+          return child!;
+        },
+        home: const Scaffold(body: Text('Today')),
+      ),
+    );
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    unawaited(
+      navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => ScaffoldMessenger(
+            child: Builder(
+              builder: (context) {
+                messenger = ScaffoldMessenger.of(context);
+                return const Scaffold(body: Text('Events'));
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    navigator.pop();
+    await tester.pumpAndSettle();
+
+    showAppSnackOn(messenger, '12 PGNs copied');
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('12 PGNs copied'), findsOneWidget);
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+  });
+
   testWidgets('without a connection both save buttons say so', (tester) async {
     final repository = _FlakyLibrary()..offline = true;
     await _openPageThatSaves(
@@ -919,9 +1043,12 @@ void main() {
   group('the board\'s Save sheet', () {
     // Analysis cleared, so the save does not look for a stored report.
     final open = ChessBoardStateNew(game: board.first);
-    final state = open.copyWith(
+    ChessBoardStateNew stateOf({String? date, String? round}) => open.copyWith(
       analysisState: open.analysisState.copyWith(
-        game: _games.first.copyWith(analysisCleared: true),
+        game: _games.first.copyWith(
+          analysisCleared: true,
+          metadata: {..._games.first.metadata, 'Date': ?date, 'Round': ?round},
+        ),
       ),
     );
     final params = ChessBoardProviderParams(game: board.first, index: 0);
@@ -929,7 +1056,10 @@ void main() {
       WidgetTester tester,
       _FlakyLibrary repository, {
       required bool paid,
+      String? date,
+      String? round,
     }) async {
+      final state = stateOf(date: date, round: round);
       await _openPageThatSaves(
         tester,
         repository: repository,
@@ -968,6 +1098,69 @@ void main() {
 
       expect(repository.saved, hasLength(1));
       expect(find.text('Save'), findsOneWidget, reason: 'the page stays open');
+    });
+
+    testWidgets('keeps the day of a game', (tester) async {
+      for (final date in const [
+        // The explorer, the board editor and an empty board wrote it so.
+        '2027-01-31',
+        // What the sheet then stored.
+        '2027-01-31.??.??',
+        '2027.01.31',
+      ]) {
+        final repository = _FlakyLibrary();
+        await openSheet(tester, repository, paid: false, date: date);
+        await tester.tap(find.text(_database.name));
+        await tester.pumpAndSettle();
+        await tester.tap(saveButton);
+        await tester.pumpAndSettle();
+        expect(
+          repository.saved.single.chessGame.metadata['Date'],
+          '2027.01.31',
+          reason: date,
+        );
+      }
+      expect(pgnDateParts('2027.??.??'), (year: '2027', month: '', day: ''));
+      expect(parsePgnDate('2027.02.31'), isNull);
+      expect(parsePgnDate('????.??.??'), isNull);
+    });
+
+    testWidgets('does not store the app\'s own name for no round', (
+      tester,
+    ) async {
+      final repository = _FlakyLibrary();
+      await openSheet(tester, repository, paid: false, round: 'board_editor');
+      await tester.tap(find.text(_database.name));
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+      expect(repository.saved.single.chessGame.metadata['Round'], '?');
+      expect(isInternalGameLabel('opening_explorer'), isTrue);
+      expect(isInternalGameLabel('round-1'), isFalse);
+      expect(isInternalGameLabel('aOIR4BIM'), isFalse);
+    });
+
+    testWidgets('Cancel closes it also when the page under it is gone', (
+      tester,
+    ) async {
+      await openSheet(tester, _FlakyLibrary(), paid: false);
+      // As an alert or a link does that clears the pages under it.
+      final navigator = Navigator.of(
+        tester.element(find.text('Cancel')),
+        rootNavigator: true,
+      );
+      var sheet = ModalRoute.of(tester.element(find.text('Cancel')))!;
+      while (sheet.navigator != navigator) {
+        sheet = ModalRoute.of(sheet.navigator!.context)!;
+      }
+      navigator.removeRouteBelow(sheet);
+      await tester.pumpAndSettle();
+      expect(find.text('Save', skipOffstage: false), findsNothing);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Cancel'), findsNothing);
+      expect(find.text('Home'), findsOneWidget);
     });
 
     testWidgets('makes one new database when the first try is cut off', (

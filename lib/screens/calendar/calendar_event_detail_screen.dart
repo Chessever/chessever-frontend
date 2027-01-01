@@ -383,11 +383,12 @@ class _CalendarEventFavoriteStar extends ConsumerWidget {
     final favoritesCount = favoritesAsync.valueOrNull?.length ?? 0;
 
     return IconButton(
-      tooltip: isStarred ? 'Remove from favorites' : 'Add to favorites',
+      tooltip: isStarred ? 'Remove star' : 'Star event',
       onPressed: () async {
         final allowed = await requireFullAuthGuard(context);
         if (!allowed || !context.mounted) return;
 
+        final messenger = ScaffoldMessenger.maybeOf(context);
         HapticFeedbackService.pin();
 
         try {
@@ -418,6 +419,7 @@ class _CalendarEventFavoriteStar extends ConsumerWidget {
           );
         } catch (e) {
           debugPrint('[CalendarEventDetail] Error toggling favorite: $e');
+          sayStarNotSaved(messenger, e);
         }
       },
       icon: SvgWidget(

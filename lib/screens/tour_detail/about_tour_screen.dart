@@ -25,6 +25,7 @@ import 'package:chessever2/utils/location_service_provider.dart';
 import 'package:chessever2/utils/png_asset.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/svg_asset.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:chessever2/utils/url_launcher_provider.dart';
 import 'package:chessever2/widgets/heroine/no_padding_fade_shuttle_builder.dart';
 import 'package:chessever2/widgets/logo_pattern_fallback.dart';
@@ -142,8 +143,10 @@ class _AboutTourScreenState extends ConsumerState<AboutTourScreen>
       duration: MediaQuery.disableAnimationsOf(context)
           ? Duration.zero
           : const Duration(milliseconds: 220),
-      layoutBuilder: (current, previous) =>
-          Stack(fit: StackFit.expand, children: [...previous, ?current]),
+      layoutBuilder: (current, previous) => Stack(
+        fit: StackFit.expand,
+        children: switcherLayers(current, previous),
+      ),
       child: page,
     );
   }

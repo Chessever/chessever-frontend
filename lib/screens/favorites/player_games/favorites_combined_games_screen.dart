@@ -6,6 +6,7 @@ import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
 import 'package:chessever2/screens/favorites/player_games/provider/favorites_combined_games_provider.dart';
+import 'package:chessever2/screens/feed/widgets/feed_format.dart' show feedSurname;
 import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/live_gamebase_search_game_card.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -364,17 +365,7 @@ class _FavoritesCombinedGamesScreenState
     return null;
   }
 
-  String _getDisplayName(String fullName) {
-    final parts = fullName.split(',');
-    if (parts.length > 1) {
-      return parts[0].trim();
-    }
-    final words = fullName.trim().split(' ');
-    if (words.length > 1) {
-      return words.last;
-    }
-    return fullName.length > 12 ? '${fullName.substring(0, 10)}...' : fullName;
-  }
+  String _getDisplayName(String fullName) => feedSurname(fullName);
 
   @override
   Widget build(BuildContext context) {

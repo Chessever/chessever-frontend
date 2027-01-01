@@ -197,6 +197,40 @@ class GamesTourModel {
   /// only used as a last-resort fallback.
   DateTime? get bucketDate => gameDay ?? lastMoveTime ?? dateStart;
 
+  /// The reader's own calendar day the game was played on, for the days of a
+  /// list that also says Today and Yesterday.
+  ///
+  /// The server files a game under the UTC day of its last move ([gameDay]).
+  /// For an evening in America that is tomorrow: games in play stood under
+  /// tomorrow's date, above Today.
+  DateTime? get readerDay => readerDayIn((time) => time.toLocal());
+
+  /// [readerDay] where [local] gives the clock on the wall.
+  DateTime? readerDayIn(DateTime Function(DateTime time) local) {
+    final moved = lastMoveTime;
+    // A date alone (a PGN's, or the row's day where no move has a time) is the
+    // same date everywhere.
+    if (moved == null ||
+        moved == gameDay ||
+        moved == dateStart ||
+        (moved.hour == 0 && moved.minute == 0 && moved.second == 0)) {
+      return bucketDate;
+    }
+    final at = local(moved);
+    final day = DateTime(at.year, at.month, at.day);
+    // Further apart than any two places on earth: a day set by hand.
+    final filed = gameDay;
+    if (filed != null &&
+        DateTime.utc(day.year, day.month, day.day)
+                .difference(DateTime.utc(filed.year, filed.month, filed.day))
+                .inDays
+                .abs() >
+            1) {
+      return filed;
+    }
+    return day;
+  }
+
   GamesTourModel copyWith({
     String? gameId,
     GameSource? source,

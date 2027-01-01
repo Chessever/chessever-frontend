@@ -154,7 +154,7 @@ class _CountrymenTabScreenState extends ConsumerState<CountrymenTabScreen>
       final currentIndex = CountrymenScreenMode.values.indexOf(
         ref.read(selectedCountrymenModeProvider),
       );
-      if (index == currentIndex) {
+      if (index == currentIndex && !_pageController.headsElsewhere(index)) {
         _scrollToTopBus.request();
         return;
       }
@@ -328,30 +328,34 @@ class _CountrymenTabScreenState extends ConsumerState<CountrymenTabScreen>
                         builder: (context, _) {
                           final currentIndex =
                               CountrymenScreenMode.values.indexOf(selectedMode);
-                          return PageView.builder(
+                          return PagesAtRest(
                             controller: _pageController,
-                            physics: _search.pagePhysics(),
-                            itemCount: 3,
-                            onPageChanged: _handlePageChanged,
-                            itemBuilder: (context, index) {
-                              final Widget page = switch (index) {
-                                0 => const CountrymenEventsTab(),
-                                1 => const CountrymenGamesTab(),
-                                2 => const CountrymenPlayersTab(),
-                                _ => Center(
-                                  child: Text(
-                                    'Invalid page index: $index',
-                                    style: TextStyle(
-                                      color: context.colors.textPrimary,
+                            onRest: _handlePageChanged,
+                            child: PageView.builder(
+                              controller: _pageController,
+                              physics: _search.pagePhysics(),
+                              itemCount: 3,
+                              onPageChanged: _handlePageChanged,
+                              itemBuilder: (context, index) {
+                                final Widget page = switch (index) {
+                                  0 => const CountrymenEventsTab(),
+                                  1 => const CountrymenGamesTab(),
+                                  2 => const CountrymenPlayersTab(),
+                                  _ => Center(
+                                    child: Text(
+                                      'Invalid page index: $index',
+                                      style: TextStyle(
+                                        color: context.colors.textPrimary,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              };
-                              return TickerMode(
-                                enabled: index == currentIndex,
-                                child: page,
-                              );
-                            },
+                                };
+                                return TickerMode(
+                                  enabled: index == currentIndex,
+                                  child: page,
+                                );
+                              },
+                            ),
                           );
                         },
                       ),

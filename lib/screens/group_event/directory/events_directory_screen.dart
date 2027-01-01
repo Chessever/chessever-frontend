@@ -172,8 +172,10 @@ class EventsDirectoryScreen extends HookConsumerWidget {
 
     useEffect(() {
       final newIndex = EventPeriod.values.indexOf(activePeriod);
+      // Flying past it to another tab is not being there.
       if (pageController.hasClients &&
-          pageController.page?.round() != newIndex) {
+          (pageController.page?.round() != newIndex ||
+              pageController.headsElsewhere(newIndex))) {
         pagingFlights.value++;
         PageSpring.to(
           pageController,
@@ -309,20 +311,29 @@ class EventsDirectoryScreen extends HookConsumerWidget {
       ),
     );
 
+    void turnedTo(EventPeriod period) {
+      Telemetry.screenTab(context, 'events_${period.name}', method: 'swipe');
+      ref.read(selectedGroupCategoryProvider.notifier).state =
+          categoryForEventPeriod(period);
+    }
+
+    // The pages a tapped tab flies past are no choice. A finger that stops
+    // the flight on one of them chose it.
+    void cameToRest(int index) {
+      final marked = ref.read(selectedGroupCategoryProvider);
+      if (marked != GroupEventCategory.search &&
+          eventPeriodForCategory(marked) != EventPeriod.values[index]) {
+        turnedTo(EventPeriod.values[index]);
+      }
+    }
+
     final pages = PageView.builder(
       controller: pageController,
       physics: search.pagePhysics(),
       itemCount: EventPeriod.values.length,
       onPageChanged: (index) {
         if (pagingFlights.value == 0 && index < EventPeriod.values.length) {
-          final period = EventPeriod.values[index];
-          Telemetry.screenTab(
-            context,
-            'events_${period.name}',
-            method: 'swipe',
-          );
-          ref.read(selectedGroupCategoryProvider.notifier).state =
-              categoryForEventPeriod(period);
+          turnedTo(EventPeriod.values[index]);
         }
       },
       itemBuilder: (context, index) {
@@ -357,7 +368,14 @@ class EventsDirectoryScreen extends HookConsumerWidget {
           children: [
             Offstage(
               offstage: searching,
-              child: TickerMode(enabled: !searching, child: pages),
+              child: TickerMode(
+                enabled: !searching,
+                child: PagesAtRest(
+                  controller: pageController,
+                  onRest: cameToRest,
+                  child: pages,
+                ),
+              ),
             ),
             if (searching)
               Material(
@@ -456,13 +474,7 @@ class _OwnChromeRegion extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      owned
-          ? ScrollChromeRegion(
-              controller: controller,
-              quickRevealOnly: true,
-              child: child,
-            )
-          : child;
+      owned ? ScrollChromeRegion(controller: controller, child: child) : child;
 }
 
 const _pinnedTitle = 'Pinned';

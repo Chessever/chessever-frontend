@@ -1,5 +1,7 @@
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
+import 'package:chessever2/utils/pgn_date.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/widgets/paywall/pgn_import_access.dart';
 import 'package:chessever2/e2e/e2e_ids.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
@@ -131,7 +133,7 @@ class _BoardEditorScreenState extends ConsumerState<BoardEditorScreen> {
         ? _analysisPgnOverride!
         : '[Event "Board Editor"]\n'
               '[Site "ChessEver"]\n'
-              '[Date "${DateTime.now().toIso8601String().split('T')[0]}"]\n'
+              '[Date "${pgnDate(DateTime.now())}"]\n'
               '[White "$whiteName"]\n'
               '[Black "$blackName"]\n'
               '[Result "*"]\n'
@@ -258,8 +260,8 @@ class _BoardEditorScreenState extends ConsumerState<BoardEditorScreen> {
       }
       final pgnGame = pasted.game;
       final finalFen = pasted.finalFen;
-      final whiteName = (pgnGame.headers['White'] ?? 'White').trim();
-      final blackName = (pgnGame.headers['Black'] ?? 'Black').trim();
+      final whiteName = pgnPlayerName(pgnGame.headers, 'White');
+      final blackName = pgnPlayerName(pgnGame.headers, 'Black');
       final whiteElo =
           int.tryParse(pgnGame.headers['WhiteElo']?.toString() ?? '') ?? 0;
       final blackElo =
@@ -278,8 +280,8 @@ class _BoardEditorScreenState extends ConsumerState<BoardEditorScreen> {
       setState(() {
         _analysisPgnOverride = rawPgn;
         _analysisPgnStartFen = finalFen;
-        _analysisWhiteName = whiteName.isNotEmpty ? whiteName : 'White';
-        _analysisBlackName = blackName.isNotEmpty ? blackName : 'Black';
+        _analysisWhiteName = whiteName;
+        _analysisBlackName = blackName;
       });
 
       // Load FINAL FEN into editor

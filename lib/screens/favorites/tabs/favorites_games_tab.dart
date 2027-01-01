@@ -20,6 +20,7 @@ import 'package:chessever2/screens/library/widgets/add_to_folder_sheet.dart';
 import 'package:chessever2/screens/library/widgets/live_gamebase_search_game_card.dart';
 import 'package:chessever2/screens/chessboard/provider/chess_board_screen_provider_new.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
+import 'package:chessever2/screens/feed/widgets/feed_format.dart' show feedSurname;
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_tour_provider.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/games_list_view_mode_provider.dart';
@@ -72,19 +73,19 @@ String _formatFavoriteDayKey(DateTime date) =>
 /// date last. Inside a day the given order is kept. With [liveFirst]
 /// (Trello #1420) the games in play ([liveIds], the server's set; by their
 /// own rows while it is unknown) lead the list, gathered at the head of
-/// today ([gatherLiveGamesFirst]). [now] pins today and "live" for tests.
+/// today ([gatherLiveGamesFirst]). [now] pins today and "live" for tests,
+/// [local] the reader's clock.
 @visibleForTesting
 Map<String, List<GamesTourModel>> groupFavoriteGamesByDay(
   List<GamesTourModel> games, {
   bool liveFirst = false,
   Set<String>? liveIds,
   DateTime? now,
+  DateTime Function(DateTime time)? local,
 }) {
   final grouped = <String, List<GamesTourModel>>{};
   for (final game in games) {
-    // Bucket by the stable scheduled day when available: last_move_time can be
-    // clobbered by sync refreshes and misreport old games as "today".
-    final date = game.bucketDate;
+    final date = local == null ? game.readerDay : game.readerDayIn(local);
     final dateKey = date != null
         ? _formatFavoriteDayKey(date)
         : _unknownFavoriteDayKey;
@@ -784,18 +785,6 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
     ref.read(favoritesCombinedGamesProvider.notifier).clearPlayerFilters();
   }
 
-  String _getDisplayName(String fullName) {
-    final parts = fullName.split(',');
-    if (parts.length > 1) {
-      return parts[0].trim();
-    }
-    final words = fullName.trim().split(' ');
-    if (words.length > 1) {
-      return words.last;
-    }
-    return fullName.length > 12 ? '${fullName.substring(0, 10)}...' : fullName;
-  }
-
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -1040,7 +1029,7 @@ class _FavoritesGamesTabState extends ConsumerState<FavoritesGamesTab>
               final federation = player.countryCode.isNotEmpty
                   ? player.countryCode
                   : null;
-              final displayName = _getDisplayName(player.name);
+              final displayName = feedSurname(player.name);
 
               // Skip players without FIDE ID (can't filter by them)
               if (fideId.isEmpty) {

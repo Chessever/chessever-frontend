@@ -1654,13 +1654,19 @@ class _ShareCard extends StatelessWidget {
     final p = ShareCardPalette.of(context);
     final boardOrientation = isFlipped ? Side.black : Side.white;
     final event = [
-      if (tournamentName?.trim().isNotEmpty == true) tournamentName!.trim(),
-      if (roundInfo?.trim().isNotEmpty == true) roundInfo!.trim(),
-    ].join('  ·  ');
+      // A long name breaks after the bar, never before it.
+      if (tournamentName?.trim().isNotEmpty == true)
+        tournamentName!.trim().replaceAll(' | ', '\u00A0| '),
+      // "Round 3" stays in one piece.
+      if (roundInfo?.trim().isNotEmpty == true)
+        roundInfo!.trim().replaceAll(' ', '\u00A0'),
+    ].join('\u00A0 ·  ');
     final card = SharePoster(
       width: 370.w,
       margin: _margin,
       kicker: event,
+      // The close button lies over that corner of a preview.
+      kickerInset: isPreview && onClose != null ? 30 : 0,
       footnote: shareMoveLabel(
         positionFen: positionFen,
         moveSans: moveSans,

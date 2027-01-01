@@ -7,6 +7,7 @@ import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_mode
 import 'package:chessever2/services/fide_photo_service.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
+import 'package:chessever2/utils/switcher_layers.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -303,6 +304,7 @@ class _CrowdState extends ConsumerState<_Crowd> {
               width: cell.width - 1,
               height: cell.height - 1,
               child: AnimatedSwitcher(
+                layoutBuilder: switcherStack,
                 duration: const Duration(milliseconds: 260),
                 child: i < _here.length
                     ? GestureDetector(

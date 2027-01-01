@@ -3,9 +3,11 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/logger/logger.dart';
+import 'package:chessever2/utils/own_route.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/utils/user_error_message.dart';
 import 'package:chessever2/widgets/alert_dialog/alert_modal.dart';
+import 'package:chessever2/widgets/app_snack.dart';
 import 'package:chessever2/widgets/popup_glass.dart';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -43,19 +45,23 @@ class _DeleteAccountDialogState extends ConsumerState<_DeleteAccountDialog> {
     try {
       await ref.read(authStateProvider.notifier).deleteAccount();
       if (mounted) {
-        Navigator.of(context).pop();
+        popOwnRoute(context);
         // The auth state change will handle navigation to login screen
       }
     } catch (e, st) {
       talker.handle(e, st);
+      final message = userFacingError(
+        e,
+        fallback: 'Could not delete your account. Please try again.',
+      );
       if (mounted) {
         setState(() {
           _isDeleting = false;
-          _errorMessage = userFacingError(
-            e,
-            fallback: 'Could not delete your account. Please try again.',
-          );
+          _errorMessage = message;
         });
+      } else if (appMessengerKey.currentState case final app?) {
+        // The window was closed while the server was still asked.
+        showAppSnackOn(app, message, tone: AppSnackTone.danger);
       }
     }
   }

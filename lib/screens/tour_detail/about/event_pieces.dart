@@ -562,11 +562,22 @@ class EventPageFrame extends StatelessWidget {
   /// Below this the page scrolls instead of squeezing its picture.
   static double get leastHeight => sized(430);
 
+  /// How far the page follows a larger text setting.
+  static const double _largestText = 1.15;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final corner = clearCorner ? 72.0 : 0.0;
     final safe = MediaQuery.viewPaddingOf(context).bottom;
+    // The headline and two lines under it grow with the reader's text: in a
+    // fixed height the last line was cut through the middle.
+    final wordsHeight = math.max(
+      sized(66),
+      MediaQuery.textScalerOf(
+        context,
+      ).clamp(maxScaleFactor: _largestText).scale(sized(66)),
+    );
     final page = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -595,7 +606,7 @@ class EventPageFrame extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
           child: SizedBox(
-            height: sized(66),
+            height: wordsHeight,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -683,10 +694,11 @@ class EventPageFrame extends StatelessWidget {
       ],
     );
     return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.15,
+      maxScaleFactor: _largestText,
       child: LayoutBuilder(
         builder: (context, box) {
-          final least = leastHeight + (plan == null ? 0 : 74);
+          final least =
+              leastHeight + wordsHeight - sized(66) + (plan == null ? 0 : 74);
           return box.maxHeight >= least
               ? page
               : SingleChildScrollView(

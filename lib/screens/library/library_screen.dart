@@ -278,6 +278,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     inAppMessageRoutes.identify(context, 'library');
+    // A page of its own wherever it is opened from (a link, an alert, a card):
+    // without a Scaffold its words and its search field had nothing to stand on.
+    return widget.embedded ? _buildPage() : Scaffold(body: _buildPage());
+  }
+
+  Widget _buildPage() {
     return ScreenWrapper(
       child: KeyedSubtree(
         key: e2eKey(E2eIds.libraryRoot),

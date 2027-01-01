@@ -3,6 +3,7 @@ import 'package:chessever2/screens/chessboard/models/like_tag.dart';
 import 'package:chessever2/screens/library/utils/load_saved_analysis.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/count_label.dart';
+import 'package:chessever2/utils/pgn_player_name.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
 import 'package:chessever2/theme/app_colors.dart';
 import 'package:flutter/material.dart';
@@ -40,8 +41,8 @@ class SavedAnalysisCard extends StatelessWidget {
     final game = analysis.chessGame;
     final visibleTags = normalizeLikeTagLabels(analysis.tags);
     // Extract player names from metadata
-    final whiteName = game.metadata['White'] as String? ?? 'White';
-    final blackName = game.metadata['Black'] as String? ?? 'Black';
+    final whiteName = pgnPlayerName(game.metadata, 'White');
+    final blackName = pgnPlayerName(game.metadata, 'Black');
     final lastViewed = analysis.lastOpenedAt ?? analysis.createdAt;
 
     return GestureDetector(
