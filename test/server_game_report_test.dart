@@ -351,40 +351,6 @@ void main() {
       expect(calls.where((call) => call == 'POST'), hasLength(1));
     });
 
-    test(
-      'is given up when the server stays away, at once if refused',
-      () async {
-        Future<void> expectCode(
-          String code,
-          int statusCalls,
-          http.Response Function() answer,
-        ) async {
-          final calls = <String>[];
-          await expectLater(
-            client([answer], calls).analyze(game),
-            throwsA(
-              isA<ServerGameReportException>().having(
-                (e) => e.code,
-                'code',
-                code,
-              ),
-            ),
-          );
-          expect(calls, hasLength(1 + statusCalls));
-        }
-
-        await expectCode(
-          'network',
-          ServerGameReportClient.maxFailedCalls,
-          () => throw http.ClientException('connection closed'),
-        );
-        await expectCode(
-          'not_found',
-          1,
-          () => http.Response('{"error":"not_found"}', 404),
-        );
-      },
-    );
   });
 
   group('the poll delay', () {

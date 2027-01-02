@@ -73,7 +73,7 @@ Tests:
 
 ```bash
 deno test --allow-read --allow-env --allow-net=registry.npmjs.org supabase/functions/index-game-positions/
-flutter test --no-pub test/repertoire_*_test.dart test/my_repertoire_flow_test.dart test/smart_event_loading_test.dart
+scripts/quick_tests.sh test/repertoire_sync_test.dart test/repertoire_position_keys_fixture_test.dart
 ```
 
 `supabase/tests/game_position_index.sql` runs in a scratch PostgreSQL only.

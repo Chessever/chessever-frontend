@@ -258,3 +258,6 @@ supabase/tests/node_modules/
 
 # Kiro CLI settings (machine-local)
 .kiro/
+
+# Written by Patrol on every run
+/patrol_test/test_bundle.dart

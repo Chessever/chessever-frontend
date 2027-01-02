@@ -13,7 +13,7 @@ Local Stockfish is off in debug on purpose: its FFI isolates used to hang hot re
 The phone runs lichess.org's `multistockfish` Stockfish 19, which calls `std::exit(1)` (closing the app) on a `position` or `go` it refuses or when searching without its net. The guards are the only defence:
 
 - `stockfishEngineFen` is the only gate to `position fen`, and `stockfishGoCommand` writes only integers in range.
-- `StockfishNet` passes the net path only after checking the file; a new engine version needs a new net file and new pinned constants (`stockfish_net_test.dart`, `stockfish_version_test.dart`).
+- `StockfishNet` passes the net path only after checking the file; a new engine version needs a new net file and new pinned constants.
 - One engine per flavor may be live: a new one starts only after the old one's `dispose()` completes, and is ready only after the `readyok` following the net load.
 - An engine change is native, so it ships as a store release, not a Shorebird patch.
 - This package and its guards are phone-only: desktop runs its own bundled Stockfish 19 binary, the browser a Stockfish 19 Wasm worker, and the watch no engine. Phone builds 39.13.1 to 40.3.1 pinned the `devberkay/Stockfish` fork by commit, so never force-push its `sf19` branch.
@@ -23,7 +23,7 @@ The phone runs lichess.org's `multistockfish` Stockfish 19, which calls `std::ex
 - Apply lines one complete burst (ranks 1..N) at a time (`StockfishLineAssembler`); never keep a slot per rank across bursts, because the engine re-sorts ranks.
 - The report adopts only one exact burst at one depth, never the trailing burst of a search cut off by its limit.
 - Engine changes never bump `gameAnalysisReportSchemaVersion` or `LocalEvalCache`'s version, because older apps must read what this one writes; skip a bad entry where it is read. Report schema 11 is taken, so an unavoidable bump goes to 12.
-- Replay changes against `test/fixtures/stockfish_transcripts`.
+- The engine has no automated tests any more, and it is off in debug: check a change on a real phone with a release build. Recorded engine output (`test/fixtures/stockfish_transcripts`) and its tests are in git history before January 2, 2027.
 
 ## The board's engine never waits on the network
 

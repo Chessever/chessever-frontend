@@ -45,21 +45,10 @@ This is a Flutter project for the Chessever application.
 `.env` is intentionally ignored and is not bundled as a Flutter asset. Use
 `--dart-define-from-file` for local debug runs and CI/release builds.
 
-## Mobile E2E Tests
+## Mobile E2E run
 
-This repository includes a Patrol-based signed-in mobile E2E suite for route
-coverage, live-data fetching, and chess-board engine assertions.
-
-- Full operating guide: `patrol_test/README.md`
-- Local smoke run: `./tool/patrol_smoke.sh`
-- Local deep run: `./tool/patrol_deep.sh`
-- Env template: `.env.e2e.example`
-
-The suite runs the real app in a dedicated `E2E` mode, signs in with a real
-test account, suppresses non-essential prompts, and exercises page roots,
-search/filter flows, tournament/calendar/library/player routes, and board
-interactions such as notation taps, move traversal, game swipes, and engine
-line visibility.
+`tool/e2e.sh` opens the app on a simulator and goes through its main paths with
+Patrol. Run it once before a release: `patrol_test/README.md`.
 
 ## Generating Splash Screen
 

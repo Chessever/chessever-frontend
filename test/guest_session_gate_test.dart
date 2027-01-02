@@ -96,6 +96,8 @@ class _Server {
   late final client = SupabaseClient(
     'http://local.test',
     'anon',
+    // No real waits between tries.
+    postgrestOptions: const PostgrestClientOptions(retryEnabled: false),
     httpClient: MockClient(_answer),
   );
 

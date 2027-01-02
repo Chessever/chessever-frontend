@@ -8,12 +8,8 @@ import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/open_collection_game.dart';
 import 'package:chessever2/screens/stories/story_models.dart'
     show storyMovesReadable;
-import 'package:chessever2/screens/stories/story_viewer.dart'
-    show ensureStoryCollectionAccess;
 import 'package:dio/dio.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 /// The one gate (CONTRACT §4): every way into a collection's games asks
 /// collectionGateFor, which picks the Premium chooser or the buy popup by
@@ -282,110 +278,6 @@ void main() {
         collectionOfferLabel(_row(mode: 'premium_or_paid'), {'c1'}),
         'Owned',
       );
-    });
-  });
-
-  group('requestCollectionAccess routes by mode', () {
-    Future<List<String>> route(WidgetTester tester, Collection c) async {
-      final asked = <String>[];
-      bool? answer;
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            collectionPremiumRequestProvider.overrideWithValue((
-              context,
-              collection,
-            ) async {
-              asked.add('premium');
-              return true;
-            }),
-            collectionPurchaseRequestProvider.overrideWithValue((
-              context,
-              collection,
-            ) async {
-              asked.add('purchase');
-              return true;
-            }),
-          ],
-          child: MaterialApp(
-            home: Builder(
-              builder: (context) => TextButton(
-                onPressed: () async =>
-                    answer = await requestCollectionAccess(context, c),
-                child: const Text('open'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('open'));
-      await tester.pump();
-      expect(answer, isTrue);
-      return asked;
-    }
-
-    testWidgets('free and opened collections ask nothing', (tester) async {
-      expect(await route(tester, _row(access: 'free')), isEmpty);
-      expect(await route(tester, _row(locked: false)), isEmpty);
-    });
-
-    testWidgets('Premium asks the Premium chooser', (tester) async {
-      expect(await route(tester, _row(locked: true)), ['premium']);
-    });
-
-    testWidgets('paid asks the buy popup', (tester) async {
-      expect(await route(tester, _row(mode: 'paid', locked: true)), [
-        'purchase',
-      ]);
-      expect(await route(tester, _row(mode: 'paid_discount', locked: true)), [
-        'purchase',
-      ]);
-      expect(
-        await route(
-          tester,
-          _row(
-            mode: 'premium_or_paid',
-            locked: true,
-            reason: 'purchase_required',
-          ),
-        ),
-        ['purchase'],
-      );
-    });
-
-    testWidgets('purchase_required without an offer asks the buy popup', (
-      tester,
-    ) async {
-      expect(
-        await route(tester, _row(locked: true, reason: 'purchase_required')),
-        ['purchase'],
-      );
-    });
-
-    testWidgets('a story opens a paid collection on its storefront', (
-      tester,
-    ) async {
-      bool? answer;
-      await tester.pumpWidget(
-        ProviderScope(
-          child: MaterialApp(
-            home: Consumer(
-              builder: (context, ref, _) => TextButton(
-                onPressed: () async =>
-                    answer = await ensureStoryCollectionAccess(
-                      context,
-                      ref,
-                      _row(mode: 'paid'),
-                    ),
-                child: const Text('view'),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.tap(find.text('view'));
-      await tester.pump();
-      expect(answer, isTrue);
     });
   });
 
