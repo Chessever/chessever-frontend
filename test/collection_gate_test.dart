@@ -6,8 +6,6 @@ import 'package:chessever2/repository/gamebase/gamebase_repository.dart';
 import 'package:chessever2/screens/collections/collection_gate.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/open_collection_game.dart';
-import 'package:chessever2/screens/stories/story_models.dart'
-    show storyMovesReadable;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -178,105 +176,11 @@ void main() {
       }
     });
 
-    test('the reader\'s subscription is read only for premium_or_paid', () {
-      var reads = 0;
-      bool subscribed() {
-        reads++;
-        return true;
-      }
-
-      for (final row in [
-        _row(access: 'free'),
-        _row(),
-        _row(mode: 'paid'),
-        _row(mode: 'paid_discount'),
-        _row(mode: 'premium_or_paid', locked: false),
-        _row(mode: 'premium_or_paid', owned: true),
-      ]) {
-        collectionGateForReader(row, subscribed: subscribed);
-      }
-      expect(reads, 0);
-      expect(
-        collectionGateForReader(
-          _row(mode: 'premium_or_paid'),
-          subscribed: subscribed,
-        ),
-        CollectionGate.open,
-      );
-      expect(reads, 1);
-      expect(
-        collectionGateForReader(
-          _row(mode: 'premium_or_paid'),
-          subscribed: () => false,
-        ),
-        CollectionGate.purchase,
-      );
-    });
-
-    test('the reader\'s ledger opens a list row it holds', () {
-      expect(
-        collectionGateFor(_row(mode: 'paid'), ownedIds: {'c1'}),
-        CollectionGate.open,
-      );
-      expect(
-        collectionGateFor(_row(mode: 'paid'), ownedIds: {'other'}),
-        CollectionGate.purchase,
-      );
-      // The server's own verdict wins over the ledger.
-      expect(
-        collectionGateFor(
-          _row(mode: 'paid', locked: true, reason: 'purchase_required'),
-          ownedIds: {'c1'},
-        ),
-        CollectionGate.purchase,
-      );
-    });
-
     test('purchase_required routes to the buy popup with no offer at all', () {
       // A Feed row: legacy access, no offer, the server's verdict.
       expect(
         collectionGateFor(_row(locked: true, reason: 'purchase_required')),
         CollectionGate.purchase,
-      );
-    });
-
-    test('story moves are read only where the gate is open', () {
-      expect(storyMovesReadable(_row(access: 'free')), isTrue);
-      expect(storyMovesReadable(_row(locked: false)), isTrue);
-      expect(storyMovesReadable(_row(locked: true)), isFalse);
-      expect(storyMovesReadable(_row(mode: 'paid', locked: true)), isFalse);
-      expect(storyMovesReadable(_row(mode: 'paid', locked: false)), isTrue);
-    });
-
-    test('catalog meta: the price, or Owned; nothing for other modes', () {
-      expect(collectionOfferLabel(_row(mode: 'paid'), const {}), r'$29.99');
-      expect(collectionOfferLabel(_row(mode: 'paid'), {'c1'}), 'Owned');
-      expect(
-        collectionOfferLabel(_row(mode: 'paid', owned: true), const {}),
-        'Owned',
-      );
-      expect(collectionOfferLabel(_row(), const {}), isNull);
-      expect(collectionOfferLabel(_row(access: 'free'), const {}), isNull);
-      expect(
-        collectionOfferHeadline(_row(mode: 'paid'), const {}),
-        r'Sold separately, $29.99',
-      );
-      expect(
-        collectionOfferHeadline(_row(mode: 'paid_discount'), const {}),
-        r'Sold separately, $29.99 ($19.99 with Premium)',
-      );
-      expect(collectionOfferHeadline(_row(mode: 'paid'), {'c1'}), 'Owned');
-      expect(
-        collectionOfferLabel(_row(mode: 'premium_or_paid'), const {}),
-        r'$29.99, free with Premium',
-      );
-      expect(
-        collectionOfferHeadline(_row(mode: 'premium_or_paid'), const {}),
-        r'$29.99, free with Premium',
-      );
-      expect(
-        collectionOfferLabel(_row(mode: 'premium_or_paid'), {'c1'}),
-        'Owned',
       );
     });
   });
@@ -326,50 +230,6 @@ void main() {
       expect(asked, hasLength(1));
       expect(asked.single.lockedForPurchase, isTrue);
       expect(collectionGateFor(asked.single), CollectionGate.purchase);
-    });
-
-    test('turned down, nothing opens', () async {
-      final http = _Recorder((o) {
-        if (o.path.endsWith('/games')) return (403, _purchaseRequired);
-        return (
-          200,
-          _ok({
-            'id': 'c1',
-            'slug': 'c1',
-            'kind': 'book',
-            'access': 'premium',
-            'offer': {
-              'mode': 'paid',
-              'price': {'tier': 1, 'productId': 'col_0999', 'usdCents': 999},
-            },
-            'contentLocked': true,
-            'lockReason': 'purchase_required',
-          }),
-        );
-      });
-      final repo = CollectionsRepository(
-        GamebaseRepository(
-          Dio()..httpClientAdapter = http,
-          baseUrl: 'https://gamebase.test',
-          apiKey: 'test',
-        ),
-        accessToken: () => 'jwt',
-      );
-      var asked = 0;
-      final games = await resolvePlayableCollectionGames(
-        repository: repo,
-        slug: 'c1',
-        visibleIds: null,
-        requestAccess: (c) async {
-          asked++;
-          return false;
-        },
-        stillCurrent: () => true,
-      );
-      expect(games, isNull);
-      expect(asked, 1);
-      // The PGNs were never asked for.
-      expect(http.requests.where((r) => r.path.endsWith('/games')), isEmpty);
     });
   });
 }

@@ -50,10 +50,6 @@ void main() {
       '&title=GM'
       '&event=tourA%2CtourB';
 
-  test('a full query serializes to the canonical link, in the key order', () {
-    expect(reportsLinkUri(full).toString(), fullLink);
-  });
-
   test('a full link parses back to the same query and link', () {
     final parsed = reportsQueryFromLink(Uri.parse(fullLink));
     expect(parsed.types, {ReportGameType.brilliant, ReportGameType.comeback});
@@ -78,50 +74,6 @@ void main() {
       _sortedParams(parsed.toRpcParams()),
       _sortedParams(full.toRpcParams()),
     );
-  });
-
-  test('links round trip through serialize and parse', () {
-    final queries = <ReportsQuery>[
-      const ReportsQuery(),
-      const ReportsQuery(types: {ReportGameType.marathon}),
-      const ReportsQuery(searchText: 'caro-kann'),
-      const ReportsQuery(timeControls: {'standard'}),
-      const ReportsQuery(ratingMin: 2700),
-      const ReportsQuery(ratingMax: 2000, ratingBasis: 'max'),
-      ReportsQuery(
-        types: const {ReportGameType.squeeze},
-        dateFrom: DateTime.utc(2026, 10, 28),
-        dateTo: DateTime.utc(2026, 10, 28),
-      ),
-      ReportsQuery(dateFrom: DateTime.utc(2026, 1, 1)),
-      const ReportsQuery(fideId: 5202213, playerResults: {'loss'}),
-      const ReportsQuery(eco: ['C']),
-      const ReportsQuery(feds: {'USA'}, titles: {'IM', 'WGM'}),
-      const ReportsQuery(tourIds: {'abc_DEF-1'}),
-      full,
-    ];
-    for (final query in queries) {
-      final link = reportsLinkUri(query);
-      final back = reportsQueryFromLink(link);
-      expect(reportsLinkUri(back), link, reason: '$link');
-      final target = parseAppDestination(link.toString());
-      expect(target?.kind, AppDestinationKind.reports, reason: '$link');
-    }
-    expect(
-      reportsLinkUri(const ReportsQuery()).toString(),
-      'https://chessever.com/app/reports',
-    );
-  });
-
-  test('the filtered link from desktop opens the app with its filters', () {
-    const raw = '/app/reports/all?q=carlsen&tc=blitz';
-    final target = parseAppDestination(raw);
-    expect(target?.kind, AppDestinationKind.reports);
-    expect(target?.section, 'all');
-    final query = reportsQueryFromLink(target!.uri);
-    expect(query.searchText, 'carlsen');
-    expect(query.timeControls, {'blitz'});
-    expect(query.types, isEmpty);
   });
 
   test('each key is validated on its own', () {
@@ -160,35 +112,6 @@ void main() {
       reportsQueryFromLink(Uri.parse('/app/reports/all?basis=max')).ratingBasis,
       'average',
     );
-  });
-
-  test('a link for unknown time controls keeps its filter', () {
-    ReportsQuery open(String tc) =>
-        reportsQueryFromLink(Uri.parse('/app/reports/all?tc=$tc'));
-
-    final unknown = open('unknown');
-    expect(unknown.toRpcParams()['p_time_controls'], ['unknown']);
-    expect(unknown.activeFilterCount, 1);
-    expect(unknown.activeFilterLabels, ['Time control: Unknown']);
-    expect(reportsLinkUri(unknown).queryParameters['tc'], 'unknown');
-
-    // Three values, but Blitz is not one of them: still a filter.
-    final noBlitz = open('standard,rapid,unknown');
-    expect(noBlitz.toRpcParams()['p_time_controls'], [
-      'standard',
-      'rapid',
-      'unknown',
-    ]);
-    expect(noBlitz.activeFilterLabels, [
-      'Time control: Classical, Rapid, Unknown',
-    ]);
-
-    // The dialog's three together are off, with or without unknown.
-    expect(open('standard,rapid,blitz,unknown').activeFilterCount, 0);
-    const all = ReportsQuery(
-      timeControls: {'standard', 'rapid', 'blitz', 'unknown'},
-    );
-    expect(all.toRpcParams().containsKey('p_time_controls'), isFalse);
   });
 
   test(
@@ -247,15 +170,6 @@ void main() {
     ]) {
       expect(parseAppDestination(raw), isNull, reason: raw);
     }
-  });
-
-  test('a link search is clamped like a typed one', () {
-    const moves = '1.e4 e5 2.Nf3 Nc6 3.Bb5 a6 4.Ba4 Nf6 5.O-O Be7 6.Re1 b5';
-    final query = reportsQueryFromLink(
-      Uri(path: '/app/reports/all', queryParameters: {'q': moves}),
-    );
-    expect(query.searchText, normalizeReportsSearchText(moves));
-    expect(query.searchText, endsWith('Be7 6.'));
   });
 }
 

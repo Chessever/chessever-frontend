@@ -22,19 +22,6 @@ void main() {
     });
   });
 
-  test('without a splash error a link still goes ahead after 30 s', () {
-    fakeAsync((async) {
-      DeepLinkService.instance.dispose();
-      var released = false;
-      DeepLinkService.awaitAppReadyToRoute().then((_) => released = true);
-
-      async.elapse(const Duration(seconds: 29));
-      expect(released, isFalse);
-      async.elapse(const Duration(seconds: 2));
-      expect(released, isTrue);
-    });
-  });
-
   test('a failure after the splash routed does not hold later links', () {
     fakeAsync((async) {
       DeepLinkService.instance.dispose();

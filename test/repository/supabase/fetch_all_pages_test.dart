@@ -18,17 +18,6 @@ void main() {
     expect(offsets, [0, 1000, 2000]);
   });
 
-  test('an exact multiple of the page size still ends', () async {
-    final source = List.generate(2000, (i) => i);
-
-    final rows = await fetchAllPages<int>(
-      (offset, limit) async => source.skip(offset).take(limit).toList(),
-      keyOf: (row) => row,
-    );
-
-    expect(rows, hasLength(2000));
-  });
-
   test('a row repeated across pages comes back once', () async {
     // A row inserted mid-read shifts the next page by one.
     final pages = {

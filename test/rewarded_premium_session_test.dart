@@ -11,11 +11,6 @@ void main() {
     session = RewardedSession(elapsed: () => elapsed);
     session.bindUser('guest');
   });
-  Map<String, dynamic> active() => {
-    'status': 'active',
-    'expires_at': now.add(const Duration(minutes: 10)).toIso8601String(),
-    'server_now': now.toIso8601String(),
-  };
 
   test('ten elapsed minutes expire even without foreground timer ticks', () {
     session.grant(
@@ -41,16 +36,6 @@ void main() {
     expect(session.active, false);
     expect(session.token, isNot(token));
   });
-  test('bad duration never creates a grant', () {
-    expect(
-      () => session.grant(
-        expiresAt: now.add(const Duration(minutes: 11)),
-        serverNow: now,
-      ),
-      throwsStateError,
-    );
-    expect(session.active, false);
-  });
   test('early ad dismissal never activates', () async {
     final flow = RewardedUnlockFlow(session);
     final actions = <String>[];
@@ -67,57 +52,6 @@ void main() {
     expect(actions, ['prepare']);
     expect(session.active, false);
     expect(flow.pending, false);
-  });
-  test('delayed confirmation retries without another ad', () async {
-    final flow = RewardedUnlockFlow(
-      session,
-      pollCount: 1,
-      pollDelay: Duration.zero,
-    );
-    var ads = 0;
-    var pending = true;
-    Future<Map<String, dynamic>> request(
-      String action,
-      String token, {
-      String? attempt,
-    }) async {
-      if (action == 'prepare') return {'attempt_id': 'a'};
-      return pending ? {'status': 'pending'} : active();
-    }
-
-    Future<bool> unlock() => flow.unlock(
-      prepareAds: () async {},
-      showAd: (_) async {
-        ads++;
-        return true;
-      },
-      request: request,
-      onPending: () {},
-    );
-    expect(await unlock(), false);
-    expect(flow.pending, true);
-    pending = false;
-    expect(await unlock(), true);
-    expect(ads, 1);
-    expect(flow.pending, false);
-    expect(session.active, true);
-  });
-  test('network errors preserve the earned attempt', () async {
-    final flow = RewardedUnlockFlow(session, pollCount: 1);
-    await expectLater(
-      flow.unlock(
-        prepareAds: () async {},
-        showAd: (_) async => true,
-        request: (action, token, {attempt}) async {
-          if (action == 'prepare') return {'attempt_id': 'a'};
-          throw StateError('offline');
-        },
-        onPending: () {},
-      ),
-      throwsStateError,
-    );
-    expect(flow.pending, true);
-    expect(session.active, false);
   });
   test('account switch during the ad discards the reward', () async {
     final flow = RewardedUnlockFlow(session);

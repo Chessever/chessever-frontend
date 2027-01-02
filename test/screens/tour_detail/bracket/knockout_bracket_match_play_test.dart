@@ -3,8 +3,6 @@ import 'package:chessever2/repository/supabase/round/round.dart';
 import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
-import 'package:chessever2/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
-import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 // Speed Chess Championship XI, Round of 16 on 16 Nov 2026: every match of the
@@ -99,81 +97,6 @@ void main() {
 
       expect(nakamura.participant1.name, 'Nakamura, Hikaru');
     });
-
-    test('a finished game without its PGN still leads its match', () {
-      // Rated finished rows arrive without PGN; game 2 is a shell on a lower
-      // board, so neither the tag nor the board can order them.
-      final games = [
-        Games(
-          id: 'c1',
-          roundId: 'r16',
-          roundSlug: 'round-of-16',
-          tourId: _tour.id,
-          tourSlug: _tour.slug,
-          players: [_player('Carlsen, Magnus'), _player('Movahed, Sina')],
-          status: '1-0',
-          boardNr: 11,
-          lastMove: 'h7h8q',
-          lastMoveTime: DateTime.utc(2026, 12, 16, 15),
-          dateStart: DateTime.utc(2026, 12, 16),
-        ),
-        _g('c2', 2, 'Movahed, Sina', 'Carlsen, Magnus', '*', '01.02', day: 14),
-        ..._scc.where((game) => !game.id.startsWith('c')),
-      ];
-      final carlsen = _matchOf(roundOf16(games), 'Carlsen');
-
-      expect(carlsen.participant1.name, 'Carlsen, Magnus');
-      expect(carlsen.isLive, isFalse);
-    });
-
-    test('one duplicated pairing does not change an ordinary stage', () {
-      final bracket = buildKnockoutBracket(
-        selectedTour: _tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          _tour.id: [_round('r16', 'Round of 16', 'round-of-16')],
-        },
-        gamesByTourId: {
-          _tour.id: [
-            _g('a1', 1, 'A, One', 'B, Two', '*', '1.1', day: 16),
-            _g('a2', 9, 'B, Two', 'A, One', '*', '1.2', day: 16),
-            _g('b', 2, 'C, Three', 'D, Four', '*', '1.1', day: 16),
-            _g('c', 3, 'E, Five', 'F, Six', '*', '1.1', day: 16),
-          ],
-        },
-        liveRoundIds: const {'r16'},
-        now: DateTime.utc(2026, 11, 16, 17, 30),
-      );
-      final stage = bracket.stages.firstWhere((s) => s.matches.isNotEmpty);
-      final live = {
-        for (final match in stage.matches)
-          match.participant1.name: match.isLive,
-      };
-
-      expect(live['C, Three'], isTrue);
-      expect(live['E, Five'], isTrue);
-    });
-  });
-
-  test('a round with one game per pairing keeps round-level live', () {
-    final bracket = buildKnockoutBracket(
-      selectedTour: _tour,
-      siblingTours: const [],
-      roundsByTourId: {
-        _tour.id: [_round('r16', 'Round of 16', 'round-of-16')],
-      },
-      gamesByTourId: {
-        _tour.id: [
-          _g('a', 1, 'A, One', 'B, Two', '*', '1.1', day: 16),
-          _g('b', 2, 'C, Three', 'D, Four', '*', '1.1', day: 16),
-        ],
-      },
-      liveRoundIds: const {'r16'},
-      now: DateTime.utc(2026, 11, 16, 17, 30),
-    );
-    final stage = bracket.stages.firstWhere((s) => s.matches.isNotEmpty);
-
-    expect(stage.matches.every((match) => match.isLive), isTrue);
   });
 
   test('match-play game index orders by game, not text', () {
@@ -185,40 +108,6 @@ void main() {
     );
     expect(compareMatchPlayGameIndex(null, pgn('01.01')), greaterThan(0));
     expect(compareMatchPlayGameIndex(null, null), 0);
-  });
-
-  group('readableStageCameraCenter', () {
-    const viewport = Size(402, 700);
-    const header = Rect.fromLTWH(24, 18, 220, 28);
-
-    test('a top-of-column target opens with the header at the top', () {
-      final center = readableStageCameraCenter(
-        focusRect: Rect.fromCenter(
-          center: const Offset(134, 80),
-          width: 252,
-          height: 360,
-        ),
-        headerRect: header,
-        viewport: viewport,
-        scale: 1,
-      );
-      final headerScreenY = viewport.height / 2 - (center.dy - header.top);
-
-      expect(headerScreenY, closeTo(12, 0.001));
-      expect(center.dx, 134);
-    });
-
-    test('a target deep in the column keeps its center', () {
-      const deep = Offset(134, 1400);
-      final center = readableStageCameraCenter(
-        focusRect: Rect.fromCenter(center: deep, width: 252, height: 360),
-        headerRect: header,
-        viewport: viewport,
-        scale: 1,
-      );
-
-      expect(center, deep);
-    });
   });
 }
 

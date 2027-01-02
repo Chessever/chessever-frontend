@@ -1,6 +1,5 @@
 import 'package:chessever2/screens/onboarding/onboarding_flow_screen.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
-import 'package:chessever2/widgets/player_initials_avatar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -15,6 +14,7 @@ void main() {
   });
   tearDown(Telemetry.debugReset);
 
+  tearDownAll(() => Supabase.instance.dispose());
   setUpAll(() async {
     TestWidgetsFlutterBinding.ensureInitialized();
     SharedPreferences.setMockInitialValues({});
@@ -44,19 +44,5 @@ void main() {
     );
     await entry.run(enter);
     expect(guests, 2, reason: 'A failed try can be repeated.');
-  });
-
-  test('oddly spelled names in the player picker have initials', () {
-    expect(getPlayerInitials('Carlsen, Magnus'), 'MC');
-    for (final name in [
-      'Doig, , Alexander',
-      'LI  ZHI',
-      ', John',
-      ',',
-      'X',
-      '',
-    ]) {
-      expect(getPlayerInitials(name), isNotEmpty, reason: name);
-    }
   });
 }

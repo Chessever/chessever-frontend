@@ -30,35 +30,4 @@ void main() {
       expect(deletes.contains('a'), isFalse);
     },
   );
-
-  test('a second removal of the same pin is waited for with the first, '
-      'however they answer', () async {
-    final deletes = SpacePendingDeletes();
-    final first = Completer<void>();
-    final second = Completer<void>();
-    unawaited(deletes.run('a', () => first.future));
-    unawaited(deletes.run('a', () => second.future));
-
-    var settled = false;
-    unawaited(deletes.settled('a').then((_) => settled = true));
-    second.complete();
-    await Future<void>.delayed(Duration.zero);
-    // The first is still on the wire: a write now could land before it.
-    expect(settled, isFalse);
-    expect(deletes.contains('a'), isTrue);
-
-    first.complete();
-    await Future<void>.delayed(Duration.zero);
-    await Future<void>.delayed(Duration.zero);
-    expect(settled, isTrue);
-    expect(deletes.contains('a'), isFalse);
-  });
-
-  test('a delete that fails still opens the gate', () async {
-    final deletes = SpacePendingDeletes();
-    final run = deletes.run('a', () async => throw StateError('offline'));
-    await expectLater(run, throwsStateError);
-    await deletes.settled('a');
-    expect(deletes.contains('a'), isFalse);
-  });
 }

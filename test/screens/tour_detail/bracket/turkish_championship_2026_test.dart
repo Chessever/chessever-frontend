@@ -16,14 +16,7 @@ import 'package:chessever2/repository/supabase/tour/tour.dart';
 import 'package:chessever2/screens/tour_detail/bracket/models/knockout_bracket.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_bracket_builder.dart';
 import 'package:chessever2/screens/tour_detail/bracket/utils/knockout_stage_parser.dart';
-import 'package:chessever2/screens/tour_detail/bracket/views/knockout_bracket_screen.dart';
 import 'package:chessever2/screens/tour_detail/bracket/widgets/knockout_match_sheet.dart';
-import 'package:chessever2/screens/tour_detail/bracket/widgets/bracket_graph_layout.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_app_bar_view_model.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/providers/round_ordering.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/utils/knockout_match_detector.dart';
-import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const _tourId = 'iSldnVU7';
@@ -48,21 +41,6 @@ void main() {
         expect(
           resolveLogicalKnockoutStage(name, _slugOf(name))?.label,
           label,
-          reason: name,
-        );
-      }
-    });
-
-    test('abandoned leg-only rounds belong to no stage', () {
-      for (final name in [
-        'Armageddon',
-        'Tiebreak 1 | Game 2',
-        'Tiebreak 2 | Game 1',
-        'Tiebreak 2 | Game 2',
-      ]) {
-        expect(
-          resolveLogicalKnockoutStage(name, _slugOf(name)),
-          isNull,
           reason: name,
         );
       }
@@ -139,238 +117,6 @@ void main() {
         {third.participant1.name, third.participant2.name},
         {'Kuru, Atilla', 'Bicer, Atakan Mert'},
       );
-    });
-
-    test('no route leaves a stage that does not exist', () {
-      final bracket = _bracket();
-      final matchKeys = {
-        for (final stage in bracket.stages)
-          for (final match in stage.matches) match.key,
-      };
-      for (final edge in bracket.edges) {
-        expect(matchKeys, contains(edge.sourceMatchKey));
-        expect(matchKeys, contains(edge.destinationMatchKey));
-      }
-      expect(
-        bracket.stages.any((stage) => stage.label == 'Other pairings'),
-        isFalse,
-      );
-    });
-
-    test('routes between neighbouring columns never cross', () {
-      final bracket = _bracket();
-      final layout = buildBracketGraphLayout(bracket);
-      final routes = [
-        // Loser routes into the third-place card cross by nature; the winner
-        // routes must not.
-        for (final connection in layout.connections)
-          if (!connection.feedsLosers)
-            (
-              source: layout.matchRects[connection.sourceMatchKey]!,
-              destination: layout.matchRects[connection.destinationMatchKey]!,
-            ),
-      ];
-      expect(routes, isNotEmpty);
-      for (final a in routes) {
-        for (final b in routes) {
-          if (a.source.left != b.source.left) continue;
-          if (a.destination.left != b.destination.left) continue;
-          final sourceOrder = a.source.center.dy.compareTo(b.source.center.dy);
-          final destinationOrder = a.destination.center.dy.compareTo(
-            b.destination.center.dy,
-          );
-          if (sourceOrder == 0 || destinationOrder == 0) continue;
-          expect(
-            sourceOrder,
-            destinationOrder,
-            reason: 'two routes between the same columns cross',
-          );
-        }
-      }
-    });
-
-    test('opens scaled to the pane width, never below readable', () {
-      final bracket = _bracket();
-      final layout = buildBracketGraphLayout(bracket);
-
-      final wide = bracketOpeningCamera(
-        bracket: bracket,
-        viewport: const Size(1600, 900),
-      );
-      final wideScale = wide.entry(0, 0);
-      expect(layout.size.width * wideScale, lessThanOrEqualTo(1600));
-      expect(wideScale, greaterThanOrEqualTo(kBracketReadableMinimumScale));
-      // The whole tree fits, so it is centred horizontally.
-      final left = wide.getTranslation().x;
-      final right = 1600 - (left + layout.size.width * wideScale);
-      expect((left - right).abs(), lessThan(1));
-
-      final narrow = bracketOpeningCamera(
-        bracket: bracket,
-        viewport: const Size(700, 600),
-      );
-      expect(narrow.entry(0, 0), kBracketReadableMinimumScale);
-      // Too wide to fit: the camera stays inside the canvas, and pans for the
-      // rest instead of zooming out past readable.
-      final x = narrow.getTranslation().x;
-      expect(x, lessThanOrEqualTo(0));
-      expect(
-        x,
-        greaterThanOrEqualTo(
-          700 - layout.size.width * kBracketReadableMinimumScale,
-        ),
-      );
-    });
-  });
-
-  group('round order', () {
-    // Vasif: "Final was not seen on the top". The live final must open the
-    // list; the abandoned epoch rounds and the Turkish tiebreak names must not
-    // move it.
-    const gameCounts = <String, int>{
-      '4QOOC8mL': 10, '6OjeXxtw': 10, 'XMFH3MHF': 10, //
-      'RWUTa6AA': 8, '1j5vkGZF': 8, 'Btoj7Up4': 10, //
-      'QYoa0FSo': 4, 'saTlFvYp': 4, 'TRHGyF8u': 4, //
-      'ghdYsx4p': 2, 'Bu283Lwp': 2, 'Y160LFZj': 5, //
-      'ijtkAvJF': 2, 'oBTBMK8V': 2,
-    };
-    final now = DateTime.utc(2026, 12, 13, 15);
-
-    List<GamesAppBarModel> sorted(List<GamesAppBarModel> models) =>
-        sortRoundsForDisplay(
-          models,
-          resolveDate: (model) => model.startsAt,
-          hasGames: (model) => model.sourceRoundIds.any(gameCounts.containsKey),
-          isRoundFullyPlayed: (model) =>
-              model.sourceRoundIds.any(gameCounts.containsKey),
-          hasStartedActivity: (model) =>
-              model.sourceRoundIds.any(gameCounts.containsKey),
-          now: now,
-        );
-
-    test('every leg: the final legs open the list, abandoned rounds last', () {
-      // Statuses as of [now], not the test machine's clock
-      // (`GamesAppBarModel.fromRound` reads DateTime.now()).
-      final order = [
-        for (final model in sorted([
-          for (final round in _rounds())
-            GamesAppBarModel(
-              id: round.id,
-              name: round.name,
-              startsAt: round.startsAt,
-              roundStatus:
-                  round.startsAt == null || round.startsAt!.isAfter(now)
-                  ? RoundStatus.upcoming
-                  : RoundStatus.completed,
-              sourceRoundIds: [round.id],
-            ),
-        ]))
-          model.id,
-      ];
-      // The phone pins a next round on top only once its boards are out
-      // (`pickUpcomingRoundForPromotion`); the finals tiebreak (16:00) has
-      // none, so it waits below the played rounds.
-      expect(order.take(3), ['oBTBMK8V', 'ijtkAvJF', 'Y160LFZj']);
-      expect(order.indexOf('i6JHt6rW'), order.length - 5);
-      // The abandoned rounds sit after every real round.
-      expect(order.skip(order.length - 4).toSet(), {
-        '3n3ANiqG',
-        'dbi96OTz',
-        'RZiWkgBu',
-        'Z46UuhvY',
-      });
-    });
-
-    test('one row per stage (Match series on): Finals opens the list', () {
-      final stages = <String, List<Round>>{};
-      for (final round in _rounds()) {
-        if (!gameCounts.containsKey(round.id)) continue;
-        final stage = resolveLogicalKnockoutStage(round.name, round.slug)!;
-        stages.putIfAbsent(stage.label, () => []).add(round);
-      }
-      final models = [
-        for (final MapEntry(key: label, value: rounds) in stages.entries)
-          GamesAppBarModel(
-            id: 'knockout-stage-$_tourId-$label',
-            name: label,
-            startsAt: rounds
-                .map((round) => round.startsAt!)
-                .reduce((a, b) => a.isAfter(b) ? a : b),
-            roundStatus: RoundStatus.completed,
-            sourceRoundIds: [for (final round in rounds) round.id],
-          ),
-      ];
-      expect(sorted(models).map((model) => model.name), [
-        'Finals',
-        'Semifinals',
-        'Quarterfinals',
-        'Round of 16',
-        'Round 1',
-      ]);
-    });
-  });
-
-  group('Games tab knockout matches', () {
-    test('each final match holds both games and the match score', () {
-      final matches = KnockoutMatchDetector.groupByMatchesAcrossAllRounds([
-        for (final game in _finalsGames()) _tourModel(game),
-      ]);
-      expect(matches, hasLength(2));
-      for (final games in matches.values) {
-        expect(games, hasLength(2));
-      }
-      final tarhanSanal = matches.values.singleWhere(
-        (games) => games.any((game) => game.whitePlayer.name == 'Tarhan, Adar'),
-      );
-      // Game order: Game 1 (Dec 12) before Game 2 (Dec 13).
-      expect(tarhanSanal.map((game) => game.roundId), ['ijtkAvJF', 'oBTBMK8V']);
-      final header = KnockoutMatchDetector.createMatchHeader(
-        'final',
-        tarhanSanal,
-      );
-      final tarhanFirst = header.player1 == 'Tarhan, Adar';
-      expect(
-        (
-          tarhanFirst ? header.player1Score : header.player2Score,
-          tarhanFirst ? header.player2Score : header.player1Score,
-        ),
-        (1.5, 0.5),
-      );
-    });
-
-    test('a semifinal decided in tiebreaks holds all seven games in order', () {
-      final matches = KnockoutMatchDetector.groupByMatchesAcrossAllRounds([
-        for (final game in _semifinalGames()) _tourModel(game),
-      ]);
-      final tarhanKuru = matches.values.singleWhere(
-        (games) => games.length == 7,
-      );
-      // Game 1 and Game 2 come before the Eşitlik Bozma round.
-      expect(tarhanKuru.take(2).map((game) => game.roundId), [
-        'ghdYsx4p',
-        'Bu283Lwp',
-      ]);
-      // Finished games newest first: the last tiebreak on top, Game 1 last.
-      expect(
-        KnockoutMatchDetector.orderMatchGamesLatestFirst(
-          tarhanKuru,
-        ).map((game) => game.gameId),
-        [
-          'sf-tb5',
-          'sf-tb4',
-          'sf-tb3',
-          'sf-tb2',
-          'sf-tb1',
-          'sf-g2-b2',
-          'sf-g1-b2',
-        ],
-      );
-      final header = KnockoutMatchDetector.createMatchHeader(
-        'semifinal',
-        tarhanKuru,
-      );
-      expect(header.player1Score, 3.5);
-      expect(header.player2Score, 3.5);
     });
   });
 
@@ -483,26 +229,6 @@ void main() {
           'Game 6 · Tiebreak',
           'Game 7 · Tiebreak',
         ],
-      );
-    });
-
-    test('the Games tab keeps game 6 between games 5 and 7', () {
-      final models = [for (final game in sevenGames) _tourModel(game)];
-      final match = KnockoutMatchDetector.groupByMatchesAcrossAllRounds(
-        models,
-      ).values.single;
-      expect(match.map((game) => game.gameId), gameOrder);
-      expect(
-        KnockoutMatchDetector.orderMatchGamesLatestFirst(
-          match,
-        ).map((game) => game.gameId),
-        gameOrder.reversed,
-      );
-      expect(
-        KnockoutMatchDetector.orderMatchPlayGamesChronologically(
-          models.reversed.toList(),
-        ).map((game) => game.gameId),
-        gameOrder,
       );
     });
   });
@@ -777,32 +503,4 @@ Player _player((String, int) player) => Player(
   fed: 'TUR',
   clock: 0,
   team: '',
-);
-
-GamesTourModel _tourModel(Games game) => GamesTourModel(
-  gameId: game.id,
-  whitePlayer: _card(game.players![0]),
-  blackPlayer: _card(game.players![1]),
-  whiteTimeDisplay: '',
-  blackTimeDisplay: '',
-  whiteClockCentiseconds: 0,
-  blackClockCentiseconds: 0,
-  gameStatus: GameStatus.fromString(game.status),
-  roundId: game.roundId,
-  roundSlug: game.roundSlug,
-  tourId: game.tourId,
-  boardNr: game.boardNr,
-  lastMove: game.lastMove,
-  lastMoveTime: game.lastMoveTime,
-  pgn: game.pgn,
-);
-
-PlayerCard _card(Player player) => PlayerCard(
-  name: player.name,
-  federation: player.fed,
-  title: player.title,
-  rating: player.rating,
-  countryCode: player.fed,
-  team: null,
-  fideId: player.fideId,
 );

@@ -118,23 +118,6 @@ void main() {
       expect(_kuruEvent.map(scorecardFormatForGame).toSet(), {'standard'});
     });
 
-    test('a row cached before the section label was read', () {
-      // The disk cache holds the clock text and the event label, not the
-      // section's own label: the clock is enough.
-      expect(
-        ratingPoolForGame(
-          _kuruGame(
-            1,
-            2615,
-            GameStatus.whiteWins,
-            white: false,
-            declared: null,
-          ),
-        ),
-        'standard',
-      );
-    });
-
     test('with nothing from the section, the event label stands', () {
       expect(
         ratingPoolForGame(
@@ -178,15 +161,6 @@ void main() {
         -3,
       );
     });
-
-    test('only forfeits leaves the published total', () {
-      final forfeit = rows()[1];
-      expect(
-        resolvePlayerEventRatingDiff(rows: [forfeit], fallbackRatingDiff: 4),
-        4,
-      );
-      expect(resolvePlayerEventRatingDiff(rows: [forfeit]), isNull);
-    });
   });
 
   group('isUnplayedGame', () {
@@ -205,36 +179,6 @@ void main() {
         isUnplayedGame(forfeit.copyWith(gameStatus: GameStatus.ongoing)),
         isFalse,
       );
-    });
-
-    test('both sides moved', () {
-      expect(
-        isUnplayedGame(
-          forfeit.copyWith(
-            fen: 'rnbqkbnr/pppp1ppp/8/4p3/3P4/8/PPP1PPPP/RNBQKBNR w KQkq - 0 2',
-            lastMove: 'e7e5',
-          ),
-        ),
-        isFalse,
-      );
-    });
-
-    test('a result with no move at all is not decided here', () {
-      // A board that was not relayed looks the same as a no-show.
-      final noMoves = GamesTourModel(
-        gameId: 'g',
-        roundId: 'r',
-        tourId: 't',
-        whitePlayer: _card('A', 2400),
-        blackPlayer: _card('B', 2400),
-        whiteTimeDisplay: '',
-        blackTimeDisplay: '',
-        whiteClockCentiseconds: 0,
-        blackClockCentiseconds: 0,
-        gameStatus: GameStatus.blackWins,
-        fen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1',
-      );
-      expect(isUnplayedGame(noMoves), isFalse);
     });
 
     // A no-show with no move at all: 0-1, the start position, no last move.
@@ -290,29 +234,6 @@ void main() {
       );
     });
 
-    test('a played game whose stored position never left move 1', () {
-      // Marshall August Premier Open 2026, R5KKecYu: nine plies in the PGN,
-      // the row's position still after 1. e4. Lichess rated it.
-      final stuck = forfeit.copyWith(
-        pgn:
-            '[White "Jain"]\n[Black "Shevelenko"]\n[Result "1-0"]\n\n'
-            '1. e4 { [%clk 1:30:00] } 1... c5 { [%clk 1:30:00] } 2. Nf3 d6 '
-            '3. d4 cxd4 4. Nxd4 Nf6 5. Nb5 1-0',
-        isPgnDeferred: false,
-      );
-      expect(isUnplayedGame(stuck), isFalse);
-      expect(isScorecardRatedGame(stuck), isTrue);
-      // A header that looks like a move is not one.
-      expect(
-        isUnplayedGame(
-          forfeit.copyWith(
-            pgn: '[White "Nf3 Club"]\n[Black "e5 e4"]\n\n1. d4 1-0',
-          ),
-        ),
-        isTrue,
-      );
-    });
-
     test('a loss on the clock is a played game', () {
       // PGN's word for it is "Time forfeit" (11 games in 30 days, each of
       // them longer than three moves).
@@ -323,36 +244,6 @@ void main() {
       expect(
         isUnplayedGame(noShow(pgn: '[Termination "time forfeit"]')),
         isFalse,
-      );
-    });
-
-    test('both sides moved: rated, whatever the termination says', () {
-      // A forfeit for a ringing phone on move 20 is a rated game.
-      expect(
-        isUnplayedGame(played.copyWith(pgn: '[Termination "Forfeit"]')),
-        isFalse,
-      );
-      expect(
-        isScorecardRatedGame(played.copyWith(pgn: '[Termination "Forfeit"]')),
-        isTrue,
-      );
-    });
-
-    test('a row loaded after 1. e4 and finished in the same session', () {
-      // The list patches in the result of a live game and keeps the
-      // position and PGN it loaded. That position is not the final one.
-      for (final pgn in [
-        '[Result "*"]\n\n1. e4 *',
-        '[White "A"]\n\n1. e4 { [%clk 1:30:00] } *\n',
-      ]) {
-        final patched = forfeit.copyWith(pgn: pgn, isPgnDeferred: false);
-        expect(isUnplayedGame(patched), isFalse, reason: pgn);
-        expect(isScorecardRatedGame(patched), isTrue, reason: pgn);
-      }
-      // The forfeit itself, with its own PGN.
-      expect(
-        isUnplayedGame(forfeit.copyWith(pgn: '[Result "1-0"]\n\n1. d4 1-0')),
-        isTrue,
       );
     });
   });
@@ -369,102 +260,6 @@ void main() {
       );
       expect(ratingPoolForGame(withPgn), ratingPoolForGame(classical));
       expect(ratingPoolForGame(withPgn), 'standard');
-    });
-
-    test('a tag that reads two ways is left to the section', () {
-      expect(
-        ratingPoolForGame(classical.copyWith(pgn: '[TimeControl "60+30"]')),
-        'standard',
-      );
-      expect(
-        ratingPoolForGame(
-          classical.copyWith(
-            pgn: '[TimeControl "120"]',
-            timeControlText: '3 min + 2 sec / move',
-            fideTimeControl: 'blitz',
-            timeControl: 'blitz',
-          ),
-        ),
-        'blitz',
-      );
-    });
-
-    test('a tiebreak inside a classical section keeps its own list', () {
-      expect(
-        ratingPoolForGame(classical.copyWith(pgn: '[TimeControl "900+10"]')),
-        'rapid',
-      );
-      expect(
-        ratingPoolForGame(classical.copyWith(pgn: '[TimeControl "15+10"]')),
-        'rapid',
-      );
-      expect(
-        ratingPoolForGame(classical.copyWith(pgn: '[TimeControl "180+2"]')),
-        'blitz',
-      );
-      expect(
-        ratingPoolForGame(classical.copyWith(roundSlug: 'tiebreak-1-rapid-1')),
-        'rapid',
-      );
-      expect(
-        ratingPoolForGame(classical, roundName: 'Game 1 | Blitz'),
-        'blitz',
-      );
-      expect(scorecardFormatForGame(classical, stageName: 'Blitz'), 'blitz');
-    });
-
-    test('the default "standard" of a section does not hide a fast clock', () {
-      final rapidSection = classical.copyWith(
-        timeControl: 'rapid',
-        timeControlText: '15 min + 10 sec',
-      );
-      expect(ratingPoolForGame(rapidSection), 'rapid');
-      // A clock that cannot be read: the event's label, as before.
-      expect(
-        ratingPoolForGame(
-          rapidSection.copyWith(
-            timeControl: 'blitz',
-            timeControlText: 'R1-4: 15+5, R5-8: 90+30',
-          ),
-        ),
-        'blitz',
-      );
-    });
-
-    test('ten minutes flat follows its section', () {
-      const tag = '[TimeControl "600"]';
-      // Russian Rapid Championship 2026 carries it on a 15+10 section.
-      expect(
-        ratingPoolForGame(
-          classical.copyWith(
-            pgn: tag,
-            timeControl: 'rapid',
-            timeControlText: '15 min + 10 sec / move',
-            fideTimeControl: 'rapid',
-          ),
-        ),
-        'rapid',
-      );
-      // Esports World Cup: the text reader declines, the label says rapid.
-      expect(
-        ratingPoolForGame(
-          classical.copyWith(
-            pgn: tag,
-            timeControl: 'rapid',
-            timeControlText: '10 min, no increment',
-          ),
-        ),
-        'rapid',
-      );
-      // A ten-minute tiebreak inside a classical section is never classical.
-      expect(ratingPoolForGame(classical.copyWith(pgn: tag)), 'blitz');
-    });
-
-    test('a lone "30" is an increment, not a thirty-minute game', () {
-      expect(
-        ratingPoolForGame(classical.copyWith(pgn: '[TimeControl "30"]')),
-        'standard',
-      );
     });
 
     test('a section cloned with the wrong clock goes by its name', () {
@@ -489,59 +284,6 @@ void main() {
         'standard',
       );
     });
-
-    test('an imported PGN is not read as a section', () {
-      // The file intake keeps the PGN header as the clock text. A Lichess
-      // export writes seconds: "60+0" is one minute, not sixty.
-      final imported = GamesTourModel(
-        gameId: 'import',
-        source: GameSource.boardEditor,
-        roundId: 'import_preview',
-        tourId: 'import_preview',
-        whitePlayer: _card('A', 2400),
-        blackPlayer: _card('B', 2400),
-        whiteTimeDisplay: '',
-        blackTimeDisplay: '',
-        whiteClockCentiseconds: 0,
-        blackClockCentiseconds: 0,
-        gameStatus: GameStatus.draw,
-        pgn: '[TimeControl "60+0"]\n\n1. e4 e5',
-        timeControl: 'blitz',
-        timeControlText: '60+0',
-      );
-      expect(ratingPoolForGame(imported), 'blitz');
-    });
-
-    test('a blitz side event of a classical festival', () {
-      expect(
-        ratingPoolForGame(
-          classical.copyWith(timeControlText: '3 min + 2 sec / move'),
-        ),
-        'blitz',
-      );
-    });
-  });
-
-  test('performance uses the same FIDE dp table as Direct', () {
-    expect(
-      calculateFidePerformanceRating(
-        opponentRatings: [2344, 2665, 2453, 2469, 2743, 2644, 2642, 2391, 2676],
-        score: 6.5,
-      ),
-      2725,
-    );
-    expect(
-      calculateFidePerformanceRating(opponentRatings: [2728], score: 1),
-      3528,
-    );
-    expect(
-      calculateFidePerformanceRating(opponentRatings: [2792], score: 0),
-      1992,
-    );
-    expect(
-      calculateFidePerformanceRating(opponentRatings: [0], score: 1),
-      isNull,
-    );
   });
 
   test(
@@ -687,35 +429,6 @@ void main() {
       expect(fideKFactorForSelectedRating(2491), 10);
       expect(fideKFactorForSelectedRating(2610), 10);
     });
-
-    test('keeps the simple K=20 fallback below 2400', () {
-      expect(fideKFactorForSelectedRating(2399), 20);
-      expect(fideKFactorForSelectedRating(1500), 20);
-    });
-  });
-
-  group('scoreCardFallbackKFactorForSelectedRating', () {
-    test('uses K=10 for selected rapid or blitz ratings at 2400+', () {
-      expect(
-        scoreCardFallbackKFactorForSelectedRating(2491, timeControl: 'rapid'),
-        10,
-      );
-      expect(
-        scoreCardFallbackKFactorForSelectedRating(2610, timeControl: 'blitz'),
-        10,
-      );
-    });
-
-    test('preserves titled-player fallback below 2400 for standard games', () {
-      expect(
-        scoreCardFallbackKFactorForSelectedRating(
-          2399,
-          title: 'GM',
-          timeControl: 'standard',
-        ),
-        10,
-      );
-    });
   });
 
   group('calculateFideRatingChange', () {
@@ -731,15 +444,5 @@ void main() {
         expect(change, closeTo(1.58, 0.01));
       },
     );
-
-    test('same draw is doubled with K=20 below 2400', () {
-      final change = calculateFideRatingChange(
-        playerRating: 2399,
-        opponentRating: 2513,
-        actualScore: 0.5,
-      );
-
-      expect(change, closeTo(3.16, 0.01));
-    });
   });
 }

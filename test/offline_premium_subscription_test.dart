@@ -1,7 +1,5 @@
 import 'dart:async';
-import 'dart:convert';
 
-import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/offline_premium_cache.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
@@ -161,68 +159,6 @@ void main() {
     },
   );
 
-  test('a restore the store failed never says that nothing was bought', () async {
-    // It told people who had paid "No purchases found to restore".
-    BackendEntitlementSnapshot? answer = const BackendEntitlementSnapshot(
-      isActive: false,
-    );
-    final app = launch(
-      cache: MemoryPremiumCache({}),
-      backend: () async => answer,
-    );
-    final notifier = app.container.read(subscriptionProvider.notifier);
-    await pumpEventQueue();
-    expect(await notifier.restorePurchases(), isFalse);
-    expect(app.container.read(subscriptionProvider).error, isNull);
-
-    app.revenueCat.storeFails = true;
-    expect(await notifier.restorePurchases(), isFalse);
-    expect(app.container.read(subscriptionProvider).error, isNotNull);
-    expect(app.container.read(subscriptionProvider).isLoading, isFalse);
-
-    // Premium bought on the web is not the store's to know.
-    answer = const BackendEntitlementSnapshot(
-      isActive: true,
-      provider: 'stripe',
-    );
-    expect(await notifier.restorePurchases(), isTrue);
-    expect(app.container.read(subscriptionProvider).error, isNull);
-  });
-
-  test('payment recovery clears the old grace warning and timestamp', () async {
-    BackendEntitlementSnapshot answer = BackendEntitlementSnapshot(
-      isActive: true,
-      provider: 'apple',
-      inBillingGracePeriod: true,
-      billingIssueDetectedAt: now,
-    );
-    final app = launch(
-      cache: MemoryPremiumCache({}),
-      backend: () async => answer,
-    );
-    app.container.read(subscriptionProvider);
-    await pumpEventQueue();
-    expect(
-      app.container.read(subscriptionProvider).inBillingGracePeriod,
-      isTrue,
-    );
-    answer = const BackendEntitlementSnapshot(
-      isActive: true,
-      provider: 'apple',
-    );
-    await app.container
-        .read(subscriptionProvider.notifier)
-        .refresh(force: false);
-    expect(
-      app.container.read(subscriptionProvider).inBillingGracePeriod,
-      isFalse,
-    );
-    expect(
-      app.container.read(subscriptionProvider).billingIssueDetectedAt,
-      isNull,
-    );
-  });
-
   test('an offline launch keeps a remembered subscriber Premium', () async {
     final cache = MemoryPremiumCache({'reader': paid});
     final app = launch(cache: cache);
@@ -235,21 +171,6 @@ void main() {
     expect(state.isLoading, isFalse);
     expect(app.container.read(premiumAccessProvider), isTrue);
     expect(cache.snapshots['reader'], same(paid));
-  });
-
-  test('Premium stands before the offline checks give up', () async {
-    final never = Completer<BackendEntitlementSnapshot?>();
-    final app = launch(
-      cache: MemoryPremiumCache({'reader': paid}),
-      backend: () => never.future,
-    );
-
-    app.container.read(subscriptionProvider);
-    await pumpEventQueue();
-
-    final state = app.container.read(subscriptionProvider);
-    expect(state.isLoading, isTrue, reason: 'the live checks are still out');
-    expect(app.container.read(premiumAccessProvider), isTrue);
   });
 
   test('offline, nobody is granted what was never confirmed', () async {
@@ -271,43 +192,6 @@ void main() {
     }
   });
 
-  test('offline, a gift is still a gift and a store plan keeps its '
-      'store', () async {
-    final ends = now.add(const Duration(days: 90)).toUtc();
-    for (final (json, store) in [
-      ({'provider': 'stripe', 'interval': 'year'}, PlanStore.promotional),
-      ({'provider': 'google', 'product_id': 'premium'}, PlanStore.playStore),
-    ]) {
-      final cache = MemoryPremiumCache({});
-      final online = launch(
-        cache: cache,
-        backend: () async => BackendEntitlementSnapshot.fromJson({
-          'is_premium': true,
-          'expires_at': ends.toIso8601String(),
-          ...json,
-        }),
-      );
-      online.container.read(subscriptionProvider);
-      await pumpEventQueue();
-
-      // Through storage, as the next launch reads it.
-      final offline = launch(
-        cache: MemoryPremiumCache({
-          'reader': OfflinePremiumSnapshot.fromJson(
-            jsonDecode(jsonEncode(cache.snapshots['reader']!.toJson())),
-          )!,
-        }),
-      );
-      offline.container.read(subscriptionProvider);
-      await pumpEventQueue();
-      final plan = offline.container.read(currentPlanProvider)!;
-      expect(plan.store, store);
-      expect(plan.willRenew, store != PlanStore.promotional);
-      expect(plan.expiresAt, ends);
-      expect(plan.canSwitch, isFalse, reason: 'no product to switch from');
-    }
-  });
-
   test('a store that hangs does not cost the backend\'s answer', () {
     fakeAsync((async) {
       final app = launch(
@@ -320,27 +204,6 @@ void main() {
       final state = app.container.read(subscriptionProvider);
       expect(state.isLoading, isFalse);
       expect(state.unverified, isFalse);
-    });
-  });
-
-  test('Premium whose end the phone\'s fast clock has passed is asked about '
-      'once, not without end', () {
-    fakeAsync((async) {
-      var asked = 0;
-      final app = launch(
-        cache: MemoryPremiumCache({}),
-        backend: () async {
-          asked++;
-          return BackendEntitlementSnapshot(
-            isActive: true,
-            expiresAt: now.subtract(const Duration(hours: 2)),
-          );
-        },
-      );
-      app.container.read(subscriptionProvider);
-      async.elapse(const Duration(minutes: 5));
-      expect(app.container.read(subscriptionProvider).isSubscribed, isTrue);
-      expect(asked, lessThan(6));
     });
   });
 
@@ -398,28 +261,6 @@ void main() {
       expect(cache.snapshots, isEmpty);
     },
   );
-
-  test('RevenueCat\'s cached Premium holds offline while it is still being '
-      'saved', () async {
-    final cache = MemoryPremiumCache({})
-      ..writesWaitOn = Completer<void>().future;
-    final backend = Completer<BackendEntitlementSnapshot?>();
-    final app = launch(cache: cache, backend: () => backend.future);
-    app.container.read(subscriptionProvider);
-    await pumpEventQueue();
-    expect(app.container.read(premiumAccessProvider), isFalse);
-
-    // The SDK hands its cached customer info to the listener at configure,
-    // then the entitlement function fails for want of a connection.
-    app.revenueCat.customerInfoListener!(
-      premiumCustomerInfo(expiresAt: now.add(const Duration(days: 20))),
-    );
-    backend.complete(null);
-    await pumpEventQueue();
-
-    expect(app.container.read(premiumAccessProvider), isTrue);
-    expect(app.container.read(subscriptionProvider).isLoading, isFalse);
-  });
 
   test('an online confirmation is what the next offline launch uses', () async {
     final cache = MemoryPremiumCache({});

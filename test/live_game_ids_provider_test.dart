@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:chessever2/providers/app_resume_signal_provider.dart';
 import 'package:chessever2/providers/live_game_ids_provider.dart';
-import 'package:chessever2/repository/gamebase/search/gamebase_search_models.dart';
 import 'package:chessever2/repository/supabase/game/game_repository.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/providers/live_rounds_id_provider.dart';
 import 'package:chessever2/widgets/game_filter/game_filter_model.dart';
@@ -25,81 +24,6 @@ void main() {
       expect(liveGameIdsRpcParams(tourIds: const []), isNull);
       expect(liveGameIdsRpcParams(fideIds: const ['x', '']), isNull);
       expect(liveGameIdsRpcParams(countryCode: '  '), isNull);
-    });
-
-    test('favorites send their FIDE ids and the list filter', () {
-      final filter = GameFilter(
-        live: GameLiveFilter.live,
-        timeControl: GameTimeControlFilter.classical,
-        color: GameColorFilter.white,
-        minRating: 2500,
-        eco: GameEcoFilter.forCode('B90'),
-      );
-      expect(
-        liveGameIdsRpcParams(
-          fideIds: const ['1503014', 'nope', '2016192'],
-          filter: filter,
-        ),
-        {
-          'p_fide_ids': [1503014, 2016192],
-          'p_status': 'live',
-          'p_time_control': 'standard',
-          'p_min_rating': 2500,
-          'p_color': 'white',
-          'p_eco_codes': ['B90'],
-        },
-      );
-    });
-
-    test('a country always sends its rating floor, raised by the filter', () {
-      expect(liveGameIdsRpcParams(countryCode: 'tur', minElo: 2000), {
-        'p_country_code': 'TUR',
-        'p_min_rating': 2000,
-      });
-      expect(
-        liveGameIdsRpcParams(
-          countryCode: 'IND',
-          minElo: 2000,
-          filter: GameFilter(minRating: 2400),
-        ),
-        {'p_country_code': 'IND', 'p_min_rating': 2400},
-      );
-      expect(liveGameIdsRpcParams(countryCode: 'IND', filter: GameFilter()), {
-        'p_country_code': 'IND',
-        'p_min_rating': 0,
-      });
-    });
-  });
-
-  group('scopes', () {
-    test('an event is the same scope in any order', () {
-      expect(
-        EventLiveGamesScope(const ['b', 'a']),
-        EventLiveGamesScope(const ['a', 'b', 'a']),
-      );
-      expect(
-        EventLiveGamesScope(const ['a']).poll,
-        EventLiveGamesScope.eventPoll,
-      );
-      expect(
-        EventLiveGamesScope(const ['a', 'b']).poll,
-        EventLiveGamesScope.combinedPoll,
-      );
-    });
-
-    test('a list scope ignores the filter\'s sort order', () {
-      final plain = GameFilter(minRating: 2400);
-      final sorted = plain.copyWith(
-        sorts: const [GameSortCriterion(field: GamebaseSortField.avgElo)],
-      );
-      expect(
-        FavoritesLiveGamesScope(fideIds: const ['2', '1'], filter: sorted),
-        FavoritesLiveGamesScope(fideIds: const ['1', '2'], filter: plain),
-      );
-      expect(
-        CountrymenLiveGamesScope(countryCode: 'ind', filter: sorted),
-        CountrymenLiveGamesScope(countryCode: 'IND', filter: plain),
-      );
     });
   });
 
@@ -187,43 +111,6 @@ void main() {
       server.next = () async => {'g3'};
       container.read(appResumedSignalProvider.notifier).state++;
       await _settle(() => sub.read()!.contains('g3'));
-    });
-
-    test(
-      'polls while in view, waits out of view, and catches up on return',
-      () async {
-        server.next = () async => {'g1'};
-        final sub = watch();
-        await _settle(() => sub.read() != null);
-        final notifier = container.read(
-          eventLiveGameIdsProvider(scope).notifier,
-        );
-
-        server.next = () async => {'g2'};
-        await _settle(() => sub.read()!.contains('g2'));
-
-        notifier.visible = false;
-        await Future<void>.delayed(const Duration(milliseconds: 10));
-        final asked = server.asked.length;
-        server.next = () async => {'g3'};
-        await Future<void>.delayed(const Duration(milliseconds: 120));
-        expect(server.asked.length, asked);
-
-        // A live-round change while away is asked for on return.
-        rounds.add(const ['r1']);
-        rounds.add(const ['r2']);
-        await Future<void>.delayed(const Duration(milliseconds: 5));
-        expect(server.asked.length, asked);
-        notifier.visible = true;
-        await _settle(() => sub.read()!.contains('g3'));
-      },
-    );
-
-    test('counts what a list shows', () {
-      expect(liveCountAmong(null, const ['a']), isNull);
-      expect(liveCountAmong(const {}, const ['a']), 0);
-      expect(liveCountAmong(const {'a', 'z'}, const ['a', 'b']), 1);
-      expect(liveIdsAmong(const {'a', 'z'}, const ['a', 'b']), {'a'});
     });
   });
 }

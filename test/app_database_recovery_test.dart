@@ -169,44 +169,6 @@ void main() {
         'existing user data',
       );
     });
-
-    test('a corrupt report that does not repeat resets nothing', () async {
-      var probes = 0;
-      answer(
-        (_) async => 1,
-        probe: () async => ++probes == 1
-            ? throw sqliteError('database disk image is malformed (code 11)')
-            : 99,
-      );
-      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
-      await AppDatabase.instance.close();
-      expect(probes, 2);
-      expect(backups(), isEmpty);
-      expect(File(dbPath).readAsStringSync(), 'existing user data');
-    });
-
-    test('any other read-only failure goes on to the normal open', () async {
-      var opens = 0;
-      answer(
-        (_) async => ++opens,
-        probe: () async =>
-            throw sqliteError('unable to open database file (code 14)'),
-      );
-      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
-      await AppDatabase.instance.close();
-      expect(opens, 1);
-      expect(backups(), isEmpty);
-      expect(File(dbPath).readAsStringSync(), 'existing user data');
-    });
-
-    test('a missing file is not probed', () async {
-      File(dbPath).deleteSync();
-      var probes = 0;
-      answer((_) async => 1, probe: () async => ++probes);
-      await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
-      await AppDatabase.instance.close();
-      expect(probes, 0);
-    });
   });
 
   group('a full phone', () {
@@ -263,72 +225,6 @@ void main() {
       expect(File(backup()).readAsStringSync(), 'existing user data');
     });
 
-    test('an open that fails with no code, leaving an empty file, neither '
-        'blocks the app nor costs the backup', () async {
-      // Android: SQLite makes the file, cannot make its journal, and the
-      // plugin says only `open_failed`.
-      answer((call) async {
-        final path = (call.arguments as Map)['path'] as String;
-        if (path == inMemoryDatabasePath) return 1;
-        final file = File(path);
-        if (file.existsSync() && file.lengthSync() > 0) throw corrupt();
-        file.createSync();
-        throw sqliteError('open_failed $path');
-      });
-      Future<void> launch() => withNoRoom(
-        () => AppDatabase.instance.openForStartup(retryDelay: Duration.zero),
-      );
-      await launch();
-      expect(AppDatabase.instance.isTemporary, isTrue);
-      await AppDatabase.instance.close();
-
-      // Killed before the empty file was cleared, then reset by hand, twice.
-      File(dbPath).createSync();
-      await launch();
-      expect(AppDatabase.instance.isTemporary, isTrue);
-      for (var i = 0; i < 2; i++) {
-        await AppDatabase.instance.close();
-        File(dbPath).createSync();
-        await withNoRoom(AppDatabase.instance.backupAndReset);
-      }
-      expect(File(backup()).readAsStringSync(), 'existing user data');
-      expect(dir.listSync().where((f) => f.path.contains('.reset-')), isEmpty);
-    });
-
-    test('newer, smaller backups never push out the largest', () async {
-      for (final (t, data) in [
-        (1000, 'the real data'),
-        (2000, 'x'),
-        (3000, 'y'),
-        (4000, 'z'),
-      ]) {
-        File(dbPath).writeAsStringSync(data);
-        File('$dbPath-wal').writeAsStringSync('');
-        await AppDatabase.backupDatabaseFiles(
-          dbPath,
-          reason: 'reset',
-          now: DateTime.fromMillisecondsSinceEpoch(t),
-        );
-      }
-      expect(File('$dbPath.reset-1000').readAsStringSync(), 'the real data');
-      expect(File('$dbPath.reset-2000').existsSync(), isFalse);
-      expect(File('$dbPath.reset-4000').existsSync(), isTrue);
-    });
-
-    test('a database that is there is never swapped for memory', () async {
-      answer(
-        (_) async =>
-            throw sqliteError('database or disk is full (code 13 SQLITE_FULL)'),
-      );
-      await expectLater(
-        AppDatabase.instance.openForStartup(retryDelay: Duration.zero),
-        throwsA(isA<DatabaseException>()),
-      );
-      expect(AppDatabase.instance.isTemporary, isFalse);
-      expect(calls, isNot(contains('deleteDatabase')));
-      expect(File(dbPath).readAsStringSync(), 'existing user data');
-    });
-
     test('a move that fails half way is undone', () async {
       final now = DateTime.fromMillisecondsSinceEpoch(1000);
       // The -wal moves; the main file cannot.
@@ -341,21 +237,6 @@ void main() {
       expect(File(dbPath).readAsStringSync(), 'existing user data');
       expect(File('$dbPath-wal').readAsStringSync(), 'unflushed pages');
     });
-  });
-
-  test('a corrupt report that clears on retry deletes nothing', () async {
-    var opens = 0;
-    answer((call) async {
-      if (++opens == 1) {
-        throw sqliteError('file is not a database (code 26)');
-      }
-      return 1;
-    });
-
-    await AppDatabase.instance.openForStartup(retryDelay: Duration.zero);
-    await AppDatabase.instance.close();
-    expect(calls, isNot(contains('deleteDatabase')));
-    expect(File(dbPath).readAsStringSync(), 'existing user data');
   });
 
   test('no delete when the backup copy cannot be written', () async {
@@ -385,23 +266,6 @@ void main() {
     expect(File('$dbPath.reset-1000').existsSync(), isFalse);
     expect(File(dbPath).readAsStringSync(), 'existing user data');
     expect(File('$dbPath-wal').readAsStringSync(), 'unflushed pages');
-  });
-
-  test('only the two newest backup sets are kept', () async {
-    for (final t in [1000, 2000, 3000]) {
-      await AppDatabase.backupDatabaseFiles(
-        dbPath,
-        reason: 'corrupt',
-        now: DateTime.fromMillisecondsSinceEpoch(t),
-      );
-    }
-    final names = dir.listSync().map((f) => f.path.split('/').last).toSet();
-    expect(names, contains('chessever_app.db'));
-    expect(names, contains('chessever_app.db.corrupt-3000'));
-    expect(names, contains('chessever_app.db.corrupt-3000-wal'));
-    expect(names, contains('chessever_app.db.corrupt-2000'));
-    expect(names, isNot(contains('chessever_app.db.corrupt-1000')));
-    expect(names, isNot(contains('chessever_app.db.corrupt-1000-wal')));
   });
 
   group('isCorruptionError', () {

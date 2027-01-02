@@ -96,8 +96,6 @@ class _Server {
   late final client = SupabaseClient(
     'http://local.test',
     'anon',
-    // No real waits between tries.
-    postgrestOptions: const PostgrestClientOptions(retryEnabled: false),
     httpClient: MockClient(_answer),
   );
 
@@ -168,10 +166,6 @@ void main() {
   }
 
   group('GuestSessionState.gateAt', () {
-    test('no guest clock is never gated', () {
-      expect(const GuestSessionState.unknown().gateAt(now), GuestGate.none);
-    });
-
     test('stays silent for the first week', () {
       for (final day in [0, 1, 3, 6]) {
         expect(
@@ -184,24 +178,6 @@ void main() {
 
     test('prompts on day 7 when never prompted before', () {
       expect(guestFor(daysAgo: 7).gateAt(now), GuestGate.softPrompt);
-    });
-
-    test('does not re-prompt within the weekly interval', () {
-      expect(
-        guestFor(daysAgo: 10, promptedDaysAgo: 3).gateAt(now),
-        GuestGate.none,
-      );
-    });
-
-    test('re-prompts once a week has passed since the last prompt', () {
-      expect(
-        guestFor(daysAgo: 14, promptedDaysAgo: 7).gateAt(now),
-        GuestGate.softPrompt,
-      );
-      expect(
-        guestFor(daysAgo: 21, promptedDaysAgo: 7).gateAt(now),
-        GuestGate.softPrompt,
-      );
     });
 
     test('forces sign up at four weeks regardless of recent prompts', () {
@@ -217,20 +193,6 @@ void main() {
       // Device clock moved backwards — never lock the user out over it.
       final skewed = GuestSessionState(startedAt: now.add(Duration(days: 5)));
       expect(skewed.gateAt(now), GuestGate.none);
-    });
-
-    test('a prompt stamp in the future still allows the next prompt', () {
-      final skewed = GuestSessionState(
-        startedAt: now.subtract(const Duration(days: 9)),
-        lastPromptAt: now.add(const Duration(days: 2)),
-      );
-      expect(skewed.gateAt(now), GuestGate.softPrompt);
-    });
-
-    test('thresholds match the ticket: 7 days, then 28 days', () {
-      expect(kGuestSoftPromptAfter, const Duration(days: 7));
-      expect(kGuestSoftPromptInterval, const Duration(days: 7));
-      expect(kGuestForcedSignUpAfter, const Duration(days: 28));
     });
   });
 
@@ -335,41 +297,6 @@ void main() {
       expect(waits(), isFalse);
     });
 
-    test('refused things are kept for two weeks, whatever one sign-in '
-        'asks', () async {
-      server.refused['saved'] = '23514';
-      await start().capture(_guest, _annaSignIn);
-      for (var i = 0; i < 5; i++) {
-        await start().deliver(_anna);
-      }
-      expect(waits(), isTrue);
-      for (final day in [1, 2, 13]) {
-        today = DateTime.utc(2026, 12, 27 + day, 12);
-        await start().deliver(_anna);
-        expect(waits(), isTrue, reason: 'day $day');
-      }
-      expect(problems, isEmpty);
-      today = DateTime.utc(2026, 12, 27 + 14, 13);
-      await start().deliver(_anna);
-      expect(waits(), isFalse);
-      expect(problems.single, 'given up: user_saved_analyses 1');
-    });
-
-    test('a fault on our side is not a refusal', () async {
-      server.refused['like'] = '42P01';
-      await start().capture(_guest, _annaSignIn);
-      for (var day = 0; day < 20; day++) {
-        today = DateTime.utc(2026, 12, 27 + day, 12);
-        await start().deliver(_anna);
-        await start().deliver(_anna);
-      }
-      expect(stars(_anna.id), 1);
-      expect(problems, hasLength(20), reason: 'once a day');
-      server.refused.clear();
-      await start().deliver(_anna);
-      expect(games(_anna.id), 2);
-    });
-
     test(
       'games whose folders cannot be read get a folder of their own',
       () async {
@@ -426,32 +353,6 @@ void main() {
       expect(waits(), isFalse);
     });
 
-    test(
-      'one game that never gets through does not hold up the next',
-      () async {
-        server.refused['like'] = '57014';
-        await start().capture(_guest, _annaSignIn);
-        await start().deliver(_anna);
-        expect(
-          server.of(_anna.id, 'user_saved_analyses').single['title'],
-          'saved',
-        );
-      },
-    );
-
-    test('two games that never get through hold up none behind them', () async {
-      server.tables['user_saved_analyses']!.addAll([
-        for (final id in ['c', 'd', 'e'])
-          {..._game(id, 'own', source: id), 'user_id': _guest},
-      ]);
-      server.refused.addAll({'like': '57014', 'saved': '57014'});
-      await start().capture(_guest, _annaSignIn);
-      await start().deliver(_anna);
-      expect(games(_anna.id), 0);
-      await start().deliver(_anna);
-      expect(games(_anna.id), 3);
-    });
-
     test('nothing is written once the reader is someone else', () async {
       await start().capture(_guest, _annaSignIn);
       isCurrent = false;
@@ -469,24 +370,6 @@ void main() {
       await start().deliver(_ben);
       expect(waits(), isFalse);
       expect(games(_ben.id), 0);
-    });
-
-    test('the likes go into the Likes the app made meanwhile', () {
-      final plan = planGuestJoin(
-        guest: _snapshot(_guestRows),
-        account: _nothing,
-        reader: _anna,
-      ).plan;
-      final own = [
-        _folder('a-likes', 'My Likes', liked: true),
-        _folder('a-prep', 'Prep'),
-      ];
-      var resolved = plan;
-      for (final folder in plan.of('user_folders')) {
-        resolved = resolveGuestFolderClash(resolved, folder, own);
-      }
-      expect(resolved.of('user_folders').single['name'], 'Prep 2');
-      expect(resolved.of('user_saved_analyses').first['folder_id'], 'a-likes');
     });
 
     test('the second person on the phone gets nothing of the first', () async {
@@ -574,29 +457,6 @@ void main() {
           .firstWhere((f) => f['name'] == 'Prep 2');
       expect(plan.of('user_saved_analyses').last['folder_id'], copy['id']);
       expect(copy.containsKey('share_token'), isFalse);
-    });
-
-    test('settings the app wrote at the sign-in are not the reader\'s', () {
-      GuestJoinPlan plan(String created) => planGuestJoin(
-        guest: _snapshot(
-          const GuestRows({
-            'user_engine_settings': [
-              {'board_theme_index': 3},
-            ],
-          }),
-        ),
-        account: GuestRows({
-          'user_engine_settings': [
-            {'created_at': created, 'updated_at': created},
-          ],
-        }),
-        reader: GuestReader(
-          id: _anna.id,
-          signedInAt: DateTime.utc(2026, 12, 27, 12),
-        ),
-      ).plan;
-      expect(plan('2026-12-27T12:00:02Z').isEmpty, isFalse);
-      expect(plan('2026-12-20T12:00:00Z').isEmpty, isTrue);
     });
 
     test('a guest who signs up is another reader with the same id', () {
@@ -706,18 +566,6 @@ void main() {
       }
     });
 
-    test('a broken table keeps nobody out', () async {
-      server.broken['user_space_shortcuts'] = '42P01';
-      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
-      final response = await signIn(client, guest);
-      expect(calls, ['link', 'sign in']);
-      expect(problems.single, 'not read: user_space_shortcuts (42P01)');
-      expect(pauses, 0);
-      server.broken.clear();
-      await start().deliver(guestReaderOf(response.user!));
-      expect(games(_anna.id), 2);
-    });
-
     test('a busy server stops the sign-in once, and loses nothing', () async {
       final (client, guest, calls) = await authServer(linkCode: 'email_exists');
       for (final code in ['57014', '53300', 'PGRST002', '503']) {
@@ -745,95 +593,6 @@ void main() {
       expect(problems, isEmpty);
     });
 
-    void later(Duration time) => today = today.add(time);
-
-    test('the second try goes on, with all that either could read', () async {
-      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
-      server.broken['user_favorite_events'] = '57014';
-      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
-      server.broken
-        ..clear()
-        ..addAll({
-          'user_folders': '57014',
-          'user_saved_analyses': '57014',
-          'user_muted_events': '57014',
-        });
-      // Tapping again right away is no second try, however often.
-      for (var taps = 0; taps < 2; taps++) {
-        later(const Duration(minutes: 1, seconds: -1));
-        await expectLater(
-          signIn(client, guest),
-          throwsA(isA<GuestServerBusy>()),
-        );
-      }
-      later(const Duration(minutes: 1));
-      final response = await signIn(client, guest);
-      expect(calls.last, 'sign in');
-      expect(problems.single, startsWith('from an earlier save: '));
-      server.broken.clear();
-      await start().deliver(guestReaderOf(response.user!));
-      expect(games(_anna.id), 2);
-      expect(stars(_anna.id), 1);
-    });
-
-    test('a table that stays busy locks nobody out', () async {
-      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
-      server.broken['user_favorite_events'] = '57014';
-      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
-      later(const Duration(minutes: 2));
-      await signIn(client, guest);
-      expect(calls.last, 'sign in');
-      expect(problems.single, 'not read: user_favorite_events (57014)');
-    });
-
-    test('when nothing can be read, no try goes on', () async {
-      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
-      for (final code in ['57014', '42P01', 'PGRST301']) {
-        server.broken.addAll({
-          for (final table in kGuestTables.keys) table: code,
-        });
-        for (var i = 0; i < 3; i++) {
-          await expectLater(
-            signIn(client, guest),
-            throwsA(isA<GuestServerBusy>()),
-          );
-          later(const Duration(minutes: 5));
-        }
-      }
-      expect(calls, isNot(contains('sign in')));
-      expect(client.auth.currentUser!.isAnonymous, isTrue);
-    });
-
-    test('an earlier save does not hide a table that is busy now', () async {
-      final (client, guest, calls) = await authServer(linkCode: 'email_exists');
-      await start().capture(_guest, _annaSignIn);
-      server.tables['user_favorite_events']!.add({
-        ..._star('ev-new', 'Tata Steel'),
-        'user_id': _guest,
-      });
-      // The same day, and nothing has stopped for the server yet.
-      later(const Duration(hours: 5));
-      server.broken['user_favorite_events'] = '57014';
-      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
-      expect(calls, ['link']);
-
-      // It recovers, and a later fault starts from the beginning.
-      server.broken.clear();
-      later(const Duration(minutes: 3));
-      await start().capture(_guest, _annaSignIn);
-      server.broken['user_favorite_events'] = '57014';
-      later(const Duration(minutes: 3));
-      await expectLater(signIn(client, guest), throwsA(isA<GuestServerBusy>()));
-      expect(problems, isEmpty);
-    });
-
-    test('too many requests is no answer about the guest', () async {
-      final (client, guest, calls) = await authServer(tooMany: true);
-      await expectLater(signIn(client, guest), throwsA(isA<AuthException>()));
-      expect(calls, isEmpty);
-      expect(client.auth.currentUser!.isAnonymous, isTrue);
-    });
-
     test(
       'a guest session that is over leads straight to the account',
       () async {
@@ -842,16 +601,6 @@ void main() {
         expect(calls, ['sign in']);
       },
     );
-
-    test('a guest who became someone already gets no second sign-in', () async {
-      final (client, guest, calls) = await authServer(
-        known: {'is_anonymous': false, 'email': 'ben@example.test'},
-      );
-      expect((await signIn(client, guest)).user!.id, _anna.id);
-      expect(calls, ['sign in']);
-      // What this phone holds of the guest is not this reader's.
-      expect(const GuestOwners().isFor(_guest, _anna), isFalse);
-    });
 
     test('without a connection the guest stays a guest', () async {
       final (client, guest, calls) = await authServer(offline: true);

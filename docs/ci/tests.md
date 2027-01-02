@@ -5,9 +5,20 @@ decided this on January 2, 2027: the old suite cost too much time and machine.
 Looks and behaviour are checked on the simulator or TestFlight.
 
 ```bash
-scripts/quick_tests.sh                      # everything, under a minute
+scripts/quick_tests.sh                      # everything
 scripts/quick_tests.sh test/a_test.dart     # only these files
 ```
+
+The goal is under 15 seconds on the owner's Mac. Almost every file imports the
+whole app, so the compile is the cost: all files run from one entry, in one
+process, and each compile starts from the one before (`build/test_cache`). Only
+the first run in a new checkout compiles everything, which takes longer. The
+script also says how long it waited in the Mac's shared test queue.
+
+One process means test files share the app's singletons. Leave them as you found
+them: `tearDownAll(() => Supabase.instance.dispose())` after
+`Supabase.initialize`, and `phonePrefs()` (`test/support/phone_prefs.dart`) for
+preferences. A list of cases is one test with a loop, not a test per case.
 
 Run it before a push. `.github/workflows/tests.yml` runs the same script after
 every push to `stable` and blocks nothing. Another branch:

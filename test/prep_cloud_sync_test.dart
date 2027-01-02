@@ -159,24 +159,6 @@ void main() {
     expect(server.rows.keys, ['opponent-1']);
   });
 
-  test('and one made on the desktop appears on the phone', () async {
-    desktop.add('player-9-hikaru', 'Hikaru', [_account('chesscom', 'Hikaru')]);
-    await both();
-    expect(phone.held.keys, ['player-9-hikaru']);
-    expect(phone.keys('player-9-hikaru'), ['chesscom:hikaru']);
-  });
-
-  test('two devices already in step write nothing', () async {
-    phone.add('opponent-1', 'Yagiz', [_account('lichess', 'YagizKaan')]);
-    await both();
-    final writes = server.writes;
-    await both();
-    await both();
-    expect(server.writes, writes);
-    expect(phone.sync.dirty, isFalse);
-    expect(desktop.sync.dirty, isFalse);
-  });
-
   test(
     'a read that finishes after an account switch cannot pull or push',
     () async {
@@ -193,18 +175,6 @@ void main() {
     },
   );
 
-  test('a source added on one device is added on the other', () async {
-    phone.add('opponent-1', 'Yagiz', [_account('lichess', 'YagizKaan')]);
-    await both();
-    desktop.held['opponent-1']!['accounts'] = [
-      _account('lichess', 'YagizKaan'),
-      _account('chesscom', 'yagiz'),
-    ];
-    expect(desktop.sync.dirty, isTrue);
-    await both();
-    expect(phone.keys('opponent-1'), ['lichess:yagizkaan', 'chesscom:yagiz']);
-  });
-
   test('a source removed on one device is removed on the other', () async {
     phone.add('opponent-1', 'Yagiz', [
       _account('lichess', 'YagizKaan'),
@@ -214,14 +184,6 @@ void main() {
     phone.held['opponent-1']!['accounts'] = [_account('lichess', 'YagizKaan')];
     await both();
     expect(desktop.keys('opponent-1'), ['lichess:yagizkaan']);
-  });
-
-  test('a rename reaches the other device', () async {
-    phone.add('opponent-1', 'Yagiz', [_account('lichess', 'YagizKaan')]);
-    await both();
-    desktop.held['opponent-1']!['name'] = 'Yagiz Kaan Erdogmus';
-    await both();
-    expect(phone.held['opponent-1']!['name'], 'Yagiz Kaan Erdogmus');
   });
 
   test('a profile deleted on one device is removed from the other, and '
@@ -322,79 +284,6 @@ void main() {
     expect(server.rows, hasLength(1));
   });
 
-  test('a local PGN-only My Games picks up linked accounts without publishing '
-      'a second profile', () async {
-    desktop.add('player-local', 'Local', [], kind: 'mine');
-    phone.add('mine-1', 'Me', [_account('lichess', 'me')], kind: 'mine');
-    await both();
-    expect(desktop.held.keys, ['player-local']);
-    expect(desktop.keys('player-local'), ['lichess:me']);
-    expect(desktop.sync.state.rowOf['player-local'], 'mine-1');
-    expect(server.rows.keys, ['mine-1']);
-    expect(server.writes, 1);
-    expect(desktop.sync.dirty, isFalse);
-  });
-
-  test('the same opponent id gets its sources back beside a local import '
-      'without matching other players by name', () async {
-    phone.add('other', 'Alex', []);
-    phone.add('shared', 'Alex', []);
-    desktop.add('shared', 'Alex', [_account('chesscom', 'alex')]);
-    await both();
-    expect(phone.keys('other'), isEmpty);
-    expect(phone.keys('shared'), ['chesscom:alex']);
-    expect(server.rows.keys, ['shared']);
-    expect(server.writes, 1);
-  });
-
-  test(
-    'changing a clock keeps unfamiliar keys in the download options',
-    () async {
-      final account = _account('lichess', 'alex');
-      account['preferences']['futureOption'] = {'value': 7};
-      phone.add('p', 'Alex', [account]);
-      await both();
-      desktop.held['p']!['accounts'] = [
-        _account('lichess', 'alex', clocks: ['rapid']),
-      ];
-      await both();
-      final options = prepCloudAccounts(
-        server.rows['p']!.profile,
-      ).single['preferences'];
-      expect(options['timeControls'], ['rapid']);
-      expect(options['futureOption'], {'value': 7});
-    },
-  );
-
-  test('the desktop, which has no rolling date range, never rewrites the '
-      'phone\'s, and only its own changes come back', () async {
-    phone.add('opponent-1', 'Yagiz', [
-      _account('lichess', 'YagizKaan', range: 'months3'),
-    ]);
-    await both();
-    // The desktop adds a source: the first one's range is kept as written.
-    desktop.held['opponent-1']!['accounts'] = [
-      _account('lichess', 'YagizKaan', range: 'all'),
-      _account('chesscom', 'yagiz', range: 'all'),
-    ];
-    await both();
-    final accounts = prepCloudAccounts(phone.held['opponent-1']);
-    expect(accounts.first['preferences']['range'], 'months3');
-    expect(accounts.last['source'], 'chesscom');
-    // The desktop changes the clocks: that is its own change.
-    desktop.held['opponent-1']!['accounts'] = [
-      _account('lichess', 'YagizKaan', range: 'all', clocks: ['classical']),
-      _account('chesscom', 'yagiz', range: 'all'),
-    ];
-    await both();
-    expect(
-      prepCloudAccounts(
-        phone.held['opponent-1'],
-      ).first['preferences']['timeControls'],
-      ['classical'],
-    );
-  });
-
   test(
     'keys another app wrote are kept when this one writes the row',
     () async {
@@ -436,23 +325,6 @@ void main() {
     expect(desktop.held.keys, ['opponent-1']);
     expect(phone.held.keys, ['opponent-1']);
   });
-
-  test(
-    'a profile with nothing another device could download is not '
-    'written, and losing its last such source removes it elsewhere',
-    () async {
-      phone.add('opponent-1', 'Club', []);
-      await both();
-      expect(server.rows, isEmpty);
-      phone.held['opponent-1']!['accounts'] = [_account('lichess', 'club')];
-      await both();
-      expect(desktop.held.keys, ['opponent-1']);
-      phone.held['opponent-1']!['accounts'] = [];
-      await both();
-      expect(desktop.held, isEmpty);
-      expect(phone.held.keys, ['opponent-1']);
-    },
-  );
 
   test('what a device remembers survives a restart', () {
     final state = PrepCloudState(

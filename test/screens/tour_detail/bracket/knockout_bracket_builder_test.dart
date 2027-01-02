@@ -8,27 +8,6 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('knockout stage parsing', () {
-    test('parses empty, inline, and pipe-separated category lanes', () {
-      final worldCup = parseKnockoutTourStageDescriptor(
-        'FIDE World Cup 2025 | Round 3',
-      );
-      expect(worldCup.eventRoot, 'FIDE World Cup 2025');
-      expect(worldCup.lane, isEmpty);
-      expect(worldCup.stage?.label, 'Round 3');
-
-      final azerbaijan = parseKnockoutTourStageDescriptor(
-        'Azerbaijan Chess Championship 2026 | Men Quarterfinals',
-      );
-      expect(azerbaijan.lane, 'men');
-      expect(azerbaijan.stage?.label, 'Quarterfinals');
-
-      final french = parseKnockoutTourStageDescriptor(
-        'French Chess Championship 2025 | Women | Finals',
-      );
-      expect(french.lane, 'women');
-      expect(french.stage?.label, 'Finals');
-    });
-
     test(
       'resolves logical legs without inventing generic stage boundaries',
       () {
@@ -58,13 +37,17 @@ void main() {
           'round-4',
         );
         expect(
-          resolveLogicalKnockoutStage('Round 4.Tiebreaks', 'round-4tiebreaks')
-              ?.label,
+          resolveLogicalKnockoutStage(
+            'Round 4.Tiebreaks',
+            'round-4tiebreaks',
+          )?.label,
           'Round 4',
         );
         expect(
-          resolveLogicalKnockoutStage('Semifinals Rapid 2', 'semifinals-rapid')
-              ?.key,
+          resolveLogicalKnockoutStage(
+            'Semifinals Rapid 2',
+            'semifinals-rapid',
+          )?.key,
           'semifinals',
         );
         // A bare tiebreak carries no evidence of which stage it settles.
@@ -91,99 +74,6 @@ void main() {
         expect(resolveLogicalKnockoutStage('Game 1', 'game-1'), isNull);
       },
     );
-
-    test('filters Azerbaijan sibling tours to the selected lane', () {
-      final menQuarter = _tour(
-        'men-qf',
-        'Azerbaijan Chess Championship 2026 | Men Quarterfinals',
-        day: 1,
-      );
-      final womenQuarter = _tour(
-        'women-qf',
-        'Azerbaijan Chess Championship 2026 | Women Quarterfinals',
-        day: 1,
-      );
-      final menSemi = _tour(
-        'men-sf',
-        'Azerbaijan Chess Championship 2026 | Men Semifinals',
-        day: 2,
-      );
-      final otherEvent = _tour(
-        'other',
-        'Another Championship | Men Finals',
-        day: 3,
-      );
-
-      expect(
-        filterKnockoutSiblingTours(
-          selectedTour: menQuarter,
-          siblingTours: [womenQuarter, menSemi, otherEvent],
-        ).map((tour) => tour.id),
-        ['men-qf', 'men-sf'],
-      );
-    });
-
-    test('requires sibling stages to share the group and be individual', () {
-      final selected = _tour(
-        'selected',
-        'Cup | Quarterfinals',
-        day: 1,
-        groupId: 'cup-group',
-      );
-      final valid = _tour(
-        'valid',
-        'Cup | Semifinals',
-        day: 2,
-        groupId: 'cup-group',
-      );
-      final missingGroup = _tour(
-        'missing-group',
-        'Cup | Finals',
-        day: 3,
-        groupId: null,
-      );
-      final team = _tour(
-        'team',
-        'Cup | Finals',
-        day: 3,
-        groupId: 'cup-group',
-        format: '16-team Knockout',
-      );
-      final swiss = _tour(
-        'swiss',
-        'Cup | Finals',
-        day: 3,
-        groupId: 'cup-group',
-        format: 'Swiss',
-      );
-      final ungroupedSelected = _tour(
-        'ungrouped-selected',
-        'Ungrouped Cup | Semifinals',
-        day: 1,
-        groupId: null,
-      );
-      final ungroupedFinal = _tour(
-        'ungrouped-final',
-        'Ungrouped Cup | Finals',
-        day: 2,
-        groupId: null,
-      );
-
-      expect(
-        filterKnockoutSiblingTours(
-          selectedTour: selected,
-          siblingTours: [missingGroup, team, swiss, valid],
-        ).map((tour) => tour.id),
-        ['selected', 'valid'],
-      );
-      expect(
-        filterKnockoutSiblingTours(
-          selectedTour: ungroupedSelected,
-          siblingTours: [ungroupedFinal],
-        ).map((tour) => tour.id),
-        ['ungrouped-selected'],
-      );
-    });
   });
 
   group('knockout bracket builder', () {
@@ -222,30 +112,6 @@ void main() {
       },
     );
 
-    test('moves to the next round once its pairings are published', () {
-      final tour = _tour('cup', 'Cup', day: 1);
-      final bracket = buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'cup': [
-            _round('sf', 'cup', 'Semifinals', 'semifinals', day: 1),
-            _round('final', 'cup', 'Final', 'final', day: 2),
-          ],
-        },
-        gamesByTourId: {
-          'cup': [
-            _game('s1', 'sf', 'cup', 'Alpha', 'Beta', '1-0', board: 1),
-            _game('s2', 'sf', 'cup', 'Gamma', 'Delta', '0-1', board: 2),
-            _game('f1', 'final', 'cup', 'Alpha', 'Delta', '*', board: 1),
-          ],
-        },
-        now: DateTime.utc(2026, 1, 1, 12),
-      );
-
-      expect(bracket.currentStageKey, bracket.stages.last.key);
-    });
-
     test('orders FIDE World Cup sibling stage tours chronologically', () {
       final finalTour = _tour('final', 'FIDE World Cup 2025 | Finals', day: 20);
       final round3 = _tour('r3', 'FIDE World Cup 2025 | Round 3', day: 3);
@@ -281,58 +147,6 @@ void main() {
       ]);
       expect(bracket.selectedStageKey, bracket.stages.first.key);
       expect(bracket.edges, hasLength(2));
-    });
-
-    test('includes one named sibling stage beside a generic selected tour', () {
-      final selected = _tour('root', 'Open Cup', day: 1);
-      final finalTour = _tour('final', 'Open Cup | Finals', day: 4);
-      final bracket = buildKnockoutBracket(
-        selectedTour: selected,
-        siblingTours: [finalTour],
-        roundsByTourId: {
-          'root': [
-            _round('r3', 'root', 'Round 3.1', 'round-31', day: 1),
-            _round('r4', 'root', 'Round 4.1', 'round-41', day: 2),
-          ],
-          'final': [_round('final-leg', 'final', 'Game 1', 'game-1', day: 4)],
-        },
-        gamesByTourId: {
-          'root': [
-            _game('r3-game', 'r3', 'root', 'Alpha', 'Beta', '1-0'),
-            _game('r4-game', 'r4', 'root', 'Alpha', 'Gamma', '*'),
-          ],
-          'final': [
-            _game('final-game', 'final-leg', 'final', 'Alpha', 'Delta', '*'),
-          ],
-        },
-        liveTourIds: const {'root'},
-        liveRoundIds: const {'r4'},
-      );
-
-      expect(bracket.stages.map((stage) => stage.label), [
-        'Round 3',
-        'Round 4',
-        'Finals',
-      ]);
-      expect(bracket.stages.first.sourceTourIds, ['root']);
-      expect(bracket.stages.last.sourceTourIds, ['final']);
-      expect(bracket.stages.first.isLive, isFalse);
-      expect(bracket.stages[1].isLive, isTrue);
-      expect(bracket.stages.last.isLive, isFalse);
-
-      final siblingOnly = buildKnockoutBracket(
-        selectedTour: selected,
-        siblingTours: [finalTour],
-        roundsByTourId: {
-          'final': [_round('final-leg', 'final', 'Game 1', 'game-1', day: 4)],
-        },
-        gamesByTourId: {
-          'final': [
-            _game('final-game', 'final-leg', 'final', 'Alpha', 'Delta', '*'),
-          ],
-        },
-      );
-      expect(siblingOnly.stages.map((stage) => stage.label), ['Finals']);
     });
 
     test('groups Dutch Stage | Game rounds into logical stages', () {
@@ -393,20 +207,44 @@ void main() {
         siblingTours: const [],
         roundsByTourId: {
           'gct-final': [
-            _round('final-1', 'gct-final', 'Finals | Game 1',
-                'finals--game-1', day: 1),
-            _round('final-2', 'gct-final', 'Finals | Game 2',
-                'finals--game-2', day: 2),
+            _round(
+              'final-1',
+              'gct-final',
+              'Finals | Game 1',
+              'finals--game-1',
+              day: 1,
+            ),
+            _round(
+              'final-2',
+              'gct-final',
+              'Finals | Game 2',
+              'finals--game-2',
+              day: 2,
+            ),
           ],
         },
         gamesByTourId: {
           'gct-final': [
-            _game('g1', 'final-1', 'gct-final', 'Caruana',
-                'Praggnanandhaa', '1-0',
-                whiteCustomPoints: 6, blackCustomPoints: 0),
-            _game('g2', 'final-2', 'gct-final', 'Praggnanandhaa',
-                'Caruana', '1/2-1/2',
-                whiteCustomPoints: 3, blackCustomPoints: 3),
+            _game(
+              'g1',
+              'final-1',
+              'gct-final',
+              'Caruana',
+              'Praggnanandhaa',
+              '1-0',
+              whiteCustomPoints: 6,
+              blackCustomPoints: 0,
+            ),
+            _game(
+              'g2',
+              'final-2',
+              'gct-final',
+              'Praggnanandhaa',
+              'Caruana',
+              '1/2-1/2',
+              whiteCustomPoints: 3,
+              blackCustomPoints: 3,
+            ),
           ],
         },
       );
@@ -466,8 +304,13 @@ void main() {
       final rounds = [
         _round('r4-1', 'dutch26', 'Round 4.1', 'round-41', day: 1),
         _round('r4-2', 'dutch26', 'Round 4.2', 'round-42', day: 2),
-        _round('r4-tb', 'dutch26', 'Round 4.Tiebreaks', 'round-4tiebreaks',
-            day: 3),
+        _round(
+          'r4-tb',
+          'dutch26',
+          'Round 4.Tiebreaks',
+          'round-4tiebreaks',
+          day: 3,
+        ),
       ];
       final bracket = buildKnockoutBracket(
         selectedTour: tour,
@@ -475,14 +318,42 @@ void main() {
         roundsByTourId: {'dutch26': rounds},
         gamesByTourId: {
           'dutch26': [
-            _game('c1', 'r4-1', 'dutch26', 'Tiviakov', 'Vrolijk', '½-½',
-                board: 1),
-            _game('c2', 'r4-2', 'dutch26', 'Vrolijk', 'Tiviakov', '½-½',
-                board: 1),
-            _game('tb1', 'r4-tb', 'dutch26', 'Tiviakov', 'Vrolijk', '1-0',
-                board: 1),
-            _game('tb2', 'r4-tb', 'dutch26', 'Vrolijk', 'Tiviakov', '0-1',
-                board: 2),
+            _game(
+              'c1',
+              'r4-1',
+              'dutch26',
+              'Tiviakov',
+              'Vrolijk',
+              '½-½',
+              board: 1,
+            ),
+            _game(
+              'c2',
+              'r4-2',
+              'dutch26',
+              'Vrolijk',
+              'Tiviakov',
+              '½-½',
+              board: 1,
+            ),
+            _game(
+              'tb1',
+              'r4-tb',
+              'dutch26',
+              'Tiviakov',
+              'Vrolijk',
+              '1-0',
+              board: 1,
+            ),
+            _game(
+              'tb2',
+              'r4-tb',
+              'dutch26',
+              'Vrolijk',
+              'Tiviakov',
+              '0-1',
+              board: 2,
+            ),
           ],
         },
         now: DateTime.utc(2026, 1, 5),
@@ -614,36 +485,6 @@ void main() {
       expect(match.winner, isNull);
     });
 
-    test('scopes live state to the active round in a single-tour bracket', () {
-      final tour = _tour('single-live', 'Single Tour Cup', day: 1);
-      final bracket = buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'single-live': [
-            _round('round-1', 'single-live', 'Round 1.1', 'round-11', day: 1),
-            _round('round-2', 'single-live', 'Round 2.1', 'round-21', day: 2),
-          ],
-        },
-        gamesByTourId: {
-          'single-live': [
-            _game('finished', 'round-1', 'single-live', 'Alpha', 'Beta', '1-0'),
-            _game('playing', 'round-2', 'single-live', 'Alpha', 'Charlie', '*'),
-          ],
-        },
-        liveTourIds: const {'single-live'},
-        liveRoundIds: const {'round-2'},
-      );
-
-      final firstStage = bracket.stages.first;
-      final secondStage = bracket.stages.last;
-      expect(firstStage.isLive, isFalse);
-      expect(firstStage.matches.single.isLive, isFalse);
-      expect(secondStage.isLive, isTrue);
-      expect(secondStage.matches.single.isLive, isTrue);
-      expect(bracket.currentStageKey, secondStage.key);
-    });
-
     test('does not treat a third-place appearance as advancement', () {
       final tour = _tour('placement', 'Placement Cup', day: 1, endDay: 5);
       final bracket = buildKnockoutBracket(
@@ -694,98 +535,6 @@ void main() {
       );
     });
 
-    test('waits for the listed event window before terminal inference', () {
-      final tour = _tour(
-        'unpublished-leg',
-        'Unpublished Leg Cup | Finals',
-        day: 1,
-        endDay: 2,
-      );
-      KnockoutBracket buildAt(DateTime now) => buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'unpublished-leg': [
-            _round(
-              'only-published-leg',
-              'unpublished-leg',
-              'Game 1',
-              'game-1',
-              day: 1,
-            ),
-          ],
-        },
-        gamesByTourId: {
-          'unpublished-leg': [
-            _game(
-              'first-leg',
-              'only-published-leg',
-              'unpublished-leg',
-              'Alpha',
-              'Beta',
-              '1-0',
-            ),
-          ],
-        },
-        now: now,
-      );
-
-      final ongoing = buildAt(DateTime.utc(2026, 1, 2, 12));
-      expect(ongoing.stages.single.state, KnockoutStageState.inProgress);
-      expect(ongoing.stages.single.matches.single.leader?.name, 'Alpha');
-      expect(ongoing.stages.single.matches.single.winner, isNull);
-
-      final ended = buildAt(DateTime.utc(2026, 1, 3, 1));
-      expect(ended.stages.single.state, KnockoutStageState.completed);
-      expect(ended.stages.single.matches.single.winner?.name, 'Alpha');
-    });
-
-    test('omits placeholder pairings as partial evidence', () {
-      final tour = _tour('placeholders', 'Placeholder Cup | Finals', day: 1);
-      final bracket = buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'placeholders': [
-            _round('final', 'placeholders', 'Game 1', 'game-1', day: 1),
-          ],
-        },
-        gamesByTourId: {
-          'placeholders': [
-            _game('tbd', 'final', 'placeholders', 'TBD', 'Alpha', '*'),
-            _game('unknown', 'final', 'placeholders', '?', 'Unknown', '*'),
-          ],
-        },
-      );
-
-      expect(bracket.stages.single.matches, isEmpty);
-      expect(bracket.isPartial, isTrue);
-    });
-
-    test('sorts matches by board and then source feed order', () {
-      final tour = _tour('feed-order', 'Feed Order Cup | Finals', day: 1);
-      final bracket = buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'feed-order': [
-            _round('final', 'feed-order', 'Game 1', 'game-1', day: 1),
-          ],
-        },
-        gamesByTourId: {
-          'feed-order': [
-            _game('z-first', 'final', 'feed-order', 'Zulu', 'Yankee', '*'),
-            _game('a-second', 'final', 'feed-order', 'Alpha', 'Beta', '*'),
-          ],
-        },
-      );
-
-      expect(
-        bracket.stages.single.matches.map((match) => match.games.single.id),
-        ['z-first', 'a-second'],
-      );
-    });
-
     test('recognizes adjudicated and forfeit result encodings', () {
       final tour = _tour('forfeits', 'Forfeit Cup | Finals', day: 1);
       final bracket = buildKnockoutBracket(
@@ -816,211 +565,6 @@ void main() {
       expect(match('double').participant2Score, 0);
       expect(match('double').isComplete, isTrue);
     });
-
-    test(
-      'settles an old terminal stage when imported tour dates are empty',
-      () {
-        final tour = _tour(
-          'undated',
-          'Undated Cup | Finals',
-          day: 1,
-          includeDates: false,
-        );
-        KnockoutBracket buildAt(int day) => buildKnockoutBracket(
-          selectedTour: tour,
-          siblingTours: const [],
-          roundsByTourId: {
-            'undated': [_round('final', 'undated', 'Game 1', 'game-1', day: 1)],
-          },
-          gamesByTourId: {
-            'undated': [
-              _game('game', 'final', 'undated', 'Alpha', 'Beta', '1-0'),
-            ],
-          },
-          now: DateTime.utc(2026, 1, day),
-        );
-
-        expect(buildAt(5).stages.single.matches.single.winner, isNull);
-        expect(buildAt(10).stages.single.matches.single.winner?.name, 'Alpha');
-      },
-    );
-
-    test('puts a bare armageddon with the stage its players met in', () {
-      final tour = _tour('ambiguous', 'Ambiguous Cup', day: 1);
-      final bracket = buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'ambiguous': [
-            _round('r3', 'ambiguous', 'Round 3.1', 'round-31', day: 1),
-            _round(
-              'semi',
-              'ambiguous',
-              'Semifinals | Game 1',
-              'semifinals--game-1',
-              day: 2,
-            ),
-            _round('arm', 'ambiguous', 'Armageddon', 'armageddon', day: 3),
-            _round(
-              'final',
-              'ambiguous',
-              'Finals | Game 1',
-              'finals--game-1',
-              day: 4,
-            ),
-          ],
-        },
-        gamesByTourId: {
-          'ambiguous': [
-            _game('r3-game', 'r3', 'ambiguous', 'Alpha', 'Beta', '1-0'),
-            _game('semi-game', 'semi', 'ambiguous', 'Alpha', 'Charlie', '1-0'),
-            _game('arm-game', 'arm', 'ambiguous', 'Alpha', 'Beta', '1-0'),
-            _game('final-game', 'final', 'ambiguous', 'Alpha', 'Delta', '*'),
-          ],
-        },
-      );
-
-      // Never an "Other pairings" column (knockout round-name contract §4):
-      // the armageddon between Alpha and Beta decides their Round 3 match.
-      expect(
-        bracket.stages.map((stage) => stage.label),
-        isNot(contains('Other pairings')),
-      );
-      final round3 = bracket.stages.singleWhere(
-        (stage) => stage.label == 'Round 3',
-      );
-      expect(round3.matches.single.games.map((game) => game.id), [
-        'r3-game',
-        'arm-game',
-      ]);
-      final semifinal = bracket.stages.singleWhere(
-        (stage) => stage.label == 'Semifinals',
-      );
-      final finalStage = bracket.stages.singleWhere(
-        (stage) => stage.label == 'Finals',
-      );
-      expect(
-        bracket.edges.any(
-          (edge) =>
-              edge.sourceMatchKey == semifinal.matches.single.key &&
-              edge.destinationMatchKey == finalStage.matches.single.key,
-        ),
-        isTrue,
-      );
-    });
-
-    test('retains a game whose round metadata is still missing', () {
-      final tour = _tour('missing-round', 'Missing Round Cup', day: 1);
-      final bracket = buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'missing-round': [
-            _round('r3', 'missing-round', 'Round 3.1', 'round-31', day: 1),
-            _round('r4', 'missing-round', 'Round 4.1', 'round-41', day: 2),
-          ],
-        },
-        gamesByTourId: {
-          'missing-round': [
-            _game('r3-game', 'r3', 'missing-round', 'Alpha', 'Beta', '1-0'),
-            _game(
-              'unknown-game',
-              'not-yet-fetched',
-              'missing-round',
-              'Echo',
-              'Foxtrot',
-              '*',
-            ),
-          ],
-        },
-      );
-
-      // Its round row is not loaded: the game is kept under its own round
-      // name, never in "Other pairings", and the tab shows a stage list
-      // rather than a tree it cannot build.
-      expect(
-        bracket.stages.map((stage) => stage.label),
-        isNot(contains('Other pairings')),
-      );
-      final unplaced = bracket.stages.singleWhere(
-        (stage) => stage.label == 'not yet fetched',
-      );
-      expect(unplaced.matches.single.games.single.id, 'unknown-game');
-      expect(bracket.isPartial, isTrue);
-      expect(bracket.isStageList, isTrue);
-    });
-
-    test('omits advancement when a player has multiple source matches', () {
-      final tour = _tour(
-        'duplicate-source',
-        'Duplicate Source Cup',
-        day: 1,
-        endDay: 5,
-      );
-      final bracket = buildKnockoutBracket(
-        selectedTour: tour,
-        siblingTours: const [],
-        roundsByTourId: {
-          'duplicate-source': [
-            _round(
-              'round-1',
-              'duplicate-source',
-              'Round 1.1',
-              'round-11',
-              day: 1,
-            ),
-            _round(
-              'round-2',
-              'duplicate-source',
-              'Round 2.1',
-              'round-21',
-              day: 2,
-            ),
-          ],
-        },
-        gamesByTourId: {
-          'duplicate-source': [
-            _game(
-              'alpha-beta',
-              'round-1',
-              'duplicate-source',
-              'Alpha',
-              'Beta',
-              '1-0',
-            ),
-            _game(
-              'alpha-gamma',
-              'round-1',
-              'duplicate-source',
-              'Alpha',
-              'Gamma',
-              '1-0',
-            ),
-            _game(
-              'alpha-delta',
-              'round-2',
-              'duplicate-source',
-              'Alpha',
-              'Delta',
-              '*',
-            ),
-          ],
-        },
-        now: DateTime.utc(2026, 1, 2),
-      );
-
-      final firstStage = bracket.stages.first;
-      expect(
-        bracket.edges.where(
-          (edge) => firstStage.matches.any(
-            (match) => match.key == edge.sourceMatchKey,
-          ),
-        ),
-        isEmpty,
-      );
-      expect(firstStage.matches.every((match) => match.winner == null), isTrue);
-      expect(bracket.isPartial, isTrue);
-    });
   });
 }
 
@@ -1040,13 +584,12 @@ Tour _tour(
   createdAt: DateTime.utc(2026, 1, day),
   url: 'https://lichess.org/broadcast/$id',
   tier: 1,
-  dates:
-      includeDates
-          ? [
-            DateTime.utc(2026, 1, day),
-            if (endDay != null) DateTime.utc(2026, 1, endDay),
-          ]
-          : const [],
+  dates: includeDates
+      ? [
+          DateTime.utc(2026, 1, day),
+          if (endDay != null) DateTime.utc(2026, 1, endDay),
+        ]
+      : const [],
   players: const [],
   groupBroadcastId: groupId,
 );

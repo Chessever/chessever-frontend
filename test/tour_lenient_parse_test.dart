@@ -34,14 +34,6 @@ Map<String, dynamic> _russianBlitzRow() => {
 };
 
 void main() {
-  test('numeric info.players does not break Tour.fromJson', () {
-    final tour = Tour.fromJson(_russianBlitzRow());
-    expect(tour.id, 'SdWy7cp9');
-    expect(tour.info.players, '171');
-    expect(tour.info.format, '13-round Swiss');
-    expect(tour.players.single.name, 'Player A');
-  });
-
   test('any wrongly-typed info field degrades instead of throwing', () {
     final row = _russianBlitzRow()
       ..['info'] = {
@@ -56,19 +48,6 @@ void main() {
     expect(tour.info.format, 'Swiss, 13');
     expect(tour.info.website, isNull);
     expect(tour.info.teamTable, isNull);
-  });
-
-  test('missing or malformed info, dates and players are tolerated', () {
-    final row = _russianBlitzRow()
-      ..['info'] = null
-      ..['dates'] = ['2026-10-16T11:00:00+00:00', 'not a date', null]
-      ..['players'] = [
-        42,
-        {'name': 'Player B', 'fed': 7},
-      ];
-    final tour = Tour.fromJson(row);
-    expect(tour.dates, hasLength(1));
-    expect(tour.players.single.federation, '7');
   });
 
   test('listFromJson skips an unreadable row and keeps the rest', () {

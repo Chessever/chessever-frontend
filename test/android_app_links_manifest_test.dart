@@ -52,78 +52,82 @@ void main() {
       });
 
       // Every shape DeepLinkService.handleDeepLink routes.
-      for (final path in [
-        '/games/XBnzfSW7',
-        '/event',
-        '/events',
-        '/events/cup',
-        '/events/cup/games',
-        '/event/cup/players',
-        '/broadcast/cup/Tour1234/round/Round001',
-        '/broadcast/titled-tuesday/mKgqPByN',
-        '/broadcast/x/mKgqPByN/player/1503014',
-        '/books/share-token',
-        '/databases/folder-id',
-        '/folders/folder-id',
-        '/player/magnus-carlsen/1503014/games',
-        '/collections/us-chess-championships',
-        for (final hub in [
-          'feed',
-          'likes',
-          'miniatures',
-          'reports',
-          'my-prep',
-          'library',
-          'my-likes',
-          'collections',
-          'inbox',
-        ]) ...['/$hub', '/$hub/'],
-        '/news',
-        '/news/7/title',
-        '/news/partners/rookreview/7/title',
-        '/app',
-        '/app/home/today',
-        '/app/collections',
-        '/webview',
-      ]) {
-        test('claims $path', () {
+      test('claims every path the app routes', () {
+        for (final path in [
+          '/games/XBnzfSW7',
+          '/event',
+          '/events',
+          '/events/cup',
+          '/events/cup/games',
+          '/event/cup/players',
+          '/broadcast/cup/Tour1234/round/Round001',
+          '/broadcast/titled-tuesday/mKgqPByN',
+          '/broadcast/x/mKgqPByN/player/1503014',
+          '/books/share-token',
+          '/databases/folder-id',
+          '/folders/folder-id',
+          '/player/magnus-carlsen/1503014/games',
+          '/collections/us-chess-championships',
+          for (final hub in [
+            'feed',
+            'likes',
+            'miniatures',
+            'reports',
+            'my-prep',
+            'library',
+            'my-likes',
+            'collections',
+            'inbox',
+          ]) ...['/$hub', '/$hub/'],
+          '/news',
+          '/news/7/title',
+          '/news/partners/rookreview/7/title',
+          '/app',
+          '/app/home/today',
+          '/app/collections',
+          '/webview',
+        ]) {
+          printOnFailure('claims $path');
+
           expect(claims(filtersFor(host).single, path), isTrue);
-        });
-      }
+        }
+      });
 
       // Own pages the app opens itself, and other web-only pages.
-      for (final path in [
-        '/',
-        '/account',
-        '/privacy-policy',
-        '/terms-of-use',
-        '/desktop',
-        '/download',
-        '/premium',
-        '/pricing',
-        '/thank-you',
-        '/updates/desktop/downloads/Chessever.dmg',
-        '/apple-app-site-association',
-        '/newsletter',
-        '/application',
-        '/feedback',
-        '/eventual',
-        '/events-admin',
-        '/chess-players/country/india',
-        '/calendar/example/fide-123',
-        '/rankings',
-        '/admin',
-        '/api/events',
-        '/account/broadcast',
-        '/premium/checkout',
-        '/feed/unrelated',
-        '/reports-archive',
-        '/auxnews/1/title',
-      ]) {
-        test('does not claim $path', () {
+      test('claims no other page', () {
+        for (final path in [
+          '/',
+          '/account',
+          '/privacy-policy',
+          '/terms-of-use',
+          '/desktop',
+          '/download',
+          '/premium',
+          '/pricing',
+          '/thank-you',
+          '/updates/desktop/downloads/Chessever.dmg',
+          '/apple-app-site-association',
+          '/newsletter',
+          '/application',
+          '/feedback',
+          '/eventual',
+          '/events-admin',
+          '/chess-players/country/india',
+          '/calendar/example/fide-123',
+          '/rankings',
+          '/admin',
+          '/api/events',
+          '/account/broadcast',
+          '/premium/checkout',
+          '/feed/unrelated',
+          '/reports-archive',
+          '/auxnews/1/title',
+        ]) {
+          printOnFailure('does not claim $path');
+
           expect(claims(filtersFor(host).single, path), isFalse);
-        });
-      }
+        }
+      });
     });
   }
 }
