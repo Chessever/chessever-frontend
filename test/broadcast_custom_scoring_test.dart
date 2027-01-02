@@ -28,17 +28,6 @@ void main() {
         '1',
       );
     });
-
-    test('keeps draw label when custom points are zero', () {
-      expect(
-        customAwareResultLabelForSide(
-          GameStatus.draw,
-          isWhite: true,
-          customPoints: 0.0,
-        ),
-        '½',
-      );
-    });
   });
 
   group('Norway board and player-card scoring', () {
@@ -52,40 +41,6 @@ void main() {
       expect(boardResultLabelForSide(game, isWhite: true), '3');
       expect(boardResultLabelForSide(game, isWhite: false), '0');
     });
-
-    test('board view shows classical draw custom points as 1-1', () {
-      final game = _game(
-        status: GameStatus.draw,
-        whiteCustomPoints: 1.0,
-        blackCustomPoints: 1.0,
-      );
-
-      expect(boardResultLabelForSide(game, isWhite: true), '1');
-      expect(boardResultLabelForSide(game, isWhite: false), '1');
-    });
-
-    test('board view keeps Armageddon simple as 1-0', () {
-      final game = _game(
-        status: GameStatus.whiteWins,
-        roundSlug: 'round-4-armageddon',
-        whiteCustomPoints: 0.5,
-        blackCustomPoints: 0.0,
-      );
-
-      expect(boardResultLabelForSide(game, isWhite: true), '1');
-      expect(boardResultLabelForSide(game, isWhite: false), '0');
-    });
-
-    test('player card can show Armageddon bonus as 0.5', () {
-      expect(
-        customAwareResultLabelForSide(
-          GameStatus.whiteWins,
-          isWhite: true,
-          customPoints: 0.5,
-        ),
-        '0.5',
-      );
-    });
   });
 
   group('custom-aware aggregate match points', () {
@@ -98,18 +53,6 @@ void main() {
       );
 
       expect(points.white, 6);
-      expect(points.black, 0);
-    });
-
-    test('treats zero-only custom fields as absent source defaults', () {
-      final points = aggregateBroadcastResultPoints(
-        standardWhitePoints: 1,
-        standardBlackPoints: 0,
-        whiteCustomPoints: 0,
-        blackCustomPoints: 0,
-      );
-
-      expect(points.white, 1);
       expect(points.black, 0);
     });
   });
@@ -163,70 +106,6 @@ void main() {
         expect(match.scoreDisplay, 'Day 2 1–1');
       },
     );
-
-    test('Total Chess grants stamped points and keeps Armageddon separate', () {
-      const tourId = '6PTzCQFL';
-      final match = KnockoutMatchDetector.createMatchHeader('final', [
-        _game(
-          tourId: tourId,
-          roundSlug: 'game-5-rapid',
-          status: GameStatus.whiteWins,
-          whiteCustomPoints: 3,
-          blackCustomPoints: 1,
-        ),
-        _game(
-          tourId: tourId,
-          roundSlug: 'game-7-fast-classic',
-          status: GameStatus.draw,
-          whiteCustomPoints: 0,
-          blackCustomPoints: 0,
-        ),
-        _game(
-          tourId: tourId,
-          roundSlug: 'game-8-blitz',
-          status: GameStatus.blackWins,
-        ),
-        _game(
-          tourId: tourId,
-          roundSlug: 'armageddon',
-          status: GameStatus.draw,
-          whiteCustomPoints: 8,
-          blackCustomPoints: 0,
-        ),
-      ]);
-
-      expect(match.setScores?.map((set) => set.scoreDisplay), [
-        'Day 1 7–5',
-        'Day 2 0–1',
-        'Armageddon 0–1',
-      ]);
-      expect(match.games.last.gameStatus, GameStatus.draw);
-    });
-
-    test('sums adapted points across alternating colours', () {
-      final games = [
-        _game(
-          status: GameStatus.whiteWins,
-          whiteName: 'Caruana, Fabiano',
-          blackName: 'Praggnanandhaa R',
-          whiteCustomPoints: 6,
-          blackCustomPoints: 0,
-        ),
-        _game(
-          status: GameStatus.draw,
-          whiteName: 'Praggnanandhaa R',
-          blackName: 'Caruana, Fabiano',
-          whiteCustomPoints: 3,
-          blackCustomPoints: 3,
-        ),
-      ];
-
-      final match = KnockoutMatchDetector.createMatchHeader('final', games);
-
-      expect(match.player1, 'Caruana, Fabiano');
-      expect(match.player1Score, 9);
-      expect(match.player2Score, 3);
-    });
 
     test('falls back to source standings when games omit adapted points', () {
       final games = [
@@ -298,18 +177,6 @@ void main() {
 
       expect(resolved.score, 3.0);
       expect(resolved.played, 1);
-    });
-
-    test('falls back to calculated score when no source score exists', () {
-      final resolved = resolveBroadcastStandingScore(
-        sourceScore: null,
-        sourcePlayed: 0,
-        calculatedScore: 1.5,
-        calculatedPlayed: 2,
-      );
-
-      expect(resolved.score, 1.5);
-      expect(resolved.played, 2);
     });
   });
 

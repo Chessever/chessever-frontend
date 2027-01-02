@@ -45,6 +45,7 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ steps.flutter.outputs.version }}
+          cache: 'true' # Flutter and the packages
 
       - name: Install packages
         # Not --enforce-lockfile: the lockfile comes from another Flutter

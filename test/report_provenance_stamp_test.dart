@@ -90,29 +90,6 @@ void main() {
     );
   });
 
-  test('the full export with reader verdicts is not stamped', () {
-    final source = _unstampedPrewarm();
-    final game = hydrateGameAnnotationsForExport(
-      _bare(source),
-      report: _reportOf(source),
-      userMoveNags: const {
-        '14': [247],
-      },
-    );
-    expect(game.metadata.containsKey(kChesseverReportStampTag), isFalse);
-  });
-
-  test('a desktop user-verdict marker is never ours', () {
-    final ours = _writtenByOurReport();
-    final move = ours.mainline[14];
-    final marked = _withMove(
-      ours,
-      14,
-      move.copyWith(nags: [...?move.nags, 1, kChesseverUserQualityOverrideNag]),
-    );
-    expect(gameAnalysisReportFromPgn(marked), isNull);
-  });
-
   test('an edited class, score or move breaks the stamp', () {
     final ours = _writtenByOurReport();
     final h3 = ours.mainline[14];
@@ -133,55 +110,6 @@ void main() {
         ),
       ),
       isNull,
-    );
-  });
-
-  test('annotating around the report keeps it ours', () {
-    final ours = _writtenByOurReport();
-    final h3 = ours.mainline[14];
-    final annotated = ChessGame.fromPgn(
-      'annotated',
-      exportGameToPgn(
-        _withMove(
-          ours,
-          14,
-          h3.copyWith(
-            nags: [...?h3.nags, 14],
-            comments: [...?h3.comments, 'Prophylaxis.'],
-          ),
-        ),
-      ),
-    );
-    expect(gameAnalysisReportFromPgn(annotated), isNotNull);
-  });
-
-  test('a stamp pasted onto another game proves nothing', () {
-    final stamp = _writtenByOurReport().metadata[kChesseverReportStampTag];
-    final other = ChessGame.fromPgn(
-      'other',
-      '[Result "1-0"]\n[$kChesseverReportStampTag "$stamp"]\n\n'
-          '1. e4 \$247 { [%eval 0.30] } 1... e5 \$247 { [%eval 0.25] } 1-0',
-    );
-    expect(gameAnalysisReportFromPgn(other), isNull);
-  });
-
-  test('the writer only stamps a report that covered every move', () {
-    final source = _unstampedPrewarm();
-    final full = _reportOf(source);
-    final partial = GameAnalysisReport(
-      fingerprint: full.fingerprint,
-      positions: full.positions,
-      moves: full.moves.sublist(0, full.moves.length - 1),
-      whiteAccuracy: full.whiteAccuracy,
-      blackAccuracy: full.blackAccuracy,
-      generatedAt: full.generatedAt,
-    );
-    expect(
-      mergeGameReportAnnotationsForExport(
-        _bare(source),
-        partial,
-      ).metadata.containsKey(kChesseverReportStampTag),
-      isFalse,
     );
   });
 

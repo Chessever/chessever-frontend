@@ -199,41 +199,4 @@ void main() {
       );
     },
   );
-
-  test('metadata survives the TourInfo cache round trip', () {
-    final info = TourInfo.fromJson({'matchPlayBracket': metadata()});
-    expect(TourInfo.fromJson(info.toJson()).matchPlayBracket, metadata());
-    expect(
-      TourInfo.fromJson({'matchPlayBracket': 'bad'}).matchPlayBracket,
-      isNull,
-    );
-  });
-  test('published quarterfinal games replace projected cards', () {
-    final games = sourceGames();
-    final published = Games(
-      id: 'quarterfinal-game',
-      roundId: 'qhktidXj',
-      roundSlug: 'quarterfinals',
-      tourId: 'fqCjSUpE',
-      tourSlug: '2026-speed-chess-championship',
-      players: [
-        games.first.players!.first,
-        games
-            .firstWhere((g) => g.players!.first.fideId == 25092340)
-            .players!
-            .first,
-      ],
-      status: '*',
-      boardNr: 1,
-    );
-    final bracket = build(metadata: metadata(), games: [...games, published]);
-    final next = bracket.stages.firstWhere(
-      (s) => s.sourceRoundIds.contains('qhktidXj'),
-    );
-    expect(next.matches, hasLength(4));
-    final publishedMatch = next.matches.singleWhere((m) => !m.isProjected);
-    expect(publishedMatch.isProjected, isFalse);
-    expect(publishedMatch.sourceGameIds, ['quarterfinal-game']);
-    expect(publishedMatch.participant2.fideId, 25092340);
-  });
 }

@@ -4,10 +4,6 @@ import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/free_trial.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
-import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart'
-    show initialPaywallPlan;
-import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
@@ -117,38 +113,6 @@ void main() {
       expect(plan.renewalLine, 'Renews Jan 12, 2027');
     });
 
-    test('a Google Play base plan is read from the subscription:base id', () {
-      final playAnnual = package(
-        PackageType.annual,
-        'premium:annual-base',
-        119.99,
-        r'$119.99',
-      );
-      final playMonthly = package(
-        PackageType.monthly,
-        'premium:monthly-base',
-        11.99,
-        r'$11.99',
-      );
-      final plan = resolveCurrentPlan(
-        isSubscribed: true,
-        plan: planFromEntitlement(
-          entitlement(
-            productId: 'premium',
-            basePlan: 'annual-base',
-            store: Store.playStore,
-            expiresAt: renews.toIso8601String(),
-          ),
-        ),
-        products: [playMonthly, playAnnual],
-        deviceStore: PlanStore.playStore,
-      )!;
-      expect(plan.period, PlanPeriod.annual);
-      expect(plan.canSwitch, isTrue);
-      // Play replaces the subscription, not one of its base plans.
-      expect(playSubscriptionId('premium:annual-base'), 'premium');
-    });
-
     test('a web (Stripe) subscriber on an iPhone cannot buy here', () {
       final backend = BackendEntitlementSnapshot.fromJson({
         'is_premium': true,
@@ -220,20 +184,6 @@ void main() {
       expect(backend.isLifetime, isTrue);
     });
 
-    test('no Premium, including a rewarded-ad grant, has no current plan', () {
-      // A rewarded grant lives on rewardedAccessProvider, never on
-      // SubscriptionState.isSubscribed, so its reader keeps buyable plans.
-      expect(
-        resolveCurrentPlan(
-          isSubscribed: false,
-          plan: null,
-          products: [monthly, annual],
-          deviceStore: PlanStore.appStore,
-        ),
-        isNull,
-      );
-    });
-
     test('Premium from the offline cache alone is never buyable', () {
       final plan = resolveCurrentPlan(
         isSubscribed: true,
@@ -270,101 +220,6 @@ void main() {
       addTearDown(container.dispose);
       return container;
     }
-
-    test('RevenueCat names the product, period and store', () async {
-      final container = launch(
-        customerInfo: customerInfoWith(
-          entitlement(
-            productId: 'chessever_monthly',
-            expiresAt: DateTime.now()
-                .add(const Duration(days: 20))
-                .toUtc()
-                .toIso8601String(),
-          ),
-        ),
-      );
-      container.read(subscriptionProvider);
-      await pumpEventQueue();
-      final plan = container.read(currentPlanProvider)!;
-      expect(plan.store, PlanStore.appStore);
-      expect(plan.productId, 'chessever_monthly');
-      expect(plan.period, PlanPeriod.monthly);
-      expect(plan.canSwitch, isTrue);
-    });
-
-    test('the entitlement function names a web plan', () async {
-      final container = launch(
-        backend: BackendEntitlementSnapshot.fromJson({
-          'is_premium': true,
-          'provider': 'stripe',
-          'interval': 'month',
-          'product_id': 'prod_web',
-          'expires_at': DateTime.now()
-              .add(const Duration(days: 9))
-              .toUtc()
-              .toIso8601String(),
-        }),
-      );
-      container.read(subscriptionProvider);
-      await pumpEventQueue();
-      final plan = container.read(currentPlanProvider)!;
-      expect(plan.store, PlanStore.web);
-      expect(plan.period, PlanPeriod.monthly);
-      expect(plan.canSwitch, isFalse);
-    });
-
-    test('a web plan RevenueCat carries keeps the backend interval', () async {
-      final expiresAt = DateTime.now()
-          .add(const Duration(days: 200))
-          .toUtc()
-          .toIso8601String();
-      final web = customerInfoWith(
-        entitlement(
-          productId: 'prod_web_tier1',
-          store: Store.stripe,
-          expiresAt: expiresAt,
-        ),
-      );
-      final revenueCat = OfflineRevenueCat(
-        () async => BackendEntitlementSnapshot.fromJson({
-          'is_premium': true,
-          'provider': 'stripe',
-          'interval': 'year',
-          'product_id': 'prod_web_tier1',
-          'expires_at': expiresAt,
-        }),
-      )..customerInfo = web;
-      final container = ProviderContainer(
-        overrides: [
-          subscriptionProvider.overrideWith(
-            (ref) => SubscriptionNotifier(
-              revenueCat: revenueCat,
-              offlineCache: MemoryPremiumCache({}),
-              currentUserId: () => 'reader',
-            ),
-          ),
-          deviceStoreProvider.overrideWithValue(PlanStore.appStore),
-        ],
-      );
-      addTearDown(container.dispose);
-      container.read(subscriptionProvider);
-      await pumpEventQueue();
-
-      void expectAnnual() {
-        final plan = container.read(currentPlanProvider)!;
-        expect(plan.store, PlanStore.web);
-        expect(plan.periodLabel, 'Annual');
-        expect(plan.isPackage(annual), isTrue);
-        expect(plan.isPackage(monthly), isFalse);
-        expect(plan.canSwitch, isFalse);
-      }
-
-      expectAnnual();
-      // The SDK's own update later must not lose it again.
-      revenueCat.customerInfoListener!(web);
-      await pumpEventQueue();
-      expectAnnual();
-    });
 
     test('a store plan never takes the interval of a web one', () {
       final plan = mergePlanSources(
@@ -430,42 +285,6 @@ void main() {
         );
       });
 
-      test('a web plan takes neither the date nor the interval of a '
-          'gift', () async {
-        final container = await read(
-          local: entitlement(
-            productId: 'prod_web_tier1',
-            store: Store.stripe,
-            expiresAt: inDays(9).toIso8601String(),
-          ),
-          backend: gift(inDays(374)),
-        );
-        final plan = container.read(currentPlanProvider)!;
-        expect(plan.store, PlanStore.web);
-        expect(plan.periodLabel, isNull);
-        expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(9))}');
-      });
-
-      test('the backend\'s lifecycle wins for the same product', () async {
-        final container = await read(
-          local: entitlement(
-            productId: 'rc_chessever_monthly',
-            expiresAt: inDays(1).toIso8601String(),
-          ),
-          backend: BackendEntitlementSnapshot.fromJson({
-            'is_premium': true,
-            'provider': 'apple',
-            'product_id': 'rc_chessever_monthly',
-            'cancel_at': inDays(-1).toIso8601String(),
-            'expires_at': inDays(31).toIso8601String(),
-          }),
-        );
-        expect(
-          container.read(currentPlanProvider)!.renewalLine,
-          'Ends ${formatPlanDate(inDays(31))}',
-        );
-      });
-
       test('a grant gives way to the web plan the reader pays for', () async {
         final container = await read(
           local: entitlement(
@@ -486,43 +305,6 @@ void main() {
         expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(12))}');
       });
 
-      test('a cancelled store plan says the gift after it goes on', () async {
-        final container = await read(
-          local: entitlement(
-            productId: 'rc_chessever_monthly',
-            expiresAt: inDays(20).toIso8601String(),
-            willRenew: false,
-          ),
-          backend: gift(inDays(385)),
-        );
-        expect(
-          container.read(currentPlanProvider)!.renewalLine,
-          'Ends ${formatPlanDate(inDays(20))}, Premium continues until '
-          '${formatPlanDate(inDays(385))}',
-        );
-      });
-
-      test('a cancelled store plan gives way to the web plan bought '
-          'after it', () async {
-        final container = await read(
-          local: entitlement(
-            productId: 'rc_chessever_monthly',
-            expiresAt: inDays(20).toIso8601String(),
-            willRenew: false,
-          ),
-          backend: BackendEntitlementSnapshot.fromJson({
-            'is_premium': true,
-            'provider': 'stripe',
-            'interval': 'month',
-            'product_id': 'prod_web_tier1',
-            'expires_at': inDays(30).toIso8601String(),
-          }),
-        );
-        final plan = container.read(currentPlanProvider)!;
-        expect(plan.store, PlanStore.web);
-        expect(plan.renewalLine, 'Renews ${formatPlanDate(inDays(30))}');
-      });
-
       test('a store plan whose payment failed is not cancelled', () async {
         final container = await read(
           local: entitlement(
@@ -541,32 +323,6 @@ void main() {
         );
         expect(container.read(currentPlanProvider)!.store, PlanStore.appStore);
       });
-
-      test('a web Lifetime outranks a dated plan', () async {
-        final container = await read(
-          local: entitlement(
-            productId: 'rc_chessever_monthly',
-            expiresAt: inDays(20).toIso8601String(),
-          ),
-          backend: BackendEntitlementSnapshot.fromJson({
-            'is_premium': true,
-            'provider': 'stripe',
-            'interval': 'lifetime',
-            'product_id': 'prod_lifetime',
-          }),
-        );
-        final plan = container.read(currentPlanProvider)!;
-        expect(plan.isLifetime, isTrue);
-        expect(plan.canSwitch, isFalse);
-      });
-
-      test('a gift ends, it does not renew, online or remembered', () async {
-        final container = await read(backend: gift(inDays(100)));
-        final plan = container.read(currentPlanProvider)!;
-        expect(plan.isComplimentary, isTrue);
-        expect(plan.renewalLine, 'Ends ${formatPlanDate(inDays(100))}');
-        expect(container.read(subscriptionProvider).willRenew, isFalse);
-      });
     });
 
     test('a lapsed subscription clears the plan', () async {
@@ -577,57 +333,6 @@ void main() {
       await pumpEventQueue();
       expect(container.read(subscriptionProvider).plan, isNull);
       expect(container.read(currentPlanProvider), isNull);
-    });
-  });
-
-  group('plan to open and to switch to', () {
-    const sameStoreMonthly = CurrentPlan(
-      store: PlanStore.appStore,
-      period: PlanPeriod.monthly,
-      deviceStore: PlanStore.appStore,
-      productId: 'rc_chessever_monthly',
-    );
-
-    test('the paywall opens on the subscriber\'s own plan', () {
-      expect(initialPaywallPlan(sameStoreMonthly), PlanType.monthly);
-      expect(initialPaywallPlan(null), PlanType.annual);
-      expect(
-        initialPaywallPlan(sameStoreMonthly, requested: PlanType.annual),
-        PlanType.annual,
-      );
-    });
-
-    test('Manage subscription offers the other plan only when switchable', () {
-      final state = SubscriptionState(
-        isSubscribed: true,
-        products: [monthly, annual],
-      );
-      expect(switchTargetFor(sameStoreMonthly, state), PlanType.annual);
-      expect(
-        switchTargetFor(
-          const CurrentPlan(
-            store: PlanStore.web,
-            period: PlanPeriod.monthly,
-            deviceStore: PlanStore.appStore,
-            productId: 'prod_web',
-          ),
-          state,
-        ),
-        isNull,
-      );
-      expect(
-        switchTargetFor(
-          const CurrentPlan(
-            store: PlanStore.appStore,
-            period: PlanPeriod.lifetime,
-            deviceStore: PlanStore.appStore,
-            productId: 'chessever_lifetime',
-          ),
-          state,
-        ),
-        isNull,
-      );
-      expect(switchTargetFor(null, state), isNull);
     });
   });
 

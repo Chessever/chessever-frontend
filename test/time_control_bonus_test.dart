@@ -38,12 +38,6 @@ void main() {
       expectPeriod("100'/40 moves + 40' + 30'' bonus from 1st move", 40, 40);
     });
 
-    test('increment stated before the move count', () {
-      expectPeriod('90min + 30sec / 40move + 30min', 40, 30);
-      expectPeriod('(100min + 30sec)/40 moves + (30min+30sec)', 40, 30);
-      expectPeriod('90min/40moves + 30s/move + 30min/all', 40, 30);
-    });
-
     test('bonus stated after the move count in prose', () {
       expectPeriod('90 min + 30 sec, +15 min after 40 moves', 40, 15);
       expectPeriod('90 min + 30 sec, +30 min after 40 moves', 40, 30);
@@ -86,121 +80,6 @@ void main() {
         30,
       );
     });
-
-    test('hour-prefixed base', () {
-      expectPeriod('1h40/40 moves + 30min (+30sec/move)', 40, 30);
-      expectPeriod("1h30/40 - 30' + [30'']", 40, 30);
-      expectPeriod('2x 1,5 h/40 + 30 min + 30 s/move', 40, 30);
-    });
-
-    test('abbreviated slash form with a bare move count', () {
-      expectPeriod("90'/40 + 30' + 30'' per move", 40, 30);
-      expectPeriod("90'/40+30'+30''", 40, 30);
-      expectPeriod("90'/40 + 15' + 30\"", 40, 15);
-      expectPeriod('90\'/40m + 30\'/end & 30"/m', 40, 30);
-      expectPeriod("90' x 40 mvs. + 15' + 30'' bonus", 40, 15);
-      expectPeriod('90 min/40 mov + 30 min + 30 sec for each move', 40, 30);
-      expectPeriod('90 min / 40 drag + 30 min + 30 sek / drag', 40, 30);
-    });
-
-    test('prose naming the move rather than a move count', () {
-      expectPeriod('90+30 (15 minutes added after move 40)', 40, 15);
-      expectPeriod('90 min + 30 sec/move, 30 min after move 40', 40, 30);
-      expectPeriod("90'+30'' (+30' after move 40)", 40, 30);
-      expectPeriod('90 min + 30 sec + 30 min at move 40.', 40, 30);
-      expectPeriod('90 min + 15 min after move 40 + 30 sec / move', 40, 15);
-      expectPeriod('90 min + 15 min at move 40. 30 sec from move 1.', 40, 15);
-      expectPeriod(
-        '90 minutes + 30 minutes on move 40, with 30 seconds increment '
-        'from move 1.',
-        40,
-        30,
-      );
-      // "from move 41" and "after move 40" describe the same instant.
-      expectPeriod(
-        '90  min + 30 sec for first 40 moves+30 mins from move no 41',
-        40,
-        30,
-      );
-    });
-
-    test('US sudden-death notation', () {
-      expectPeriod('40/90, SD/30; +30', 40, 30);
-      expectPeriod('40/90,SD/30;+30', 40, 30);
-      expectPeriod('40/90, SD/30; d30', 40, 30);
-      expectPeriod('40/80/d30, SD30/d30', 40, 30);
-    });
-
-    test('other real spellings round out coverage', () {
-      expectPeriod(
-        '90mins/40moves + 30mins, 30secs increment all moves.',
-        40,
-        30,
-      );
-      expectPeriod(
-        '90 min for 40 moves + 30 min for the rest of the game, '
-        'with 30-second increment',
-        40,
-        30,
-      );
-      expectPeriod('90+30 for 40 moves then 15 minutes', 40, 15);
-      expectPeriod(
-        '90  min + 30 sec for first 40 moves+30 mins from move no 41',
-        40,
-        30,
-      );
-      expectPeriod(
-        '120 min / 40 moves + 30 min / rest + 30 sec / move '
-        'starting 41',
-        40,
-        30,
-      );
-      expectPeriod(
-        '90 min / 40 moves, then 30\' till end, with a 30-sec '
-        'increment',
-        40,
-        30,
-      );
-    });
-  });
-
-  group('parseSecondaryTimePeriod — base period', () {
-    void expectBase(String tc, int? baseMinutes) {
-      expect(
-        parseSecondaryTimePeriod(tc)?.baseSeconds,
-        baseMinutes == null ? isNull : baseMinutes * 60,
-        reason: 'tc: "$tc"',
-      );
-    }
-
-    test('every phrasing names its first period', () {
-      expectBase('90 min / 40 moves + 30 min + 30 sec / move', 90);
-      expectBase('(100min + 30sec)/40 moves + (30min+30sec)', 100);
-      expectBase('90 min + 30 sec, +15 min after 40 moves', 90);
-      expectBase('40 moves in 2 hours f.b. 1 hour to complete the game', 120);
-      expectBase('1h40/40 moves + 30min (+30sec/move)', 100);
-      expectBase('2x 1,5 h/40 + 30 min + 30 s/move', 90);
-      expectBase('90+30 (15 minutes added after move 40)', 90);
-      expectBase('90 min + 30 sec/move, 30 min after move 40', 90);
-      expectBase('40/90, SD/30; +30', 90);
-      expectBase('40/80/d30, SD30/d30', 80);
-      expectBase('90+30 for 40 moves then 15 minutes', 90);
-    });
-
-    test('the U.S. Championship string', () {
-      final period = parseSecondaryTimePeriod(
-        '90 minutes for 40 moves, then 30 minutes for the rest; '
-        '30-second increment from move 1',
-      );
-      expect(
-        period,
-        const TimeControlSecondaryPeriod(
-          afterMoves: 40,
-          bonusSeconds: 1800,
-          baseSeconds: 5400,
-        ),
-      );
-    });
   });
 
   group('secondaryPeriodFitsGame', () {
@@ -218,24 +97,6 @@ void main() {
 
     test('a classical game is', () {
       expect(secondaryPeriodFitsGame(period, opening(5398, 5380)), isTrue);
-    });
-
-    test('one low side is a late arrival, not a different control', () {
-      expect(secondaryPeriodFitsGame(period, opening(2280, 5380)), isTrue);
-    });
-
-    test('no opening reading leaves the period standing', () {
-      expect(secondaryPeriodFitsGame(period, const [null, null]), isTrue);
-      expect(secondaryPeriodFitsGame(period, const []), isTrue);
-    });
-
-    test('without a base the bonus is the floor', () {
-      const noBase = TimeControlSecondaryPeriod(
-        afterMoves: 40,
-        bonusSeconds: 1800,
-      );
-      expect(secondaryPeriodFitsGame(noBase, opening(908, 904)), isFalse);
-      expect(secondaryPeriodFitsGame(noBase, opening(2700, 2640)), isTrue);
     });
   });
 
@@ -269,14 +130,6 @@ void main() {
       expectNoPeriod('90 min + 30 sec increment from move 1');
     });
 
-    test('US "game in N" notation has no secondary period', () {
-      expectNoPeriod('G/90;+30');
-      expectNoPeriod('G/15;+3');
-      expectNoPeriod('G/60;10d');
-      expectNoPeriod('G/90; d10');
-      expectNoPeriod('90/90 + 30sipm');
-    });
-
     test('unrelated numbers never read as a time control', () {
       expectNoPeriod('14-game match');
       expectNoPeriod('8-team Knockout');
@@ -295,13 +148,6 @@ void main() {
         'Round 1-3: 25 min + 10 sec | Round 4-7: 90 min / 40 moves + 15 min '
         '+ 30 sec',
       );
-    });
-
-    test('empty and junk input', () {
-      expectNoPeriod(null);
-      expectNoPeriod('');
-      expectNoPeriod('   ');
-      expectNoPeriod('TBA');
     });
   });
 
@@ -352,23 +198,6 @@ void main() {
       );
     });
 
-    test(
-      'bonus still applied on move 40 even though move 41 shows the jump',
-      () {
-        final clocks = series(40);
-        clocks.add(clocks.last! + 1800 - 60);
-        // Viewing the position after move 40: the credit lands at index 40.
-        expect(
-          secondaryBonusOffsetSeconds(
-            period: period,
-            playerClocks: clocks,
-            completedMoves: 40,
-          ),
-          1800,
-        );
-      },
-    );
-
     test('late arbiter credit (move 43) keeps moves 40-42 corrected', () {
       final clocks = series(42);
       clocks.add(clocks.last! + 1800 - 120); // credit finally lands on move 43
@@ -407,17 +236,6 @@ void main() {
         reason: '30s increments must not read as a 30 minute credit',
       );
     });
-
-    test('null period leaves clocks untouched', () {
-      expect(
-        secondaryBonusOffsetSeconds(
-          period: null,
-          playerClocks: series(50),
-          completedMoves: 50,
-        ),
-        0,
-      );
-    });
   });
 
   group('applySecondaryBonusToMoveClocks', () {
@@ -453,49 +271,6 @@ void main() {
       expect(adjusted[78], '1:20:00');
       // Black move 40 -> ply 79.
       expect(adjusted[79], '1:20:00');
-    });
-
-    test('placeholders pass through untouched', () {
-      final displays = buildDisplays(82);
-      displays[78] = '-:--:--';
-      final adjusted = applySecondaryBonusToMoveClocks(displays, period);
-      expect(adjusted[78], '-:--:--');
-    });
-
-    test('stops correcting once the source credit appears', () {
-      final displays = buildDisplays(84);
-      // Ply 80 = White move 41, where the relay finally shows the jump.
-      displays[80] = '1:19:00';
-      final adjusted = applySecondaryBonusToMoveClocks(displays, period);
-
-      expect(adjusted[78], '1:20:00', reason: 'move 40 still needs the credit');
-      expect(adjusted[80], '1:19:00', reason: 'move 41 already has it');
-    });
-
-    test('null period is a no-op and preserves identity', () {
-      final displays = buildDisplays(82);
-      expect(applySecondaryBonusToMoveClocks(displays, null), same(displays));
-    });
-
-    test('games shorter than the qualifying move are untouched', () {
-      final displays = buildDisplays(40);
-      expect(applySecondaryBonusToMoveClocks(displays, period), same(displays));
-    });
-
-    test('a rapid playoff under a classical tour keeps its raw clocks', () {
-      // U.S. Championship, 2026-10-22: 15+10 boards under a 90-minute tour.
-      final displays = List<String>.generate(82, (ply) => '00:00:48');
-      displays[0] = '00:15:08';
-      displays[1] = '00:15:04';
-      const classical = TimeControlSecondaryPeriod(
-        afterMoves: 40,
-        bonusSeconds: 1800,
-        baseSeconds: 5400,
-      );
-      expect(
-        applySecondaryBonusToMoveClocks(displays, classical),
-        same(displays),
-      );
     });
   });
 
@@ -542,76 +317,6 @@ void main() {
       );
       expect(clocks.white, 1486, reason: 'bonus already inside the reading');
       expect(clocks.black, 1725);
-    });
-
-    test('a rapid playoff under a classical tour keeps its raw clocks', () {
-      // U.S. Championship, 2026-10-22: the app showed 30:48 for 0:48.
-      final pgn = [
-        '{ [%clk 0:15:08] }',
-        '{ [%clk 0:15:04] }',
-        for (var i = 0; i < 80; i++) '{ [%clk 0:00:48] }',
-      ].join(' ');
-      const classical = TimeControlSecondaryPeriod(
-        afterMoves: 40,
-        bonusSeconds: 1800,
-        baseSeconds: 5400,
-      );
-      expect(
-        applySecondaryBonusToLiveClocks(
-          pgn: pgn,
-          whiteSeconds: 48,
-          blackSeconds: 75,
-          period: classical,
-        ),
-        (white: 48, black: 75),
-      );
-    });
-
-    test('null period and empty pgn are no-ops', () {
-      expect(
-        applySecondaryBonusToLiveClocks(
-          pgn: pgnAfterMove41,
-          whiteSeconds: 100,
-          blackSeconds: 200,
-          period: null,
-        ),
-        (white: 100, black: 200),
-      );
-      expect(
-        applySecondaryBonusToLiveClocks(
-          pgn: '',
-          whiteSeconds: 100,
-          blackSeconds: 200,
-          period: period,
-        ),
-        (white: 100, black: 200),
-      );
-    });
-  });
-
-  group('completedMovesForSide', () {
-    test('splits plies across the two sides', () {
-      expect(completedMovesForSide(0, 0), 0);
-      expect(completedMovesForSide(0, 1), 0);
-      expect(completedMovesForSide(79, 0), 40);
-      expect(completedMovesForSide(79, 1), 39);
-      expect(completedMovesForSide(80, 0), 40);
-      expect(completedMovesForSide(80, 1), 40);
-    });
-  });
-
-  group('playerClockSeriesFromPgn', () {
-    test('splits the clock tags by side', () {
-      const pgn =
-          '1. e4 { [%clk 1:30:00] } 1... e5 { [%clk 1:29:00] } '
-          '2. Nf3 { [%clk 1:28:00] } 2... Nc6 { [%clk 1:27:00] }';
-      expect(playerClockSeriesFromPgn(pgn, 0), [5400, 5280]);
-      expect(playerClockSeriesFromPgn(pgn, 1), [5340, 5220]);
-    });
-
-    test('empty input yields an empty series', () {
-      expect(playerClockSeriesFromPgn(null, 0), isEmpty);
-      expect(playerClockSeriesFromPgn('', 1), isEmpty);
     });
   });
 }

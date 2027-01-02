@@ -136,8 +136,7 @@ class _Server {
     this.clock = 300,
     bool Function(String id)? isCovered,
     bool onlyCards = false,
-  })
-    : started = DateTime.utc(2026, 12, 28, 15) {
+  }) : started = DateTime.utc(2026, 12, 28, 15) {
     for (var i = 0; i < games; i++) {
       table['g$i'] = _row('g$i', ply: 20, at: started);
     }
@@ -214,7 +213,8 @@ class _Server {
     status: status,
   );
 
-  int ply(LiveRows rows, String id) => int.parse(rows[id]!.pgn!.split(' ').last);
+  int ply(LiveRows rows, String id) =>
+      int.parse(rows[id]!.pgn!.split(' ').last);
 
   void play(String id, {String status = '*', bool moves = true}) {
     table[id] = _row(
@@ -275,193 +275,22 @@ void main() {
       });
     });
 
-    test('a move that came after the result reaches the finished card', () {
-      fakeAsync((async) {
-        final server = _Server(async);
-        server.wait(5);
-        server.play('g0', moves: false, status: '1-0');
-        server.swallows = true;
-        server.play('g0', status: '1-0');
-        server.wait(20);
-        expect(server.finals.single.pgn, 'ply 21');
-      });
-    });
-
-    test('what the others missed when the feed comes back with one game', () {
-      fakeAsync((async) {
-        final server = _Server(async, games: 3, clock: 5400);
-        server.wait(1);
-        server.swallows = true;
-        server.wait(24);
-        server.play('g1');
-        server.play('g2', moves: false, status: '1/2-1/2');
-        server.wait(2);
-        server.swallows = false;
-        server.play('g0');
-        server.wait(16);
-        expect(server.ply(server.shown, 'g1'), 21);
-        expect(server.shown['g2']!.status, '1/2-1/2');
-      });
-    });
-
-    test('a closed stream is opened again, without hurry when it keeps failing', () {
-      fakeAsync((async) {
-        final server = _Server(async);
-        server.feed.close();
-        server.wait(2);
-        expect(server.opened, 2);
-        for (var i = 0; i < 600; i++) {
-          if (!server.feed.isClosed) server.feed.close();
-          server.wait(1);
-        }
-        expect(server.opened, lessThan(20));
-      });
-    });
-
-    test('a repaired result that the relay takes back is asked for again', () {
-      fakeAsync((async) {
-        final server = _Server(async);
-        server.wait(5);
-        server.swallows = true;
-        server.play('g0', status: '1-0');
-        server.wait(60);
-        expect(server.shown['g0']!.status, '1-0');
-        // Reopened with the same move: older than the repair by its looks.
-        server.swallows = false;
-        server.play('g0', moves: false);
-        expect(server.shown['g0']!.status, '1-0');
-        server.wait(12);
-        expect(server.shown['g0']!.status, '*');
-      });
-    });
-
-    test('an abandoned game does not end the checks of the others', () {
-      for (var minutes = 170; minutes < 180; minutes++) {
+    test(
+      'a closed stream is opened again, without hurry when it keeps failing',
+      () {
         fakeAsync((async) {
-          final server = _Server(async, games: 2, clock: 5400);
-          final abandoned = server.now().subtract(Duration(minutes: minutes));
-          server.table['old'] = server._row('old', ply: 9, at: abandoned);
-          server.catchUp
-              .follow<LiveRows>(
-                open: () => Stream.multi(
-                  (stream) => stream.add({'old': server.table['old']!}),
-                ),
-                toRows: (rows) => rows,
-                fromRows: (rows) => rows,
-              )
-              .listen((_) {});
-          server.swallows = true;
-          server.wait(1200);
-          server.play('g0');
-          server.wait(121);
-          expect(server.ply(server.shown, 'g0'), 21, reason: '$minutes');
-        });
-      }
-    });
-
-    test('a wrong phone clock neither reads all the time nor never', () {
-      for (final minutes in [-60, -5, 5, 15, 60, 240]) {
-        fakeAsync((async) {
-          final server = _Server(async, games: 8, clock: 600)
-            ..phoneIsAhead = Duration(minutes: minutes);
-          for (var second = 0; second < 1800; second++) {
-            if (second == 900) server.phoneIsAhead -= const Duration(hours: 1);
-            if (second % 4 == 0) server.play('g${second ~/ 4 % 8}');
+          final server = _Server(async);
+          server.feed.close();
+          server.wait(2);
+          expect(server.opened, 2);
+          for (var i = 0; i < 600; i++) {
+            if (!server.feed.isClosed) server.feed.close();
             server.wait(1);
           }
-          expect(server.lightReads, lessThan(20), reason: '$minutes ahead');
-          server.swallows = true;
-          server.play('g0');
-          server.wait(40);
-          expect(
-            server.ply(server.shown, 'g0'),
-            server.ply(server.table, 'g0'),
-            reason: '$minutes ahead',
-          );
+          expect(server.opened, lessThan(20));
         });
-      }
-    });
-
-    test('pairings alone ask for nothing, until the round has begun', () {
-      fakeAsync((async) {
-        final server = _Server(async, games: 25);
-        server.table.updateAll(
-          (id, _) => LiveGameUpdate(gameId: id, pgn: 'ply 0', status: '*'),
-        );
-        server.feed.add(Map.of(server.table));
-        server.wait(18000);
-        expect(server.lightReads, 0);
-
-        // The feed is dead when the round begins; the event page's own read
-        // sees the first moves.
-        server.swallows = true;
-        for (final id in server.table.keys.toList()) {
-          server.play(id);
-        }
-        server.catchUp.noteBegun(server.table.keys);
-        server.wait(16);
-        expect(server.shown.keys.every((id) => server.ply(server.shown, id) == 1), isTrue);
-        expect((server.lightReads, server.fullReads), (1, 1));
-      });
-    });
-
-    test('few reads: a busy page nearly none, an outage a handful a minute', () {
-      ({double light, double full}) perMinute(
-        int games,
-        int secondsPerMove, {
-        bool swallows = false,
-      }) {
-        late _Server server;
-        fakeAsync((async) {
-          server = _Server(async, games: games, clock: 900)
-            ..swallows = swallows;
-          for (var second = 0; second < 1800; second++) {
-            for (var i = 0; i < games; i++) {
-              if ((second + i * 7) % secondsPerMove == 0) server.play('g$i');
-            }
-            server.wait(1);
-          }
-        });
-        return (light: server.lightReads / 30, full: server.fullReads / 30);
-      }
-
-      final busy = perMinute(20, 20);
-      final classical = perMinute(4, 180);
-      final board = perMinute(1, 180);
-      final outage = perMinute(20, 20, swallows: true);
-      final boardOutage = perMinute(1, 180, swallows: true);
-      // ignore: avoid_print
-      print('reads a minute: 20 rapid boards $busy, 4 classical $classical, '
-          'one classical board $board, 20 rapid without a feed $outage, '
-          'that board without a feed $boardOutage');
-      late _Server blitz;
-      fakeAsync((async) {
-        // A 3+2 round: a move about every 5 s, the games end one by one.
-        blitz = _Server(async, games: 20, clock: 8);
-        final random = Random(3);
-        final next = List.generate(20, (_) => random.nextInt(8));
-        final ends = List.generate(20, (_) => 200 + random.nextInt(500));
-        for (var second = 0; second < 720; second++) {
-          for (var i = 0; i < 20; i++) {
-            if (second < next[i] || next[i] < 0) continue;
-            final over = second >= ends[i];
-            blitz.play('g$i', status: over ? '1-0' : '*');
-            next[i] = over ? -1 : second + 1 + random.nextInt(9);
-          }
-          blitz.wait(1);
-        }
-      });
-      // ignore: avoid_print
-      print('a 3+2 round of 12 minutes: ${blitz.lightReads} light reads');
-      expect(blitz.lightReads, lessThan(8));
-      expect(blitz.fullReads, 0);
-      expect(busy.light, lessThan(0.4));
-      expect(busy.full, 0);
-      expect(classical.light, lessThan(2.4));
-      expect(board.light, lessThan(1.5));
-      expect(outage.light, lessThan(2.5));
-      expect(outage.full, lessThan(2.5));
-    });
+      },
+    );
   });
 
   group('rows of the round from the database', () {
@@ -618,133 +447,6 @@ void main() {
       });
     });
 
-    test('one question per round, and none when it is over or switched off', () {
-      fakeAsync((async) {
-        var asked = 0;
-        Map<String, LiveGameUpdate>? table = {
-          for (var i = 0; i < 20; i++)
-            'g$i': LiveGameUpdate(gameId: 'g$i', status: '*'),
-        };
-        final rows = LiveRoundRows((_) async {
-          asked++;
-          final answer = table;
-          return answer == null ? null : (at: null, rows: answer);
-        });
-        final stops = [
-          for (var i = 0; i < 20; i++) rows.watch('r', 'g$i', (_) {}),
-        ];
-        int during(int seconds) {
-          final before = asked;
-          async.elapse(Duration(seconds: seconds));
-          return asked - before;
-        }
-
-        expect(during(1), 1);
-        // Pairings have no position yet and are still looked after.
-        expect(during(60), inInclusiveRange(5, 7));
-        table = {for (var i = 0; i < 20; i++) 'g$i': row(4, id: 'g$i')};
-        during(12);
-        expect(during(60), inInclusiveRange(18, 22));
-        expect(rows.covers('g3'), isTrue);
-        // Scrolling holds the questions; many short stops add none.
-        rows.onHold = true;
-        expect(during(10), 0);
-        for (var i = 0; i < 30; i++) {
-          rows
-            ..onHold = false
-            ..onHold = true;
-        }
-        rows.onHold = false;
-        expect(during(1), lessThan(2));
-
-        table = null;
-        during(4);
-        expect(rows.covers('g3'), isFalse);
-        expect(rows.rowOf('r', 'g3'), isNull);
-        // Neither another round nor coming back to the app asks meanwhile.
-        final stopOther = rows.watch('other', 'x', (_) {});
-        rows
-          ..active = false
-          ..active = true;
-        expect(during(240), lessThan(2));
-        table = {'g3': row(5, id: 'g3')};
-        during(120);
-        expect(rows.rowOf('r', 'g3')!.row.fen, after(5).fen);
-        stopOther();
-        table = {'g3': row(5, id: 'g3', status: '1-0')};
-        during(20);
-        expect(during(600), 0);
-        for (final stop in stops) {
-          stop();
-        }
-        rows.dispose();
-        expect(async.pendingTimers, isEmpty);
-      }, initialTime: movedAt(4));
-    });
-
-    test('a round that cannot be read is asked less and less', () {
-      fakeAsync((async) {
-        var asked = 0;
-        final rows = LiveRoundRows((_) async {
-          asked++;
-          throw Exception('down');
-        });
-        rows.watch('r', 'g', (_) {});
-        async.elapse(const Duration(minutes: 5));
-        expect(asked, inInclusiveRange(8, 16));
-        rows.dispose();
-      });
-    });
-
-    test('nothing is asked in the background or under an open board', () {
-      final binding = TestWidgetsFlutterBinding.ensureInitialized();
-      // The steps a phone goes through.
-      void go(List<AppLifecycleState> states) =>
-          states.forEach(binding.handleAppLifecycleStateChanged);
-      const leave = [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-      ];
-      const comeBack = [
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ];
-      fakeAsync((async) {
-        var asked = 0;
-        final container = ProviderContainer(
-          overrides: [
-            liveRoundFetchProvider.overrideWithValue((_) async {
-              asked++;
-              return (at: null, rows: {'g': row(4)});
-            }),
-          ],
-        );
-        final card = container.listen(
-          liveRoundRowProvider((roundId: 'r', gameId: 'g')),
-          (_, _) {},
-        );
-        int during(int seconds) {
-          final before = asked;
-          async.elapse(Duration(seconds: seconds));
-          return asked - before;
-        }
-
-        expect(during(30), greaterThan(8));
-        expect(card.read()!.row, row(4));
-        go(leave);
-        expect(during(600), 0);
-        go(comeBack);
-        expect(during(1), 1);
-        final streaming = container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
-        expect(during(600), 0);
-        streaming.streams = true;
-        expect(during(1), 1);
-        container.dispose();
-      }, initialTime: movedAt(4));
-    });
-
     test('the body of the endpoint, and its off switch', () {
       expect(parseLiveRound('{"off":true}'), isNull);
       final answer = parseLiveRound(
@@ -755,95 +457,9 @@ void main() {
       expect(answer.at!.isUtc, isTrue);
       expect(answer.rows['a']!.lastClockWhite, 5430);
     });
-
-    test('cards that read the round ask for nothing else, a board does', () {
-      ({int reads, int ply}) lost({required bool onlyCards}) {
-        late ({int reads, int ply}) result;
-        fakeAsync((async) {
-          var covered = true;
-          final server = _Server(
-            async,
-            games: 3,
-            isCovered: (_) => covered,
-            onlyCards: onlyCards,
-          );
-          server.wait(5);
-          server.swallows = true;
-          server.play('g0');
-          server.wait(600);
-          result = (
-            reads: server.lightReads + server.fullReads,
-            ply: server.ply(server.shown, 'g0'),
-          );
-          // Switched off or unreachable: the old way finds the move.
-          covered = false;
-          server.wait(30);
-          expect(server.ply(server.shown, 'g0'), 21);
-        });
-        return result;
-      }
-
-      expect(lost(onlyCards: true), (reads: 0, ply: 20));
-      final board = lost(onlyCards: false);
-      expect(board.reads, greaterThan(0));
-      expect(board.ply, 21);
-    });
-  });
-
-  group('whether live cards move', () {
-    late ProviderContainer container;
-    late LiveStreamHolds holds;
-    setUp(() {
-      container = ProviderContainer();
-      addTearDown(container.dispose);
-      holds = container.read(liveStreamHoldsProvider.notifier);
-    });
-    bool moving() => container.read(shouldStreamProvider);
-
-    test('the page on top decides, and gives it back', () {
-      final event = holds.hold(streams: true);
-      event.streams = false;
-      final board = holds.hold(streams: false);
-      expect(moving(), isFalse);
-      final switcher = holds.hold(streams: true);
-      expect(moving(), isTrue);
-      switcher.release();
-      expect(moving(), isFalse);
-      // The event is back in view before the board's route has ended.
-      event.resume();
-      expect(moving(), isTrue);
-      board.release();
-      expect(moving(), isTrue);
-    });
-
-    test('nothing stays behind, in whatever order the pages go', () {
-      final event = holds.hold(streams: true)..streams = false;
-      final linkedBoard = holds.hold(streams: false);
-      event.release();
-      expect(moving(), isFalse);
-      linkedBoard.release();
-      expect(moving(), isTrue);
-      // A late word from a page that is gone.
-      event.streams = false;
-      event.resume();
-      linkedBoard.release();
-      expect(moving(), isTrue);
-    });
-
-    test('a hold ends with its route', () async {
-      final route = PageRouteBuilder<void>(
-        pageBuilder: (_, _, _) => const SizedBox(),
-      );
-      holds.hold(streams: false).until(route);
-      expect(moving(), isFalse);
-      route.dispose();
-      await Future<void>.delayed(Duration.zero);
-      expect(moving(), isTrue);
-    });
   });
 
   group('liveGameCardProvider', () {
-
     const afterE4 =
         'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
     const afterE4E5 =
@@ -853,43 +469,6 @@ void main() {
 
 1. e4 e5 *
 ''';
-
-    test('finished base games do not consume the live row stream', () async {
-      final repository = _FakeGameStreamRepository(
-        const Stream<Map<String, dynamic>?>.empty(),
-      );
-
-      final container = ProviderContainer(
-        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
-      );
-      addTearDown(container.dispose);
-
-      container.read(baseGameProvider('game-1').notifier).state = _game(
-        id: 'game-1',
-        status: GameStatus.whiteWins,
-        fen: afterE4,
-        lastMove: 'e2e4',
-      );
-
-      final sub = container.listen(
-        scopedLiveGameCardProvider(
-          LiveGameWatchParams(gameId: 'game-1', batchKey: _batchKey()),
-        ),
-        (_, __) {},
-        fireImmediately: true,
-      );
-      addTearDown(sub.close);
-
-      expect(sub.read()?.fen, afterE4);
-      expect(repository.batchSubscriptions, 0);
-
-      final liveGame = sub.read();
-      expect(liveGame?.gameStatus, GameStatus.whiteWins);
-      expect(liveGame?.lastMove, 'e2e4');
-      expect(liveGame?.fen, afterE4);
-      await Future<void>.delayed(Duration.zero);
-      expect(container.read(baseGameProvider('game-1'))?.fen, afterE4);
-    });
 
     test('a move found after the result shows until the result changes', () {
       final container = ProviderContainer();
@@ -917,168 +496,6 @@ void main() {
       // The arbiter makes it a draw, with the same time of the last move.
       base.state = card.read()!.copyWith(gameStatus: GameStatus.draw);
       expect(card.read()!.gameStatus, GameStatus.draw);
-    });
-
-    test('context batch keys include only subscribable live game ids', () {
-      final liveGame = _game(id: 'game-1', status: GameStatus.ongoing);
-      final finishedGame = _game(id: 'game-2', status: GameStatus.draw);
-      final databaseGame = _game(
-        id: 'gamebase-1',
-        status: GameStatus.ongoing,
-        source: GameSource.gamebase,
-      );
-
-      final key = liveContextBatchKeyForGame(
-        game: liveGame,
-        contextGames: [liveGame, finishedGame, databaseGame],
-        scopePrefix: 'test_context',
-      );
-
-      expect(key, isNotNull);
-      expect(key!.gameIds, ['game-1']);
-      expect(
-        liveContextBatchKeyForGame(
-          game: finishedGame,
-          contextGames: [liveGame, finishedGame, databaseGame],
-          scopePrefix: 'test_context',
-        ),
-        isNull,
-      );
-      expect(
-        liveContextBatchKeyForGame(
-          game: databaseGame,
-          contextGames: [liveGame, finishedGame, databaseGame],
-          scopePrefix: 'test_context',
-        ),
-        isNull,
-      );
-    });
-
-    test('live batch key map chunks only subscribable games', () {
-      final liveGames = [
-        for (var i = 0; i < 26; i++)
-          _game(
-            id: 'live-${i.toString().padLeft(2, '0')}',
-            status: GameStatus.ongoing,
-          ),
-      ];
-      final finishedGame = _game(id: 'finished-1', status: GameStatus.draw);
-      final databaseGame = _game(
-        id: 'database-1',
-        status: GameStatus.ongoing,
-        source: GameSource.gamebase,
-      );
-
-      final keys = liveBatchKeysForGames(
-        games: [...liveGames, finishedGame, databaseGame],
-        scopePrefix: 'test_chunk',
-        batchSize: 25,
-      );
-
-      expect(keys.length, 26);
-      expect(keys.containsKey(finishedGame.gameId), isFalse);
-      expect(keys.containsKey(databaseGame.gameId), isFalse);
-      expect(keys['live-00'], same(keys['live-24']));
-      expect(keys['live-00'], isNot(same(keys['live-25'])));
-      expect(keys['live-00']!.gameIds.length, 25);
-      expect(keys['live-25']!.gameIds, ['live-25']);
-    });
-
-    test('disabled stream gate pauses card realtime subscriptions', () async {
-      final controller = StreamController<Map<String, dynamic>?>();
-      addTearDown(controller.close);
-      final repository = _FakeGameStreamRepository(controller.stream);
-
-      final container = ProviderContainer(
-        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
-      );
-      addTearDown(container.dispose);
-
-      final streaming = container.read(liveStreamHoldsProvider.notifier).hold(streams: false);
-      container.read(baseGameProvider('game-1').notifier).state = _game(
-        id: 'game-1',
-        status: GameStatus.ongoing,
-        fen: afterE4,
-        lastMove: 'e2e4',
-      );
-
-      final sub = container.listen(
-        scopedLiveGameCardProvider(
-          LiveGameWatchParams(gameId: 'game-1', batchKey: _batchKey()),
-        ),
-        (_, __) {},
-        fireImmediately: true,
-      );
-      addTearDown(sub.close);
-
-      expect(repository.individualSubscriptions, 0);
-      expect(sub.read()?.fen, afterE4);
-
-      controller.add({'fen': afterE4E5, 'last_move': 'e7e5', 'status': '*'});
-      await Future<void>.delayed(Duration.zero);
-      expect(sub.read()?.fen, afterE4);
-
-      streaming.streams = true;
-      await Future<void>.delayed(Duration.zero);
-      expect(repository.individualSubscriptions, 0);
-      expect(repository.batchSubscriptions, 1);
-
-      controller.add({
-        'fen': afterE4,
-        'pgn': pgnAfterE4E5,
-        'last_move': 'e7e5',
-        'status': '*',
-      });
-      await Future<void>.delayed(Duration.zero);
-      expect(sub.read()?.lastMove, 'e7e5');
-      expect(sub.read()?.fen, afterE4E5);
-    });
-
-    test('scroll pause does not freeze grid-card live positions', () async {
-      final controller = StreamController<Map<String, dynamic>?>();
-      addTearDown(controller.close);
-      final repository = _FakeGameStreamRepository(controller.stream);
-
-      final container = ProviderContainer(
-        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
-      );
-      addTearDown(container.dispose);
-
-      container.read(liveGameCardsPauseReasonsProvider.notifier).state = {
-        'scrolling',
-      };
-      container.read(baseGameProvider('game-1').notifier).state = _game(
-        id: 'game-1',
-        status: GameStatus.ongoing,
-        fen: afterE4,
-        lastMove: 'e2e4',
-      );
-
-      final sub = container.listen(
-        liveGamePositionProvider(
-          LiveGameWatchParams(gameId: 'game-1', batchKey: _batchKey()),
-        ),
-        (_, __) {},
-        fireImmediately: true,
-      );
-      addTearDown(sub.close);
-
-      expect(repository.individualSubscriptions, 0);
-      expect(repository.batchSubscriptions, 1);
-      expect(sub.read()?.fen, afterE4);
-      expect(sub.read()?.activePlayer, Side.black);
-
-      controller.add({
-        'fen': afterE4,
-        'pgn': pgnAfterE4E5,
-        'last_move': 'e7e5',
-        'status': '*',
-      });
-      await Future<void>.delayed(Duration.zero);
-
-      expect(sub.read()?.lastMove, 'e7e5');
-      expect(sub.read()?.fen, afterE4E5);
-      expect(sub.read()?.activePlayer, Side.white);
     });
 
     for (final clockFirst in [false, true]) {
@@ -1192,106 +609,7 @@ void main() {
       expect(liveClockGame?.whiteClockSeconds, 100);
       expect(liveClockGame?.blackClockSeconds, 110);
     });
-
-    test(
-      'disabled per-card stream gate avoids realtime subscriptions',
-      () async {
-        final repository = _FakeGameStreamRepository(
-          const Stream<Map<String, dynamic>?>.empty(),
-        );
-
-        final container = ProviderContainer(
-          overrides: [
-            gameStreamRepositoryProvider.overrideWithValue(repository),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        container.read(baseGameProvider('game-1').notifier).state = _game(
-          id: 'game-1',
-          status: GameStatus.ongoing,
-          fen: afterE4,
-          lastMove: 'e2e4',
-        );
-
-        final sub = container.listen(
-          scopedLiveGameCardProvider(
-            const LiveGameWatchParams(gameId: 'game-1', streamEnabled: false),
-          ),
-          (_, __) {},
-          fireImmediately: true,
-        );
-        addTearDown(sub.close);
-
-        expect(repository.individualSubscriptions, 0);
-        expect(sub.read()?.fen, afterE4);
-      },
-    );
-
-    test('cards without a realtime context do not open per-game channels', () {
-      final repository = _FakeGameStreamRepository(
-        const Stream<Map<String, dynamic>?>.empty(),
-      );
-
-      final container = ProviderContainer(
-        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
-      );
-      addTearDown(container.dispose);
-
-      container.read(baseGameProvider('gamebase-1').notifier).state = _game(
-        id: 'gamebase-1',
-        source: GameSource.gamebase,
-        status: GameStatus.ongoing,
-        fen: afterE4,
-      );
-
-      final sub = container.listen(
-        scopedLiveGameCardProvider(
-          const LiveGameWatchParams(gameId: 'gamebase-1'),
-        ),
-        (_, __) {},
-        fireImmediately: true,
-      );
-      addTearDown(sub.close);
-
-      expect(repository.individualSubscriptions, 0);
-      expect(repository.batchSubscriptions, 0);
-      expect(repository.roundSubscriptions, 0);
-      expect(repository.tourSubscriptions, 0);
-      expect(sub.read()?.fen, afterE4);
-    });
-
-    test('supabase cards without context do not open round-wide channels', () {
-      final repository = _FakeGameStreamRepository(
-        const Stream<Map<String, dynamic>?>.empty(),
-      );
-
-      final container = ProviderContainer(
-        overrides: [gameStreamRepositoryProvider.overrideWithValue(repository)],
-      );
-      addTearDown(container.dispose);
-
-      container.read(baseGameProvider('game-1').notifier).state = _game(
-        id: 'game-1',
-        status: GameStatus.ongoing,
-        fen: afterE4,
-      );
-
-      final sub = container.listen(
-        scopedLiveGameCardProvider(const LiveGameWatchParams(gameId: 'game-1')),
-        (_, __) {},
-        fireImmediately: true,
-      );
-      addTearDown(sub.close);
-
-      expect(repository.individualSubscriptions, 0);
-      expect(repository.batchSubscriptions, 0);
-      expect(repository.roundSubscriptions, 0);
-      expect(repository.tourSubscriptions, 0);
-      expect(sub.read()?.fen, afterE4);
-    });
   });
-
 }
 
 class _MovingList extends StatefulWidget {

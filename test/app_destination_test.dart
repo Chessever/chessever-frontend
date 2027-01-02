@@ -10,19 +10,21 @@ import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  for (final query in [
-    'ply=3&src=gamebase',
-    'fen=${Chess.initial.fen.replaceAll(' ', '_')}',
-  ]) {
-    test('app game position passes through the catalog ($query)', () {
+  test('app game position passes through the catalog', () {
+    for (final query in [
+      'ply=3&src=gamebase',
+      'fen=${Chess.initial.fen.replaceAll(' ', '_')}',
+    ]) {
+      printOnFailure('app game position passes through the catalog ($query)');
+
       final uri = Uri.parse('/app/games/fixture?$query');
       final destination = parseAppDestination(uri.toString());
       expect(destination?.kind, AppDestinationKind.legacy);
       final delivered = Uri.parse(destination!.legacyLink!);
       expect(delivered.path, '/games/fixture');
       expect(delivered.queryParameters, uri.queryParameters);
-    });
-  }
+    }
+  });
 
   test(
     'every Reports type and calendar day round trips through supported links',
@@ -267,44 +269,53 @@ void main() {
         AppDestinationKind.legacy,
   };
 
-  for (final entry in routes.entries) {
-    test('recognizes the complete route ${entry.key}', () {
-      expect(parseAppDestination(entry.key)?.kind, entry.value);
-      // News Markdown and Inbox buttons use the same validated catalog.
-      final uri = resolveNewsHref(entry.key)!;
-      expect(newsInAppRoute(uri), uri);
-      expect(
-        newsInAppRoute(
-          Uri.parse('com.chessever.app://${entry.key.substring(1)}'),
-        ),
-        isNotNull,
-      );
-    });
-    test('rejects unknown extra path below ${entry.key}', () {
-      final uri = Uri.parse(entry.key);
-      final deeper = uri.replace(
-        path: '${uri.path}/unsupported-leaf/extra/deeper',
-      );
-      expect(parseAppDestination(deeper.toString()), isNull);
-    });
-    test('rejects unknown query on ${entry.key}', () {
-      final uri = Uri.parse(entry.key);
-      final unknown = uri.replace(
-        queryParameters: {...uri.queryParameters, 'unsupported': 'true'},
-      );
-      expect(parseAppDestination(unknown.toString()), isNull);
-    });
-  }
+  test('every route is recognized; an unknown extra path or query is not', () {
+    for (final entry in routes.entries) {
+      printOnFailure('recognizes the complete route ${entry.key}');
+      {
+        expect(parseAppDestination(entry.key)?.kind, entry.value);
+        // News Markdown and Inbox buttons use the same validated catalog.
+        final uri = resolveNewsHref(entry.key)!;
+        expect(newsInAppRoute(uri), uri);
+        expect(
+          newsInAppRoute(
+            Uri.parse('com.chessever.app://${entry.key.substring(1)}'),
+          ),
+          isNotNull,
+        );
+      }
 
-  for (final raw in [
-    '/app/settings/notifications/',
-    'https://chessever.com/app/settings/notifications',
-    'https://www.chessever.com/app/settings/notifications',
-    'https://chessever.com:443/app/settings/notifications',
-    'com.chessever.app://app/settings/notifications',
-    'com.chessever.app:///app/settings/notifications',
-  ]) {
-    test('normalizes internal route transport $raw', () {
+      printOnFailure('rejects unknown extra path below ${entry.key}');
+      {
+        final uri = Uri.parse(entry.key);
+        final deeper = uri.replace(
+          path: '${uri.path}/unsupported-leaf/extra/deeper',
+        );
+        expect(parseAppDestination(deeper.toString()), isNull);
+      }
+
+      printOnFailure('rejects unknown query on ${entry.key}');
+      {
+        final uri = Uri.parse(entry.key);
+        final unknown = uri.replace(
+          queryParameters: {...uri.queryParameters, 'unsupported': 'true'},
+        );
+        expect(parseAppDestination(unknown.toString()), isNull);
+      }
+    }
+  });
+
+  test('every form of an internal link is one route', () {
+    for (final raw in [
+      '/app/settings/notifications/',
+      'https://chessever.com/app/settings/notifications',
+      'https://www.chessever.com/app/settings/notifications',
+      'https://chessever.com:443/app/settings/notifications',
+      'com.chessever.app://app/settings/notifications',
+      'com.chessever.app:///app/settings/notifications',
+    ]) {
+      printOnFailure('normalizes internal route transport $raw');
+
       final target = parseAppDestination(raw)!;
       expect(target.kind, AppDestinationKind.settings);
       expect(target.section, 'notifications');
@@ -312,86 +323,88 @@ void main() {
         target.uri.toString(),
         'https://chessever.com/app/settings/notifications',
       );
-    });
-  }
+    }
+  });
 
-  for (final raw in [
-    '',
-    '/',
-    '/home_screen',
-    'app/home',
-    '//chessever.com/app/home',
-    'http://chessever.com/app/home',
-    'https://evil.example/app/home',
-    'https://chessever.com.evil.example/app/home',
-    'https://admin.chessever.com/app/home',
-    'https://chessever.com:8443/app/home',
-    'https://user@chessever.com/app/home',
-    'com.chessever.app://settings/notifications',
-    'com.chessever.app://app:123/settings',
-    '/app/home#missing',
-    '/app/home#',
-    '/app//home',
-    '/app/home//',
-    '/app/home/../reports',
-    '/app/%2e%2e/reports',
-    '/app/settings%2fnotifications',
-    '/app/inbox/message%5Cid',
-    '/app/inbox/%00',
-    '/app/inbox/%7f',
-    '/app/inbox/%20message',
-    '/app/inbox/%',
-    '/app/inbox/%zz',
-    '/app/settings/notifications?tab=board',
-    '/app/streaks/0',
-    '/app/events/search',
-    '/app/smart-events/unknown',
-    '/app/smart-events/rapid?tab=standings',
-    '/app/my-prep?tab=build-tree',
-    '/app/my-prep/player?tab=players',
-    '/app/collections?tab=games',
-    '/app/collections/slug?tab=authors',
-    '/app/collection-authors/unknown?tab=about',
-    '/app/countrymen/events?country=123',
-    '/app/streaks/-1',
-    '/app/streaks/1234567890123',
-    '/app/streaks?tc=classical',
-    '/app/streaks?tc=rapid&tc=blitz',
-    '/app/streaks?tc=',
-    '/app/players/0/games',
-    '/app/players/not-a-fide-id/games',
-    '/app/players/1503014/ratings',
-    '/app/players/1503014/games?color=white',
-    '/app/players/1503014/openings?color=invalid',
-    '/app/calendar?date=2026-02-29',
-    '/app/calendar?date=2026-13-01',
-    '/app/calendar?date=2026-01-32',
-    '/app/calendar?date=2026-1-2',
-    '/app/calendar?date=2026-01-02T00%3A00%3A00Z',
-    '/app/my-prep?account=lichess%3Aplayer',
-    '/app/library/database?event=%0a',
-    '/app/explorer?fen=broken',
-    '/app/explorer?moves=e4+impossible',
-    '/app/explorer?moves=1.',
-    '/app/positions',
-    '/app/positions?moves=e4',
-    '/app/openings/Z00',
-    '/app/openings/B900',
-    '/app/games/game?src=unknown',
-    '/app/games/game?fen=broken',
-    '/app/games/game?ply=-1',
-    '/app/games/game?ply=100001',
-    '/app/games/game?ply=1&ply=2',
-    '/app/games/game?fen=broken&ply=2',
-    '/app/broadcast/cup/tour?round=bad%2Fid',
-    '/app/broadcast/event?tab=missing',
-    '/app/broadcast/slug/event/player/0',
-    '/app/broadcast/slug/event/player/1503014?tab=about',
-  ]) {
-    test('rejects invalid or ambiguous route $raw', () {
+  test('invalid or ambiguous routes are rejected', () {
+    for (final raw in [
+      '',
+      '/',
+      '/home_screen',
+      'app/home',
+      '//chessever.com/app/home',
+      'http://chessever.com/app/home',
+      'https://evil.example/app/home',
+      'https://chessever.com.evil.example/app/home',
+      'https://admin.chessever.com/app/home',
+      'https://chessever.com:8443/app/home',
+      'https://user@chessever.com/app/home',
+      'com.chessever.app://settings/notifications',
+      'com.chessever.app://app:123/settings',
+      '/app/home#missing',
+      '/app/home#',
+      '/app//home',
+      '/app/home//',
+      '/app/home/../reports',
+      '/app/%2e%2e/reports',
+      '/app/settings%2fnotifications',
+      '/app/inbox/message%5Cid',
+      '/app/inbox/%00',
+      '/app/inbox/%7f',
+      '/app/inbox/%20message',
+      '/app/inbox/%',
+      '/app/inbox/%zz',
+      '/app/settings/notifications?tab=board',
+      '/app/streaks/0',
+      '/app/events/search',
+      '/app/smart-events/unknown',
+      '/app/smart-events/rapid?tab=standings',
+      '/app/my-prep?tab=build-tree',
+      '/app/my-prep/player?tab=players',
+      '/app/collections?tab=games',
+      '/app/collections/slug?tab=authors',
+      '/app/collection-authors/unknown?tab=about',
+      '/app/countrymen/events?country=123',
+      '/app/streaks/-1',
+      '/app/streaks/1234567890123',
+      '/app/streaks?tc=classical',
+      '/app/streaks?tc=rapid&tc=blitz',
+      '/app/streaks?tc=',
+      '/app/players/0/games',
+      '/app/players/not-a-fide-id/games',
+      '/app/players/1503014/ratings',
+      '/app/players/1503014/games?color=white',
+      '/app/players/1503014/openings?color=invalid',
+      '/app/calendar?date=2026-02-29',
+      '/app/calendar?date=2026-13-01',
+      '/app/calendar?date=2026-01-32',
+      '/app/calendar?date=2026-1-2',
+      '/app/calendar?date=2026-01-02T00%3A00%3A00Z',
+      '/app/my-prep?account=lichess%3Aplayer',
+      '/app/library/database?event=%0a',
+      '/app/explorer?fen=broken',
+      '/app/explorer?moves=e4+impossible',
+      '/app/explorer?moves=1.',
+      '/app/positions',
+      '/app/positions?moves=e4',
+      '/app/openings/Z00',
+      '/app/openings/B900',
+      '/app/games/game?src=unknown',
+      '/app/games/game?fen=broken',
+      '/app/games/game?ply=-1',
+      '/app/games/game?ply=100001',
+      '/app/games/game?ply=1&ply=2',
+      '/app/games/game?fen=broken&ply=2',
+      '/app/broadcast/cup/tour?round=bad%2Fid',
+      '/app/broadcast/event?tab=missing',
+      '/app/broadcast/slug/event/player/0',
+      '/app/broadcast/slug/event/player/1503014?tab=about',
+    ]) {
+      printOnFailure('rejects invalid or ambiguous route $raw');
+
       expect(parseAppDestination(raw), isNull);
-    });
-  }
+    }
+  });
 
   test(
     'aliases and catalog routing reject malformed input without throwing',

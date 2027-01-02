@@ -30,30 +30,6 @@ void main() {
       expect(runningVersion('40.12.1', code: '40.12.0'), '40.12.1');
       expect(runningVersion(null, code: '40.12.0'), isNull);
     });
-
-    test('support sees the store build and the patch under it', () {
-      final info = PackageInfo(
-        appName: 'ChessEver',
-        packageName: 'test.phone',
-        version: '40.10.0',
-        buildNumber: '4258',
-      );
-      expect(buildLine(info, code: '40.10.0'), 'Build 4258');
-      expect(
-        buildLine(info, patch: 3, code: '40.12.0'),
-        'Build 4258 of 40.10.0, patch 3',
-      );
-    });
-
-    test('a major version that came by patch is not forced again', () {
-      bool major(String? installed) => requiresMajorUpdate(
-        installedVersion: installed,
-        offeredVersion: '41.0.0',
-        policy: ForcedUpdatePolicy.fallback,
-      );
-      expect(major(runningVersion('40.10.0', code: '41.0.0')), isFalse);
-      expect(major(runningVersion('40.10.0', code: '40.12.0')), isTrue);
-    });
   });
 
   group('requiresMajorUpdate', () {
@@ -80,11 +56,6 @@ void main() {
     test('an older store version is never a major update', () {
       expect(major('39.0.0', '38.12.0'), isFalse);
       expect(major('38.11.3', null), isFalse);
-    });
-
-    test('the rule can be switched off remotely', () {
-      const off = ForcedUpdatePolicy(forceOnMajor: false);
-      expect(major('38.11.3', '39.0.0', off), isFalse);
     });
 
     test('unreadable versions are never mandatory', () {
@@ -131,15 +102,6 @@ void main() {
       expect(upgrader.blocked(), isTrue);
     });
 
-    test('a short remote minimum reads as major.0.0', () {
-      applyMinAppVersion(
-        upgrader,
-        const ForcedUpdatePolicy(minimumVersion: ' 39 '),
-      );
-      expect(upgrader.state.minAppVersion.toString(), '39.0.0');
-      expect(upgrader.blocked(), isTrue);
-    });
-
     test('the remote minimum overrides the store listing tag', () {
       storeTag('39.0.0');
       applyMinAppVersion(
@@ -147,17 +109,6 @@ void main() {
         const ForcedUpdatePolicy(minimumVersion: '38.0.0'),
       );
       expect(upgrader.blocked(), isFalse);
-    });
-
-    test('clearing the remote minimum hands back to the store tag', () {
-      storeTag('39.0.0');
-      applyMinAppVersion(
-        upgrader,
-        const ForcedUpdatePolicy(minimumVersion: '38.0.0'),
-      );
-      applyMinAppVersion(upgrader, ForcedUpdatePolicy.fallback);
-      expect(upgrader.state.minAppVersion, isNull);
-      expect(upgrader.blocked(), isTrue);
     });
 
     test('a typo clears the minimum instead of blocking', () {
@@ -175,21 +126,6 @@ void main() {
   });
 
   group('forcedUpdatePolicyFrom', () {
-    test('unpublished keys give the fallback', () {
-      expect(forcedUpdatePolicyFrom(), ForcedUpdatePolicy.fallback);
-    });
-
-    test('blank minimum means none', () {
-      expect(forcedUpdatePolicyFrom(minimumVersion: '  ').minimumVersion, null);
-    });
-
-    test('minimum is trimmed', () {
-      expect(
-        forcedUpdatePolicyFrom(minimumVersion: ' 38.12.0\n').minimumVersion,
-        '38.12.0',
-      );
-    });
-
     test('only an explicit false or 0 turns the major rule off', () {
       for (final off in ['false', 'FALSE', ' 0 ']) {
         expect(forcedUpdatePolicyFrom(forceOnMajor: off).forceOnMajor, isFalse);

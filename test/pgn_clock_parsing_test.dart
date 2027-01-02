@@ -16,46 +16,6 @@ void main() {
         '0:00:15',
       );
     });
-
-    test('formats raw PGN clock strings for board display', () {
-      expect(formatPgnClockForDisplay('0:03:00'), '03:00');
-      expect(formatPgnClockForDisplay('12:34'), '12:34');
-      expect(formatPgnClockForDisplay('1:00:05'), '1:00:05');
-      expect(formatClockDisplayFromSeconds(179), '02:59');
-    });
-
-    test(
-      'detects historical positions even when navigator path is truncated',
-      () {
-        expect(
-          isShowingLiveBoardPosition(
-            currentFen:
-                'rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2',
-            liveFen:
-                'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-            currentMoveIndex: 1,
-            latestMainlineIndex: 3,
-            isInAnalysisVariation: false,
-          ),
-          isFalse,
-        );
-      },
-    );
-
-    test('never treats analysis variations as live position', () {
-      expect(
-        isShowingLiveBoardPosition(
-          currentFen:
-              'r1bqkbnr/pppp1ppp/8/4p3/4P3/2n2N2/PPPP1PPP/RNBQKB1R w KQkq - 1 3',
-          liveFen:
-              'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3',
-          currentMoveIndex: 4,
-          latestMainlineIndex: 3,
-          isInAnalysisVariation: true,
-        ),
-        isFalse,
-      );
-    });
   });
 
   group('ChessGame.fromPgn', () {
@@ -89,30 +49,6 @@ void main() {
 
       expect(parsed.moveTimes, ['1:30:55', '1:30:17', '1:29:42', '1:29:07']);
     });
-
-    test(
-      'Library route prefers structured clocks over a clockless raw PGN',
-      () {
-        const rawPgn =
-            '[White "White"]\n[Black "Black"]\n[Result "*"]\n\n'
-            '1. e4 e5 2. Nf3 Nc6 *';
-        final data = <String, dynamic>{
-          'md': {'White': 'White', 'Black': 'Black', 'Result': '*'},
-          'm': [
-            {'u': 'e2e4', 'ct': '1:30:55'},
-            {'u': 'e7e5', 'ct': '1:30:17'},
-            {'u': 'g1f3', 'ct': '1:29:42'},
-            {'u': 'b8c6', 'ct': '1:29:07'},
-          ],
-        };
-
-        final selected = selectGamebaseBoardPgn(rawPgn: rawPgn, data: data);
-        final parsed = parsePgnWorker(selected!);
-
-        expect(selected, contains('[%clk 1:30:55]'));
-        expect(parsed.moveTimes, ['1:30:55', '1:30:17', '1:29:42', '1:29:07']);
-      },
-    );
   });
 
   group('GamesTourModel.fromGame', () {

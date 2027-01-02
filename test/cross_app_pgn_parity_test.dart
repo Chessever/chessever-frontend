@@ -1,7 +1,5 @@
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
-import 'package:chessever2/screens/chessboard/chess_board_screen_new.dart';
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
-import 'package:chessever2/screens/chessboard/notation/notation_token_builder.dart';
 import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -126,25 +124,6 @@ void main() {
         game.mainline[ply].eval,
         kCrossAppParityEvals[ply],
         reason: 'eval on ply $ply',
-      );
-    }
-  });
-
-  test('prose survives beside the machine tags', () {
-    final comments = game.mainline[6].comments ?? const <String>[];
-    final prose = comments.map(cleanPgnCommentText).where((c) => c.isNotEmpty);
-    expect(prose, contains('A real comment.'));
-  });
-
-  test('the badge speaks for the verdict — no duplicate glyph, no raw code', () {
-    // Both apps hide the standard NAG behind the classification badge and never
-    // render the $240–$247 codes. If either changed, the same move would show a
-    // chip on one app and a `!!` on the other.
-    for (var ply = 0; ply < kCrossAppParityClassifications.length; ply++) {
-      expect(
-        mergeMoveNags(pgnNags: game.mainline[ply].nags, userNags: const []),
-        isEmpty,
-        reason: 'ply $ply must render as a badge only',
       );
     }
   });

@@ -14,6 +14,113 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  // Whether the store SDK is ready is one state for the process, so these
+  // tests share a file, in this order, and the file leaves it not ready.
+  tearDownAll(
+    () => RevenueCatService().markSdkConfigurationFailed(StateError('over')),
+  );
+
+  group('the store\'s offers', () {
+    setUpAll(() async {
+      SharedPreferences.setMockInitialValues({});
+      await Supabase.initialize(
+        url: 'https://placeholder.supabase.co',
+        publishableKey: 'placeholder-publishable-key',
+      );
+    });
+    tearDownAll(() => Supabase.instance.dispose());
+
+    test(
+      'offerings are fetched when SDK readiness follows provider creation',
+      () async {
+        var getOfferingsCalls = 0;
+        const channel = MethodChannel('purchases_flutter');
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          if (call.method == 'getOfferings') {
+            getOfferingsCalls++;
+            return <String, Object?>{
+              'all': <String, Object?>{},
+              'current': null,
+            };
+          }
+          return null;
+        });
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+        final container = ProviderContainer();
+        addTearDown(container.dispose);
+
+        container.read(subscriptionProvider);
+        expect(
+          getOfferingsCalls,
+          0,
+          reason: 'the provider was created before SDK readiness',
+        );
+
+        // Complete configuration in the same turn, while the initial
+        // not-configured fetch is still unwinding.
+        RevenueCatService().markSdkReady();
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          getOfferingsCalls,
+          1,
+          reason:
+              'finishing Purchases.configure must re-run the offerings request',
+        );
+      },
+    );
+
+    test('a hanging offerings request becomes a retryable failure', () async {
+      // Answered at the end: the service waits for the one it has asked.
+      final request = Completer<Object?>();
+      addTearDown(request.complete);
+      var getOfferingsCalls = 0;
+      const channel = MethodChannel('purchases_flutter');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) {
+        if (call.method == 'getOfferings') {
+          getOfferingsCalls++;
+          return request.future;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      RevenueCatService().markSdkReady();
+      final result = await RevenueCatService().fetchProducts(
+        attempts: 3,
+        requestTimeout: const Duration(milliseconds: 20),
+      );
+
+      expect(result.status, OfferingsFetchStatus.failure);
+      expect(result.isRetryable, isTrue);
+      expect(
+        getOfferingsCalls,
+        1,
+        reason: 'a timed-out native request must not be duplicated in parallel',
+      );
+    });
+
+    test(
+      'an SDK configuration failure is terminal instead of loading forever',
+      () async {
+        final service = RevenueCatService();
+        service.markSdkConfigurationFailed(StateError('configuration failed'));
+        addTearDown(service.markSdkReady);
+
+        final result = await service.fetchProducts();
+
+        expect(result.status, OfferingsFetchStatus.failure);
+        expect(result.isRetryable, isTrue);
+      },
+    );
+  });
+
   test(
     'offerings reach state while backend entitlement request is hanging',
     () async {
@@ -30,6 +137,7 @@ void main() {
           return hangingResponse.future;
         }),
       );
+      addTearDown(() => Supabase.instance.dispose());
       final session = Session(
         accessToken: 'test-access-token',
         refreshToken: 'test-refresh-token',

@@ -11,41 +11,42 @@ void main() {
   final fixtures =
       jsonDecode(File('test/fixtures/news-links.json').readAsStringSync())
           as List;
-  for (final fixture in fixtures) {
-    test(
-      'native and web share contract: ${fixture['publisher']}:${fixture['id']}',
-      () {
-        final publisher =
-            NewsPublisher.ofSource(fixture['publisher']) ??
-            NewsPublisher.chessever;
-        final article = FeedNews(
-          id: fixture['id'],
-          title: fixture['title'],
-          summary: '',
-          content: 'Article body',
-          publishedAt: DateTime.utc(2026),
-          publisher: publisher,
-        );
-        final path = fixture['path'] as String;
-        expect(newsShareUrl(article), 'https://chessever.com$path');
-        for (final url in [
-          'https://chessever.com$path?utm_source=social',
-          'https://www.chessever.com$path',
-          'com.chessever.app:/$path',
-          'https://chessever.com/app$path',
-        ]) {
-          final link = NewsLink.parse(Uri.parse(url));
-          expect(link?.key, article.key);
-          expect(newsArticleAt(Uri.parse(url), [article]), article);
-          expect(newsInAppRoute(Uri.parse(url)), isNotNull);
-        }
-        final destination = parseAppDestination('/app$path');
-        expect(destination?.kind, AppDestinationKind.news);
-        expect(destination?.id, '${article.id}');
-        expect(destination?.section, publisher.sourceId);
-      },
-    );
-  }
+  test('native and web share contract', () {
+    for (final fixture in fixtures) {
+      printOnFailure(
+        'native and web share contract: ${fixture['publisher']}:${fixture['id']}',
+      );
+
+      final publisher =
+          NewsPublisher.ofSource(fixture['publisher']) ??
+          NewsPublisher.chessever;
+      final article = FeedNews(
+        id: fixture['id'],
+        title: fixture['title'],
+        summary: '',
+        content: 'Article body',
+        publishedAt: DateTime.utc(2026),
+        publisher: publisher,
+      );
+      final path = fixture['path'] as String;
+      expect(newsShareUrl(article), 'https://chessever.com$path');
+      for (final url in [
+        'https://chessever.com$path?utm_source=social',
+        'https://www.chessever.com$path',
+        'com.chessever.app:/$path',
+        'https://chessever.com/app$path',
+      ]) {
+        final link = NewsLink.parse(Uri.parse(url));
+        expect(link?.key, article.key);
+        expect(newsArticleAt(Uri.parse(url), [article]), article);
+        expect(newsInAppRoute(Uri.parse(url)), isNotNull);
+      }
+      final destination = parseAppDestination('/app$path');
+      expect(destination?.kind, AppDestinationKind.news);
+      expect(destination?.id, '${article.id}');
+      expect(destination?.section, publisher.sourceId);
+    }
+  });
 
   test(
     'old or absent slugs resolve by publisher and id; hub links stay hubs',

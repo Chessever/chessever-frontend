@@ -59,8 +59,10 @@ void main() {
   });
 
   group('parseKnockoutRoundName', () {
-    for (final entry in corpus) {
-      test('${entry.lang}: ${entry.name} ${entry.slug}', () {
+    test('reads every round name of the corpus', () {
+      for (final entry in corpus) {
+        printOnFailure('${entry.lang}: ${entry.name} ${entry.slug}');
+
         final parsed = parseKnockoutRoundName(entry.name, slug: entry.slug);
         expect(
           (
@@ -76,13 +78,15 @@ void main() {
             legIndex: entry.legIndex,
           ),
         );
-      });
-    }
+      }
+    });
   });
 
   group('resolveLogicalKnockoutStage', () {
-    for (final entry in corpus) {
-      test('${entry.lang}: ${entry.name} ${entry.slug}', () {
+    test('resolves every round name of the corpus', () {
+      for (final entry in corpus) {
+        printOnFailure('${entry.lang}: ${entry.name} ${entry.slug}');
+
         final stage = resolveLogicalKnockoutStage(entry.name, entry.slug);
         final expected = entry.stageKey;
         if (expected == null) {
@@ -94,8 +98,8 @@ void main() {
         if (stage.key.startsWith('custom:')) {
           expect(entry.name.startsWith(stage.label), isTrue);
         }
-      });
-    }
+      }
+    });
   });
 
   group('ordering never depends on names', () {

@@ -40,22 +40,26 @@ void main() {
       'My Space ${c.name}': spaceComponentShareUri(c),
   };
 
-  for (final entry in shared.entries) {
-    test('${entry.key} (${entry.value.path}) opens in the app', () {
-      expect(parseAppDestination(entry.value.toString()), isNotNull);
-    });
+  test('every shared /app link opens in the app and on the web', () {
+    for (final entry in shared.entries) {
+      printOnFailure('${entry.key} (${entry.value.path}) opens in the app');
+      {
+        expect(parseAppDestination(entry.value.toString()), isNotNull);
+      }
 
-    test('${entry.key} (${entry.value.path}) opens on the web', () {
-      final path = entry.value.path;
-      expect(
-        _webServedAppPaths.contains(path) || _knownWebGaps.contains(path),
-        isTrue,
-        reason:
-            '$path is no page chessever.com serves: add the web page and '
-            'AASA claim first, or list it in _knownWebGaps with an owner',
-      );
-    });
-  }
+      printOnFailure('${entry.key} (${entry.value.path}) opens on the web');
+      {
+        final path = entry.value.path;
+        expect(
+          _webServedAppPaths.contains(path) || _knownWebGaps.contains(path),
+          isTrue,
+          reason:
+              '$path is no page chessever.com serves: add the web page and '
+              'AASA claim first, or list it in _knownWebGaps with an owner',
+        );
+      }
+    }
+  });
 
   test('a known gap that the web has closed is removed from the list', () {
     expect(_knownWebGaps.intersection(_webServedAppPaths), isEmpty);

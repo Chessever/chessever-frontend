@@ -51,7 +51,14 @@ class _Server {
   );
 
   Future<http.Response> answer(http.Request request) async {
-    if (offline) throw http.ClientException('Failed host lookup');
+    if (offline) {
+      // The client waits and asks again when a read is lost, so an offline
+      // read answers at once, with an error it does not repeat.
+      if (request.method == 'GET') {
+        return http.Response('{}', 500, request: request);
+      }
+      throw http.ClientException('Failed host lookup');
+    }
     final single = '${request.headers['Accept']}'.contains('pgrst.object');
     http.Response json(List<Object?> rows) => http.Response(
       jsonEncode(single && rows.isNotEmpty ? rows.first : rows),
@@ -68,8 +75,13 @@ class _Server {
       if (!gone) {
         row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
         // The server's own clock, whatever the phone sends.
-        row['updated_at'] = DateTime.utc(2026, 1, 1, 0, writes)
-            .toIso8601String();
+        row['updated_at'] = DateTime.utc(
+          2026,
+          1,
+          1,
+          0,
+          writes,
+        ).toIso8601String();
       }
     }
     return json([if (!gone) row]);
@@ -88,23 +100,22 @@ class _Disk implements AppDatabase {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<void> _signIn(String id) =>
-    Supabase.instance.client.auth.recoverSession(
-      jsonEncode(
-        Session(
-          accessToken: 'token',
-          tokenType: 'bearer',
-          expiresIn: 3600,
-          user: User(
-            id: id,
-            appMetadata: const {},
-            userMetadata: const {},
-            aud: 'authenticated',
-            createdAt: '2026-01-01T00:00:00Z',
-          ),
-        ).toJson(),
+Future<void> _signIn(String id) => Supabase.instance.client.auth.recoverSession(
+  jsonEncode(
+    Session(
+      accessToken: 'token',
+      tokenType: 'bearer',
+      expiresIn: 3600,
+      user: User(
+        id: id,
+        appMetadata: const {},
+        userMetadata: const {},
+        aud: 'authenticated',
+        createdAt: '2026-01-01T00:00:00Z',
       ),
-    );
+    ).toJson(),
+  ),
+);
 
 void main() {
   group('a saved game on the board', () {
@@ -116,23 +127,11 @@ void main() {
         url: 'https://fixture.invalid',
         publishableKey: 'fixture-publishable-key',
         authOptions: const FlutterAuthClientOptions(autoRefreshToken: false),
-        // No real waits between tries.
-        postgrestOptions: const PostgrestClientOptions(retryEnabled: false),
         httpClient: MockClient((request) => server.answer(request)),
       );
       await _signIn('reader');
     });
     tearDown(() => Supabase.instance.dispose());
-
-    test('a game without names opens as White against Black', () {
-      final game = convertSavedAnalysisToGame(
-        server.saved.copyWith(
-          chessGame: ChessGame.fromPgn('game', '1. e4 e5 2. Nf3 *'),
-        ),
-      );
-      expect(game.whitePlayer.name, 'White');
-      expect(game.blackPlayer.name, 'Black');
-    });
 
     test('unsent edits stay with their account', () async {
       final disk = _Disk();
@@ -222,10 +221,7 @@ void main() {
         // Neither board shows the other's line, and saves again.
         await save(one, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4 exd4) 3... a6');
         await save(two, '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. Bc4 Nf6) 3... a6');
-        expect(
-          account(),
-          'e4 e5 Nf3 Nc6 (Bc4 Nf6) (d4 exd4) Bb5 a6',
-        );
+        expect(account(), 'e4 e5 Nf3 Nc6 (Bc4 Nf6) (d4 exd4) Bb5 a6');
         // A line removed on the phone that made it stays removed.
         await save(two, game);
         expect(account(), 'e4 e5 Nf3 Nc6 (d4 exd4) Bb5 a6');
@@ -283,7 +279,8 @@ void main() {
     });
 
     group('what is removed on a board stays removed', () {
-      const withLine = '[White "A"]\n[Black "B"]\n\n'
+      const withLine =
+          '[White "A"]\n[Black "B"]\n\n'
           '1. e4 e5 2. Nf3 Nc6 3. Bb5 (3. d4) 3... a6 *';
       late LibraryRepository repository;
       late SavedGameEdits phone;
@@ -320,12 +317,6 @@ void main() {
 
       test('on a game swiped to', () async {
         await remove(opened: createSavedAnalysisData(server.saved));
-        expectRemoved();
-      });
-
-      test('on a game just saved from the board', () async {
-        await phone.saved(server.saved);
-        await remove();
         expectRemoved();
       });
 

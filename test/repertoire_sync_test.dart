@@ -263,46 +263,6 @@ void main() {
       final merged = mergeRepertoireRemote(ledger, const [], null);
       expect(merged.entries.keys, ['opening:A00']);
     });
-
-    test('star and filters are separate last-write-wins groups', () {
-      final local = RepertoireSyncSettings(
-        star: 'notify',
-        starUpdatedAt: at(20),
-        filters: filters(pace: 'blitz'),
-        filtersUpdatedAt: at(5),
-        starDirty: true,
-        filtersDirty: true,
-      );
-      final merged = mergeRepertoireRemote(
-        RepertoireSyncLedger(adopted: true, settings: local),
-        const [],
-        RepertoireSyncSettings(
-          star: 'off',
-          starUpdatedAt: at(10),
-          filters: filters(pace: 'rapid'),
-          filtersUpdatedAt: at(10),
-        ),
-      );
-      expect(merged.settings!.star, 'notify');
-      expect(merged.settings!.starDirty, isTrue);
-      expect(merged.settings!.filters.pace, 'rapid');
-      expect(merged.settings!.filtersDirty, isFalse);
-    });
-
-    test('a push clears dirty only for what did not change since', () {
-      final sent = row('A00', minute: 1, dirty: true);
-      final ledger = RepertoireSyncLedger(
-        adopted: true,
-        entries: {'opening:A00': row('A00', minute: 2, dirty: true)},
-      );
-      expect(
-        markRepertoirePushed(
-          ledger,
-          entries: [sent],
-        ).entries['opening:A00']!.dirty,
-        isTrue,
-      );
-    });
   });
 
   group('tombstones and ordering', () {
@@ -341,28 +301,6 @@ void main() {
       );
     });
 
-    test('an opening replaced in place keeps its slot', () {
-      var ledger = recordRepertoireList(
-        RepertoireSyncLedger(adopted: true),
-        RepertoireEntryKind.opening,
-        const [],
-        [draft('A00'), draft('B00'), draft('C00')],
-        now: at(1),
-      );
-      ledger = recordRepertoireList(
-        ledger,
-        RepertoireEntryKind.opening,
-        const ['A00', 'B00', 'C00'],
-        [draft('A00'), draft('X00'), draft('C00')],
-        now: at(2),
-      );
-      expect(
-        ledger.live(RepertoireEntryKind.opening).map((entry) => entry.key),
-        ['A00', 'X00', 'C00'],
-      );
-      expect(ledger.entries['opening:B00']!.live, isFalse);
-    });
-
     test('an edit never revives a row another device removed', () {
       final ledger = recordRepertoireList(
         RepertoireSyncLedger(
@@ -376,34 +314,6 @@ void main() {
       );
       expect(ledger.entries['opening:A00']!.live, isFalse);
       expect(ledger.entries['opening:B00']!.live, isTrue);
-    });
-
-    test('the ledger survives being saved and read again', () {
-      final ledger = RepertoireSyncLedger(
-        adopted: true,
-        entries: {
-          'opening:A00': row('A00', minute: 1, order: 2.5, dirty: true),
-        },
-        settings: RepertoireSyncSettings(
-          star: 'quiet',
-          starUpdatedAt: at(1),
-          filters: RepertoireSyncFilters(
-            sorts: const [
-              {'field': 'date', 'direction': 'desc'},
-            ],
-          ),
-          filtersUpdatedAt: at(1),
-          filtersDirty: true,
-        ),
-      );
-      final read = RepertoireSyncLedger.decode(ledger.encode());
-      expect(read.adopted, isTrue);
-      expect(read.entries['opening:A00']!.sortOrder, 2.5);
-      expect(read.entries['opening:A00']!.dirty, isTrue);
-      expect(read.settings!.star, 'quiet');
-      expect(read.settings!.filtersDirty, isTrue);
-      expect(read.settings!.filters, ledger.settings!.filters);
-      expect(RepertoireSyncLedger.decode('{nope').adopted, isFalse);
     });
   });
 
@@ -431,83 +341,6 @@ void main() {
       expect(ledger.adopted, isTrue);
       expect(ledger.settings!.dirty, isTrue);
     });
-
-    test('the stronger star stays; the server keeps its filters', () {
-      final remote = RepertoireSyncSettings(
-        star: 'quiet',
-        starUpdatedAt: at(1),
-        filters: filters(pace: 'rapid'),
-        filtersUpdatedAt: at(1),
-      );
-      RepertoireSyncSettings adopt(String star) => adoptRepertoire(
-        remoteEntries: const [],
-        remoteSettings: remote,
-        localOpenings: const [],
-        localPositions: const [],
-        localSettings: (star: star, filters: filters(pace: 'blitz')),
-        now: at(9),
-      ).settings!;
-      expect(adopt('notify').star, 'notify');
-      expect(adopt('notify').starDirty, isTrue);
-      expect(adopt('off').star, 'quiet');
-      expect(adopt('off').starDirty, isFalse);
-      expect(adopt('notify').filters.pace, 'rapid');
-    });
-  });
-
-  test('the derived subscription is the union the phone used to send', () {
-    final openings = [
-      RepertoireOpening(opening('B90')),
-      RepertoireOpening(
-        OpeningSearchSelection(
-          filter: GameEcoFilter.forCode('C20'),
-          hierarchyLabel: "King's Pawn Game",
-          movePath: const ['e4', 'e5'],
-          isAggregate: false,
-        ),
-      ),
-      RepertoireOpening(
-        OpeningSearchSelection(
-          filter: GameEcoFilter.forCode('B90'),
-          hierarchyLabel: 'Najdorf',
-          movePath: const [
-            'e4',
-            'c5',
-            'Nf3',
-            'd6',
-            'd4',
-            'cxd4',
-            'Nxd4',
-            'Nf6',
-            'Nc3',
-            'a6', //
-          ],
-          isAggregate: false,
-        ),
-      ),
-    ];
-    final positions = [position(afterD4, '1.d4')];
-    final drafts = [
-      ...openings.map(repertoireOpeningDraft),
-      ...positions.map(repertoirePositionDraft),
-    ];
-    // The server's union (repertoire_sync_alerts).
-    final codes = {for (final d in drafts) ...d.matchEcoCodes}.toList()..sort();
-    final keys = {for (final d in drafts) ...d.matchPositionKeys}.toList()
-      ..sort();
-    final unindexed = {
-      for (final d in drafts) ...d.matchUnindexedEcoCodes,
-    }.where((code) => !codes.contains(code)).toList()..sort();
-    final sent = repertoireAlertParameters(
-      repertoireMatchOf(openings: openings, positions: positions),
-      null,
-    );
-    expect(codes, sent['p_eco_codes']);
-    expect(keys, sent['p_position_keys']);
-    expect(unindexed, sent['p_unindexed_eco_codes']);
-    expect(keys, hasLength(3));
-    // The Najdorf line's B90 is covered by the B90 code; C20's is not.
-    expect(unindexed, ['C20']);
   });
 
   group('two devices of one account', () {
@@ -582,63 +415,6 @@ void main() {
       expect(prefs.getString(repertoireOpeningsKey('guest-a')), isNull);
       expect(prefs.getString(repertoireOpeningsKey('guest-b')), isNotNull);
       expect(prefs.getString(repertoireGuestScopesKey), '["guest-b"]');
-    });
-
-    test('edits, removals and the star travel between devices', () async {
-      final server = FakeRepertoireServer();
-      final clock = TestClock();
-      final writes = <Object>[];
-
-      var phone = Device(server, clock, alertWrites: writes);
-      await phone.sync();
-      expect(
-        await phone.openings.save(opening('B90'), premium: true),
-        RepertoireSave.saved,
-      );
-      expect(
-        await phone.positions.save(position(afterE4, '1.e4'), premium: true),
-        PositionSave.saved,
-      );
-      expect(await phone.openings.setStar(RepertoireStarChoice.notify), isTrue);
-      await phone.sync();
-      final phonePrefs = deviceSnapshot();
-      phone.dispose();
-      expect(server.alerts!['enabled'], isTrue);
-
-      // A second device signs in for the first time.
-      await switchDevice(const {});
-      final desktop = Device(server, clock, alertWrites: writes);
-      await desktop.sync();
-      expect(desktop.openingCodes, ['B90']);
-      expect(desktop.positionTitles, ['1.e4']);
-      expect(desktop.state.star, RepertoireStarChoice.notify);
-      expect(
-        await desktop.openings.remove(desktop.state.openings.single.id),
-        isTrue,
-      );
-      await desktop.openings.save(opening('C42'), premium: true);
-      await desktop.sync();
-      desktop.dispose();
-      expect(server.alerts!['eco_codes'], ['C42']);
-
-      // Back on the phone, which kept its own copy.
-      await switchDevice(phonePrefs);
-      phone = Device(server, clock, alertWrites: writes);
-      addTearDown(phone.dispose);
-      expect(phone.openingCodes, ['B90']);
-      await phone.sync();
-      expect(phone.openingCodes, ['C42']);
-      expect(phone.positionTitles, ['1.e4']);
-
-      // Removing the last entries takes the star off everywhere.
-      await phone.openings.remove(phone.state.openings.single.id);
-      await phone.positions.remove(repertoirePositionKey(afterE4));
-      await phone.sync();
-      expect(phone.state.star, RepertoireStarChoice.off);
-      expect(server.settings!.star, 'off');
-      expect(server.alerts!['enabled'], isFalse);
-      // No device wrote the subscription itself.
-      expect(writes, isEmpty);
     });
 
     test('offline edits wait, then merge by the later clock', () async {

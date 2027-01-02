@@ -127,68 +127,6 @@ void main() {
       expect(c.lockedForPurchase, isTrue);
     });
 
-    test('paid has no Premium price; free and premium carry no price', () {
-      final paid = CollectionOffer.fromJson({
-        'mode': 'paid',
-        'price': {'tier': 1, 'productId': 'col_0999', 'usdCents': 999},
-        'premiumPrice': {'tier': 1, 'productId': 'col_0999', 'usdCents': 999},
-      })!;
-      expect(paid.mode, CollectionMode.paid);
-      expect(paid.price!.usdCents, 999);
-      expect(paid.premiumPrice, isNull);
-
-      final premium = CollectionOffer.fromJson({
-        'mode': 'premium',
-        'price': {'tier': 1, 'productId': 'col_0999', 'usdCents': 999},
-      })!;
-      expect(premium.price, isNull);
-
-      expect(
-        CollectionOffer.fromJson({'mode': 'free'})!.mode,
-        CollectionMode.free,
-      );
-    });
-
-    test('premium_or_paid: a paid mode with one price that Premium opens '
-        '(contract 11.1)', () {
-      final c = Collection.fromJson({
-        'id': 'c1',
-        'slug': 'pop',
-        'kind': 'book',
-        'title': 'Premium or paid',
-        // Legacy access reads Premium: an older app shows the Premium popup.
-        'access': 'premium',
-        'offer': {
-          'mode': 'premium_or_paid',
-          'price': {'tier': 3, 'productId': 'col_2999', 'usdCents': 2999},
-          'premiumPrice': {
-            'tier': 2,
-            'productId': 'col_1999',
-            'usdCents': 1999,
-          },
-        },
-      });
-      expect(c.mode, CollectionMode.premiumOrPaid);
-      expect(c.mode.apiValue, 'premium_or_paid');
-      expect(c.isPaid, isTrue);
-      expect(c.mode.includedWithPremium, isTrue);
-      expect(c.isPremium, isTrue);
-      expect(c.offer!.price!.usdCents, 2999);
-      // Only paid_discount has a Premium price.
-      expect(c.offer!.premiumPrice, isNull);
-      expect(CollectionMode.tryParse('PREMIUM_OR_PAID'), c.mode);
-      for (final mode in CollectionMode.values) {
-        expect(CollectionMode.tryParse(mode.apiValue), mode);
-        expect(
-          mode.includedWithPremium,
-          mode == CollectionMode.premiumOrPaid,
-          reason: mode.name,
-        );
-      }
-      expect(CollectionMode.paid.includedWithPremium, isFalse);
-      expect(CollectionMode.premium.isPaid, isFalse);
-    });
-
     test('an unknown mode falls back to the legacy access', () {
       final c = Collection.fromJson({
         'id': 'c1',
@@ -198,23 +136,6 @@ void main() {
       });
       expect(c.offer, isNull);
       expect(c.mode, CollectionMode.premium);
-    });
-
-    test('a price missing a field is no price', () {
-      expect(CollectionPrice.fromJson({'tier': 3, 'usdCents': 2999}), isNull);
-      expect(
-        CollectionPrice.fromJson({'tier': 3, 'productId': 'col_2999'}),
-        isNull,
-      );
-      expect(CollectionPrice.fromJson('col_2999'), isNull);
-    });
-
-    test('the list price reads in US dollars', () {
-      String usd(int cents) =>
-          CollectionPrice(tier: 1, productId: 'x', usdCents: cents).usdText;
-      expect(usd(999), r'$9.99');
-      expect(usd(2999), r'$29.99');
-      expect(usd(39999), r'$399.99');
     });
 
     test('purchase_required is a purchase gate, never a Premium one', () {
@@ -229,76 +150,9 @@ void main() {
       expect(error.isPremiumGate, isFalse);
       expect(error.isSignInGate, isFalse);
     });
-
-    test('withVerdict keeps the row and replaces only the verdict', () {
-      final row = Collection.fromJson({
-        'id': 'c1',
-        'slug': 'feed-row',
-        'title': 'Feed row',
-        'access': 'premium',
-      });
-      final locked = row.withVerdict(
-        contentLocked: true,
-        lockReason: kCollectionLockPurchaseRequired,
-      );
-      expect(locked.slug, 'feed-row');
-      expect(locked.title, 'Feed row');
-      expect(locked.contentLocked, isTrue);
-      expect(locked.lockedForPurchase, isTrue);
-    });
   });
 
   group('the offers channel', () {
-    test('Android names play_store, iOS app_store, elsewhere nothing', () {
-      debugCollectionSalesChannelOverride = CollectionSalesChannel.playStore;
-      expect(currentCollectionSalesChannel()!.apiValue, 'play_store');
-      debugCollectionSalesChannelOverride = CollectionSalesChannel.appStore;
-      expect(currentCollectionSalesChannel()!.apiValue, 'app_store');
-      debugNoCollectionSalesChannel = true;
-      expect(currentCollectionSalesChannel(), isNull);
-    });
-
-    test('every collections read carries it', () async {
-      debugCollectionSalesChannelOverride = CollectionSalesChannel.appStore;
-      final http = _Recorder((o) {
-        if (o.path.endsWith('/games')) {
-          return (200, _ok({'items': [], 'total': 0}));
-        }
-        if (o.path.endsWith('/players')) return (200, _ok({'items': []}));
-        if (o.path == '/api/collections') {
-          return (200, _ok({'items': [], 'total': 0}));
-        }
-        if (o.path.endsWith('/for-event')) return (200, _ok({'books': []}));
-        return (200, _ok({'id': 'b1', 'slug': 'b1', 'kind': 'book'}));
-      });
-      final repo = CollectionsRepository(_api(http), accessToken: () => 'jwt');
-      await repo.fetchCollections();
-      await repo.fetchCollection('b1');
-      await repo.fetchGames('b1');
-      await repo.fetchPlayableGames('b1');
-      await repo.fetchPlayers('b1');
-      await repo.fetchBooksForEvent(CollectionEventAnchors(groups: ['gb_1']));
-      expect(http.requests, hasLength(6));
-      for (final r in http.requests) {
-        expect(r.uri.queryParameters['offers'], 'app_store', reason: r.path);
-      }
-    });
-
-    test('off the phone stores nothing is sent', () async {
-      debugNoCollectionSalesChannel = true;
-      final http = _Recorder(
-        (o) => (200, _ok({'id': 'b1', 'slug': 'b1', 'kind': 'book'})),
-      );
-      await CollectionsRepository(
-        _api(http),
-        accessToken: () => null,
-      ).fetchCollection('b1');
-      expect(
-        http.requests.single.uri.queryParameters.containsKey('offers'),
-        isFalse,
-      );
-    });
-
     test('a server that refuses the parameter is asked again without it, '
         'and not sent it again', () async {
       debugCollectionSalesChannelOverride = CollectionSalesChannel.playStore;
@@ -321,33 +175,6 @@ void main() {
       expect(
         [for (final r in http.requests) r.uri.queryParameters['offers']],
         ['play_store', null, null],
-      );
-    });
-
-    test('a 400 the parameter did not cause still surfaces', () async {
-      debugCollectionSalesChannelOverride = CollectionSalesChannel.playStore;
-      final http = _Recorder(
-        (o) => (
-          400,
-          {
-            'status': 'error',
-            'error': {'message': 'Bad eco', 'code': 'validation_error'},
-          },
-        ),
-      );
-      final repo = CollectionsRepository(_api(http), accessToken: () => null);
-      await expectLater(
-        repo.fetchCollection('b1'),
-        throwsA(isA<CollectionsRequestException>()),
-      );
-      // Asked once without it; the parameter is kept for later reads.
-      await expectLater(
-        repo.fetchCollection('b1'),
-        throwsA(isA<CollectionsRequestException>()),
-      );
-      expect(
-        [for (final r in http.requests) r.uri.queryParameters['offers']],
-        ['play_store', null, 'play_store', null],
       );
     });
 

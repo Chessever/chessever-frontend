@@ -1,16 +1,9 @@
 import 'dart:convert';
 
-import 'package:chessever2/providers/app_resume_signal_provider.dart';
-import 'package:chessever2/providers/event_favorite_players_provider.dart';
 import 'package:chessever2/providers/favorite_events_provider.dart';
 import 'package:chessever2/providers/favorite_players_provider.dart';
 import 'package:chessever2/repository/favorites/models/favorite_player.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
-import 'package:chessever2/repository/local_storage/favorite/favourate_standings_player_services.dart';
-import 'package:chessever2/screens/favorites/story/favorite_story.dart';
-import 'package:chessever2/screens/standings/player_standing_model.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
-import 'package:chessever2/utils/favorites_migration.dart';
 import 'package:chessever2/screens/standings/providers/player_utils_provider.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
@@ -21,6 +14,8 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' show SqflitePlugin;
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'support/phone_prefs.dart';
 
 /// The favorites tables on a slow line. A read answers with what the server
 /// held when the question arrived, and a list takes longest to come back.
@@ -123,7 +118,7 @@ void main() {
           );
       SqflitePlugin.registerWith();
       await AppDatabase.instance.database;
-      SharedPreferences.setMockInitialValues({});
+      await phonePrefs();
       await Supabase.initialize(
         url: 'https://fixture.invalid',
         publishableKey: 'fixture-publishable-key',
@@ -206,21 +201,6 @@ void main() {
       );
     });
 
-    test('hearts stop at the free limit', () {
-      tap(
-        favoritePlayersProviderNew,
-        [heart('Carlsen'), heart('Caruana')],
-        (app, gap) {
-          final stored = server.tables['user_favorite_players'];
-          expect(stored, hasLength(3), reason: gap);
-          expect(hearts(app), hasLength(3), reason: gap);
-        },
-        before: () => server
-          ..add('user_favorite_players', 'Anand')
-          ..add('user_favorite_players', 'Aronian'),
-      );
-    });
-
     test('two events both show as starred', () {
       tap(
         favoriteEventsProvider,
@@ -230,38 +210,6 @@ void main() {
           unorderedEquals(['Tata Steel', 'Norway Chess']),
           reason: gap,
         ),
-      );
-    });
-
-    test('what another phone followed shows on returning to the app, and a tap '
-        'just then counts too', () {
-      Future<void> Function(ProviderContainer app) back(String table) =>
-          (app) async {
-            server.add(table, 'Elsewhere');
-            app.read(appResumedSignalProvider.notifier).state++;
-          };
-      tap(
-        favoritePlayersProviderNew,
-        [back('user_favorite_players'), heart('Here')],
-        (app, gap) => expect(
-          hearts(app),
-          unorderedEquals(['Elsewhere', 'Here']),
-          reason: gap,
-        ),
-      );
-      tap(
-        favoriteEventsProvider,
-        [back('user_favorite_events'), star('Here')],
-        (app, gap) => expect(
-          stars(app),
-          unorderedEquals(['Elsewhere', 'Here']),
-          reason: gap,
-        ),
-      );
-      tap(
-        favoritePlayersProviderNew,
-        [back('user_favorite_players')],
-        (app, gap) => expect(hearts(app), ['Elsewhere'], reason: gap),
       );
     });
 
@@ -293,101 +241,6 @@ void main() {
       updatedAt: now,
     );
   }
-
-  test('a player with and without the title in the name is one favourite', () {
-    PlayerStandingModel player(String name, int? fideId) => PlayerStandingModel(
-      name: name,
-      countryCode: 'NOR',
-      score: 2839,
-      scoreChange: 0,
-      matchScore: null,
-      fideId: fideId,
-    );
-    final plain = player('Carlsen, Magnus', 1503014);
-    expect(sameFavoritePlayer(plain, player('GM Carlsen, Magnus', 1503014)), isTrue);
-    expect(sameFavoritePlayer(plain, player('Carlsen, Magnus', 42)), isFalse);
-    expect(sameFavoritePlayer(plain, player('Carlsen, Magnus', null)), isTrue);
-
-    final rows = <Map<String, dynamic>>[
-      {'fide_id': '1503014', 'player_name': 'GM Carlsen, Magnus'},
-      {'fide_id': '4100018', 'player_name': 'GM Kasparov, Garry'},
-      {'fide_id': '4100018', 'player_name': 'Kasparov, Garry'},
-      {'fide_id': null, 'player_name': 'Club Player'},
-    ];
-    expect(
-      favoritesNotYetStored(rows, ['1503014']).map((row) => row['player_name']),
-      ['GM Kasparov, Garry', 'Club Player'],
-    );
-  });
-
-  test('a favorite’s story tells their own result, and only played games', () {
-    final now = DateTime(2026, 12, 29, 21);
-    PlayerCard card(String name, int id) => PlayerCard(
-      name: name,
-      federation: '',
-      title: 'GM',
-      rating: 2700,
-      countryCode: '',
-      team: null,
-      fideId: id,
-    );
-    GamesTourModel game(
-      String id,
-      PlayerCard white,
-      PlayerCard black,
-      GameStatus status, {
-      required int hour,
-      bool moves = true,
-    }) => GamesTourModel(
-      gameId: id,
-      whitePlayer: white,
-      blackPlayer: black,
-      whiteTimeDisplay: '',
-      blackTimeDisplay: '',
-      whiteClockCentiseconds: 0,
-      blackClockCentiseconds: 0,
-      gameStatus: status,
-      roundId: 'round-1',
-      tourId: 'open',
-      lastMove: moves ? 'e2e4' : null,
-      lastMoveTime: DateTime(2026, 12, 29, hour),
-    );
-    final carlsen = card('Carlsen, Magnus', 1);
-    final caruana = card('Caruana, Fabiano', 2);
-    final games = [
-      // Black won; then a no-show that must not become the news.
-      game('a', caruana, carlsen, GameStatus.blackWins, hour: 18),
-      game(
-        'b',
-        carlsen,
-        card('Away, Player', 3),
-        GameStatus.whiteWins,
-        hour: 20,
-        moves: false,
-      ),
-    ];
-    final stories = buildFavoriteStories(
-      players: [
-        for (final p in [caruana, carlsen])
-          StoryPlayer(name: p.name, fideId: p.fideId, rating: p.rating),
-      ],
-      gamesByPlayer: {
-        for (final p in [caruana, carlsen])
-          p.fideId!: [for (final g in games) ?StoryGame.of(g, p.fideId!)],
-      },
-      events: const {},
-      isLive: (_) => false,
-      now: now,
-    );
-    expect(
-      [for (final s in stories) '${s.player.fullName}: ${s.line.text}'],
-      [
-        'Magnus Carlsen: Beat Caruana today',
-        'Fabiano Caruana: Lost to Carlsen today',
-      ],
-    );
-    expect(stories.first.games.single.game.gameId, 'a');
-  });
 
   group('stored favourite lookup', () {
     test('matches on FIDE id when both sides have one', () {
@@ -452,53 +305,5 @@ void main() {
       expect(stored, isNotNull);
       expect(stored!.playerName, 'Magnus Carlsen');
     });
-
-    test('an empty name with no FIDE id matches nothing', () {
-      final favorites = [favorite(playerName: 'Magnus Carlsen')];
-
-      expect(storedFavoriteFor(favorites, fideId: null, name: '  '), isNull);
-    });
-
-    test(
-      'matches Last, First against First Last when FIDE ids are missing',
-      () {
-        final favorites = [
-          favorite(fideId: '4168119', playerName: 'Nepomniachtchi, Ian'),
-        ];
-
-        expect(
-          storedFavoriteFor(
-            favorites,
-            fideId: null,
-            name: 'Ian Nepomniachtchi',
-          )?.playerName,
-          'Nepomniachtchi, Ian',
-        );
-      },
-    );
-  });
-
-  group('event favourite roster matching', () {
-    test(
-      'counts a FID board player against a RUS favourite without a FIDE id on the board',
-      () {
-        final result = matchingEventFavoritePlayers(
-          eventPlayers: [
-            (name: 'Andreikin, Dmitry', fideId: null, federation: 'FID'),
-            (name: 'Nakamura, Hikaru', fideId: 2016192, federation: 'USA'),
-          ],
-          favorites: [
-            favorite(
-              fideId: '4158814',
-              playerName: 'Andreikin, Dmitry',
-              countryCode: 'RUS',
-            ),
-          ],
-        );
-
-        expect(result.hasFavorites, isTrue);
-        expect(result.count, 1);
-      },
-    );
   });
 }

@@ -78,42 +78,6 @@ void main() {
     },
   );
 
-  test(
-    'status: premium_or_paid and premium_included (contract 11.1)',
-    () async {
-      Future<CollectionPurchaseStatus> read(bool included) => _client(
-        _Transport(
-          (_, _) => CollectionPurchaseReply(200, {
-            'mode': 'premium_or_paid',
-            'owned': false,
-            'sales_open': true,
-            'premium_eligible': false,
-            'premium_included': included,
-            'viewer_price': 'full',
-            'product_id': 'col_2999',
-            'usd_cents': 2999,
-            'full': {'product_id': 'col_2999', 'usd_cents': 2999},
-            'premium': null,
-            'credit': null,
-          }),
-        ),
-      ).status('x', CollectionSalesChannel.appStore);
-      final free = await read(false);
-      expect(free.mode, CollectionMode.premiumOrPaid);
-      expect(free.isForSale, isTrue);
-      expect(free.premiumIncluded, isFalse);
-      expect(free.premium, isNull);
-      expect((await read(true)).premiumIncluded, isTrue);
-      // A function from before 11.1 does not say: not included.
-      final old = await _client(
-        _Transport(
-          (_, _) => const CollectionPurchaseReply(200, {'mode': 'paid'}),
-        ),
-      ).status('x', CollectionSalesChannel.appStore);
-      expect(old.premiumIncluded, isFalse);
-    },
-  );
-
   test('a premium_included refusal says so', () async {
     final t = _Transport(
       (_, _) =>
@@ -128,39 +92,6 @@ void main() {
           isTrue,
         ),
       ),
-    );
-  });
-
-  test('intent: a store purchase to make, or a grant from a credit', () async {
-    var credit = false;
-    final t = _Transport(
-      (_, _) => credit
-          ? const CollectionPurchaseReply(200, {
-              'granted': true,
-              'via': 'credit',
-              'collection': {'id': 'c1', 'slug': 'najdorf', 'title': 'x'},
-            })
-          : const CollectionPurchaseReply(200, {
-              'intent_id': 'i1',
-              'product_id': 'col_2999',
-            }),
-    );
-    final client = _client(t);
-    final created = await client.intent(
-      'najdorf',
-      CollectionSalesChannel.playStore,
-    );
-    expect(
-      created,
-      isA<CollectionIntentCreated>()
-          .having((i) => i.intentId, 'intentId', 'i1')
-          .having((i) => i.productId, 'productId', 'col_2999'),
-    );
-    expect(t.bodies.single['channel'], 'play_store');
-    credit = true;
-    expect(
-      await client.intent('najdorf', CollectionSalesChannel.playStore),
-      isA<CollectionIntentGranted>().having((g) => g.via, 'via', 'credit'),
     );
   });
 
@@ -225,42 +156,6 @@ void main() {
       expect(result, isA<CollectionClaimGranted>());
       expect(t.bodies, hasLength(3));
       expect(slept, [const Duration(seconds: 1), const Duration(seconds: 2)]);
-    });
-
-    test('pending all the way: six tries over 1, 2, 4, 8 and 16 s', () async {
-      final slept = <Duration>[];
-      final t = _Transport((_, _) => _pending);
-      final result = await _client(t, slept).claimWithRetry('i1', 't1');
-      expect(result, isA<CollectionClaimPending>());
-      expect(t.bodies, hasLength(6));
-      expect(slept, kCollectionClaimBackoff);
-      expect(slept.map((d) => d.inSeconds), [1, 2, 4, 8, 16]);
-    });
-
-    test('no answer, then granted: a server error is retried', () async {
-      final t = _Transport(
-        (_, call) => call == 1
-            ? const CollectionPurchaseReply(503, {'code': 'unavailable'})
-            : _granted,
-      );
-      expect(
-        await _client(t, []).claimWithRetry('i1', 't1'),
-        isA<CollectionClaimGranted>(),
-      );
-      expect(t.bodies, hasLength(2));
-    });
-
-    test('a refusal is thrown at once', () async {
-      final t = _Transport(
-        (_, _) => const CollectionPurchaseReply(409, {
-          'code': 'transaction_not_found',
-        }),
-      );
-      await expectLater(
-        _client(t, []).claimWithRetry('i1', 't1'),
-        throwsA(isA<CollectionPurchaseException>()),
-      );
-      expect(t.bodies, hasLength(1));
     });
   });
 

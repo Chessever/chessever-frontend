@@ -42,11 +42,13 @@ void main() {
   if (!present) return;
   final cases = (jsonDecode(file.readAsStringSync()) as List<Object?>)
       .cast<Map<String, Object?>>();
-  for (final entry in cases) {
-    final name = entry['name']! as String;
-    test('$name: a saved position finds the keys the server wrote', () {
+  test('a saved position finds the keys the server wrote', () {
+    for (final entry in cases) {
+      final name = entry['name']! as String;
+      printOnFailure('$name: a saved position finds the keys the server wrote');
+
       final expected = (entry['keys']! as List<Object?>).cast<String>();
       expect(_appKeys(entry['pgn']! as String), expected);
-    });
-  }
+    }
+  });
 }

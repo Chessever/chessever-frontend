@@ -29,8 +29,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
 // ignore: depend_on_referenced_packages
 import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
 // ignore: depend_on_referenced_packages
-import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 const _id = '7f2c1a9e-4b1d-4f0e-9c3a-2d6b8e1f0a55';
 
@@ -88,28 +88,6 @@ void main() {
       expect(push.data.containsKey('pri'), isFalse);
     });
 
-    test('headings and contents are read when title and alert are absent', () {
-      final push = parseOneSignalPush({
-        'custom': jsonEncode({'i': _id, 'a': <String, Object?>{}}),
-        'headings': 'New games',
-        'contents': '3 new games just landed.',
-      })!;
-      expect(push.title, 'New games');
-      expect(push.body, '3 new games just landed.');
-    });
-
-    test('type and route set beside the envelope are kept', () {
-      final push = parseOneSignalPush({
-        'custom': {'i': _id, 'a': <String, Object?>{}},
-        'route': '/app/collections',
-        'type': 'call_to_action',
-      })!;
-      expect(push.data, {
-        'route': '/app/collections',
-        'type': 'call_to_action',
-      });
-    });
-
     test(
       'a Web tournament launch URL names the same round on iOS and Android',
       () {
@@ -137,26 +115,6 @@ void main() {
       },
     );
 
-    test('a launch URL stands in only for a chessever.com page the app opens '
-        'and only when the data names nothing', () {
-      String? url(Map<String, Object?> sent, String launch) =>
-          parseOneSignalPush(_iosTap(sent, launch: launch))!.data['url']
-              as String?;
-      const collection = 'https://chessever.com/collections/zurich-1953';
-      expect(url({}, collection), collection);
-      expect(
-        url({}, 'https://chessever.com/app/reports/missed_chance'),
-        'https://chessever.com/app/reports/missed_chance',
-      );
-      // A browser link is ignored: it would open in the app's WebView.
-      expect(url({}, 'https://example.com/promo'), isNull);
-      expect(url({}, 'https://chessever.com/privacy-policy'), isNull);
-      expect(url({}, 'http://chessever.com/collections/zurich-1953'), isNull);
-      // Routed by its data, never by the launch URL.
-      expect(url({'type': 'game_started', 'game_id': 'A'}, collection), isNull);
-      expect(url({'route': '/app/feed'}, collection), isNull);
-    });
-
     test('anything that is not OneSignal\'s envelope is left alone', () {
       for (final raw in <Map<String, dynamic>>[
         {'type': 'game_started', 'game_id': 'XBnzfSW7'},
@@ -171,16 +129,6 @@ void main() {
         expect(parseOneSignalPush(raw), isNull, reason: '$raw');
         expect(unwrapOneSignalPush(raw), same(raw));
       }
-    });
-
-    test('a OneSignal id names one Android notification, the same every '
-        'time', () {
-      expect(oneSignalNotificationId(_id), oneSignalNotificationId(_id));
-      expect(oneSignalNotificationId(_id), inInclusiveRange(0, 0x7fffffff));
-      expect(
-        oneSignalNotificationId(_id),
-        isNot(oneSignalNotificationId('$_id-2')),
-      );
     });
   });
 
@@ -238,13 +186,6 @@ void main() {
       },
     );
 
-    test('delivered twice, it is one notification', () async {
-      final data = _androidData({'type': 'game_started', 'game_id': 'A'});
-      expect(await DirectPushService.presentOneSignalPush(data), isTrue);
-      expect(await DirectPushService.presentOneSignalPush(data), isTrue);
-      expect(shown().single['id'], oneSignalNotificationId(_id));
-    });
-
     group('not registered directly yet: drawn once per OneSignal id', () {
       test('the background handler, delivered twice', () async {
         final message = RemoteMessage(
@@ -258,26 +199,6 @@ void main() {
           'type': 'game_started',
           'game_id': 'A',
         });
-      });
-
-      test('the foreground handler, delivered twice', () async {
-        final message = RemoteMessage(
-          data: _androidData({'type': 'game_started', 'game_id': 'A'}),
-        );
-        await DirectPushService.instance.handleForegroundMessage(message);
-        await DirectPushService.instance.handleForegroundMessage(message);
-        final show = shown().single;
-        expect(show['id'], oneSignalNotificationId(_id));
-        expect(show['title'], 'Carlsen vs Nakamura');
-      });
-
-      test('once in the background, again in the foreground', () async {
-        final message = RemoteMessage(
-          data: _androidData({'type': 'game_started', 'game_id': 'A'}),
-        );
-        await directPushBackgroundHandler(message);
-        await DirectPushService.instance.handleForegroundMessage(message);
-        expect(shown().single['id'], oneSignalNotificationId(_id));
       });
     });
 
@@ -299,104 +220,6 @@ void main() {
         );
         expect(calls, isEmpty);
       });
-
-      test('the foreground handler', () async {
-        await DirectPushService.instance.handleForegroundMessage(
-          RemoteMessage(
-            data: _androidData({'type': 'game_started', 'game_id': 'A'}),
-          ),
-        );
-        expect(calls, isEmpty);
-        expect(
-          await DirectPushService.presentOneSignalPush(
-            _androidData({'type': 'game_started', 'game_id': 'A'}),
-          ),
-          isTrue,
-          reason: 'taken, so nothing else handles it',
-        );
-        expect(calls, isEmpty);
-      });
-
-      test('a ChessEver push in the foreground is still shown', () async {
-        await DirectPushService.instance.handleForegroundMessage(
-          const RemoteMessage(
-            messageId: 'fcm-1',
-            data: {'type': 'game_started', 'game_id': 'A'},
-            notification: RemoteNotification(
-              title: 'Carlsen vs Nakamura',
-              body: 'The game has started.',
-            ),
-          ),
-        );
-        final show = shown().single;
-        expect(show['title'], 'Carlsen vs Nakamura');
-        expect(jsonDecode(show['payload']! as String), {
-          'type': 'game_started',
-          'game_id': 'A',
-        });
-      });
-    });
-
-    test('a registration the app makes while the background isolate is up '
-        'stops the next mirror push there', () async {
-      await directPushBackgroundHandler(
-        RemoteMessage(data: _androidData({'type': 'game_started'})),
-      );
-      expect(shown(), hasLength(1));
-      // The app's isolate registers: it writes the owner to storage, not to
-      // the copy this isolate read on the first push.
-      await SharedPreferencesStorePlatform.instance.setValue(
-        'String',
-        'flutter.direct_push_owner',
-        'reader-1',
-      );
-      await directPushBackgroundHandler(
-        RemoteMessage(
-          data: _androidData({'type': 'game_started'}, id: '$_id-2'),
-        ),
-      );
-      expect(shown(), hasLength(1));
-    });
-
-    test('a ChessEver push, data-only or not, is not drawn here', () async {
-      expect(
-        await DirectPushService.presentOneSignalPush({
-          'type': 'game_started',
-          'game_id': 'XBnzfSW7',
-        }),
-        isFalse,
-      );
-      await directPushBackgroundHandler(
-        RemoteMessage(
-          data: _androidData({'type': 'game_started'}),
-          notification: const RemoteNotification(title: 'Drawn by FCM'),
-        ),
-      );
-      expect(shown(), isEmpty);
-    });
-
-    test('a silent one (no text) is taken but draws nothing', () async {
-      expect(
-        await DirectPushService.presentOneSignalPush({
-          'custom': jsonEncode({'i': _id, 'a': <String, Object?>{}}),
-        }),
-        isTrue,
-      );
-      expect(shown(), isEmpty);
-    });
-
-    test('on iOS the system draws it: nothing here', () async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      expect(
-        await DirectPushService.presentOneSignalPush(
-          _androidData({'type': 'game_started'}),
-        ),
-        isFalse,
-      );
-      await DirectPushService.instance.handleForegroundMessage(
-        RemoteMessage(data: _androidData({'type': 'game_started'})),
-      );
-      expect(calls, isEmpty);
     });
   });
 

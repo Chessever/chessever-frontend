@@ -16,10 +16,14 @@ void main() {
               )
               as List)
           .cast<String>();
-  for (final path in paths) {
-    test(
-      'published preset $path reaches mobile from editorial links and push',
-      () {
+  test(
+    'every published preset reaches mobile from editorial links and push',
+    () {
+      for (final path in paths) {
+        printOnFailure(
+          'published preset $path reaches mobile from editorial links and push',
+        );
+
         final destination = parseAppDestination(path);
         expect(destination, isNotNull);
         final https = Uri.parse('https://chessever.com$path');
@@ -47,7 +51,7 @@ void main() {
           nudge.tooltipMessages.single.actionUrl.toString(),
           https.toString(),
         );
-      },
-    );
-  }
+      }
+    },
+  );
 }

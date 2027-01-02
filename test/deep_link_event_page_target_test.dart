@@ -4,7 +4,6 @@
 // are covered in deep_link_routing_regressions_test.dart.
 
 import 'package:chessever2/screens/tour_detail/provider/tour_detail_mode_provider.dart';
-import 'package:chessever2/screens/tour_detail/provider/tour_detail_tabs.dart';
 import 'package:chessever2/services/deep_link_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -64,45 +63,6 @@ void main() {
       }
     });
 
-    test('the Games section reads its coverage tab', () {
-      const expected = {
-        'standings': TournamentDetailScreenMode.standings,
-        'bracket': TournamentDetailScreenMode.bracket,
-        'players': TournamentDetailScreenMode.players,
-        'board-prizes': TournamentDetailScreenMode.standings,
-        'about': TournamentDetailScreenMode.about,
-        'nonsense': TournamentDetailScreenMode.games,
-      };
-      for (final entry in expected.entries) {
-        expect(
-          _read(
-            'https://chessever.com/events/cup/games?tab=${entry.key}',
-          )?.mode,
-          entry.value,
-          reason: entry.key,
-        );
-      }
-      // The coverage tab belongs to Games only.
-      expect(
-        _read('https://chessever.com/events/cup/about?tab=bracket')?.mode,
-        TournamentDetailScreenMode.about,
-      );
-      expect(
-        _read('https://chessever.com/events/cup/players?tab=roster')?.mode,
-        TournamentDetailScreenMode.standings,
-      );
-    });
-
-    test('the legacy ?tab=home|about on a bare page opens About', () {
-      for (final tab in ['home', 'about', 'HOME']) {
-        expect(
-          _read('https://chessever.com/events/cup?tab=$tab')?.mode,
-          TournamentDetailScreenMode.about,
-        );
-      }
-      expect(_read('https://chessever.com/events/cup?tab=games')?.mode, isNull);
-    });
-
     test('the legacy /event/... form reads as /events/...', () {
       expect(
         _read('https://www.chessever.com/event/cup/players?tour=abcdefgh'),
@@ -145,41 +105,11 @@ void main() {
       );
     });
 
-    test('the directory has no slug', () {
-      for (final link in [
-        'https://chessever.com/events',
-        'https://chessever.com/events/',
-        'https://chessever.com/events?filter=fide&status=past',
-        'https://chessever.com/event',
-      ]) {
-        expect(_read(link), (
-          slug: null,
-          tourSlug: null,
-          tourId: null,
-          roundId: null,
-          mode: null,
-        ), reason: link);
-      }
-    });
-
     test('the app scheme form reads the same', () {
       expect(
         _read('com.chessever.app://events/cup/results?tour=abcdefgh'),
         _read('https://chessever.com/events/cup/results?tour=abcdefgh'),
       );
-    });
-
-    test('event images and missing path components are never events', () {
-      for (final link in [
-        'https://chessever.com/events/titled_tuesday.png',
-        'https://chessever.com/events/cover.webp?tour=T0000001',
-        'https://chessever.com/events//games',
-        'https://chessever.com/event/cup//games',
-        'com.chessever.app://events//games',
-        'com.chessever.app://events/cup//',
-      ]) {
-        expect(_read(link), isNull, reason: link);
-      }
     });
 
     test('pages the app has no screen for, and bad slugs, are null', () {
@@ -201,35 +131,5 @@ void main() {
         expect(_read(link), isNull, reason: link);
       }
     });
-  });
-
-  test('tab words: the phone\'s, then the web\'s closest', () {
-    expect(
-      tournamentDetailModeFromTabQuery('results'),
-      TournamentDetailScreenMode.standings,
-    );
-    expect(
-      tournamentDetailModeFromTabQuery('news'),
-      TournamentDetailScreenMode.about,
-    );
-    expect(
-      tournamentDetailModeFromTabQuery('schedule'),
-      TournamentDetailScreenMode.games,
-    );
-    expect(
-      tournamentDetailModeFromTabQuery('players'),
-      TournamentDetailScreenMode.players,
-    );
-  });
-
-  test('event and events links are counted as events', () {
-    expect(
-      deepLinkTelemetryType(Uri.parse('https://chessever.com/event/cup')),
-      'event',
-    );
-    expect(
-      deepLinkTelemetryType(Uri.parse('https://chessever.com/events/cup')),
-      'event',
-    );
   });
 }

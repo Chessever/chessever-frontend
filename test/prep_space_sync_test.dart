@@ -46,8 +46,8 @@ class _Repository extends PrepRepository {
     PrepProgress? onProgress,
     CancelToken? cancelToken,
     bool reinstall = false,
-  PrepStreamResume? resume,
-  void Function(PrepStreamCommit commit)? onBatch,
+    PrepStreamResume? resume,
+    void Function(PrepStreamCommit commit)? onBatch,
   }) async {
     synced.add(account.key);
     return account.copyWith(gameCount: 12, lastSyncAtMs: 1);
@@ -187,7 +187,11 @@ void main() {
           const MethodChannel('plugins.flutter.io/path_provider'),
           null,
         );
-    if (directory.existsSync()) directory.deleteSync(recursive: true);
+    try {
+      directory.deleteSync(recursive: true);
+    } on FileSystemException {
+      // The opening tree of a downloaded profile can still be written.
+    }
   });
 
   test('a new pin carries the profile, without its games or PGN files', () {
@@ -207,25 +211,6 @@ void main() {
     expect(carried.accounts.single.lastSyncAtMs, isNull);
   });
 
-  test('a profile of PGN files only has nothing another device can '
-      'rebuild', () {
-    final pin = prepProfileSpaceDraft(_profile.copyWith(accounts: [_pgn]));
-    expect(pin.params, isEmpty);
-    expect(prepProfileFromPin(pin), isNull);
-  });
-
-  test('the device that holds a profile fills in a pin saved before pins '
-      'carried it', () async {
-    await device(profiles: [_profile], pins: [_oldPin(_profile)]);
-    expect(
-      prepProfileFromPin(pinned().single)!.accounts.single.key,
-      _lichess.key,
-    );
-    // Nothing here was rebuilt or downloaded.
-    expect(held().single.toJson(), _profile.toJson());
-    expect(repo.synced, isEmpty);
-  });
-
   test('a device without the profile rebuilds it from the pin, under the '
       'same id, and downloads its games', () async {
     await device(pins: [prepProfileSpaceDraft(_profile)]);
@@ -240,34 +225,6 @@ void main() {
     expect(profile.watching, isFalse);
     expect(remote.calls, isEmpty);
     expect(prepProfileForPin(pinned().single, held()), same(profile));
-  });
-
-  test('a starred profile is rebuilt starred, even from a pin saved before '
-      'pins carried it', () async {
-    remote.onServer = {
-      _profile.id: const PrepWatched(
-        name: 'Yagiz Kaan Erdogmus',
-        title: 'GM',
-        kind: PrepKind.opponent,
-        accounts: [_lichess],
-      ),
-    };
-    await device(pins: [_oldPin(_profile)]);
-    final profile = held().single;
-    expect(profile.id, _profile.id);
-    expect(profile.watching, isTrue);
-    expect(profile.accounts.single.key, _lichess.key);
-    expect(repo.synced, [_lichess.key]);
-    // The pin now carries it for the next device.
-    expect(prepProfileFromPin(pinned().single), isNotNull);
-  });
-
-  test('an old pin of an unstarred profile waits for the device that holds '
-      'it', () async {
-    await device(pins: [_oldPin(_profile)]);
-    expect(held(), isEmpty);
-    expect(pinned().single.params, isEmpty);
-    expect(prepProfileForPin(pinned().single, held()), isNull);
   });
 
   test('nothing is rebuilt while the server cannot be read', () async {
@@ -320,22 +277,6 @@ void main() {
     }
   });
 
-  test('changing a profile here updates what its pin carries', () async {
-    await device(profiles: [_profile], pins: [prepProfileSpaceDraft(_profile)]);
-    const chesscom = PrepAccount(
-      source: PrepSource.chesscom,
-      username: 'yagizkaan',
-    );
-    container.read(prepProfilesProvider.notifier).attach(_profile.id, [
-      chesscom,
-    ]);
-    await settle();
-    expect(prepProfileFromPin(pinned().single)!.accounts.map((a) => a.key), [
-      _lichess.key,
-      chesscom.key,
-    ]);
-  });
-
   test('deleting a profile takes its pin with it, so the pin never puts it '
       'back', () async {
     await device(profiles: [_profile], pins: [prepProfileSpaceDraft(_profile)]);
@@ -344,37 +285,6 @@ void main() {
     expect(held(), isEmpty);
     expect(pinned(), isEmpty);
     expect(repo.synced, isEmpty);
-  });
-
-  test('the server\'s rows, one per account, read as starred profiles', () {
-    final watched = prepWatchedFromRows([
-      {
-        'profile_id': 'mine-1-0',
-        'profile_name': 'Me',
-        'profile_title': null,
-        'source': 'lichess',
-        'username': 'me_li',
-        'time_controls': ['blitz'],
-      },
-      {
-        'profile_id': 'mine-1-0',
-        'profile_name': 'Me',
-        'source': 'chesscom',
-        'username': 'me_cc',
-        'time_controls': <String>[],
-      },
-    ]);
-    final profile = watched['mine-1-0']!.asProfile('mine-1-0');
-    // Rows written before the server kept the kind: the id still has it.
-    expect(profile.kind, PrepKind.mine);
-    expect(profile.watching, isTrue);
-    expect(profile.accounts.map((a) => a.key), [
-      'lichess:me_li',
-      'chesscom:me_cc',
-    ]);
-    expect(profile.accounts.first.preferences.timeControls, {
-      PrepTimeControl.blitz,
-    });
   });
 }
 

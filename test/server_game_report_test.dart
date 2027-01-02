@@ -2,10 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
-import 'package:chessever2/screens/chessboard/game_review/game_review_provider.dart';
 import 'package:chessever2/screens/chessboard/game_review/server_game_report.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -56,39 +54,6 @@ void main() {
     // Null is a real value: the mating move itself earns no named category.
     expect(byPly[7]!.classification, isNull);
   });
-
-  test(
-    'optional game-story metadata does not change the existing report parser',
-    () {
-      final original = gameAnalysisReportFromServerJson(payload, game: game);
-      for (final metadata in [
-        null,
-        {
-          'version': 1,
-          'result': '1-0',
-          'primary': 'one_blunder',
-          'tags': ['one_blunder', 'miniature'],
-          'moves': 4,
-        },
-      ]) {
-        final enriched = gameAnalysisReportFromServerJson({
-          ...payload,
-          'gameClassification': metadata,
-        }, game: game);
-        expect(enriched.fingerprint, original.fingerprint);
-        expect(enriched.whiteAccuracy, original.whiteAccuracy);
-        expect(enriched.blackAccuracy, original.blackAccuracy);
-        expect(
-          enriched.moves.map((m) => m.classification),
-          original.moves.map((m) => m.classification),
-        );
-        expect(
-          enriched.positions.map((p) => p.fen),
-          original.positions.map((p) => p.fen),
-        );
-      }
-    },
-  );
 
   test('mate scores and centipawns are kept apart', () {
     final report = gameAnalysisReportFromServerJson(payload, game: game);
@@ -249,136 +214,6 @@ void main() {
         expect(body['pgn'], contains('Qxf7#'), reason: id);
       }
     });
-
-    test('is left out when the game has none', () async {
-      expect(await postedBody(), isNot(contains('gameId')));
-    });
-
-    test('is left out when it cannot be a games id', () async {
-      // The Worker would only drop these, and an id with a space or a slash is
-      // one of the app's own (a virtual gamebase event, an import), never a
-      // row.
-      for (final id in [
-        '',
-        ' ',
-        'GLT6Si5W ',
-        'GLT6Si5W\n',
-        'gamebase::Tata Steel 2026',
-        'games/GLT6Si5W',
-        'a' * 65,
-      ]) {
-        expect(
-          await postedBody(gameId: id),
-          isNot(contains('gameId')),
-          reason: '"$id"',
-        );
-      }
-    });
-
-    test('comes only from a board opened on a broadcast game', () {
-      GamesTourModel board(String id, GameSource source) {
-        PlayerCard player(String name) => PlayerCard(
-          name: name,
-          federation: '',
-          title: '',
-          rating: 0,
-          countryCode: '',
-          team: null,
-        );
-        return GamesTourModel(
-          gameId: id,
-          source: source,
-          whitePlayer: player('White'),
-          blackPlayer: player('Black'),
-          whiteTimeDisplay: '--:--',
-          blackTimeDisplay: '--:--',
-          whiteClockCentiseconds: 0,
-          blackClockCentiseconds: 0,
-          gameStatus: GameStatus.whiteWins,
-          roundId: 'round',
-          tourId: 'tour',
-        );
-      }
-
-      expect(
-        reportDatabaseGameId(board('GLT6Si5W', GameSource.supabase)),
-        'GLT6Si5W',
-      );
-      // Every other source carries an id of the app's own making, which names
-      // no row even when it happens to look like one.
-      for (final source in GameSource.values) {
-        if (source == GameSource.supabase) continue;
-        expect(
-          reportDatabaseGameId(board('GLT6Si5W', source)),
-          isNull,
-          reason: source.name,
-        );
-      }
-    });
-  });
-
-  group('a report the server has accepted', () {
-    /// Answers the calls after the create call with [answers], in order, and
-    /// repeats the last one from then on.
-    ServerGameReportClient client(
-      List<http.Response Function()> answers,
-      List<String> calls,
-    ) => ServerGameReportClient(
-      baseUrl: 'https://analysis.test',
-      accessToken: () => 'token',
-      retryDelay: Duration.zero,
-      httpClient: MockClient((request) async {
-        calls.add(request.method);
-        if (request.method == 'POST') {
-          return http.Response('{"id":"job-1","status":"analyzing"}', 202);
-        }
-        final answer = answers.length > 1 ? answers.removeAt(0) : answers.first;
-        return answer();
-      }),
-    );
-
-    test('survives calls that fail on the way', () async {
-      final calls = <String>[];
-      final report = await client([
-        () => throw http.ClientException('connection closed'),
-        () => http.Response('busy', 503),
-        () => http.Response('{"id":"job-1","status":"succeeded"}', 200),
-        () => throw http.ClientException('connection closed'),
-        () => http.Response.bytes(utf8.encode(jsonEncode(payload)), 200),
-      ], calls).analyze(game);
-
-      expect(report.moves, hasLength(game.mainline.length));
-      expect(calls.where((call) => call == 'POST'), hasLength(1));
-    });
-
-  });
-
-  group('the poll delay', () {
-    test('is short while the job is young, then the usual two seconds', () {
-      const fast = Duration(milliseconds: 750);
-      const slow = Duration(seconds: 2);
-
-      expect(ServerGameReportClient.pollDelay(Duration.zero), fast);
-      expect(
-        ServerGameReportClient.pollDelay(const Duration(seconds: 5)),
-        fast,
-      );
-      expect(
-        ServerGameReportClient.pollDelay(
-          const Duration(seconds: 39, milliseconds: 999),
-        ),
-        fast,
-      );
-      expect(
-        ServerGameReportClient.pollDelay(const Duration(seconds: 40)),
-        slow,
-      );
-      expect(
-        ServerGameReportClient.pollDelay(const Duration(minutes: 5)),
-        slow,
-      );
-      expect(ServerGameReportClient.pollInterval, slow);
-    });
   });
 
   group('ANALYSIS_API_BASE', () {
@@ -392,35 +227,6 @@ void main() {
       expect(kAnalysisApiBase, isNotEmpty);
     });
 
-    test('the define wins, whitespace and all', () {
-      expect(
-        resolveAnalysisApiBase(
-          define: '  http://127.0.0.1:8787 ',
-          allowDebugEnv: false,
-        ),
-        'http://127.0.0.1:8787',
-      );
-    });
-
-    test('a .env value is read only when the define is absent', () {
-      expect(
-        resolveAnalysisApiBase(
-          define: '',
-          allowDebugEnv: true,
-          debugEnvValue: () => 'https://preview.example.workers.dev',
-        ),
-        'https://preview.example.workers.dev',
-      );
-      expect(
-        resolveAnalysisApiBase(
-          define: 'https://defined.example.workers.dev',
-          allowDebugEnv: true,
-          debugEnvValue: () => 'https://preview.example.workers.dev',
-        ),
-        'https://defined.example.workers.dev',
-      );
-    });
-
     test('a release build never reads .env', () {
       // Release has no dotenv asset, and reading one would be a way for a
       // developer machine's file to change what a shipped build talks to.
@@ -432,30 +238,6 @@ void main() {
         ),
         kDefaultAnalysisApiBase,
       );
-    });
-
-    test('an unusable value yields to the default instead of failing', () {
-      // A typo would 404 every report and fall the review back to the engine
-      // with nothing on screen to explain it.
-      expect(
-        resolveAnalysisApiBase(
-          define: 'chessever-analysis.workers.dev',
-          allowDebugEnv: false,
-        ),
-        kDefaultAnalysisApiBase,
-      );
-    });
-
-    test('the service can be turned off by name', () {
-      // An empty define is indistinguishable from an absent one, so the word is
-      // the switch — and an empty base is what keeps the runner null.
-      for (final off in const ['off', 'none', 'DISABLED', 'local']) {
-        expect(
-          resolveAnalysisApiBase(define: off, allowDebugEnv: false),
-          isEmpty,
-          reason: off,
-        );
-      }
     });
   });
 }

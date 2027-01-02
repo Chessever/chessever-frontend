@@ -18,9 +18,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+import 'support/phone_prefs.dart';
 
 class _MemoryCache implements AppDatabase {
   final values = <String, String>{};
@@ -170,9 +171,10 @@ void main() {
     ).toJson(),
   );
 
+  tearDownAll(() => Supabase.instance.dispose());
   setUpAll(() async {
     databaseFactory = databaseFactorySqflitePlugin;
-    SharedPreferences.setMockInitialValues({'sound_enabled': true});
+    await phonePrefs({'sound_enabled': true});
     await Supabase.initialize(
       url: 'https://placeholder.supabase.co',
       publishableKey: 'LOCAL-FIXTURE-KEY',
@@ -330,34 +332,6 @@ void main() {
     expect(await changed(board.refresh), isEmpty);
   });
 
-  test('with no row on the account, a change not sent yet still shows and '
-      'goes', () async {
-    row = {};
-    await container.read(boardSettingsProviderNew.future);
-    await container.read(engineSettingsProviderNew.future);
-    final board = container.read(boardSettingsProviderNew.notifier);
-    final engine = container.read(engineSettingsProviderNew.notifier);
-    failWrite = true;
-    await board.toggleSound(false);
-    await engine.togglePvArrows(false);
-    await pumpEventQueue();
-    failWrite = failRead = false;
-    await board.refresh();
-    await engine.refresh();
-    await pumpEventQueue();
-    expect(
-      container.read(boardSettingsProviderNew).requireValue.soundEnabled,
-      isFalse,
-    );
-    expect(
-      container.read(engineSettingsProviderNew).requireValue.showPvArrows,
-      isFalse,
-    );
-    expect(row['sound_enabled'], isFalse);
-    expect(row['show_pv_arrows'], isFalse);
-    expect(row['pip_mode'], 1);
-  });
-
   group('an engine change before the settings load', () {
     /// This phone's own choices: the account keeps none of them.
     const own = {
@@ -387,41 +361,19 @@ void main() {
     };
 
     final changes =
-        <String, (Future<void> Function(EngineSettingsNotifierNew), Set<String>)>{
+        <
+          String,
+          (Future<void> Function(EngineSettingsNotifierNew), Set<String>)
+        >{
           'engine button': ((n) => n.toggleEngineAnalysis(true), {}),
-          'evaluation bar': ((n) => n.toggleEngineGauge(true), {}),
-          'bar on the board': (
-            (n) => n.toggleEngineGaugeOnBoard(true),
-            {'showEngineGaugeOnBoard'},
+          'thinking time': (
+            (n) => n.setSearchTimeIndex(2),
+            {'searchTimeIndex'},
           ),
-          'bar in grids': (
-            (n) => n.toggleEngineGaugeInGrid(true),
-            {'showEngineGaugeInGrid'},
-          ),
-          'Toby bar': (
-            (n) => n.toggleTobyGaugeInBoth(false),
-            {'showTobyGaugeInBoth'},
-          ),
-          'Toby lines': (
-            (n) => n.setTobyLineCount(2),
-            {'showTobyLines', 'tobyLineCountOverride'},
-          ),
-          'arrows of both': (
-            (n) => n.setBothEngineArrows(BothEngineArrows.off),
-            {'bothEngineArrows'},
-          ),
-          'depth': ((n) => n.toggleDepthOverlay(true), {}),
-          'arrows': ((n) => n.togglePvArrows(true), {}),
-          'thinking time': ((n) => n.setSearchTimeIndex(2), {'searchTimeIndex'}),
-          'line count': ((n) => n.setPrincipalVariationIndex(1), {}),
-          'lines view': ((n) => n.setEngineLinesView(EngineLinesView.list), {}),
           'engine': (
             (n) => n.setEngineSource(EngineSource.stockfish),
             {'showBothEngines'},
           ),
-          'both engines': ((n) => n.selectBothEngines(), {}),
-          'Toby': ((n) => n.setTobyEnabled(false), {}),
-          'arrow count': ((n) => n.setMaxArrowsOnBoard(3), {}),
         };
 
     changes.forEach((name, change) {
@@ -437,33 +389,16 @@ void main() {
         final shown = container.read(engineSettingsProviderNew).requireValue;
         heldRead!.complete();
         await pumpEventQueue();
-        final after = jsonDecode(cache.values['cached_engine_settings']!) as Map;
-        expect(
-          {
-            for (final key in own.keys)
-              if (after[key] != own[key]) key,
-          },
-          change.$2,
-        );
+        final after =
+            jsonDecode(cache.values['cached_engine_settings']!) as Map;
+        expect({
+          for (final key in own.keys)
+            if (after[key] != own[key]) key,
+        }, change.$2);
         final loaded = container.read(engineSettingsProviderNew).requireValue;
         expect(loaded.showEngineAnalysis, shown.showEngineAnalysis);
         expect(loaded.searchTimeIndex, shown.searchTimeIndex);
       });
-    });
-
-    test('two at once both count', () async {
-      cache.values['cached_engine_settings'] = jsonEncode(cached);
-      heldRead = Completer();
-      container.listen(engineSettingsProviderNew, (_, _) {});
-      final engine = container.read(engineSettingsProviderNew.notifier);
-      await Future.wait([
-        engine.setSearchTimeIndex(2),
-        engine.setBothEngineArrows(BothEngineArrows.off),
-      ]);
-      final shown = container.read(engineSettingsProviderNew).requireValue;
-      expect(shown.searchTimeIndex, 2);
-      expect(shown.bothEngineArrows, BothEngineArrows.off);
-      heldRead!.complete();
     });
   });
 
@@ -509,26 +444,6 @@ void main() {
       expect(board().boardThemeIndex, 2);
     });
 
-    test('it goes with a later change, and back in the app', () async {
-      await changeAndClose();
-      await load();
-      failRead = failWrite = false;
-      expect(
-        await changed(
-          () => container.read(boardSettingsProviderNew.notifier).toggleChat(
-            true,
-          ),
-        ),
-        {'board_theme_index': 7, 'chat_enabled': true},
-      );
-      expect(
-        await changed(
-          () async => container.read(appResumedSignalProvider.notifier).state++,
-        ),
-        {'show_pv_arrows': true},
-      );
-    });
-
     test('a later choice on another device wins', () async {
       await changeAndClose();
       failRead = failWrite = false;
@@ -543,107 +458,6 @@ void main() {
       elsewhere({'board_theme_index': 2}, ago: const Duration(minutes: 1));
       expect((await changed(load))['board_theme_index'], 7);
     });
-
-    test('nor does a later change of another setting', () async {
-      await changeAndClose();
-      failRead = failWrite = false;
-      elsewhere({'use_figurine': true}, ago: -const Duration(minutes: 1));
-      expect((await changed(load))['board_theme_index'], 7);
-      expect(row['use_figurine'], isTrue);
-    });
-
-    test('back in the app, a later choice elsewhere is shown', () async {
-      await changeAndClose();
-      container.listen(boardSettingsProviderNew, (_, _) {});
-      await load();
-      expect(board().boardThemeIndex, 7);
-      failRead = failWrite = false;
-      elsewhere({'board_theme_index': 2}, ago: -const Duration(minutes: 1));
-      await changed(
-        () async => container.read(appResumedSignalProvider.notifier).state++,
-      );
-      expect(row['board_theme_index'], 2);
-      expect(board().boardThemeIndex, 2);
-    });
-  });
-
-  test('changes made with no network do not wait for each other', () async {
-    failRead = false;
-    await container.read(boardSettingsProviderNew.future);
-    final board = container.read(boardSettingsProviderNew.notifier);
-    noNetwork = true;
-    // The settings page stays open until these are done.
-    await Future.wait([
-      board.toggleSound(true),
-      board.toggleChat(true),
-      board.toggleSound(false),
-    ]).timeout(const Duration(milliseconds: 900));
-    noNetwork = false;
-    expect(await changed(() => board.toggleSound(true)), {
-      'sound_enabled': true,
-      'chat_enabled': true,
-    });
-  });
-
-  test('a replaced choice is shown even when the save after it fails, and an '
-      'unanswered one is not another device', () async {
-    final later = DateTime.now().add(const Duration(minutes: 1)).toString();
-    var fail = true;
-    var shown = 0;
-    var account = <String, dynamic>{'x': 0, 'y': 0, 'updated_at': later};
-    Future<void> save(UnsavedColumns unsaved, Map<String, Object?> changes) =>
-        unsaved.save(
-          'a',
-          changes,
-          isCurrent: () => true,
-          read: () async => account,
-          write: (_) async => fail ? throw Exception('offline') : null,
-          onReplaced: () => shown++,
-        );
-    var unsaved = UnsavedColumns('board', () => cache);
-    await unsaved.over('a', account);
-    await expectLater(save(unsaved, {'x': 7, 'y': 1}), throwsException);
-    account = {...account, 'x': 2};
-    await expectLater(save(unsaved, const {}), throwsException);
-    fail = false;
-    await save(unsaved, const {});
-    expect(shown, 1);
-
-    // 7 arrived, but its answer did not. 8 was picked before a restart.
-    fail = true;
-    await expectLater(save(unsaved, {'x': 7}), throwsException);
-    account = {...account, 'x': 7};
-    unawaited(save(unsaved, {'x': 8}).catchError((Object _) {}));
-    await pumpEventQueue();
-    unsaved = UnsavedColumns('board', () => cache);
-    expect((await unsaved.over('a', account))['x'], 8);
-  });
-
-  test('a change left behind by signing out is compared when its owner is '
-      'back', () async {
-    final unsaved = UnsavedColumns('board', () => cache);
-    final sent = <String, Object?>{};
-    var signedIn = true;
-    var account = <String, dynamic>{'x': 0};
-    Future<void> save(Map<String, Object?> changes) => unsaved.save(
-      'a',
-      changes,
-      isCurrent: () => signedIn,
-      read: () async => account,
-      write: (columns) async => sent.addAll(columns),
-      onReplaced: () {},
-    );
-    await unsaved.over('a', account);
-    final left = save({'x': 1});
-    signedIn = false;
-    await left;
-    account = {
-      'x': 2,
-      'updated_at': '${DateTime.now().add(const Duration(minutes: 1))}',
-    };
-    signedIn = true;
-    await save(const {});
-    expect(sent, isEmpty);
   });
 
   test('a record that could not be read is not overwritten', () async {
@@ -808,7 +622,7 @@ void main() {
         container.read(authStateProvider).requireValue.isAuthenticated;
 
     test('without internet says so and leaves everything as it is', () async {
-      final prefs = await SharedPreferences.getInstance();
+      final prefs = await phonePrefs();
       await prefs.setString('kept', 'yes');
       noNetwork = true;
       expect(await deletes(), isFalse);

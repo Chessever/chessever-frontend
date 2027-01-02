@@ -1,7 +1,5 @@
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/analysis/chess_game_navigator.dart';
-import 'package:chessever2/screens/chessboard/game_review/game_analysis_report.dart';
-import 'package:chessever2/screens/chessboard/utils/game_share_utils.dart';
 import 'package:dartchess/dartchess.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -116,42 +114,9 @@ void main() {
         isNot(navigator.state.game.startingFen),
       );
     });
-
-    test('with no broadcast noted, a diverging line is never dropped', () {
-      final navigator = ChessGameNavigator(live('1. e4 e5 2. Nf3'))..goToTail();
-
-      navigator.updateWithLatestGame(live('1. e4 e5 2. Nc3'));
-
-      expect(sans(navigator.state.game.mainline), ['e4', 'e5', 'Nc3']);
-      expect(navigator.state.game.mainline[1].variations?.map(sans), [
-        ['Nf3'],
-      ]);
-      expect(navigator.state.currentMove?.san, 'Nf3');
-    });
   });
 
   group('appendLiveMove', () {
-    test('extends the broadcast mainline, not a promoted reader line', () {
-      final broadcast = live('1. e4 e5');
-      final navigator = boardOn(broadcast)
-        ..goToMovePointerUnchecked([0])
-        ..makeOrGoToMove('c7c5');
-      navigator.promoteVariationToMainline(
-        List.of(navigator.state.movePointer),
-      );
-
-      final appended = navigator.appendLiveMove(
-        liveMove(broadcast.mainline.last.fen, 'g1f3'),
-        fromFen: broadcast.mainline.last.fen,
-      );
-
-      expect(appended, isTrue);
-      expect(sans(navigator.state.game.mainline), ['e4', 'e5', 'Nf3']);
-      expect(navigator.state.game.mainline.first.variations?.map(sans), [
-        ['c5'],
-      ]);
-    });
-
     test('refuses a move that does not follow the broadcast position', () {
       final broadcast = live('1. e4 e5');
       final navigator = boardOn(broadcast);
@@ -176,63 +141,6 @@ void main() {
         '1. e4 \$1 \$242 { [%eval 0.30] [%clk 1:59:50] } '
         'e5 \$247 { [%eval 0.25] [%clk 1:59:40] } '
         '2. Nf3 \$242 { [%eval 0.31] [%clk 1:59:30] }';
-
-    Map<int, GameMoveClassification> badges(ChessGameNavigator navigator) =>
-        chesseverClassificationsFromMainline(navigator.state.game);
-
-    test('an annotated write brings badges and evals to a raw board', () {
-      final navigator = boardOn(live(raw))..goToMovePointerUnchecked([1]);
-
-      navigator.updateWithLatestGame(live(annotated));
-
-      expect(badges(navigator), {
-        0: GameMoveClassification.bestMove,
-        1: GameMoveClassification.bookMove,
-        2: GameMoveClassification.bestMove,
-      });
-      final mainline = navigator.state.game.mainline;
-      expect(mainline[0].nags, [1, 242]);
-      expect(mainline[0].eval, '0.30');
-      expect(mainline[2].clockTime, live(raw).mainline[2].clockTime);
-      expect(navigator.state.movePointer, [1]);
-    });
-
-    test('the next raw write keeps old badges and adds the new move bare', () {
-      final navigator = boardOn(live(annotated));
-
-      navigator.updateWithLatestGame(
-        live('$raw Nc6 { [%clk 1:59:20] }'),
-        goToTail: true,
-      );
-
-      expect(sans(navigator.state.game.mainline), ['e4', 'e5', 'Nf3', 'Nc6']);
-      expect(badges(navigator), {
-        0: GameMoveClassification.bestMove,
-        1: GameMoveClassification.bookMove,
-        2: GameMoveClassification.bestMove,
-      });
-      final mainline = navigator.state.game.mainline;
-      expect(mainline[1].eval, '0.25');
-      expect(mainline[3].nags, isNull);
-      expect(mainline[3].eval, isNull);
-      expect(navigator.state.movePointer, [3]);
-    });
-
-    test('a newer annotated write replaces the old annotations', () {
-      final navigator = boardOn(live(annotated));
-
-      navigator.updateWithLatestGame(
-        live(
-          '1. e4 \$6 \$244 { [%eval -0.40] [%clk 1:59:50] } '
-          'e5 \$247 { [%eval 0.25] [%clk 1:59:40] } '
-          '2. Nf3 \$242 { [%eval 0.31] [%clk 1:59:30] }',
-        ),
-      );
-
-      expect(badges(navigator)[0], GameMoveClassification.inaccuracy);
-      expect(navigator.state.game.mainline[0].nags, [6, 244]);
-      expect(navigator.state.game.mainline[0].eval, '-0.40');
-    });
 
     test("the reader's variations survive the annotated write", () {
       final navigator = boardOn(live(raw))

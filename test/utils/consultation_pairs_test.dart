@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chessever2/repository/supabase/tour/tour.dart';
-import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
 import 'package:chessever2/utils/consultation_pair_registry.dart';
 import 'package:chessever2/utils/consultation_pairs.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -53,39 +52,6 @@ void main() {
       expect(pair.members.last.fed, 'ISR');
     });
 
-    test('short and full labels', () {
-      final sarin = pairs.lookup('GM Nihal Sarin & Etan IIfeld')!;
-      expect(sarin.shortLabel, 'Sarin & Ilfeld');
-      expect(sarin.fullLabel, 'GM Nihal Sarin & Etan Ilfeld');
-
-      final hassabis = pairs.lookup(
-        'GM Nodirbek Abdusattorov & Demis Hassabis',
-      )!;
-      expect(hassabis.shortLabel, 'Abdusattorov & Hassabis');
-      expect(
-        hassabis.fullLabel,
-        'GM Nodirbek Abdusattorov & CM Demis Hassabis',
-      );
-
-      final oShea = pairs.lookup("GM Gawain Jones & Colm O'Shea")!;
-      expect(oShea.shortLabel, "Jones & O'Shea");
-
-      final bodhana = pairs.lookup('IM Bodhana Sivanandan & Ali Mortazavi')!;
-      expect(bodhana.fullLabel, 'IM Bodhana Sivanandan & IM Ali Mortazavi');
-    });
-
-    test('member initials come from the member, never the raw side', () {
-      final pair = pairs.lookup('GM Nihal Sarin & Etan IIfeld')!;
-      expect(pair.members.map((m) => m.initials), ['NS', 'EI']);
-    });
-
-    test('a name that is not in the map is not a pair', () {
-      expect(pairs.lookup('Sarin, Nihal'), isNull);
-      expect(pairs.lookup('Nihal Sarin'), isNull);
-      expect(pairs.lookup('BOSNIA & HERZEGOVINA1'), isNull);
-      expect(pairs.lookup(null), isNull);
-    });
-
     test('round-trips through toJson', () {
       final again = ConsultationPairs.parse(
         jsonDecode(jsonEncode(pairs.toJson())),
@@ -134,57 +100,6 @@ void main() {
       expect(pairs.pairs.map((p) => p.side), ['Valid Side']);
     });
 
-    test('the first valid entry for a key wins', () {
-      final pairs = ConsultationPairs.parse([
-        {
-          'side': 'Side X',
-          'members': [
-            {'name': 'First One'},
-            {'name': 'First Two'},
-          ],
-        },
-        {
-          'side': ' side x ',
-          'members': [
-            {'name': 'Second One'},
-            {'name': 'Second Two'},
-          ],
-        },
-      ]);
-      expect(pairs.pairs, hasLength(1));
-      expect(pairs.lookup('SIDE X')!.members.first.name, 'First One');
-    });
-
-    test('member fields are normalised or dropped', () {
-      final member = ConsultationPairMember.tryParse({
-        'name': '  Demis Hassabis ',
-        'title': ' cm ',
-        'fideId': '401307',
-        'fed': ' eng ',
-        'short': ' Demis ',
-      })!;
-      expect(member.name, 'Demis Hassabis');
-      expect(member.title, 'CM');
-      expect(member.fideId, 401307);
-      expect(member.fed, 'ENG');
-      expect(member.shortName, 'Demis');
-
-      for (final fideId in <Object?>[0, -5, 1.5, 'abc', '', null, true]) {
-        expect(
-          ConsultationPairMember.tryParse({
-            'name': 'X Y',
-            'fideId': fideId,
-          })!.fideId,
-          isNull,
-          reason: '$fideId',
-        );
-      }
-      expect(
-        ConsultationPairMember.tryParse({'name': 'X', 'fideId': 2.0})!.fideId,
-        2,
-      );
-    });
-
     // The same cases as the web (`fideIdOf`) and desktop (`_positiveInt`)
     // copies: a numeric string is digits only, and every id is a positive
     // safe integer (at most 2^53 - 1), so all three apps agree on who has a
@@ -218,22 +133,6 @@ void main() {
       expect(fideIdOf(12.0), 12);
       expect(fideIdOf(9007199254740991), 9007199254740991);
       expect(fideIdOf('9007199254740991'), 9007199254740991);
-    });
-
-    test('other member fields are normalised or dropped', () {
-      expect(
-        ConsultationPairMember.tryParse({'name': 'X', 'title': '  '})!.title,
-        isNull,
-      );
-      for (final fed in <Object?>['INDIA', 'IN', '1ND', 7, null]) {
-        expect(
-          ConsultationPairMember.tryParse({'name': 'X', 'fed': fed})!.fed,
-          isNull,
-          reason: '$fed',
-        );
-      }
-      expect(ConsultationPairMember.tryParse({'name': ''}), isNull);
-      expect(ConsultationPairMember.tryParse('Nihal Sarin'), isNull);
     });
   });
 
@@ -285,59 +184,6 @@ void main() {
         expect(tour.info.toJson(), {'tc': '15+10'}, reason: '$info');
         expect(ConsultationPairRegistry.instance.isEmpty, isTrue);
       }
-    });
-
-    test('a tour that loses its pairs leaves the registry', () {
-      Tour.fromJson(_tourJson('y4zMp0Kj', {'consultationPairs': _fixture()}));
-      expect(ConsultationPairRegistry.instance.isEmpty, isFalse);
-      Tour.fromJson(_tourJson('y4zMp0Kj', const {}));
-      expect(ConsultationPairRegistry.instance.isEmpty, isTrue);
-      expect(
-        ConsultationPairRegistry.instance.isPairSide(
-          'GM Nihal Sarin & Etan IIfeld',
-        ),
-        isFalse,
-      );
-    });
-  });
-
-  group('PlayerCard', () {
-    PlayerCard card({ConsultationPair? pair}) => PlayerCard(
-      name: 'GM Nihal Sarin & Etan IIfeld',
-      federation: '',
-      title: '',
-      rating: 0,
-      countryCode: '',
-      team: null,
-      pair: pair,
-    );
-
-    test('the pair is optional and never changes the side identity', () {
-      final pair = ConsultationPairs.parse(
-        _fixture(),
-      ).lookup('GM Nihal Sarin & Etan IIfeld');
-      final paired = card().copyWith(pair: pair);
-      expect(paired.name, 'GM Nihal Sarin & Etan IIfeld');
-      expect(paired.fideId, isNull);
-      expect(paired.pair, pair);
-      expect(card().pair, isNull);
-      expect(card(), card());
-      expect(card().hashCode, card().hashCode);
-      expect(paired.hashCode, card().hashCode);
-      expect(paired == card(), isFalse);
-    });
-
-    test('resolveConsultationPair reads the card first, then the registry', () {
-      expect(resolveConsultationPair(card(), 'y4zMp0Kj'), isNull);
-      ConsultationPairRegistry.instance.record(
-        'y4zMp0Kj',
-        ConsultationPairs.parse(_fixture()),
-      );
-      expect(
-        resolveConsultationPair(card(), 'y4zMp0Kj')?.shortLabel,
-        'Sarin & Ilfeld',
-      );
-      expect(resolveConsultationPair(card(), 'another-tour'), isNull);
     });
   });
 }

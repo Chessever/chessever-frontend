@@ -14,12 +14,14 @@ void main() {
   final fixtures =
       jsonDecode(File('test/fixtures/app-hub-links.json').readAsStringSync())
           as List;
-  for (final fixture in fixtures) {
-    final hub = fixture['hub'] as String;
-    final section = fixture['section'] as String;
-    final date = fixture['date'] as String?;
-    final path = fixture['path'] as String;
-    test('native and web share contract: $path', () {
+  test('native and web share contract', () {
+    for (final fixture in fixtures) {
+      final hub = fixture['hub'] as String;
+      final section = fixture['section'] as String;
+      final date = fixture['date'] as String?;
+      final path = fixture['path'] as String;
+      printOnFailure('native and web share contract: $path');
+
       final uri = hub == 'miniatures'
           ? miniaturesShareUri(
               MiniaturesScreenMode.values.byName(section),
@@ -51,8 +53,8 @@ void main() {
         expect(target?.section, section, reason: raw);
         expect(target?.query['date'], date, reason: raw);
       }
-    });
-  }
+    }
+  });
 
   test('a retired report type link still opens Reports, on All', () {
     for (final raw in [
