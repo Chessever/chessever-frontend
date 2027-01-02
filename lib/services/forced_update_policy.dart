@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:chessever2/services/firebase_app.dart';
+import 'package:chessever2/services/toby/toby_game_inputs_switch.dart';
 import 'package:firebase_remote_config/firebase_remote_config.dart';
 import 'package:flutter/foundation.dart';
 import 'package:upgrader/upgrader.dart';
@@ -176,7 +177,9 @@ class FirebaseForcedUpdatePolicySource implements ForcedUpdatePolicySource {
         .where(
           (update) =>
               update.updatedKeys.contains(minAppVersionKey) ||
-              update.updatedKeys.contains(forceUpdateOnMajorKey),
+              update.updatedKeys.contains(forceUpdateOnMajorKey) ||
+              // Has no listener of its own: activating it is all it needs.
+              update.updatedKeys.contains(tobyGameInputsConfigKey),
         )
         .asyncMap((_) => config.activate()),
   );

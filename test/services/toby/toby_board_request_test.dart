@@ -211,6 +211,101 @@ void main() {
       expect(buildTobyRequestFromBoardState(earlier)!.clocks, isNull);
     });
 
+    test('players, day and the running clock wait for the switch', () {
+      // A Gamebase that does not know the fields refuses the whole request.
+      final game = ChessGame.fromPgn('g', '''
+[Event "Tata Steel Masters"]
+[Date "2027.01.16"]
+[TimeControl "5400+30"]
+[Result "*"]
+
+1. e4 { [%clk 1:30:00] } e5 { [%clk 1:29:00] } 2. Nf3 { [%clk 1:28:00] } *
+''');
+      final ucis = ['e2e4', 'e7e5', 'g1f3'];
+      final moveTime = DateTime.utc(2027, 1, 17, 0, 30);
+      // As on screen: every board is in analysis mode.
+      ChessBoardStateNew board({
+        int? white = 1503014,
+        int? black = 2016192,
+        GameSource source = GameSource.supabase,
+        int plies = 3,
+      }) => ChessBoardStateNew(
+        game: _game().copyWith(
+          source: source,
+          whitePlayer: _player('White', 2830).copyWith(fideId: white),
+          blackPlayer: _player('Black', 2790).copyWith(fideId: black),
+          fen: _after(ucis).fen,
+          whiteClockSeconds: 5275,
+          blackClockSeconds: 5340,
+          lastMoveTime: moveTime,
+          gameDay: DateTime.utc(2027, 1, 17),
+          gameStatus: GameStatus.ongoing,
+        ),
+        allMoves: [for (final uci in ucis) NormalMove.fromUci(uci)],
+        isAnalysisMode: true,
+        analysisState: AnalysisBoardState(
+          game: game,
+          movePointer: [plies - 1],
+          position: _after(ucis.take(plies).toList()),
+        ),
+      );
+      Map facts(TobyRequest request) =>
+          request.toBody(session: 'toby-session', have: TobyHave.none)['game']!
+              as Map;
+      const known = {
+        'whiteRating',
+        'blackRating',
+        'timeControl',
+        'category',
+        'site',
+        'event',
+      };
+
+      // Unpublished: the request is today's.
+      final off = buildTobyRequestFromBoardState(board())!;
+      expect(facts(off).keys.toSet(), known);
+      expect(off.clocks, (whiteMs: 5280000, blackMs: 5340000));
+      expect(off.liveClock, isNull);
+
+      TobyRequest on(ChessBoardStateNew state) =>
+          buildTobyRequestFromBoardState(state, gameInputs: true)!;
+      final sent = on(board());
+      expect(facts(sent)['whiteFideId'], '1503014');
+      expect(facts(sent)['blackFideId'], '2016192');
+      // The PGN's day, not the UTC day of a move played after midnight.
+      expect(facts(sent)['date'], '2027-01-16');
+      expect(sent.clocks, (whiteMs: 5275000, blackMs: 5340000));
+      expect(sent.liveClock, (
+        at: moveTime.millisecondsSinceEpoch,
+        whiteToMove: false,
+      ));
+      // Another player is another reading, and a clock refresh keeps both.
+      expect(on(board(black: 1)).cacheKey, isNot(sent.cacheKey));
+      final later = tobyClockCheckpoint(
+        sent,
+        moveTime.add(const Duration(minutes: 11)).millisecondsSinceEpoch,
+      ).request;
+      expect(later.clocks!.blackMs, 5340000 - 600000);
+      expect(facts(later), facts(sent));
+
+      // What goes out after a 400 is a request without the new keys.
+      final plain = sent.withoutPlayers()!;
+      expect(facts(plain).keys.toSet(), known);
+      expect(plain.clocks, sent.clocks);
+      expect(plain.withoutPlayers(), isNull);
+
+      // An earlier move has its recorded clocks, not the running one.
+      expect(on(board(plies: 2)).clocks, (whiteMs: 5400000, blackMs: 5340000));
+      expect(on(board(plies: 2)).liveClock, isNull);
+      // An unknown side is left out; with nobody known, so is the day.
+      expect(facts(on(board(white: null))).containsKey('whiteFideId'), isFalse);
+      expect(facts(on(board(white: null, black: 0))).keys.toSet(), known);
+      // A pasted or saved game can name anybody.
+      for (final source in [GameSource.boardEditor, GameSource.savedAnalysis]) {
+        expect(facts(on(board(source: source))).keys.toSet(), known);
+      }
+    });
+
     test('threats mode, other variants and lines that miss the board are '
         'not read', () {
       final ucis = ['e2e4'];

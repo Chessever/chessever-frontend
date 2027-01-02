@@ -230,6 +230,9 @@ class TobyRequest {
     String? category,
     String? site,
     String? event,
+    this.whiteFideId,
+    this.blackFideId,
+    this.gameDate,
     this.clocks,
     this.liveClock,
     this.ratingOverride,
@@ -270,6 +273,15 @@ class TobyRequest {
   final String? site;
   final String? event;
 
+  /// The players' FIDE ids and the day the game was played (`YYYY-MM-DD`).
+  /// From them Gamebase looks up what the player to move chose in this
+  /// position before that day. A Gamebase without player history refuses the
+  /// whole request over them, so they stay null until [tobyGameInputsEnabled]
+  /// and go out only when set.
+  final int? whiteFideId;
+  final int? blackFideId;
+  final String? gameDate;
+
   /// Both players' remaining milliseconds at the published position.
   final TobyClockSnapshot? clocks;
 
@@ -305,6 +317,9 @@ class TobyRequest {
     category: category,
     site: site,
     event: event,
+    whiteFideId: whiteFideId,
+    blackFideId: blackFideId,
+    gameDate: gameDate,
     clocks: clocks ?? this.clocks,
     liveClock: liveClock,
     ratingOverride: identical(ratingOverride, _keep)
@@ -314,6 +329,26 @@ class TobyRequest {
         ? this.cadenceOverride
         : cadenceOverride as TobyCadence?,
   );
+
+  /// This request as a Gamebase that refuses [gameDate] and the FIDE ids
+  /// takes it, or null when it carries none of them.
+  TobyRequest? withoutPlayers() =>
+      whiteFideId == null && blackFideId == null && gameDate == null
+      ? null
+      : TobyRequest(
+          startFen: startFen,
+          moves: moves,
+          whiteRating: whiteRating,
+          blackRating: blackRating,
+          timeControl: timeControl,
+          category: category,
+          site: site,
+          event: event,
+          clocks: clocks,
+          liveClock: liveClock,
+          ratingOverride: ratingOverride,
+          cadenceOverride: cadenceOverride,
+        );
 
   /// The request body for one poll from the panel [session].
   Map<String, Object?> toBody({
@@ -344,6 +379,9 @@ class TobyRequest {
       'category': category,
       'site': site,
       'event': event,
+      if (whiteFideId case final id?) 'whiteFideId': '$id',
+      if (blackFideId case final id?) 'blackFideId': '$id',
+      if (gameDate case final date?) 'date': date,
     },
     if (ratingOverride != null || cadenceOverride != null)
       'overrides': <String, Object?>{
@@ -1298,6 +1336,14 @@ class TobyReadingNotifier
       if (!live()) return;
       _inFlight = null;
       recheckAccess = false;
+      // A Gamebase rolled back while the switch is still on: ask once more
+      // as before, and keep the answer under that request.
+      if (reply.statusCode == 400) {
+        if (request.withoutPlayers() case final plain?) {
+          request = plain;
+          continue;
+        }
+      }
       switch (interpretTobyReply(reply)) {
         case TobyReplyReading(:final reading) when reading.isFinal:
           tobyReadingCache.store(request.cacheKey, reading);

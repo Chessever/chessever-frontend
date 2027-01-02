@@ -12,9 +12,11 @@ import 'dart:math' as math;
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/gamebase/utils/explorer_move_line.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart'
-    show GameSource;
+    show GameSource, GamesTourModel, PlayerCard;
+import 'package:chessever2/services/toby/toby_game_inputs_switch.dart';
 import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:chessever2/utils/pgn_clock_utils.dart';
+import 'package:chessever2/utils/pgn_date.dart';
 import 'package:dartchess/dartchess.dart';
 
 final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
@@ -32,20 +34,29 @@ final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
 /// from them: the players' ratings (the game's, else the PGN `WhiteElo` /
 /// `BlackElo`), the PGN `TimeControl`, the event's speed label, and the PGN
 /// `Site` and `Event` tags.
+///
+/// [gameInputs] adds the players' FIDE ids, the game's day and the clock
+/// running at the live position; it follows [tobyGameInputsEnabled].
 TobyRequest? buildTobyRequestFromBoardState(
   ChessBoardStateNew state, {
   String? targetFen,
+  bool? gameInputs,
 }) {
+  final withGameInputs = gameInputs ?? tobyGameInputsEnabled();
   // The board asks for this from several widgets on every rebuild, and each
   // engine update rebuilds them; building it replays the whole line with
   // legality checks. The answer only depends on the inputs in the key.
-  final key = _TobyRequestKey(state, targetFen);
+  final key = _TobyRequestKey(state, targetFen, withGameInputs);
   if (_requestMemo.containsKey(key)) {
     final cached = _requestMemo.remove(key);
     _requestMemo[key] = cached;
     return cached;
   }
-  final request = _buildTobyRequest(state, targetFen: targetFen);
+  final request = _buildTobyRequest(
+    state,
+    targetFen: targetFen,
+    gameInputs: withGameInputs,
+  );
   _requestMemo[key] = request;
   if (_requestMemo.length > _requestMemoSize) {
     _requestMemo.remove(_requestMemo.keys.first);
@@ -62,7 +73,7 @@ final _requestMemo = <_TobyRequestKey, TobyRequest?>{};
 /// pointer and move index by value.
 @immutable
 class _TobyRequestKey {
-  _TobyRequestKey(ChessBoardStateNew state, this.targetFen)
+  _TobyRequestKey(ChessBoardStateNew state, this.targetFen, this.gameInputs)
     : threats = state.isThreatsMode,
       analysisMode = state.isAnalysisMode,
       analysisVariation = state.analysisState.isInAnalysisVariation,
@@ -78,7 +89,7 @@ class _TobyRequestKey {
       pointer = state.analysisState.movePointer.join(',');
 
   final String? targetFen, analysisFen, boardFen;
-  final bool threats, analysisMode, analysisVariation;
+  final bool gameInputs, threats, analysisMode, analysisVariation;
   final Object? game, analysisGame, allMoves, moveTimes;
   final Object? startingPosition, analysisStartingPosition;
   final int currentMoveIndex;
@@ -88,6 +99,7 @@ class _TobyRequestKey {
   bool operator ==(Object other) =>
       other is _TobyRequestKey &&
       other.targetFen == targetFen &&
+      other.gameInputs == gameInputs &&
       other.analysisFen == analysisFen &&
       other.boardFen == boardFen &&
       other.threats == threats &&
@@ -105,6 +117,7 @@ class _TobyRequestKey {
   @override
   int get hashCode => Object.hash(
     targetFen,
+    gameInputs,
     analysisFen,
     boardFen,
     threats,
@@ -119,7 +132,11 @@ class _TobyRequestKey {
   );
 }
 
-TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
+TobyRequest? _buildTobyRequest(
+  ChessBoardStateNew state, {
+  required String? targetFen,
+  required bool gameInputs,
+}) {
   if (state.isThreatsMode) return null;
   final analysis = state.analysisState;
   final headers = analysis.game?.metadata ?? const <String, dynamic>{};
@@ -143,7 +160,15 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
     startIsKnown: !tobyIsFreestyle(header('Variant')) || header('FEN') != null,
   );
   if (line == null) return null;
-  final clocks = _clocksAtPosition(state, boardFen, line.ply);
+  final clocks = _clocksAtPosition(
+    state,
+    boardFen,
+    line.ply,
+    onAnalysisBoard: gameInputs,
+  );
+  final players = gameInputs
+      ? _playersOnRecord(state.game, header('Date'))
+      : null;
 
   return TobyRequest(
     startFen: line.startFen,
@@ -154,16 +179,52 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
     category: state.game.timeControl,
     site: header('Site'),
     event: header('Event'),
+    whiteFideId: players?.white,
+    blackFideId: players?.black,
+    gameDate: players?.date,
     clocks: clocks?.snapshot,
     liveClock: clocks?.live,
   );
 }
 
+/// Who plays [game] and on which day, for a broadcast game only: nobody can
+/// retype its players, and its ids come from the event itself. Null without an
+/// id or a whole date, which keeps the game on screen (and later ones) out of
+/// the player's past games.
+///
+/// [pgnDate] goes first: [GamesTourModel.gameDay] is the UTC day of the last
+/// move, which can be the day after the one the game is filed under.
+({int? white, int? black, String date})? _playersOnRecord(
+  GamesTourModel game,
+  String? pgnDate,
+) {
+  if (game.source != GameSource.supabase) return null;
+  // A consultation pair is nobody's past games, whatever id its PGN names.
+  int? id(PlayerCard player) {
+    final fideId = player.fideId;
+    return player.pair != null || fideId == null || fideId <= 0 ? null : fideId;
+  }
+
+  final white = id(game.whitePlayer);
+  final black = id(game.blackPlayer);
+  final day = parsePgnDate(pgnDate) ?? game.gameDay;
+  if (day == null || (white == null && black == null)) return null;
+  return (
+    white: white,
+    black: black,
+    date: day.toIso8601String().substring(0, 10),
+  );
+}
+
+/// [onAnalysisBoard] also reads the relay's clocks on a board in analysis
+/// mode, which every board on screen is. Without it the live position sends
+/// the clocks of the PGN alone, and they do not run down.
 ({TobyClockSnapshot snapshot, TobyLiveClock? live})? _clocksAtPosition(
   ChessBoardStateNew state,
   String fen,
-  int ply,
-) {
+  int ply, {
+  required bool onAnalysisBoard,
+}) {
   if (ply == 0) return null;
   final analysis = state.analysisState;
   if (state.isAnalysisMode &&
@@ -204,7 +265,7 @@ TobyRequest? _buildTobyRequest(ChessBoardStateNew state, {String? targetFen}) {
   final game = state.game;
   final liveFen = game.fen;
   final live =
-      !state.isAnalysisMode &&
+      (onAnalysisBoard || !state.isAnalysisMode) &&
       ply == state.allMoves.length &&
       !game.gameStatus.isFinished &&
       liveFen != null &&
