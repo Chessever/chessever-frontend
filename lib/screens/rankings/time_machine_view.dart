@@ -153,7 +153,11 @@ class _TimeMachineViewState extends State<TimeMachineView>
       '--card': css(colors.surface),
       '--ink': css(colors.textPrimary),
       '--soft': css(colors.textSecondary),
-      '--line': css(colors.divider),
+      // Its cards stand apart by their fill, as the app's do, not by lines.
+      '--line': css(colors.surface),
+      '--edge': css(colors.surfaceRecessed),
+      '--sel': css(colors.surfaceRecessed),
+      '--hover': css(colors.surfaceRecessed),
     });
     try {
       await controller.runJavaScript(

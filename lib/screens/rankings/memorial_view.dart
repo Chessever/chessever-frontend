@@ -10,6 +10,7 @@ import 'package:chessever2/theme/app_colors.dart';
 import 'package:chessever2/utils/app_typography.dart';
 import 'package:chessever2/utils/haptic_feedback_service.dart';
 import 'package:chessever2/utils/responsive_helper.dart';
+import 'package:chessever2/widgets/federation_flag.dart';
 import 'package:chessever2/widgets/figma_player_card.dart';
 import 'package:chessever2/widgets/search_no_matches.dart';
 import 'package:flutter/material.dart';
@@ -212,6 +213,9 @@ class _MemorialRow extends StatelessWidget {
       // By peak rating, whatever the order shown.
       rank: player.rank,
       detail: [
+        // The Soviet Union and the like have no flag here.
+        if (!FederationFlag.hasVisibleFlag(player.federation))
+          player.federationName,
         if (player.born != null || player.died != null)
           '${player.born ?? '?'} – ${player.died ?? '?'}',
         if (player.peakYear != null) 'Peak in ${player.peakYear}',

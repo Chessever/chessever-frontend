@@ -169,7 +169,7 @@ class _FederationFactsLine extends ConsumerWidget {
     String count(int? value) => value == null ? '–' : number.format(value);
     final cells = [
       if (federation.rank != null) ('#${federation.rank}', 'World'),
-      if (federation.average != null) ('${federation.average}', 'Top 10 avg.'),
+      if (federation.average != null) ('${federation.average}', 'Average'),
       (count(facts?.players), 'Players'),
       (count(facts?.grandmasters), 'GMs'),
       (count(facts?.women), 'Women'),
@@ -275,7 +275,7 @@ class _RankedPlayerRow extends ConsumerWidget {
     final inColumn = rank == null || rank < 1000;
     final detail = [
       if (!inColumn) '#${NumberFormat.decimalPattern('en').format(rank)}',
-      if (player.birthYear != null) 'Born ${player.birthYear}',
+      if (player.birthYear != null) 'b. ${player.birthYear}',
       if (peak != null)
         'Peak $peak${period == null ? '' : ', ${DateFormat('MMM yyyy', 'en_US').format(period)}'}',
     ].join(' · ');
