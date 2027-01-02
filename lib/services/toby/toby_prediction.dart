@@ -233,6 +233,8 @@ class TobyRequest {
     this.whiteFideId,
     this.blackFideId,
     this.gameDate,
+    this.whiteRatingKind,
+    this.blackRatingKind,
     this.clocks,
     this.liveClock,
     this.ratingOverride,
@@ -282,6 +284,12 @@ class TobyRequest {
   final int? blackFideId;
   final String? gameDate;
 
+  /// Whose ratings [whiteRating] and [blackRating] are, for a game played
+  /// online. Null when the source does not say. Like the ids, only sent once
+  /// [tobyGameInputsEnabled].
+  final TobyRatingKind? whiteRatingKind;
+  final TobyRatingKind? blackRatingKind;
+
   /// Both players' remaining milliseconds at the published position.
   final TobyClockSnapshot? clocks;
 
@@ -320,6 +328,8 @@ class TobyRequest {
     whiteFideId: whiteFideId,
     blackFideId: blackFideId,
     gameDate: gameDate,
+    whiteRatingKind: whiteRatingKind,
+    blackRatingKind: blackRatingKind,
     clocks: clocks ?? this.clocks,
     liveClock: liveClock,
     ratingOverride: identical(ratingOverride, _keep)
@@ -330,10 +340,14 @@ class TobyRequest {
         : cadenceOverride as TobyCadence?,
   );
 
-  /// This request as a Gamebase that refuses [gameDate] and the FIDE ids
-  /// takes it, or null when it carries none of them.
+  /// This request as a Gamebase from before the FIDE ids, [gameDate] and the
+  /// rating kinds takes it, or null when it carries none of them.
   TobyRequest? withoutPlayers() =>
-      whiteFideId == null && blackFideId == null && gameDate == null
+      whiteFideId == null &&
+          blackFideId == null &&
+          gameDate == null &&
+          whiteRatingKind == null &&
+          blackRatingKind == null
       ? null
       : TobyRequest(
           startFen: startFen,
@@ -382,6 +396,8 @@ class TobyRequest {
       if (whiteFideId case final id?) 'whiteFideId': '$id',
       if (blackFideId case final id?) 'blackFideId': '$id',
       if (gameDate case final date?) 'date': date,
+      if (whiteRatingKind case final kind?) 'whiteRatingKind': kind.wire,
+      if (blackRatingKind case final kind?) 'blackRatingKind': kind.wire,
     },
     if (ratingOverride != null || cadenceOverride != null)
       'overrides': <String, Object?>{
@@ -421,6 +437,17 @@ class TobyRequest {
     if (last >= 0xD800 && last <= 0xDBFF) end--;
     return trimmed.substring(0, end).trimRight();
   }
+}
+
+/// Whose rating a player's number is, as Gamebase reads it.
+enum TobyRatingKind {
+  fide('fide'),
+  chessCom('chess.com'),
+  lichess('lichess');
+
+  const TobyRatingKind(this.wire);
+
+  final String wire;
 }
 
 typedef TobyClockSnapshot = ({int whiteMs, int blackMs});
@@ -745,6 +772,10 @@ _OnlineSite? _onlineSite(String? site, String? event) {
   return null;
 }
 
+/// Whether Gamebase reads a game with these PGN tags as played online.
+bool tobyIsPlayedOnline({required String? site, required String? event}) =>
+    _onlineSite(site, event) != null;
+
 /// The first period of a time control: `5400+30`, `40/5400+30:1800+30`,
 /// `600`, or (when [minutes] allows it, over the board) minute shorthand
 /// such as `15+10`. `-`, `?` and empty mean none.
@@ -833,6 +864,7 @@ class TobyReading {
     this.positionWdl,
     this.inputs,
     this.allOutcomes,
+    this.release,
   });
 
   /// True for the final stage, false for the network stage.
@@ -851,6 +883,10 @@ class TobyReading {
 
   /// The inputs Toby used. Null when Gamebase did not report them.
   final TobyInputs? inputs;
+
+  /// The Toby release that computed this ("2.0", "2.3"). Null for a finished
+  /// game, and from a Gamebase that does not say.
+  final String? release;
 
   /// EVERY move the payload sent with an outcome, taken before [candidates]
   /// is cut to 24, in the payload's order of likelihood. Null for a reading
@@ -946,6 +982,10 @@ class TobyReading {
       otherMoveCount: otherCount,
       inputs: TobyInputs.fromJson(json['inputs']),
       allOutcomes: List<TobyMoveOutcome>.unmodifiable(outcomes),
+      release: switch (json['tobyRelease']) {
+        final String name when name.isNotEmpty => name,
+        _ => null,
+      },
     );
   }
 }
@@ -1123,7 +1163,8 @@ class TobyQuery {
   int get hashCode => Object.hash(request, session);
 }
 
-/// Final readings by [TobyRequest.cacheKey], least recently used first.
+/// Final readings by [TobyRequest.cacheKey], least recently used first, all
+/// from one Toby release.
 class TobyReadingCache {
   TobyReadingCache(this.capacity);
 
@@ -1133,6 +1174,18 @@ class TobyReadingCache {
 
   int get length => _entries.length;
 
+  /// The release that answered last, or null before any named itself.
+  String? get release => _release;
+  String? _release;
+
+  /// Takes note of the release a reading names. When it is not the one before,
+  /// Toby was switched (either way) and everything kept is the other's.
+  void noteRelease(String? release) {
+    if (release == null || release == _release) return;
+    _release = release;
+    _entries.clear();
+  }
+
   TobyReading? lookup(String key) {
     final reading = _entries.remove(key);
     if (reading != null) _entries[key] = reading;
@@ -1141,6 +1194,7 @@ class TobyReadingCache {
 
   void store(String key, TobyReading reading) {
     assert(reading.isFinal, 'Only final readings are cached');
+    noteRelease(reading.release);
     _entries.remove(key);
     _entries[key] = reading;
     while (_entries.length > capacity) {
@@ -1350,6 +1404,7 @@ class TobyReadingNotifier
           finish(TobyReadingState.ready(reading));
           return;
         case TobyReplyReading(:final reading):
+          tobyReadingCache.noteRelease(reading.release);
           // The network stage is answered at once; ask again right away for
           // the final one. A service that repeats the network stage instead
           // of holding the poll is paced like a pending answer.

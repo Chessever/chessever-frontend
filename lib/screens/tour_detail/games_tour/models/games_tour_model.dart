@@ -671,9 +671,8 @@ class GamesTourModel {
   /// proves: checkmate, stalemate, a dead position. Desktop has the same
   /// rule. Neither the clocks nor the pieces say who won: every other game
   /// stays unfinished until its result is entered.
-  GameStatus get effectiveGameStatus => gameStatus.isFinished
-      ? gameStatus
-      : _provenByBoard(fen) ?? gameStatus;
+  GameStatus get effectiveGameStatus =>
+      gameStatus.isFinished ? gameStatus : _provenByBoard(fen) ?? gameStatus;
 
   /// Lists ask for every game many times over, so each position is read once.
   static final Map<String, GameStatus?> _provenResults = {};
@@ -796,6 +795,12 @@ class PlayerCard {
   /// `Player.onlineRating`: for showing inside a chess.com event only.
   final int? onlineRating;
 
+  /// The FIDE rating our cloud holds for this player (`Player.rating`), or
+  /// null for a card made from anything else. The board replaces [rating] with
+  /// the PGN's, which in some chess.com rows is chess.com's number. For Toby
+  /// only, so two cards that differ in it alone are equal.
+  final int? cloudRating;
+
   /// The members when this side is a pair playing one board together
   /// (`tours.info.consultationPairs`), else null. Display only: [name] stays
   /// the side's identity, and [fideId] stays the side's own (null for a
@@ -814,6 +819,7 @@ class PlayerCard {
     this.customPoints,
     this.pair,
     this.onlineRating,
+    this.cloudRating,
   });
 
   factory PlayerCard.fromPlayer(Player player) {
@@ -832,6 +838,7 @@ class PlayerCard {
       team: player.team.trim().isEmpty ? null : player.team.trim(),
       customPoints: player.customPoints,
       onlineRating: player.onlineRating,
+      cloudRating: player.rating > 0 ? player.rating : null,
     );
   }
 
@@ -859,6 +866,7 @@ class PlayerCard {
       customPoints: customPoints ?? this.customPoints,
       pair: pair ?? this.pair,
       onlineRating: onlineRating,
+      cloudRating: cloudRating,
     );
   }
 

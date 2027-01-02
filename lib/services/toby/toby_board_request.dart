@@ -35,8 +35,8 @@ final RegExp _uciPattern = RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$');
 /// `BlackElo`), the PGN `TimeControl`, the event's speed label, and the PGN
 /// `Site` and `Event` tags.
 ///
-/// [gameInputs] adds the players' FIDE ids, the game's day and the clock
-/// running at the live position; it follows [tobyGameInputsEnabled].
+/// [gameInputs] adds the players' FIDE ids, the game's day, whose ratings the
+/// numbers are and the clock running at the live position; it follows [tobyGameInputsEnabled].
 TobyRequest? buildTobyRequestFromBoardState(
   ChessBoardStateNew state, {
   String? targetFen,
@@ -169,12 +169,17 @@ TobyRequest? _buildTobyRequest(
   final players = gameInputs
       ? _playersOnRecord(state.game, header('Date'))
       : null;
+  final ratings = (
+    white: _rating(state.game.whitePlayer.rating, header('WhiteElo')),
+    black: _rating(state.game.blackPlayer.rating, header('BlackElo')),
+  );
+  final known = gameInputs ? _ratingsOnline(state.game, header, ratings) : null;
 
   return TobyRequest(
     startFen: line.startFen,
     moves: line.moves,
-    whiteRating: _rating(state.game.whitePlayer.rating, header('WhiteElo')),
-    blackRating: _rating(state.game.blackPlayer.rating, header('BlackElo')),
+    whiteRating: known?.white?.rating ?? ratings.white,
+    blackRating: known?.black?.rating ?? ratings.black,
     timeControl: header('TimeControl'),
     category: state.game.timeControl,
     site: header('Site'),
@@ -182,6 +187,8 @@ TobyRequest? _buildTobyRequest(
     whiteFideId: players?.white,
     blackFideId: players?.black,
     gameDate: players?.date,
+    whiteRatingKind: known?.white?.kind,
+    blackRatingKind: known?.black?.kind,
     clocks: clocks?.snapshot,
     liveClock: clocks?.live,
   );
@@ -214,6 +221,71 @@ TobyRequest? _buildTobyRequest(
     black: black,
     date: day.toIso8601String().substring(0, 10),
   );
+}
+
+typedef _KnownRating = ({int rating, TobyRatingKind kind});
+
+final RegExp _chessComGame = RegExp(
+  r'^https?://(?:www\.)?chess\.com/game/(?:live|daily)/\d+',
+);
+final RegExp _lichessGame = RegExp(
+  r'^https?://lichess\.org/(?!analysis\b|training\b|practice\b)'
+  r'(?:\w{8}|\w{12})(?:[/#?]|$)',
+);
+
+/// The ratings of a game played online whose source says whose they are:
+///
+/// - a broadcast game: FIDE's, as our cloud holds them. Not the PGN's, which
+///   in some chess.com rows is another number.
+/// - a game with the tags chess.com or Lichess gives a player's own game: the
+///   site's.
+///
+/// Null for every other game and side. A broadcast saved as a PGN names the
+/// same sites, and an archive may have filled in either rating.
+({_KnownRating? white, _KnownRating? black})? _ratingsOnline(
+  GamesTourModel game,
+  String? Function(String) header,
+  ({int? white, int? black}) ratings,
+) {
+  _KnownRating? known(int? rating, TobyRatingKind kind) =>
+      rating == null ? null : (rating: rating, kind: kind);
+  final site = header('Site');
+  switch (game.source) {
+    case GameSource.supabase:
+      if (!tobyIsPlayedOnline(site: site, event: header('Event'))) return null;
+      return (
+        white: known(
+          tobyRating(game.whitePlayer.cloudRating),
+          TobyRatingKind.fide,
+        ),
+        black: known(
+          tobyRating(game.blackPlayer.cloudRating),
+          TobyRatingKind.fide,
+        ),
+      );
+    case GameSource.savedAnalysis ||
+        GameSource.boardEditor ||
+        GameSource.localAnalysis:
+      if (header('BroadcastURL') != null ||
+          header('BroadcastName') != null ||
+          header('SourceGameUrl') != null) {
+        return null;
+      }
+      final kind =
+          site == 'Chess.com' && _chessComGame.hasMatch(header('Link') ?? '')
+          ? TobyRatingKind.chessCom
+          : _lichessGame.hasMatch(site ?? '')
+          ? TobyRatingKind.lichess
+          : null;
+      return kind == null
+          ? null
+          : (
+              white: known(ratings.white, kind),
+              black: known(ratings.black, kind),
+            );
+    case GameSource.gamebase || GameSource.twic || GameSource.openingExplorer:
+      return null;
+  }
 }
 
 /// [onAnalysisBoard] also reads the relay's clocks on a board in analysis

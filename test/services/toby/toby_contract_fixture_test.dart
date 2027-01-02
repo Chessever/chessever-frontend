@@ -138,6 +138,28 @@ void main() {
     expect(cache.lookup(_sampleRequest().cacheKey), same(reading));
   });
 
+  test('a switch of the Toby release drops the other release\'s readings', () {
+    final body = _fixture('final-200.json')['body'] as Map<String, dynamic>;
+    TobyReading by(String? release) =>
+        TobyReading.fromJson({...body, 'tobyRelease': ?release})!;
+    final cache = TobyReadingCache(4)
+      ..store('from before the field', by(null))
+      ..store('also', by(null));
+    expect(cache.length, 2);
+    cache.store('a', by('2.0'));
+    expect(cache.length, 1);
+    // A finished game names no release and changes nothing.
+    cache.store('finished', by(null));
+    expect(cache.lookup('a'), isNotNull);
+    // Forward and back again, from either stage of a reading.
+    cache.noteRelease('2.3');
+    expect(cache.length, 0);
+    cache.store('a', by('2.3'));
+    cache.store('b', by('2.0'));
+    expect(cache.lookup('a'), isNull);
+    expect(cache.lookup('b'), isNotNull);
+  });
+
   test('202 network fixture -> network TobyReading (muted stage)', () async {
     final result = await _through('network-202.json');
     final outcome = result.outcome;

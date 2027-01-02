@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:chessever2/providers/engine_settings_provider.dart';
+import 'package:chessever2/repository/supabase/game/games.dart' show Player;
 import 'package:chessever2/screens/chessboard/analysis/chess_game.dart';
 import 'package:chessever2/screens/chessboard/view_model/chess_board_state_new.dart';
 import 'package:chessever2/screens/tour_detail/games_tour/models/games_tour_model.dart';
@@ -304,6 +305,93 @@ void main() {
       for (final source in [GameSource.boardEditor, GameSource.savedAnalysis]) {
         expect(facts(on(board(source: source))).keys.toSet(), known);
       }
+    });
+
+    test('a rating goes out with whose it is only where the source says so', () {
+      PlayerCard cloud(String name, int rating, {required int shown}) =>
+          PlayerCard.fromPlayer(
+            Player(
+              name: name,
+              title: '',
+              rating: rating,
+              fideId: 0,
+              fed: '',
+              clock: 0,
+              team: '',
+            ),
+          ).copyWith(rating: shown);
+      Map facts(
+        String tags, {
+        GameSource source = GameSource.boardEditor,
+        bool? on = true,
+      }) {
+        final pgn = '$tags\n[WhiteElo "2964"]\n[BlackElo "2703"]\n\n1. e4 *\n';
+        return buildTobyRequestFromBoardState(
+              ChessBoardStateNew(
+                // The board shows the PGN's numbers.
+                game: _game().copyWith(
+                  source: source,
+                  whitePlayer: source == GameSource.supabase
+                      ? cloud('White', 2525, shown: 2964)
+                      : _player('White', 2964),
+                  blackPlayer: source == GameSource.supabase
+                      ? cloud('Black', 0, shown: 2703)
+                      : _player('Black', 2703),
+                ),
+                isAnalysisMode: true,
+                analysisState: AnalysisBoardState(
+                  game: ChessGame.fromPgn('g', pgn),
+                  movePointer: const [0],
+                  position: _after(['e2e4']),
+                ),
+              ),
+              gameInputs: on,
+            )!.toBody(session: 'toby-session', have: TobyHave.none)['game']!
+            as Map;
+      }
+
+      List<Object?> sent(Map game) => [
+        for (final side in ['white', 'black']) ...[
+          game['${side}Rating'],
+          game['${side}RatingKind'],
+        ],
+      ];
+      const unsaid = [2964, null, 2703, null];
+
+      const event = '[Site "https://www.chess.com/events/2026-3-0-thursday/1"]';
+      // Our cloud's rating is FIDE's; a side it does not know stays unsaid.
+      expect(sent(facts(event, source: GameSource.supabase)), [
+        2525,
+        'fide',
+        2703,
+        null,
+      ]);
+      // Switched off, or over the board: as before.
+      expect(sent(facts(event, source: GameSource.supabase, on: null)), unsaid);
+      expect(
+        sent(facts('[Site "Wijk aan Zee"]', source: GameSource.supabase)),
+        unsaid,
+      );
+
+      const own =
+          '[Site "Chess.com"]\n[Link "https://www.chess.com/game/live/123"]';
+      expect(sent(facts(own)), [2964, 'chess.com', 2703, 'chess.com']);
+      expect(sent(facts('[Site "https://lichess.org/AbCd1234"]')), [
+        2964,
+        'lichess',
+        2703,
+        'lichess',
+      ]);
+      // The same sites named by a saved broadcast or an archive prove nothing.
+      for (final tags in [
+        event,
+        '[Site "Chess.com"]',
+        '$own\n[BroadcastName "Titled Tuesday"]',
+        '[Site "https://lichess.org/broadcast/a/b/AbCd1234"]',
+      ]) {
+        expect(sent(facts(tags)), unsaid, reason: tags);
+      }
+      expect(sent(facts(own, source: GameSource.gamebase)), unsaid);
     });
 
     test('threats mode, other variants and lines that miss the board are '

@@ -429,6 +429,15 @@ class ChessBoardScreenNotifierNew
   /// it and blank the lines meanwhile. Cleared when a new request starts.
   String? _tobyCompleteKey;
 
+  /// The Toby release at that moment.
+  String? _tobyCompleteRelease;
+
+  /// Toby was switched since this board's lines were read: they are the other
+  /// release's and have to be read again.
+  bool get _tobyLinesOutdated =>
+      _tobyCompleteKey != null &&
+      _tobyCompleteRelease != tobyReadingCache.release;
+
   /// How long an active request may run before a same-position request
   /// replaces it. A Toby reading has its own 20 s budget, so it gets longer
   /// than a Stockfish search.
@@ -6220,7 +6229,7 @@ class ChessBoardScreenNotifierNew
         activeEvalKey: _activeEvalKey,
         hasActiveRequest: _activeEvalRequestId != null,
         activeRequestIsStale: activeRequestIsStale,
-        hasCompleteUsableResultForKey: hasCompleteUsable,
+        hasCompleteUsableResultForKey: hasCompleteUsable && !_tobyLinesOutdated,
         forceRestart: forceRestart,
       );
       if (!startDecision.shouldStart) {
@@ -8089,6 +8098,7 @@ class ChessBoardScreenNotifierNew
       expectedBoardFen: fen,
     )) {
       _tobyCompleteKey = _fenCacheKey(fen, multiPV: configuredMultiPV);
+      _tobyCompleteRelease = tobyReadingCache.release;
     }
     return true;
   }
@@ -8646,7 +8656,7 @@ class ChessBoardScreenNotifierNew
       activeEvalKey: _activeEvalKey,
       hasActiveRequest: _activeEvalRequestId != null,
       activeRequestIsStale: activeRequestIsStale,
-      hasCompleteUsableResultForKey: hasCompleteUsable,
+      hasCompleteUsableResultForKey: hasCompleteUsable && !_tobyLinesOutdated,
       forceRestart: forceRestart,
     );
     if (!startDecision.shouldStart) {
