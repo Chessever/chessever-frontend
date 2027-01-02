@@ -40,7 +40,7 @@ fi
 log=$(mktemp -d)/output.txt
 start=$(date +%s)
 # Shown as it happens: waiting for this Mac's shared test queue.
-flutter test --no-pub --reporter=failures-only --file-reporter="json:$log.json" \
+flutter test --no-pub --no-test-assets --reporter=failures-only --file-reporter="json:$log.json" \
   ${only[@]+"${only[@]}"} "$entry" \
   2> >(tee "$log.errors" | grep --line-buffered 'waiting for' >&2) >"$log"
 status=$?
