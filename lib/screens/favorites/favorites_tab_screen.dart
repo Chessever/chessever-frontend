@@ -186,7 +186,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
     ref.read(favoritesListSearchQueryProvider.notifier).state = query;
   }
 
-  /// The settled query: Games and Rankings ask the server.
+  /// The settled query: Games and Players ask the server.
   void _onSearchQuery(String query) {
     switch (_searchedMode) {
       case FavoritesScreenMode.games:
@@ -407,11 +407,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
         selectedBackgroundColor: context.colors.popup,
         options: [
           for (final mode in FavoritesScreenMode.values)
-            if (mode == FavoritesScreenMode.players &&
-                widget.initialMode != FavoritesScreenMode.players)
-              'Players'
-            else
-              favoritesModeNames[mode]!,
+            favoritesModeNames[mode]!,
         ],
         initialSelection: FavoritesScreenMode.values.indexOf(selectedMode),
         currentSelection: FavoritesScreenMode.values.indexOf(selectedMode),
@@ -424,7 +420,7 @@ class _FavoritesTabScreenState extends ConsumerState<FavoritesTabScreen>
 
 /// The floating buttons over the tab in view: Games floats its own (Live
 /// first above the search, [FavoritesGamesFabs]); the Favorites list and
-/// Rankings float the search alone, searching their own list, through the
+/// Players float the search alone, searching their own list, through the
 /// same stack ([InkFabStack]) as every page's buttons. One test id on every
 /// tab's search button, so a flow finds it wherever it is.
 ///

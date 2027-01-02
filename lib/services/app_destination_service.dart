@@ -16,6 +16,7 @@ import 'package:chessever2/screens/group_event/group_event_screen.dart';
 import 'package:chessever2/screens/group_event/smart_event/smart_event_screen.dart';
 import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
+import 'package:chessever2/screens/rankings/rankings_screen.dart';
 import 'package:chessever2/screens/search/search_feeds.dart';
 import 'package:chessever2/screens/search/search_tab_screen.dart';
 import 'package:chessever2/screens/search/sections/search_openings_page.dart';
@@ -409,6 +410,8 @@ Future<bool> openAppDestination(
             },
           ),
         );
+      case AppDestinationKind.rankings:
+        push(const RankingsScreen());
       case AppDestinationKind.settings:
         push(
           SettingsPage(

@@ -36,6 +36,7 @@ enum AppDestinationKind {
   myLikes,
   calendar,
   favorites,
+  rankings,
   settings,
   player,
   playerOpenings,
@@ -280,7 +281,7 @@ AppDestination? _parseAppDestination(String raw) {
       }
     case 'rankings':
       if (path.length == 1 && query.isEmpty) {
-        return target(AppDestinationKind.favorites, section: 'players');
+        return target(AppDestinationKind.rankings);
       }
     case 'search':
       if (path.length == 2 &&

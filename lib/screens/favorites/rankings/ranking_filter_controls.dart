@@ -282,6 +282,32 @@ class RankingActivityControl extends StatelessWidget {
   }
 }
 
+/// One more choice on a ranking rail, worded by its page.
+typedef RankingChoice = ({String label, bool selected, VoidCallback onTap});
+
+/// A rail of a page's own choices, in the ranking filters' chips.
+class RankingChoiceRail extends StatelessWidget {
+  const RankingChoiceRail({super.key, required this.choices});
+
+  final List<RankingChoice> choices;
+
+  @override
+  Widget build(BuildContext context) =>
+      _ChipStrip(inset: _stripInset, children: [_choiceGroup(choices)]);
+}
+
+Widget _choiceGroup(List<RankingChoice> choices) => _ChipGroup(
+  children: [
+    for (final choice in choices)
+      _RankingChip(
+        key: ValueKey('ranking-choice-${choice.label.toLowerCase()}'),
+        label: choice.label,
+        isSelected: choice.selected,
+        onTap: choice.onTap,
+      ),
+  ],
+);
+
 class RankingFilterControls extends StatelessWidget {
   const RankingFilterControls({
     super.key,
@@ -289,6 +315,8 @@ class RankingFilterControls extends StatelessWidget {
     required this.onChanged,
     this.showActivity = true,
     this.activityInRail = false,
+    this.showCategories = true,
+    this.choices = const [],
     this.horizontalInset,
   });
 
@@ -300,6 +328,13 @@ class RankingFilterControls extends StatelessWidget {
   /// instead of standing on a line of their own above it: every ranking
   /// filter on one line, with the list right under it.
   final bool activityInRail;
+
+  /// Women, Juniors and the rest, for a list that can be split by them.
+  final bool showCategories;
+
+  /// Further lists after the categories. One of them selected stands in for
+  /// the category.
+  final List<RankingChoice> choices;
 
   /// Gutter the chips rest against, so a host with a wider content margin
   /// (tablet) keeps the strip on the same edge as its cards instead of
@@ -343,20 +378,24 @@ class RankingFilterControls extends StatelessWidget {
                   ),
               ],
             ),
-            _ChipGroup(
-              children: [
-                for (final category in RankingCategory.values)
-                  _RankingChip(
-                    key: ValueKey(
-                      'ranking-category-${category.label.toLowerCase()}',
+            if (showCategories)
+              _ChipGroup(
+                children: [
+                  for (final category in RankingCategory.values)
+                    _RankingChip(
+                      key: ValueKey(
+                        'ranking-category-${category.label.toLowerCase()}',
+                      ),
+                      label: category.label,
+                      isSelected:
+                          category == filters.category &&
+                          !choices.any((choice) => choice.selected),
+                      onTap: () =>
+                          onChanged(filters.copyWith(category: category)),
                     ),
-                    label: category.label,
-                    isSelected: category == filters.category,
-                    onTap: () =>
-                        onChanged(filters.copyWith(category: category)),
-                  ),
-              ],
-            ),
+                ],
+              ),
+            if (choices.isNotEmpty) _choiceGroup(choices),
           ],
         ),
       ],
