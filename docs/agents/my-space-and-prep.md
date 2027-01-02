@@ -79,8 +79,8 @@ Contract: `../_hubs/chessever/contracts/import-progress-contract.md`; desktop
 implements the same.
 
 - The four core files in `lib/services/import_jobs/` (`import_job_model`,
-  `import_progress_copy`, `import_eta`, `pgn_stream_splitter`) and
-  `test/import_jobs/core/` are copied from the hub's `import-progress-core/`.
+  `import_progress_copy`, `import_eta`, `pgn_stream_splitter`) are copied from
+  the hub's `import-progress-core/`, which also has their tests.
   Never edit or `dart format` them here; `shared_core_checksum_test.dart` pins
   `SHA256SUMS`. Change the hub folder first.
 - `finish_prep_download` waits for its row's `register`. Its `false` means

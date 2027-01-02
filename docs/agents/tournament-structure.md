@@ -48,8 +48,7 @@ picker and Combined.
   drops the `created_at` fallback for it (`roundEventDate`).
 - Shared with desktop (stage parser, Final / Third place split, bracket
   columns, opening camera never below 0.72x, game order in a match). Tests:
-  `test/screens/tour_detail/bracket/turkish_championship_2026_test.dart`,
-  `test/tour_detail_knockout_stage_order_test.dart`.
+  `test/screens/tour_detail/bracket/turkish_championship_2026_test.dart`.
 
 ## Knockout round names
 

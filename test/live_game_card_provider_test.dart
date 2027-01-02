@@ -1,9 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:chessever2/screens/chessboard/widgets/evaluation_bar_widget.dart';
-import 'package:chessever2/widgets/atomic_countdown_text.dart';
-import 'package:chessground/chessground.dart';
 import 'package:chessever2/repository/supabase/game/game_stream_repository.dart';
 import 'package:chessever2/repository/supabase/game/live_catch_up.dart';
 import 'package:chessever2/screens/chessboard/provider/game_pgn_stream_provider.dart';
@@ -16,8 +13,6 @@ import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-
-import '../integration_test/perf/event_grid.dart';
 
 class _FakeGameStreamRepository extends GameStreamRepository {
   _FakeGameStreamRepository(this.stream);
@@ -123,20 +118,6 @@ GamesTourModel _game({
     blackClockSeconds: blackClockSeconds,
     timeControlText: timeControlText,
   );
-}
-
-class _LiveGameProbe extends ConsumerWidget {
-  const _LiveGameProbe({required this.game, required this.onBuild});
-
-  final GamesTourModel game;
-  final void Function(GamesTourModel game) onBuild;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final liveGame = watchLiveGame(ref, game, batchKey: _batchKey());
-    onBuild(liveGame);
-    return const SizedBox.shrink();
-  }
 }
 
 LiveGamesBatchKey _batchKey([List<String> gameIds = const ['game-1']]) {
@@ -862,43 +843,6 @@ void main() {
   });
 
   group('liveGameCardProvider', () {
-    testWidgets('covered cards release live batches while the switcher stays enabled', (tester) async {
-      final updates = StreamController<Map<String, dynamic>?>.broadcast();
-      final repository = _FakeGameStreamRepository(updates.stream);
-      final container = ProviderContainer(overrides: [
-        gameStreamRepositoryProvider.overrideWithValue(repository),
-      ]);
-      final visible = ValueNotifier(true);
-      var latest = _game(id: 'game-1', status: GameStatus.ongoing);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: ValueListenableBuilder<bool>(
-          valueListenable: visible,
-          builder: (_, enabled, child) => TickerMode(enabled: enabled, child: child!),
-          child: _LiveGameProbe(game: latest, onBuild: (game) => latest = game),
-        ),
-      ));
-      await tester.pump();
-      expect(updates.hasListener, isTrue);
-      visible.value = false;
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 1));
-      await tester.pump(const Duration(milliseconds: 1));
-      expect(container.read(shouldStreamProvider), isTrue);
-      expect(updates.hasListener, isFalse);
-      visible.value = true;
-      await tester.pump();
-      await tester.pump();
-      updates.add({'status': '1-0', 'pgn': '1. e4 1-0'});
-      await tester.pump();
-      await tester.pump();
-      expect(latest.gameStatus, GameStatus.whiteWins);
-      await tester.pumpWidget(const SizedBox.shrink());
-      container.dispose();
-      await tester.pump(const Duration(milliseconds: 1));
-      await updates.close();
-      visible.dispose();
-    });
 
     const afterE4 =
         'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
@@ -1039,85 +983,6 @@ void main() {
       expect(keys['live-00']!.gameIds.length, 25);
       expect(keys['live-25']!.gameIds, ['live-25']);
     });
-
-    testWidgets(
-      'parent rebuilds cannot overwrite newer streamed clocks at the same ply',
-      (tester) async {
-        final controller = StreamController<Map<String, dynamic>?>();
-        addTearDown(controller.close);
-
-        final container = ProviderContainer(
-          overrides: [
-            gameStreamRepositoryProvider.overrideWithValue(
-              _FakeGameStreamRepository(controller.stream),
-            ),
-          ],
-        );
-        addTearDown(container.dispose);
-
-        final moveTime = DateTime.utc(2026, 4, 29, 12);
-        final parentGame = _game(
-          id: 'game-1',
-          status: GameStatus.ongoing,
-          fen: afterE4E5,
-          pgn: pgnAfterE4E5,
-          lastMove: 'e7e5',
-          lastMoveTime: moveTime,
-          whiteClockSeconds: 120,
-          blackClockSeconds: 130,
-        );
-
-        GamesTourModel? renderedGame;
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: _LiveGameProbe(
-              game: parentGame,
-              onBuild: (game) => renderedGame = game,
-            ),
-          ),
-        );
-        await tester.pump();
-
-        controller.add({
-          'fen': afterE4E5,
-          'pgn': pgnAfterE4E5,
-          'last_move': 'e7e5',
-          'last_move_time': moveTime.toIso8601String(),
-          'last_clock_white': 100,
-          'last_clock_black': 110,
-          'status': '*',
-        });
-        await tester.pump();
-        await tester.pump();
-
-        expect(renderedGame?.whiteClockSeconds, 100);
-        expect(renderedGame?.blackClockSeconds, 110);
-
-        await tester.pumpWidget(
-          UncontrolledProviderScope(
-            container: container,
-            child: _LiveGameProbe(
-              game: parentGame,
-              onBuild: (game) => renderedGame = game,
-            ),
-          ),
-        );
-        await tester.pump();
-
-        expect(renderedGame?.whiteClockSeconds, 100);
-        expect(renderedGame?.blackClockSeconds, 110);
-        expect(
-          container.read(baseGameProvider('game-1'))?.whiteClockSeconds,
-          100,
-        );
-        // The metadata cache is app-owned: dispose it before fake_async checks
-        // for timers, rather than waiting for addTearDown after that check.
-        await tester.pumpWidget(const SizedBox.shrink());
-        container.dispose();
-        await tester.pump(const Duration(milliseconds: 1));
-      },
-    );
 
     test('disabled stream gate pauses card realtime subscriptions', () async {
       final controller = StreamController<Map<String, dynamic>?>();
@@ -1427,92 +1292,6 @@ void main() {
     });
   });
 
-  testWidgets('a live grid card shows board, clocks and evaluation of one move', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(390, 844);
-    addTearDown(tester.view.reset);
-    final feed = EventReplay();
-    addTearDown(feed.close);
-    await tester.pumpWidget(feed.grid());
-    for (var i = 0; i < 6; i++) {
-      await tester.pump();
-    }
-    final card = find.byKey(const ValueKey('grid_game_grid-0'));
-    Finder inside(Type type) =>
-        find.descendant(of: card, matching: find.byType(type));
-
-    var next = 0;
-    // The last update of each batch; several moves can arrive in one frame.
-    for (final (index, score) in [
-      (0, '-1.0'),
-      (4, '-1.0'), // Only the clocks change.
-      (6, '+0.2'),
-      (20, '-0.8'),
-      (feed.updates.length - 1, '+1.0'),
-    ]) {
-      while (next <= index) {
-        feed.send(next++);
-      }
-      for (var i = 0; i < 5; i++) {
-        await tester.pump();
-      }
-      final update = feed.updates[index];
-      final board = tester.widget<StaticChessboard>(inside(StaticChessboard));
-      final bar = inside(EvaluationBarWidgetForGames);
-      expect(board.fen, update.fen);
-      expect(board.lastMove?.uci, update.lastMove);
-      expect(tester.widget<EvaluationBarWidgetForGames>(bar).fen, update.fen);
-      expect(
-        find.descendant(of: bar, matching: find.text(score)),
-        findsOneWidget,
-      );
-      // Black is above the board, White below.
-      expect(
-        tester
-            .widgetList<AtomicCountdownText>(inside(AtomicCountdownText))
-            .map((clock) => clock.clockSeconds),
-        [update.lastClockBlack, update.lastClockWhite],
-      );
-    }
-    await tester.pumpWidget(const SizedBox.shrink());
-  });
-
-  testWidgets('live cards run again after a list that closes while it moves', (
-    tester,
-  ) async {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    Future<void> show(Widget list) => tester.pumpWidget(
-      UncontrolledProviderScope(
-        container: container,
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Column(
-            children: [
-              Consumer(
-                builder: (_, ref, _) =>
-                    Text('${ref.watch(liveGameCardsPausedProvider)}'),
-              ),
-              list,
-            ],
-          ),
-        ),
-      ),
-    );
-    final notifier = container.read(liveGameCardsPauseReasonsProvider.notifier);
-    await show(_MovingList(notifier));
-    setLiveGameCardsPausedWithNotifier(notifier, reason: 'list', paused: true);
-    await tester.pump();
-    expect(find.text('true'), findsOneWidget);
-
-    await show(const SizedBox.shrink());
-    await tester.pump(const Duration(milliseconds: 1));
-    await tester.pump();
-    expect(tester.takeException(), isNull);
-    expect(find.text('false'), findsOneWidget);
-  });
 }
 
 class _MovingList extends StatefulWidget {

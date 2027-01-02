@@ -3,8 +3,8 @@
 Every event the phone app sends to Amplitude, and where it fires. Use it to
 fill Amplitude's data catalogue. The event plan this follows is the hub's
 `contracts/telemetry-plan.md`.
-`test/analytics/telemetry_test.dart` fails if an event in
-`lib/services/analytics/telemetry_events.dart` is missing from this page.
+Add every new event of `lib/services/analytics/telemetry_events.dart` to this
+page by hand; no test checks it.
 
 ## How to find a feature in Amplitude
 

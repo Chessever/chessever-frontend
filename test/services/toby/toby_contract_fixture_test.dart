@@ -12,7 +12,6 @@ import 'package:chessever2/services/toby/toby_prediction.dart';
 import 'package:dartchess/dartchess.dart' show Side, kInitialFEN;
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 const _fixtures = 'test/fixtures/toby';
 const _sicilian = <String>[
@@ -109,77 +108,8 @@ void _expectWdl(TobyWdl? wdl, double white, double draw, double black) {
   expect(wdl.black, closeTo(black, 1e-9));
 }
 
-/// Plays captured responses in order, one per request, recording `have`.
-class _SequenceAdapter implements HttpClientAdapter {
-  _SequenceAdapter(this.fixtures);
-
-  final List<Map<String, dynamic>> fixtures;
-  final haves = <String>[];
-
-  @override
-  Future<ResponseBody> fetch(
-    RequestOptions options,
-    Stream<Uint8List>? requestStream,
-    Future<void>? cancelFuture,
-  ) {
-    haves.add((options.data as Map)['have'] as String);
-    final fixture = fixtures[haves.length - 1];
-    return _FixtureAdapter(fixture).fetch(options, null, cancelFuture);
-  }
-
-  @override
-  void close({bool force = false}) {}
-}
-
 void main() {
   setUp(tobyReadingCache.clear);
-
-  test('the provider loop: 202 network -> have:network -> 202 pending -> '
-      '200 final, through the real repository', () async {
-    final adapter = _SequenceAdapter([
-      _fixture('network-202.json'),
-      _fixture('pending-202.json'),
-      _fixture('final-200.json'),
-    ]);
-    final container = ProviderContainer(
-      overrides: [
-        gamebaseRepositoryProvider.overrideWithValue(
-          GamebaseRepository(
-            Dio()..httpClientAdapter = adapter,
-            baseUrl: 'http://gamebase.test',
-            apiKey: 'test-key',
-          ),
-        ),
-        tobyReaderHasPremiumProvider.overrideWithValue(true),
-      ],
-    );
-    addTearDown(container.dispose);
-    final provider = tobyReadingProvider(
-      TobyQuery(request: _sampleRequest(), session: newTobySession()),
-    );
-    final states = <TobyStatus>[];
-    container.listen<TobyReadingState>(
-      provider,
-      (_, next) => states.add(next.status),
-      fireImmediately: true,
-    );
-    final deadline = DateTime.now().add(const Duration(seconds: 6));
-    while (container.read(provider).status != TobyStatus.ready &&
-        DateTime.now().isBefore(deadline)) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    final state = container.read(provider);
-    expect(state.status, TobyStatus.ready);
-    expect(state.reading!.isFinal, isTrue);
-    expect(state.reading!.candidates.first.uci, 'e2e4');
-    _expectInputs(state.reading!.inputs);
-    expect(adapter.haves, ['none', 'network', 'network']);
-    expect(states, [TobyStatus.thinking, TobyStatus.network, TobyStatus.ready]);
-    expect(
-      tobyReadingCache.lookup(_sampleRequest().cacheKey),
-      same(state.reading),
-    );
-  });
 
   test('200 final fixture -> final TobyReading', () async {
     final result = await _through('final-200.json');

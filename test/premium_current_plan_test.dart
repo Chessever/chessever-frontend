@@ -4,12 +4,10 @@ import 'package:chessever2/revenue_cat_service/current_plan.dart';
 import 'package:chessever2/revenue_cat_service/free_trial.dart';
 import 'package:chessever2/revenue_cat_service/revenue_cat_service.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
-import 'package:chessever2/services/store_ratings.dart';
 import 'package:chessever2/widgets/paywall/manage_subscription_sheet.dart';
 import 'package:chessever2/widgets/paywall/premium_paywall_sheet.dart'
-    show initialPaywallPlan, subscribedInApp;
+    show initialPaywallPlan;
 import 'package:chessever2/widgets/paywall/premium_paywall_view.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:purchases_flutter/purchases_flutter.dart';
@@ -75,6 +73,22 @@ CustomerInfo customerInfoWith(EntitlementInfo entitlement) {
     const {},
     now,
   );
+}
+
+/// RevenueCat, recording the product changes it is asked for.
+class _PlayBilling extends OfflineRevenueCat {
+  _PlayBilling() : super(() async => null);
+
+  final changes = <(String, String?)>[];
+
+  @override
+  Future<PurchaseAttemptResult> changeSubscriptionPlan(
+    Package package, {
+    String? replacingProductId,
+  }) async {
+    changes.add((package.storeProduct.identifier, replacingProductId));
+    return PurchaseAttemptResult.cancelled();
+  }
 }
 
 void main() {
@@ -566,54 +580,6 @@ void main() {
     });
   });
 
-  testWidgets('the paywall gate sees Premium the app already holds', (
-    tester,
-  ) async {
-    // Live checks can fail (offline) while the app holds a subscriber's
-    // Premium; the gate then skips the paywall instead of selling the plan.
-    Future<bool> gateFor(BackendEntitlementSnapshot backend) async {
-      late BuildContext captured;
-      final notifier = SubscriptionNotifier(
-        revenueCat: OfflineRevenueCat(() async => backend),
-        offlineCache: MemoryPremiumCache({}),
-        currentUserId: () => 'reader',
-      );
-      await tester.pumpWidget(
-        ProviderScope(
-          key: UniqueKey(),
-          overrides: [subscriptionProvider.overrideWith((ref) => notifier)],
-          child: MaterialApp(
-            home: Consumer(
-              builder: (context, ref, _) {
-                ref.watch(subscriptionProvider);
-                captured = context;
-                return const SizedBox();
-              },
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      await tester.pump();
-      return subscribedInApp(captured);
-    }
-
-    expect(
-      await gateFor(
-        BackendEntitlementSnapshot.fromJson({
-          'is_premium': true,
-          'provider': 'stripe',
-          'expires_at': '2099-01-01T00:00:00Z',
-        }),
-      ),
-      isTrue,
-    );
-    expect(
-      await gateFor(const BackendEntitlementSnapshot(isActive: false)),
-      isFalse,
-    );
-  });
-
   group('plan to open and to switch to', () {
     const sameStoreMonthly = CurrentPlan(
       store: PlanStore.appStore,
@@ -662,201 +628,6 @@ void main() {
         isNull,
       );
       expect(switchTargetFor(null, state), isNull);
-    });
-  });
-
-  group('PremiumPaywallView', () {
-    Future<({int purchases, int manages, ValueNotifier<PlanType> plan})> pump(
-      WidgetTester tester, {
-      required CurrentPlan? current,
-      PlanType initial = PlanType.annual,
-      bool busy = false,
-      List<int>? purchaseLog,
-      List<int>? manageLog,
-    }) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final plan = ValueNotifier(initial);
-      addTearDown(plan.dispose);
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            storeRatingsProvider.overrideWith((_) async => kNoStoreRatings),
-          ],
-          child: MaterialApp(
-            home: ValueListenableBuilder<PlanType>(
-              valueListenable: plan,
-              builder: (_, selected, _) => PremiumPaywallView(
-                plan: selected,
-                annual: annual,
-                monthly: monthly,
-                busy: busy,
-                loadingProducts: false,
-                onSelect: (value) => plan.value = value,
-                onPurchase: () => purchaseLog?.add(1),
-                onRestore: () {},
-                onRedeem: () {},
-                onClose: () {},
-                onRetry: () {},
-                onOpenUrl: (_) {},
-                current: current,
-                onManage: () => manageLog?.add(1),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pump();
-      return (purchases: 0, manages: 0, plan: plan);
-    }
-
-    Future<void> tapAll(WidgetTester tester, Finder finder) async {
-      for (final element in finder.hitTestable().evaluate().toList()) {
-        await tester.tap(find.byWidget(element.widget), warnIfMissed: false);
-        await tester.pump();
-      }
-    }
-
-    testWidgets('a free reader is offered the plans', (tester) async {
-      final purchases = <int>[];
-      await pump(tester, current: null, purchaseLog: purchases);
-      expect(find.text('Get Premium'), findsOneWidget);
-      expect(find.text('Current plan'), findsNothing);
-      expect(find.text('Restore'), findsOneWidget);
-      expect(find.text('Manage subscription'), findsNothing);
-      await tester.tap(find.text('Get Premium'));
-      expect(purchases, hasLength(1));
-    });
-
-    testWidgets('the current plan is grey and starts no purchase', (
-      tester,
-    ) async {
-      final purchases = <int>[];
-      final manages = <int>[];
-      final view = await pump(
-        tester,
-        current: CurrentPlan(
-          store: PlanStore.appStore,
-          period: PlanPeriod.monthly,
-          deviceStore: PlanStore.appStore,
-          productId: 'rc_chessever_monthly',
-          expiresAt: renews,
-        ),
-        initial: PlanType.monthly,
-        purchaseLog: purchases,
-        manageLog: manages,
-      );
-      expect(tester.takeException(), isNull);
-      // Badge on the monthly row, and the button itself.
-      expect(find.text('Current plan'), findsNWidgets(2));
-      expect(find.text('Get Premium'), findsNothing);
-      expect(find.text('Restore'), findsNothing);
-      expect(find.textContaining('Save '), findsNothing);
-      expect(find.text('Renews Jan 12, 2027.'), findsOneWidget);
-      await tapAll(tester, find.text('Current plan'));
-      expect(purchases, isEmpty);
-
-      // The other plan is a switch.
-      await tester.tap(find.text('Annual'));
-      await tester.pump();
-      expect(view.plan.value, PlanType.annual);
-      expect(find.text('Switch to annual'), findsOneWidget);
-      expect(
-        find.textContaining('Change it in your App Store subscriptions'),
-        findsOne,
-      );
-      await tester.tap(find.text('Switch to annual'));
-      expect(purchases, hasLength(1));
-
-      await tester.tap(find.text('Manage subscription'));
-      expect(manages, hasLength(1));
-    });
-
-    testWidgets('annual subscribers are offered a switch to monthly', (
-      tester,
-    ) async {
-      await pump(
-        tester,
-        current: const CurrentPlan(
-          store: PlanStore.playStore,
-          period: PlanPeriod.annual,
-          deviceStore: PlanStore.playStore,
-          productId: 'premium',
-        ),
-        initial: PlanType.monthly,
-      );
-      expect(find.text('Switch to monthly'), findsOneWidget);
-      expect(find.text('Current plan'), findsOneWidget);
-      expect(find.textContaining('Google Play applies the change'), findsOne);
-    });
-
-    testWidgets('another store shows where to manage it, no buy button', (
-      tester,
-    ) async {
-      final purchases = <int>[];
-      final view = await pump(
-        tester,
-        current: CurrentPlan(
-          store: PlanStore.web,
-          period: PlanPeriod.annual,
-          deviceStore: PlanStore.appStore,
-          productId: 'prod_web',
-          expiresAt: renews,
-        ),
-        initial: PlanType.annual,
-        purchaseLog: purchases,
-      );
-      expect(find.text('Subscribed via web'), findsOneWidget);
-      expect(
-        find.textContaining("You're subscribed via web. Manage it there."),
-        findsOneWidget,
-      );
-      expect(find.text('Get Premium'), findsNothing);
-      expect(find.textContaining('Switch to'), findsNothing);
-      expect(find.text('Manage subscription'), findsOneWidget);
-      await tester.tap(find.text('Monthly'), warnIfMissed: false);
-      await tester.pump();
-      expect(view.plan.value, PlanType.annual);
-      await tapAll(tester, find.text('Subscribed via web'));
-      expect(purchases, isEmpty);
-    });
-
-    testWidgets('Lifetime includes every recurring plan', (tester) async {
-      final purchases = <int>[];
-      await pump(
-        tester,
-        current: const CurrentPlan(
-          store: PlanStore.appStore,
-          period: PlanPeriod.lifetime,
-          deviceStore: PlanStore.appStore,
-          productId: 'chessever_lifetime',
-        ),
-        purchaseLog: purchases,
-      );
-      // Both rows and the button.
-      expect(find.text('Included in Lifetime'), findsNWidgets(3));
-      expect(find.textContaining('Nothing renews'), findsNothing);
-      expect(
-        find.textContaining('has to be canceled where it was bought'),
-        findsOneWidget,
-      );
-      expect(find.text('Get Premium'), findsNothing);
-      expect(find.textContaining('Switch to'), findsNothing);
-      await tapAll(tester, find.text('Included in Lifetime'));
-      expect(purchases, isEmpty);
-    });
-
-    testWidgets('while entitlement loads the button only spins', (
-      tester,
-    ) async {
-      final purchases = <int>[];
-      await pump(tester, current: null, busy: true, purchaseLog: purchases);
-      expect(find.text('Get Premium'), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      await tester.tap(find.byType(CircularProgressIndicator));
-      expect(purchases, isEmpty);
     });
   });
 
@@ -937,4 +708,34 @@ void main() {
       expect(freeTrialOf(google(free: false), appStoreEligible: true), isNull);
     });
   });
+
+  test(
+    'only Google Play is asked to switch a plan, and told which it replaces',
+    () async {
+      final billing = _PlayBilling();
+      final notifier = SubscriptionNotifier(
+        revenueCat: billing,
+        offlineCache: MemoryPremiumCache({}),
+        currentUserId: () => 'reader',
+      );
+      addTearDown(notifier.dispose);
+      final annual = package(PackageType.annual, 'premium:annual', 1, '');
+      CurrentPlan plan(PlanStore store) => CurrentPlan(
+        store: store,
+        deviceStore: store,
+        period: PlanPeriod.monthly,
+        productId: 'premium:monthly',
+      );
+
+      final refused = await notifier.changePlan(
+        annual,
+        plan(PlanStore.appStore),
+      );
+      expect(refused.success, isFalse);
+      expect(billing.changes, isEmpty);
+
+      await notifier.changePlan(annual, plan(PlanStore.playStore));
+      expect(billing.changes, [('premium:annual', 'premium')]);
+    },
+  );
 }

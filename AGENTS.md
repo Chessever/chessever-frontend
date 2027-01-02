@@ -5,10 +5,11 @@ Flutter phone app (plus tablet and watch companion), its Supabase edge functions
 ## Verifying
 
 - Do not run `flutter build` or `flutter run` or attach to a running app, even if a hook asks for runtime proof; the owner tests on device, so finish with a clean `flutter analyze` and exact steps for them to check.
-- Before a push run `scripts/quick_tests.sh` and nothing else: no full suite, no baseline, no waiting for GitHub. It takes about a minute. Then push; GitHub runs the full suite after every push to `stable`.
-- Never run mutation loops or "prove it fails on old code" reruns locally. Reviewers read the diff and run at most one focused file (`scripts/quick_tests.sh <file>`), never full suites locally.
-- If your push turns `stable` red, you fix it before your next feature: correct the app, or correct or delete the test. There is no list of known failures.
-- Add a test only for a real bug users met, or for logic that costs them money, access or data (payments, sign-in, saved data, links, startup, updates, live games). Put it in an existing file, as plain `test()` without widgets. Never test looks, layout, wording, trivial code or source text. GitHub fails when the suite outgrows its budget; see `docs/ci/tests.md`.
+- Looks and behaviour are checked on the simulator or TestFlight, not by tests. Never add widget, layout, golden, wording or animation tests, tests with real waits, or tests of trivial code or mocks.
+- Add a test only for a real bug in the core risks: payments and Premium, sign-in, data loss and sync, links, live games and clocks, what servers or older app versions depend on, shared chess rules. Plain `test()`, in the existing file; when in doubt, none. See `docs/ci/tests.md`.
+- Before a push run `scripts/quick_tests.sh` (the whole suite, under a minute). Then push; GitHub runs the same after every push to `stable`. If your push turns it red, you fix it before your next feature: correct the app, or correct or delete the test.
+- Never run mutation loops or "prove it fails on old code" reruns. Reviewers read the diff and run at most one focused file (`scripts/quick_tests.sh <file>`).
+- `tool/e2e.sh` goes through the main paths on a simulator; run it once before a release, never on each push.
 - The `*.sql` files in `supabase/tests` run only in a scratch Postgres, never against a real project.
 
 ## Production only
