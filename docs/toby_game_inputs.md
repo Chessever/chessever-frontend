@@ -21,12 +21,22 @@ switch until it restarts.
 
 ## Turning it on
 
-1. The live Gamebase accepts the three `game` fields. An older one answers 400
-   to them; the phone then asks once more without them, so every position
+The order agreed for all of Toby 2.3; each step waits for the one before:
+
+1. The new Toby service, still on 2.0.
+2. Gamebase, which then accepts the three `game` fields. An older one answers
+   400 to them; the phone then asks once more without them, so every position
    costs a wasted request.
-2. Firebase project `chessever-53078` > Remote Config: create
-   `toby_game_inputs_enabled` (Boolean), publish `true`.
+3. `TOBY_RELEASE=2.3` on the service, confirmed running. On 2.0 the player
+   history does nothing, and the clock refreshes only cost extra requests.
+4. The app releases, with the switch off.
+5. The website and desktop switch.
+6. Last, if all is well, the phone: Firebase project `chessever-53078` >
+   Remote Config, create `toby_game_inputs_enabled` (Boolean), publish `true`.
 
 Open apps follow within moments; others at their next start, at most an hour
-after their last fetch. Publish `false` to go back, and do that before rolling
-Gamebase back: an offline phone keeps its last value until it connects.
+after their last fetch.
+
+Going back, the switches come first: publish `false` here and turn off the
+website and desktop switch, and only then set `TOBY_RELEASE` back to 2.0 or
+roll Gamebase back. An offline phone keeps its last value until it connects.
