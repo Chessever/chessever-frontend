@@ -4,8 +4,6 @@ import 'package:chessever2/providers/app_version_provider.dart';
 import 'package:chessever2/repository/authentication/auth_repository.dart';
 import 'package:chessever2/revenue_cat_service/subscribe_state.dart';
 import 'package:chessever2/screens/authentication/auth_screen_provider.dart';
-import 'package:chessever2/screens/favorites/favorites_tab_screen.dart';
-import 'package:chessever2/screens/favorites/provider/favorites_mode_provider.dart';
 import 'package:chessever2/screens/gamebase/gamebase_explorer_screen.dart';
 import 'package:chessever2/screens/home/widget/bottom_nav_bar.dart';
 import 'package:chessever2/screens/inbox/inbox_provider.dart';
@@ -14,6 +12,7 @@ import 'package:chessever2/screens/inbox/inbox_unread_dot.dart';
 import 'package:chessever2/screens/learn/learn_gesture.dart';
 import 'package:chessever2/screens/learn/learn_screen.dart';
 import 'package:chessever2/screens/my_profile/my_profile_screen.dart';
+import 'package:chessever2/screens/rankings/rankings_screen.dart';
 import 'package:chessever2/screens/settings/chess_username.dart';
 import 'package:chessever2/screens/settings/friend_rewards.dart';
 import 'package:chessever2/screens/settings/settings_page.dart';
@@ -119,9 +118,7 @@ class ProfileHubScreen extends HookConsumerWidget {
         title: 'Rankings',
         dotId: 'drawer.rankings',
         mark: _iconMark(context, Icons.leaderboard_outlined),
-        onTap: () => push(
-          const FavoritesTabScreen(initialMode: FavoritesScreenMode.players),
-        ),
+        onTap: () => push(const RankingsScreen()),
       ),
       // What the app does that a reader can miss: swipes, holds and pages
       // a few screens deep, each with a way straight there.

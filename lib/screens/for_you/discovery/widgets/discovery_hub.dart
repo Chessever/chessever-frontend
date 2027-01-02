@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:chessever2/providers/board_settings_provider_new.dart';
+import 'package:chessever2/repository/rankings/rankings_repository.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
 import 'package:chessever2/screens/collections/collections_screen.dart';
 import 'package:chessever2/screens/favorites/tabs/favorites_players_tab.dart'
@@ -22,6 +23,7 @@ import 'package:chessever2/screens/for_you/discovery/versus/versus_models.dart';
 import 'package:chessever2/screens/for_you/discovery/versus/versus_screen.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_common.dart';
 import 'package:chessever2/screens/for_you/discovery/widgets/discovery_game_cards.dart';
+import 'package:chessever2/screens/rankings/rankings_screen.dart';
 import 'package:chessever2/services/analytics/telemetry.dart';
 import 'package:chessever2/services/analytics/telemetry_events.dart';
 import 'package:chessever2/theme/app_colors.dart';
@@ -40,10 +42,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
-/// Discovery's five sections on one screen, each named over one picture of
+/// Discovery's six sections on one screen, each named over one picture of
 /// what is in it today: the day's story across the top, then the week's most
-/// liked game, the newest covers, a mistake on the board and a score. Feed is
-/// the dock's and has no section here.
+/// liked game, the newest covers, a mistake on the board, a score and the
+/// three highest-rated players. Feed is the dock's and has no section here.
 ///
 /// The name opens the section; the picture opens the thing it shows, behind
 /// the same Premium guard that thing has on its own page (the liked game has
@@ -92,6 +94,7 @@ class DiscoveryHub extends StatelessWidget {
             _AnalysisTile(width: half, height: tile),
             _HeadToHeadTile(height: tile),
           ),
+          _RankingsTile(height: tile),
         ],
       ),
     );
@@ -923,6 +926,77 @@ class _HeadToHeadTile extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
+      ),
+    );
+  }
+}
+
+// --------------------------------------------------------------- rankings
+
+/// The three highest-rated players, across the foot of the page.
+class _RankingsTile extends ConsumerWidget {
+  const _RankingsTile({required this.height});
+  final double height;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final read = ref.watch(rankingsPodiumProvider);
+    final podium = read.valueOrNull ?? const <RankedPlayer>[];
+    void open() => unawaited(RankingsScreen.open(context));
+    return _Section(
+      tile: 'rankings',
+      position: 5,
+      title: 'Rankings',
+      onOpen: open,
+      child: _Picture(
+        tile: 'rankings',
+        position: 5,
+        height: height,
+        label: [
+          'Rankings',
+          for (final player in podium)
+            '${feedSurname(player.name)} ${player.rating}',
+        ].join(', '),
+        onTap: open,
+        child: podium.isEmpty
+            ? read.isLoading
+                  ? const SizedBox.expand()
+                  : Icon(
+                      Icons.leaderboard_outlined,
+                      size: 40.ic,
+                      color: context.colors.textTertiary,
+                    )
+            : Row(
+                children: [
+                  for (final (index, player) in podium.indexed) ...[
+                    if (index > 0) SizedBox(width: 2.sp),
+                    Expanded(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          _Portrait(
+                            fideId: player.fideId,
+                            federation: player.federation,
+                          ),
+                          _Caption(
+                            TextSpan(
+                              text: '${feedSurname(player.name)} ',
+                              children: [
+                                TextSpan(
+                                  text: '${player.rating ?? ''}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ),
       ),
     );

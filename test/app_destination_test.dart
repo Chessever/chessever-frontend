@@ -193,7 +193,7 @@ void main() {
     '/app/search/openings': AppDestinationKind.search,
     '/app/search/smart-events': AppDestinationKind.search,
     '/app/board': AppDestinationKind.board,
-    '/app/rankings': AppDestinationKind.favorites,
+    '/app/rankings': AppDestinationKind.rankings,
     '/app/learn': AppDestinationKind.learn,
     '/app/versus': AppDestinationKind.versus,
     '/app/versus/countries': AppDestinationKind.versus,

@@ -134,7 +134,7 @@ segments; a FIDE ID is a positive integer of at most 12 digits.
 | `/app/favorites` | Favorites: Games while a favorite is playing, otherwise the Favorites list | None |
 | `/app/favorites/games` | Favorites games | None |
 | `/app/favorites/list`, `/app/favorites/events` | Saved Favorites list | None |
-| `/app/favorites/players` | Player rankings | None |
+| `/app/favorites/players` | Players to follow | None |
 | `/app/settings` | Settings | None |
 | `/app/settings/board` | Settings with Board expanded | None |
 | `/app/settings/engine` | Settings with Engine expanded | None |

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:chessever2/repository/rankings/rankings_repository.dart';
 import 'package:chessever2/repository/sqlite/app_database.dart';
 import 'package:chessever2/repository/gamebase/collections/collection_search_query.dart';
 import 'package:chessever2/screens/collections/collections_data.dart';
@@ -556,4 +557,5 @@ void refreshDiscoveryHub(WidgetRef ref) {
   ref.invalidate(discoveryTopGamesProvider);
   ref.invalidate(discoveryMissProvider);
   ref.invalidate(feedNewsProvider);
+  ref.invalidate(rankingsPodiumProvider);
 }
